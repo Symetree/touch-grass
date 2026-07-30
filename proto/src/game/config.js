@@ -3,8 +3,8 @@ export {
   startingSpecies, buyable, discoverable, seedBuyable,
 } from './species.js'
 export {
-  PLOTS, PLOT_BY_KEY, AXES, AXIS_KEYS, AXIS_MODS, COUNTERS, COUNTER_TIERS,
-  REACH, BASE_FLOOR, THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP, landCost, counterCost,
+  PLOTS, PLOT_BY_KEY, AXES, AXIS_KEYS, AXIS_MODS,
+  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP, landCost,
 } from './plots.js'
 
 import { SPECIES as _SP } from './species.js'

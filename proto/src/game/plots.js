@@ -1,15 +1,13 @@
 // ─── The nine plots ──────────────────────────────────────────────────────────
-// Finite and authored, not a formula. Backyard → hostile Earth → orbit → Mars,
-// ending on the greening. (GDD §18.2)
+// Finite and authored, not a formula. Backyard → hostile Earth → orbit → Mars.
+// (GDD §18.2)
 //
-// ─── Climate axes (§21) ──────────────────────────────────────────────────────
-// A plot is NOT a problem with a correct answer. It is a CLIMATE. There is no
-// such thing as an unsolved plot, so there is nothing to "fix".
+// ─── Climate axes (§21, §24) ─────────────────────────────────────────────────
+// A plot is NOT a problem with a correct answer. It is a PLACE, and its climate
+// is FIXED. There is no kit to install and no species that will change it: you
+// bring grass that suits the ground, or you bring grass that does not.
 //
-// Every axis is signed and runs −1 … +1 through a temperate 0. A counter does
-// not repair a plot, it SLIDES it along an axis. Heating the Moor does not undo
-// cold — it makes the Moor warm, so the frost grass that thrived there stops
-// thriving and heat-lovers move in. Both are valid ways to farm the Moor.
+// Every axis is signed and runs −1 … +1 through a temperate 0.
 //
 // Each direction bends DIFFERENT stats, which is the load-bearing idea carried
 // over from §18.1:
@@ -23,14 +21,14 @@
 // one rule instead of being authored per species. (§21.2)
 
 export const AXES = {
-  temp:  { name:'Temperature', neg:'Cold',      pos:'Heat',        down:'shade',     up:'heating'    },
-  water: { name:'Water',       neg:'Arid',      pos:'Waterlogged', down:'drainage',  up:'irrigation' },
-  fert:  { name:'Fertility',   neg:'Barren',    pos:'Rich',        down:null,        up:'compost'    },
-  light: { name:'Light',       neg:'Dim',       pos:'Blazing',     down:'netting',   up:'lamps'      },
-  wind:  { name:'Exposure',    neg:'Sheltered', pos:'Windswept',   down:'windbreak', up:null         },
-  rad:   { name:'Radiation',   neg:'Shielded',  pos:'Irradiated',  down:'shielding', up:null         },
-  grav:  { name:'Gravity',     neg:'Low',       pos:'High',        down:null,        up:'ballast'    },
-  atm:   { name:'Atmosphere',  neg:'Thin',      pos:'Dense',       down:null,        up:'dome'       },
+  temp:  { name:'Temperature', neg:'Cold',      pos:'Heat'        },
+  water: { name:'Water',       neg:'Arid',      pos:'Waterlogged' },
+  fert:  { name:'Fertility',   neg:'Barren',    pos:'Rich'        },
+  light: { name:'Light',       neg:'Dim',       pos:'Blazing'     },
+  wind:  { name:'Exposure',    neg:'Sheltered', pos:'Windswept'   },
+  rad:   { name:'Radiation',   neg:'Shielded',  pos:'Irradiated'  },
+  grav:  { name:'Gravity',     neg:'Low',       pos:'High'        },
+  atm:   { name:'Atmosphere',  neg:'Thin',      pos:'Dense'       },
 }
 export const AXIS_KEYS = Object.keys(AXES)
 
@@ -54,40 +52,6 @@ export const AXIS_MODS = {
   atm:   (x) => (x < 0 ? { growth: 1 + 0.88 * x }
                        : { growth: 1 + 0.35 * x }),
 }
-
-// Counters install PER PLOT, in tiers — a spending dial, not a yes/no.
-export const COUNTER_TIERS = [0, 0.45, 0.72, 0.90]
-export const COUNTERS = {
-  heating:    { name:'Heating',       axis:'temp',  dir:+1, tiers:['Cloche','Heated soil','Greenhouse'] },
-  shade:      { name:'Shade',         axis:'temp',  dir:-1, tiers:['Netting','Canopy','Louvred roof'] },
-  irrigation: { name:'Irrigation',    axis:'water', dir:+1, tiers:['Standpipe','Sprinklers','Drip lines'] },
-  drainage:   { name:'Drainage',      axis:'water', dir:-1, tiers:['Ditches','Raised beds','Tile drains'] },
-  compost:    { name:'Compost',       axis:'fert',  dir:+1, tiers:['Muck heap','Compost run','Deep beds'] },
-  lamps:      { name:'Lamps',         axis:'light', dir:+1, tiers:['Work lamps','Grow lights','Full spectrum'] },
-  netting:    { name:'Sun netting',   axis:'light', dir:-1, tiers:['Mesh','Shade cloth','Blackout'] },
-  windbreak:  { name:'Windbreak',     axis:'wind',  dir:-1, tiers:['Hurdles','Hedgerow','Shelter belt'] },
-  shielding:  { name:'Shielding',     axis:'rad',   dir:-1, tiers:['Lead sheet','Berms','Sarcophagus'] },
-  ballast:    { name:'Ballast',       axis:'grav',  dir:+1, tiers:['Weighted beds','Spin floor','Full rotation'] },
-  dome:       { name:'Pressure dome', axis:'atm',   dir:+1, tiers:['Cold frame','Pressure tent','Full dome'] },
-}
-
-// EVERY piece of climate kit installs on EVERY plot. Heating is not "the
-// answer to the Moor" — it is a thing you can put on any ground, including
-// ground that is already warm. A plot is a starting climate, not a puzzle with
-// a matching key. (§21.8)
-//
-// REACH is how far kit can drive an axis from wherever it starts. Full kit
-// lands you around ±0.45, short of the ±0.65–0.9 that native extremes reach —
-// so a heated Backyard is a mild warm plot and never a Dust Plain. That gap is
-// what stops every plot being terraformed into one globally best climate.
-export const REACH = 0.5
-
-// A plot's base multiplier is partly EARNED BY ITS CLIMATE. Mars pays ×20
-// because it is Mars; flatten it to a temperate field and you keep only
-// BASE_FLOOR of that. Without this, terraforming is strictly dominant — you
-// would neutralise every plot and grow one common everywhere at ×20, which is
-// the convergence failure the model has to prevent. (§21.4)
-export const BASE_FLOOR = 0.70
 
 // Being adapted to an EXTREME and standing in it pays a premium. A species that
 // prefers temperate (want ≈ 0) never earns this anywhere — which is exactly
@@ -124,13 +88,13 @@ export const PLOTS = [
     key: 'riverbank', name: 'Riverbank', base: 1.25, cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 0.7, fert: 0.15 },
-    blurb: 'Wet ground with a low ceiling. Grow something that likes it, or drain it and grow something that does not.',
+    blurb: 'Wet ground with a low ceiling. Bring something that likes its feet wet.',
   },
   {
     key: 'chalk', name: 'Chalk Hill', base: 6.6, cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     climate: { fert: -0.7, light: 0.25, water: -0.2 },
-    blurb: 'Thin white soil over rock, under an open sky. Young grass is worth nothing here — wait for it, or feed the ground.',
+    blurb: 'Thin white soil over rock, under an open sky. Young grass is worth nothing here — patience is the only answer.',
   },
   {
     key: 'moor', name: 'The Moor', base: 4.9, cells: 1.1,
@@ -148,7 +112,7 @@ export const PLOTS = [
     key: 'exclusion', name: 'Exclusion Zone', base: 8.9, cells: 1.1,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
     climate: { rad: 0.8, fert: 0.45 },
-    blurb: 'Left alone for decades, and the ground came back on its own. Little will set seed here.',
+    blurb: 'Left alone for decades, and the ground came back on its own. Little will set seed here, and one thing loves it.',
   },
   {
     key: 'orbital', name: 'Orbital Farm', base: 34.5, cells: 0.8,
@@ -160,11 +124,9 @@ export const PLOTS = [
     key: 'mars', name: 'Mars', base: 20, cells: 1.25,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
     climate: { atm: -0.65, temp: -0.8, light: -0.6, fert: 0.5, grav: -0.4 },
-    blurb: 'Iron-red, airless, and cold. Grow enough Pioneer and it will not stay that way.',
+    blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
   },
 ]
 
 export const PLOT_BY_KEY = Object.fromEntries(PLOTS.map((p, i) => [p.key, i]))
 export const landCost = (owned) => Math.floor(3200 * Math.pow(2.05, owned - 1))
-export const counterCost = (plotIdx, tier) =>
-  Math.floor(900 * Math.pow(1.9, plotIdx * 0.5) * Math.pow(3.1, tier))

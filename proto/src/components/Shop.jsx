@@ -75,65 +75,41 @@ export function Shop({ open, onOpenChange, snap, actions }) {
           </TabsList>
 
           <ScrollArea className="h-[54vh] pr-3">
-            {/* ── the plot itself: its problems, and the kit that answers them */}
+            {/* ── the plot itself: what the ground is like, and what is next */}
             <TabsContent value="plot" className="mt-3">
               <div className="mb-3">
                 <div className="text-sm font-semibold">{snap.plot.name}</div>
                 <p className="mt-0.5 text-xs italic text-muted-foreground">{snap.plot.blurb}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Base value ×{snap.plot.base.toFixed(1)} · a {Math.round(snap.cond.daylight * 100)}% daylight cycle.
-                  Kit installs here only — each plot needs its own.
                 </p>
               </div>
               {snap.climate.length === 0 && (
-                <p className="text-xs text-muted-foreground">Temperate in every respect. Nothing here needs changing.</p>
+                <p className="text-xs text-muted-foreground">Temperate in every respect. Anything will do well enough here.</p>
               )}
               {snap.climate.length > 0 && (
-                <p className="-mt-1 text-[11px] text-amber-300/70">
-                  Kit does not fix this ground — it moves it. Whatever thrives here now will stop, and something else will start.
+                <p className="-mt-1 text-[11px] text-muted-foreground">
+                  This is simply what the ground is like, and it will not change. Bring grass that suits it.
                 </p>
               )}
               <div className={grid}>
-                {snap.climate.map((c) => {
-                  const kit = (k, dir) => {
-                    if (!k) return null
-                    if (k.cost == null) return (
-                      <div key={k.key} className="px-2 py-1 text-[11px] text-lime-300/70">{k.name} — as far as it goes.</div>
-                    )
-                    const can = snap.coins >= k.cost
-                    return (
-                      <button key={k.key} disabled={!can}
-                        onClick={() => actions.buyCounter(snap.view, k.key)}
-                        className={['flex w-full items-center gap-1 rounded-sm px-2 py-1 text-xs transition',
-                          can ? 'bg-accent/60 text-amber-300 hover:bg-accent' : 'cursor-not-allowed text-muted-foreground opacity-50'].join(' ')}>
-                        <span className="opacity-60">{dir < 0 ? '←' : '→'}</span>
-                        <Coins className="size-3" />{fmt(k.cost)}
-                        <span className="ml-1 truncate opacity-70">{k.label}</span>
-                        <span className="ml-auto shrink-0 text-[10px] opacity-40">{k.tier}/3</span>
-                      </button>
-                    )
-                  }
-                  return (
-                    <Card key={c.key} className="gap-0 p-3">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold">{c.name}</span>
-                        <span className="text-[10px] text-lime-300/80">{c.label}</span>
-                      </div>
-                      {/* signed meter: −1 … 0 … +1, with temperate marked */}
-                      <div className="relative mb-1 h-1.5 rounded-sm bg-muted/40">
-                        <div className="absolute inset-y-0 left-1/2 w-px bg-foreground/40" />
-                        <div className="absolute inset-y-0 rounded-sm bg-lime-300/70"
-                          style={{ left: `${50 + Math.min(0, c.now) * 50}%`, width: `${Math.abs(c.now) * 50}%` }} />
-                        <div className="absolute -top-0.5 h-2.5 w-px bg-amber-300/50"
-                          style={{ left: `${50 + c.base * 50}%` }} title="where it started" />
-                      </div>
-                      <p className="mb-2 flex justify-between text-[10px] text-muted-foreground">
-                        <span>{c.neg}</span><span>{c.pos}</span>
-                      </p>
-                      <div className="flex flex-col gap-1">{kit(c.down, -1)}{kit(c.up, +1)}</div>
-                    </Card>
-                  )
-                })}
+                {snap.climate.map((c) => (
+                  <Card key={c.key} className="gap-0 p-3">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">{c.name}</span>
+                      <span className="text-[10px] text-lime-300/80">{c.label}</span>
+                    </div>
+                    {/* signed meter: −1 … 0 … +1, temperate marked */}
+                    <div className="relative mb-1 h-1.5 rounded-sm bg-muted/40">
+                      <div className="absolute inset-y-0 left-1/2 w-px bg-foreground/40" />
+                      <div className="absolute inset-y-0 rounded-sm bg-lime-300/70"
+                        style={{ left: `${50 + Math.min(0, c.now) * 50}%`, width: `${Math.abs(c.now) * 50}%` }} />
+                    </div>
+                    <p className="flex justify-between text-[10px] text-muted-foreground">
+                      <span>{c.neg}</span><span>{c.pos}</span>
+                    </p>
+                  </Card>
+                ))}
               </div>
               {snap.nextPlot && (
                 <Card className="mt-3 gap-0 p-3">

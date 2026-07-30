@@ -38,9 +38,6 @@
 //                   Pioneer (1.75) is dreadful anywhere but Mars. That fussiness
 //                   is what earns a Legendary its ceiling — without it, the
 //                   endgame species is simply the best plant on every plot.
-//   alters          axis this species drags as it grows, e.g. { fert: +1 }
-//                   (§18.4 — Clover enriches, Caesia decontaminates, Pioneer
-//                   thickens the air)
 //   source          'start' | { buy: cost } | { discover: … }
 
 // UI-only palette. Cards, borders, dots — never grass. (§16.2)
@@ -148,12 +145,12 @@ export const SPECIES = [
     role: 'Most of its value arrives early, then it plateaus. Machines love it; by hand there is nothing to wait for.',
   },
   {
-    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Leaves the ground better than it found it.',
+    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Content with ground nothing else wants.',
     growT: 45, value: 3.5, seedCost: 0.4,
     shape: 1.4, seedYield: 1.3, prime: null,
-    climate: {}, hardiness: 0.70, alters: { fert: 1 },
+    climate: { fert: -0.40 }, hardiness: 0.70,
     source: { discover: { stat: 'totalCut', need: 4000, hint: 'Cut 4,000 patches of anything.' } },
-    role: 'Pays little, but enriches the soil it grows in. The first hint that grass can change ground.',
+    role: 'Pays little and asks for nothing. Where better grass sulks at thin soil, Clover simply gets on with it.',
   },
 
   // ── Conditioned grass. Evocative names, strong climate preferences, prime
@@ -292,15 +289,14 @@ export const SPECIES = [
     role: 'Tolerates the ground rather than feeding on it, so shielding never costs you. Back-loaded — the patient half of the Exclusion Zone.',
   },
   {
-    key: 'caesia', name: 'Caesia', rarity: 3, mapHue: 282, blurb: 'Draws the poison up.',
+    key: 'caesia', name: 'Caesia', rarity: 3, mapHue: 282, blurb: 'Thrives on what nothing else will touch.',
     growT: 200, value: 27.5, seedCost: 7,
     // No prime: `prime: 'radiation'` on the one plot that always has radiation
-    // was the same idea said twice, and shielding then counted against it
-    // twice over. Said once, in its climate preference. (§21.3)
+    // was the same idea said twice. Said once, in its climate preference. (§21.3)
     shape: 1.4, seedYield: 1.1, prime: null,
-    climate: { rad: 0.80, fert: 0.30 }, hardiness: 1.50, alters: { rad: -1 },
+    climate: { rad: 0.80, fert: 0.30 }, hardiness: 1.50,
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 150, hint: 'Harvest 150 patches in the Exclusion Zone.' } },
-    role: 'Feeds on radiation and pulls it out of the ground as it grows. Shield the plot and you lose it — and it slowly makes itself unnecessary.',
+    role: 'Feeds on the one thing that drives everything else off. The Exclusion Zone is not a problem to Caesia; it is the whole reason it is there.',
   },
   {
     key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
@@ -311,12 +307,12 @@ export const SPECIES = [
     role: 'The only thing that grows out there before you can afford a dome.',
   },
   {
-    key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Breaks the red ground open.',
+    key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
     growT: 300, value: 85, seedCost: 16,
     shape: 1.4, seedYield: 1.2, prime: null,
-    climate: { atm: -0.50, temp: -0.60, light: -0.50, fert: 0.30, grav: -0.30 }, hardiness: 1.75, alters: { atm: 1 },
+    climate: { atm: -0.50, temp: -0.60, light: -0.50, fert: 0.30, grav: -0.30 }, hardiness: 1.75,
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
-    role: 'Its roots free the CO₂ locked in the regolith. Grow enough and Mars warms, thickens, and greens — and stops needing it.',
+    role: 'The only thing that will take root on a dead planet. Everything the journey has taught you, asked for at once.',
   },
   {
     key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'What comes up once the air is thick.',

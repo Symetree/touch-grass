@@ -1,16 +1,16 @@
 import {
   CFG, UPGRADES, SPECIES, SP, PRIMES, primePrice, OFF_PRIME_SEED,
   startingSpecies, buyable, discoverable, seedBuyable,
-  PLOTS, AXES, AXIS_KEYS, AXIS_MODS, COUNTERS, COUNTER_TIERS,
-  REACH, BASE_FLOOR, THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP,
-  landCost, counterCost, MACHINE_BASE, MACHINE_GROWTH,
+  PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
+  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP,
+  landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 
-export { CFG, UPGRADES, SPECIES, SP, PLOTS, AXES, COUNTERS }
+export { CFG, UPGRADES, SPECIES, SP, PLOTS, AXES }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v7'   // v5 saves keyed 'altered' by old effect names
+const SAVE_KEY = 'tg_proto_v8'   // v7 saves carry `counters` and `altered`, both gone
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -23,8 +23,6 @@ export function freshState() {
       view: 0,
       machines: [],
       silos: {},
-      counters: {},        // "plotIdx:counterKey" -> tier 0..3
-      altered: {},         // "plotIdx:effectKey"  -> how much has been undone
       armed: SP.fescue,
       threshold: CFG.threshold,
       spent: 0,            // coins spent on seed this stroke, for the HUD
@@ -118,23 +116,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     }
   }
 
-  // ── climate (§21)
-  // Where a plot currently sits on one signed axis, after its counters and
-  // after any ground-altering species has dragged it. A counter does not
-  // "remove" anything — it slides the plot toward, and a capped distance past,
-  // temperate. So heating the Moor makes the Moor warm rather than un-cold.
-  function axisPos(idx, k) {
-    const v = (plotOf(idx).climate?.[k] ?? 0) + (S.run.altered[idx + ':' + k] || 0)
-    const ax = AXES[k]
-    // The two kits on an axis push against each other and NET OUT, so the
-    // result never depends on install order, and buying both at equal tiers
-    // simply cancels rather than doing something surprising.
-    const push = (ck) => (ck ? COUNTER_TIERS[S.run.counters[idx + ':' + ck] || 0] : 0)
-    const net = push(ax.up) - push(ax.down)
-    if (Math.abs(net) < 1e-6) return Math.max(-1, Math.min(1, v))
-    const out = v * (1 - Math.abs(net)) + Math.sign(net) * Math.abs(net) * REACH
-    return Math.max(-1, Math.min(1, out))
-  }
+  // ── climate (§21, §24)
+  // A plot's climate is FIXED. Nothing installs on it and nothing growing in it
+  // will change it — you bring grass that suits the ground or you don't. (§24)
+  const axisPos = (idx, k) => plotOf(idx).climate?.[k] ?? 0
 
   // Composed modifiers for one species on one plot.
   //
@@ -222,23 +207,13 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const getField = i => (fields[i] ||= makeField(i))
 
   // ── growth
-  // How much of a plot's headline multiplier is still standing. Terraforming
-  // toward temperate spends it — the ×20 belongs to Mars, not to the field.
-  function baseMul(idx) {
-    const cl = plotOf(idx).climate || {}
-    let was = 0, is = 0
-    for (const k of AXIS_KEYS) { was += Math.abs(cl[k] ?? 0); is += Math.abs(axisPos(idx, k)) }
-    const kept = was <= 1e-6 ? 1 : Math.max(0, Math.min(1, is / was))
-    return plotOf(idx).base * (BASE_FLOOR + (1 - BASE_FLOOR) * kept)
-  }
-
   // One value, one timer. There is no ready/ripe split any more: grass grows to
   // grown and holds there. (§21.14)
   function speciesValues(ti, idx) {
     const sp = SPECIES[ti]
     const m = plotMods(idx, ti)
     return {
-      value:  sp.value * baseMul(idx) * valueMul() * m.value * m.ready * m.cap,
+      value:  sp.value * plotOf(idx).base * valueMul() * m.value * m.ready * m.cap,
       growth: growthMul() * m.growth,
       seed:   m.seed,
     }
@@ -341,19 +316,6 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (c.weather === 'storm') S.meta.stormHarvests++
       if (priming) S.meta.primeHarvests++
       S.meta.biomeHarvests[f.idx] = (S.meta.biomeHarvests[f.idx] || 0) + 1
-      // Ground-altering species drag their axis toward temperate as they are
-      // worked — Clover enriches, Caesia decontaminates, Pioneer thickens the
-      // air. They can reach neutral and no further: the grass heals the ground,
-      // it does not overshoot into a new extreme. (§18.4)
-      const alt = SPECIES[ti].alters
-      if (alt) for (const k in alt) {
-        const key = f.idx + ':' + k
-        const base = plotOf(f.idx).climate?.[k] ?? 0
-        const dir = Math.sign(alt[k])
-        const next = (S.run.altered[key] || 0) + dir * 0.00025
-        S.run.altered[key] = dir > 0 ? Math.min(Math.max(0, -base), next)
-                                     : Math.max(Math.min(0, -base), next)
-      }
     }
     f.cutAt[i] = t                       // same species, straight back into growth
     S.meta.totalCut++
@@ -525,15 +487,6 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const c = sp.source.buy; if (S.run.coins < c) return false
       S.run.coins -= c; S.meta.unlocked[ti] = true; S.run.seeds[ti] += 300; return true
     },
-    buyCounter(idx, ck) {
-      if (!COUNTERS[ck]) return false
-      const k = idx + ':' + ck
-      const tier = S.run.counters[k] || 0
-      if (tier >= 3) return false
-      const c = counterCost(idx, tier)
-      if (S.run.coins < c) return false
-      S.run.coins -= c; S.run.counters[k] = tier + 1; return true
-    },
     buyMachine() {
       const c = machineCost()
       if (S.run.coins < c || !ownsField(S.run.view)) return false
@@ -595,7 +548,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const d = JSON.parse(raw)
       S = { run: d.run, meta: d.meta, savedAt: d.savedAt }
       S.run.ownedCount ??= 1; S.run.view ??= 0; S.run.spent ??= 0
-      S.run.machines ??= []; S.run.counters ??= {}; S.run.altered ??= {}
+      S.run.machines ??= []
       S.run.threshold ??= CFG.threshold
           S.meta.unlocked ??= startingSpecies(); S.meta.biomeHarvests ??= {}
       for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','primeHarvests'])
@@ -732,24 +685,16 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         primeLabel: sp.prime ? PRIMES[sp.prime].label : null,
       }
     })
-    // One row per axis this plot actually sits off-centre on, in either
-    // direction, each offering the two counters that slide it.
-    const kit = (ck) => {
-      if (!ck) return null
-      const tier = S.run.counters[idx + ':' + ck] || 0
-      return { key: ck, name: COUNTERS[ck].name, tier,
-        label: COUNTERS[ck].tiers[tier] || null,
-        cost: tier < 3 ? counterCost(idx, tier) : null }
-    }
+    // A read-only portrait of the ground. Nothing to install; this is simply
+    // what the plot is like, so you can decide what to bring to it.
     const climate = AXIS_KEYS.map(k => {
-      const base = p.climate?.[k] ?? 0
-      const now = axisPos(idx, k)
+      const at = axisPos(idx, k)
+      if (Math.abs(at) < 0.02) return null
       const ax = AXES[k]
-      return { key: k, name: ax.name, base, now,
-        native: Math.abs(base) >= 0.02,
-        label: now < -0.02 ? ax.neg : now > 0.02 ? ax.pos : 'Temperate',
-        neg: ax.neg, pos: ax.pos, down: kit(ax.down), up: kit(ax.up) }
-    })
+      return { key: k, name: ax.name, now: at,
+        label: at < 0 ? ax.neg : ax.pos, neg: ax.neg, pos: ax.pos }
+    }).filter(Boolean)
+
     return {
       coins: S.run.coins, seeds: [...S.run.seeds], armed: S.run.armed, spent: S.run.spent,
       up: { ...S.run.up }, ownedCount: S.run.ownedCount, view: idx, maxPlots: PLOTS.length,
@@ -780,7 +725,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     get mode() { return mode }, get motes() { return motes }, get mouse() { return mouse },
     get now() { return now }, set now(v) { now = v },
     getField, makeField, computeFieldDims, plotOf, plotPhase, plotWeather, conditions,
-    axisPos, fit, baseMul, plotMods, primeWorth, isPrimed, speciesValues, isPriming, primePower, primeMult,
+    axisPos, fit, plotMods, primeWorth, isPrimed, speciesValues, isPriming, primePower, primeMult,
     maturity, maturityFrac, machineWants,
     harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
     lv, brushR, machSpeed, machWork, siloCap, machineCost, upCost, ownsField,

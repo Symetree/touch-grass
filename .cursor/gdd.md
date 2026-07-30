@@ -17,9 +17,9 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §23 supersedes §22 and removes the climate kit — spec only, not yet built.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23, §24** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and the ground-altering system (both done). §23's mastery tree is spec only.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
-**Built and verified:** §17 (cutting keeps the plant), §18 (nine plots, counters), §19 (per-plot clocks, blooms), §21 (climate axes — plots are climates, not problems; the soil gate is gone).
+**Built and verified:** §17 (cutting keeps the plant), §18 (nine plots), §19 (per-plot clocks, primes), §21 (climate axes, one growth stage, per-plot prime pricing), §24 (kit and altering removed — a plot is a fixed place).
 
 **Not done:** none of the numbers are balanced. Nine plots × sixteen species × twelve effects is a large surface and only the *mechanisms* are verified, not the *values*. Plot bases (×1.0→×20) and counter costs are first-pass. The Dev panel exposes the tuning constants and reports live clock, weather and effect severities.
 
@@ -1658,3 +1658,70 @@ Commit the working prototype first. That is a two-minute job and it is the diffe
 - **What unlocks full completion?** A plot count, a total-harvest milestone, or finishing the Mars arc. It should read as the game relaxing its grip, not as another gate.
 - **Does mastery grant anything bracket-wide?** Still open from §22.9. Cheap insurance against abandonment regret, at the cost of muddying "this is *my* Fescue".
 - **`hardiness` floor.** The number §23.5 identifies as most dangerous. Needs a value and a test before tolerance nodes exist.
+
+---
+
+## 24. The kit and the altering are gone — v1.3
+
+Removes the climate kit (§21.4, §21.6, §21.7) and the ground-altering system (§18.4). Both are out of the prototype; §23's tree is still spec-only and needs the revision in §24.4.
+
+### 24.1 Why the kit went
+
+It went barely used in play. That is the whole reason, and it is a good enough one — a system nobody reaches for is not paying for its complexity.
+
+What it leaves behind is cleaner. **A plot is now a fixed place.** Nothing installs on it, nothing growing in it changes it. You bring grass that suits the ground, or you bring grass that does not and accept less. That is a sharper reading of §18.8's "you're not conquering, you're following the grass" than a shop full of greenhouses ever was.
+
+`axisPos` collapsed from a counter-netting calculation to a lookup. Gone with it: `REACH`, `BASE_FLOOR`, `COUNTER_TIERS`, `COUNTERS`, `counterCost`, `buyCounter`, the toward-neutral purchase rule, the opposing-kit netting, and the whole climate shop tab — 28 references. The climate readout survives as a **read-only portrait of the ground**, which is still the most useful thing on that screen.
+
+### 24.2 Why the altering went, and what it cost
+
+Measured, the ground-altering system was not underdeveloped so much as inverted:
+
+| Species | Plot | Harvests to neutralise the axis | In field laps |
+|---|---|---|---|
+| Clover | Chalk Hill | 2,800 | **0.28** |
+| Caesia | Exclusion Zone | 3,200 | 0.32 |
+| Pioneer | Mars | 2,600 | 0.26 |
+
+A field is ~10,000 cells. **Greening Mars — the win condition of the entire game — completed in about a third of one lap, in roughly a minute, with no UI, no milestone and no feedback.** It also capped at neutral, so it could only ever make ground *un*-hostile, never good.
+
+It is worth being plain that removing it costs real things:
+
+- **§18.4's spine is gone.** "Clover enriches a patch, Caesia heals a site, Pioneer changes a world" — the same idea at three scales, taught in order — was described in this document as the game's spine *and* its ending. It is no longer in the design.
+- **§18.7's win condition has no mechanism.** Pioneer thickening the atmosphere was how Mars greened. That needs replacing; see §24.3.
+- **"Why grass?"** §18.6 answered that question with "because grass terraforms". That answer is withdrawn and not yet replaced.
+
+Three species were defined by it and have been re-homed onto climate preference, which is the thing that survives:
+
+| Species | Was | Now |
+|---|---|---|
+| **Clover** | enriches the soil it grows in | *prefers* barren soil — content with ground nothing else wants |
+| **Caesia** | draws radiation out of the ground | feeds on radiation and always did; it simply no longer removes it |
+| **Pioneer** | frees CO₂ locked in the regolith | the only thing that will take root on a dead planet |
+
+Caesia loses least — feeding on radiation was always the interesting half. Clover keeps its character (it is still the grass for bad ground) by inverting how: it thrives there rather than fixing it. Pioneer loses the most, and is now defined by being the only viable Mars crop rather than by transforming it.
+
+### 24.3 The ending needs a new mechanism
+
+§18.7's arc was: Mars starts hostile → you farm Pioneer → the atmosphere thickens → ordinary grass follows → win. Steps 3 and 4 no longer exist.
+
+The version that survives without altering is a **milestone**: Mars is the hardest ground in the game, Pioneer is the only thing that grows there, and harvesting enough of it ends the arc. That still resolves — §7 asks the late game to conclude rather than loop, and a milestone concludes — but it resolves as an achievement rather than as a transformation, and the palette shift from rust to green that §18.7 wanted as its payoff has nothing driving it.
+
+**This is the largest hole in the design right now.** Flagged rather than solved.
+
+### 24.4 What this does to §23's tree
+
+The tree was going to take over the kit's job — "you no longer change the ground to suit your grass, you master grass to suit the ground". That still holds, and matters more now that nothing else touches a plot.
+
+Two changes to the §23 spec:
+
+- **The *Deeproot* archetype is cut.** It was the ground-altering branch and there is nothing left for it to alter.
+- **`hardiness` reduction is now the only way to soften a plot, by any means at all.** §23.5 called it the most dangerous number in the design; with the kit gone it is the *only* such number. It needs a hard floor before any tolerance node is built, or plots stop mattering and §21's climate model flattens into nothing.
+
+Also confirmed from playtesting: the tree's base should be the generic `+x%` nodes and its upper branches should be species-specific — which is the shape §23.2 already had, but weighted differently. Base cheap and shared, top authored and characterful.
+
+### 24.5 Measured after both removals
+
+Journey monotonic across all nine plots (1.07×–2.55×). 27 species, no permanent prime windows, climate provably immutable under 5,000 harvests, save/load clean.
+
+**Six of nine plots still have exactly one live answer** — Chalk Hill, the Moor, Dust Plain, Exclusion Zone, Orbital and Mars. Only the Backyard (3), Meadow (2) and Riverbank (2) offer a real choice. With the kit gone there is no longer a terraforming route to a second answer either, so this is now the single clearest gap between the design and §18.1's stated target of "two or three live answers per plot".

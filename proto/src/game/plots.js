@@ -7,7 +7,14 @@
 // is FIXED. There is no kit to install and no species that will change it: you
 // bring grass that suits the ground, or you bring grass that does not.
 //
-// Every axis is signed and runs −1 … +1 through a temperate 0.
+// Every axis is a FLAG: −1, 0 or +1. A plot is cold or it is not; a species
+// wants cold or it does not. Decimal severities were doing no work a player
+// could see — nothing moves a climate any more, so there was no gradient left
+// to express — and their removal makes a plot's hostility read as a simple
+// count: the Backyard has one condition, Mars has five. (§29)
+//
+// DEGREE now lives entirely in `hardiness`, per species. The axis says WHICH
+// conditions a plant wants; hardiness says how much it minds being wrong.
 //
 // Each direction bends DIFFERENT stats, which is the load-bearing idea carried
 // over from §18.1:
@@ -15,10 +22,10 @@
 //     ready  ↓ punishes fast lapping   ·  seed ↓ punishes your expansion
 //
 // A species reads an axis RELATIVE TO ITS OWN PREFERENCE. The offset that
-// drives every penalty is `plotPosition − speciesPreference`, so a cold-adapted
-// grass standing in the cold sees an offset of zero and takes no penalty at
-// all. Tolerance, dependency and the old hand-marked lists all fall out of this
-// one rule instead of being authored per species. (§21.2)
+// drives every penalty is `plotFlag − speciesFlag`, so a cold-adapted grass
+// standing in the cold sees an offset of zero and takes no penalty at all.
+// Tolerance, dependency and the old hand-marked lists all fall out of this one
+// rule instead of being authored per species. (§21.2)
 
 export const AXES = {
   temp:  { name:'Temperature', neg:'Cold',      pos:'Heat'        },
@@ -67,66 +74,69 @@ export const THRIVE_WIDTH = 0.6   // how far off-target the premium survives
 export const MISFIT_GROWTH = 3.4
 export const MISFIT_VALUE  = 2.2
 
-// Axis-derived prime conditions ramp to full strength at this offset from
-// neutral, instead of tripping over a threshold. (§21.1)
-export const SEVERITY_RAMP = 0.4
+// How hard a mismatched flag bites (§29). 1.0 means wanting a condition the
+// ground lacks is as bad as the ground having its opposite — which crushes any
+// species that matches a plot only partly. Below ~0.6 it stops mattering and
+// vacuum grasses drift onto Earth. This is the single dial that decides how
+// many species are live on each plot.
+export const MISMATCH = 0.55
 
 export const PLOTS = [
   {
     key: 'backyard', name: 'Backyard', base: 1.0, cells: 0.45,
     cycleSec: 960, daylight: 0.55, wet: 0.18, storm: 0.05,
-    climate: { wind: -0.30 },
+    climate: { wind: -1 },
     blurb: 'Where it starts. Small, sheltered, and yours already.',
   },
   {
     key: 'meadow', name: 'The Meadow', base: 1.03, cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
-    climate: { fert: 0.5 },
+    climate: { fert: 1 },
     blurb: 'Good ground, freely given. Enjoy it while it lasts.',
   },
   {
     key: 'riverbank', name: 'Riverbank', base: 1.5, cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
-    climate: { water: 0.7, fert: 0.15, temp: 0.35 },
+    climate: { water: 1, temp: 1 },
     blurb: 'Warm, wet ground with a low ceiling. Bring something that likes its feet wet.',
   },
   {
     key: 'chalk', name: 'Chalk Hill', base: 5.05, cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
-    climate: { fert: -0.7, light: 0.25, water: -0.2 },
+    climate: { fert: -1, light: 1, wind: 1 },
     blurb: 'Thin white soil over rock, under an open sky. Young grass is worth nothing here — patience is the only answer.',
   },
   {
     key: 'moor', name: 'The Moor', base: 6.35, cells: 1.1,
     cycleSec: 1800, daylight: 0.35, wet: 0.45, storm: 0.30,
-    climate: { temp: -0.65, wind: 0.6, light: -0.15 },
+    climate: { temp: -1, wind: 1 },
     blurb: 'Long cold nights and a wind that will not let seed settle.',
   },
   {
     key: 'dust', name: 'Dust Plain', base: 7.7, cells: 1.15,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
-    climate: { water: -0.8, fert: 0.35, light: 0.5, temp: 0.3 },
+    climate: { water: -1, fert: 1, light: 1, temp: 1 },
     blurb: 'Mineral-rich and almost rainless. Barely grows; pays enormously.',
   },
   {
     key: 'exclusion', name: 'Exclusion Zone', base: 19.9, cells: 1.1,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
-    climate: { rad: 0.8, fert: 0.45, wind: -0.40 },
+    climate: { rad: 1, fert: 1, wind: -1 },
     blurb: 'Left alone for decades, and the ground came back on its own — grown up enough to break the wind. Little will set seed here, and one thing loves it.',
   },
   {
     key: 'orbital', name: 'Orbital Farm', base: 29.5, cells: 0.8,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
-    climate: { fert: -0.85, grav: -0.7, light: 0.4, atm: -0.9 },
+    climate: { fert: -1, grav: -1, light: 1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
     key: 'mars', name: 'Mars', base: 20, cells: 1.25,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
-    climate: { atm: -0.65, temp: -0.8, light: -0.6, fert: 0.5, grav: -0.4 },
+    climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
   },
 ]
 
 export const PLOT_BY_KEY = Object.fromEntries(PLOTS.map((p, i) => [p.key, i]))
-export const landCost = (owned) => Math.floor(3200 * Math.pow(2.05, owned - 1))
+export const landCost = (owned) => Math.floor(30000 * Math.pow(2.05, owned - 1))

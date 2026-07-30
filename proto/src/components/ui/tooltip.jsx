@@ -27,6 +27,9 @@ function TooltipTrigger({
 function TooltipContent({
   className,
   sideOffset = 0,
+  // The arrow is hard-coded to the inverted `foreground` fill, which is a white
+  // spike on any tooltip styled as a normal panel. Let callers restyle it.
+  arrowClassName = "bg-foreground fill-foreground",
   children,
   ...props
 }) {
@@ -42,7 +45,7 @@ function TooltipContent({
         {...props}>
         {children}
         <TooltipPrimitive.Arrow
-          className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
+          className={cn("z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]", arrowClassName)} />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );

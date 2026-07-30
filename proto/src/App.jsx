@@ -120,6 +120,10 @@ export default function App() {
     const onWheel = (e) => {
       const G = gameRef.current
       if (!G || shopOpen || Math.abs(e.deltaY) < 8) return
+      // A wheel over a scrollable panel belongs to that panel. Without this the
+      // seed list and the field both move at once, which reads as the ground
+      // sliding out from under you while you are reading.
+      if (e.target instanceof Element && e.target.closest('[data-slot=scroll-area-viewport]')) return
       if (performance.now() < lock) return
       lock = performance.now() + CFG.scrollSec * 1000 * 0.9
       G.actions.gotoField(G.S.run.view + (e.deltaY > 0 ? 1 : -1))

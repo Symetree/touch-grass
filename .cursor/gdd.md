@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23, §24** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and the ground-altering system (both done). §23's mastery tree is spec only.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23, §24, §28, §29** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §23's mastery tree is now built.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **Built and verified:** §17 (cutting keeps the plant), §18 (nine plots), §19 (per-plot clocks, primes), §21 (climate axes, one growth stage, per-plot prime pricing), §24 (kit and altering removed — a plot is a fixed place).
 
@@ -1935,3 +1935,112 @@ Every plot now has a real fast/slow choice — spreads of 2.0× to 6.1×. The Ri
 | §4.3 lap:grow | every crop has a field count that suits it — Wild at 1, Nullgrass at 9, Aftergrass beyond 9 |
 
 Aftergrass at 484s now sits past what nine fields can lap, which is correct: it is the crop you plant on Mars and come back to tomorrow.
+
+---
+
+## 28. The economy was never calibrated — v1.7
+
+Every balance pass from §25 to §27 measured **ratios**: within-plot rankings, journey step multiples, live-answer percentages. All of those are scale-invariant. So while the species table was retuned repeatedly, **every fixed constant in the game stayed exactly where it was**, and nothing was checking absolute scale at all.
+
+### 28.1 What that cost
+
+| | design target | measured | off by |
+|---|---|---|---|
+| Purchase pacing (§4.8) | one every 45–90s in hour one | every ~1s | ~50× |
+| Hand vs two machines (§5, §14) | 2.5–4.6× | **452×** | ~100× |
+| Mastery as a seed sink (§23) | absorbs surplus | a whole Common tree = **2 field laps** | ~15× |
+
+A correction worth recording, because it nearly sent the fix the wrong way: the first measurement of "814 coins/sec on the opening plot" was taken on a **fully converted field of grown Fescue**. A real new player has Wild at mixed maturity, which measures **80 coins/sec** — almost exactly §14's original 95. **The opening never drifted.** What drifted was everything the opening is measured against.
+
+### 28.2 Costs re-derived from the opening rate
+
+At 80 coins/sec, a 45-second purchase is ~3,600 coins. The first upgrade was 350.
+
+| | was | now | in opening seconds |
+|---|---|---|---|
+| Wider Swath | 350 | 3,600 | 45s |
+| Keen Blade | 700 | 7,000 | 88s |
+| Richer Soil | 870 | 8,700 | 109s |
+| First plot | 3,200 | 30,000 | 375s (§10 wants ~5 min) |
+| First machine | 5,200 | 48,000 | 601s (§10 wants ~8 min) |
+| Land ladder | 3k → 487k | 30k → 4.9M | |
+
+Mastery costs rose ~15×, so a full Common tree is now **31 field-laps** of that species rather than two.
+
+### 28.3 Mowers needed a cutting deck
+
+Machines could not be fixed by speed alone — the ratio stayed above 200× at *any* speed, because **the hand cuts a brush area (~21 cells a step) and a machine cut one cell at a time.** No travel speed closes a gap that is structural.
+
+So a mower now has a **deck**: it takes a swathe of radius `machineDeck` per work action, which is what a mower actually is. With `speed 4.0 · work 0.30 · deck 2.4`:
+
+- one machine earns **42 coins/sec** on a grown Fescue field
+- it pays back its 48,000 in **19 minutes**
+- the hand stays **19× ahead**
+
+That is more than §14's 4.6×, and the old figure should not be restored: it was measured when a hand sweep paid 2,400, not 20,880. §5's actual guard is *"if playtesting shows players stationing mowers everywhere and never cutting, the ratio is wrong"* — at 19× that cannot happen, while machines still pay for themselves and still work while the game is closed, which is their real job.
+
+**The silo turned out to be correctly sized already.** 60,000 fills in ~7 hours on the Wild grass a new player actually has — §5.2's "roughly a normal night's absence". It only looks small once a field is converted, which is exactly when Bigger Silos should start to tempt you.
+
+### 28.4 The lesson
+
+Relative tuning cannot detect absolute drift. Any pass that only compares species to each other needs an absolute check alongside it — **opening coins/sec, seconds-per-purchase, and hand-versus-machine** are the three that catch it.
+
+---
+
+## 29. Climate is flags, not decimals — v1.8
+
+Supersedes the continuous −1…+1 axes of §21.2.
+
+### 29.1 Why decimals stopped earning their place
+
+Once §24 fixed every plot's climate permanently, the decimals were expressing a gradient nothing could move. The player never saw them — the UI shows "Cold" and a meter — so they were a designer-facing tuning surface only, and one that was actively hiding errors.
+
+Every value is now **−1, 0 or +1**. A plot is cold or it is not; a species wants cold or it does not. The immediate win is that a plot reads as a list, and hostility reads as a **count**:
+
+| Plot | Conditions | |
+|---|---|---|
+| Backyard | sheltered | 1 |
+| The Meadow | rich | 1 |
+| Riverbank | heat · waterlogged | 2 |
+| Chalk Hill | barren · blazing · windswept | 3 |
+| The Moor | cold · windswept | 2 |
+| Dust Plain | heat · arid · rich · blazing | 4 |
+| Exclusion Zone | rich · sheltered · irradiated | 3 |
+| Orbital Farm | barren · blazing · low · thin | 4 |
+| Mars | cold · rich · dim · low · thin | **5** |
+
+Mars being the hardest ground is now legible without reading a single number.
+
+### 29.2 Degree moved entirely into `hardiness`
+
+With magnitudes gone, **`hardiness` is the only thing left expressing degree**, and the division is clean:
+
+> **The axis says WHICH conditions a plant wants. `hardiness` says how much it minds being wrong.**
+
+Wild at 0.15 barely notices where it is; Pioneer at 1.75 is dreadful anywhere but Mars. That fussiness is what earns a Legendary its ceiling — when Pioneer was briefly 0.70 it became the best species on seven of nine plots.
+
+**And it finally has its floor.** §23.5 said `hardiness` needed a hard floor *before* any tolerance node was built; §23 then shipped three that stack — Weathered ×0.6, Rooted ×0.7, Settled ×0.5 — compounding to **×0.21 with no clamp**. A fully mastered Legendary would have grown well everywhere and collapsed nine plots into one. Clamped at **×0.5**, verified with every node bought at once.
+
+### 29.3 A new dial: how hard a missing flag bites
+
+Flags need a severity that decimals used to carry implicitly. `MISMATCH` is how much "wanting a condition the ground lacks" hurts:
+
+| MISMATCH | plots with only one live answer |
+|---|---|
+| 1.00 | 5 — a species missing one flag craters |
+| 0.75 | 3 |
+| **0.55** | **0** |
+
+It is now the single number deciding how many crops are live per plot. Too high and only exact matches survive; too low and vacuum grasses drift onto Earth plots.
+
+### 29.4 It caught a content bug decimals were hiding
+
+At first pass **Ironroot — a vacuum grass — won Chalk Hill**, because Chalk was `barren · blazing` and Ironroot wants exactly those two plus `low · thin`. It matched the plot completely and merely wanted more.
+
+The fix was not a number. Chalk Hill's own blurb reads *"under an open sky"*, so it gained `windswept` — a condition Orbital does not have. That is the kind of error a decimal fudge conceals and a flag makes obvious.
+
+### 29.5 Measured
+
+All nine plots carry 2+ live answers; journey monotonic; every climate value is a flag; the hardiness floor holds under every tolerance node; save/load clean; no console errors.
+
+Nine species pairs now share identical flag profiles — Rimegrass/Tussock, Caesia/Ashgrass, Pioneer/Aftergrass, Ironroot/Nullgrass, Marram/Dustbloom, Hushgrass/Pampas and others. **That is the design, not a collapse:** those are §27's fast/slow twins, which were always meant to share ground and differ on rhythm. Climate says where; cycle and value say how you play it.

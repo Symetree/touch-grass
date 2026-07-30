@@ -26,7 +26,7 @@ export function SeedPicker({ snap, onArm }) {
   })).filter((g) => g.items.length)
 
   return (
-    <ScrollArea className="max-h-[min(46vh,340px)]">
+    <ScrollArea className="max-h-[min(52vh,420px)] overscroll-contain [&>[data-slot=scroll-area-viewport]]:max-h-[min(52vh,420px)] [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
       <div className="flex flex-col p-1 pt-0">
         <div className="flex items-center gap-2 px-2.5 pb-1 pt-1 text-[9px] uppercase tracking-wider text-muted-foreground/50">
           <span className="flex-1" />
@@ -94,35 +94,49 @@ export function SeedPicker({ snap, onArm }) {
                       )}
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="right" className="max-w-[272px]">
-                    <div className="flex items-center gap-2">
+                  <TooltipContent side="right" sideOffset={8}
+                    arrowClassName="bg-card fill-card border-b border-r border-border/60"
+                    className="flex w-[290px] max-w-[290px] flex-col items-stretch gap-0 rounded-md border border-border/60 bg-card/95 p-0 text-foreground shadow-xl backdrop-blur-md">
+                    <div className="flex items-baseline gap-2 px-3 pb-1.5 pt-2.5">
                       <span className="text-[13px] font-medium">{r.sp.name}</span>
-                      <span className="text-[10px] uppercase tracking-wider" style={{ color: g.rar.css }}>{g.rar.name}</span>
+                      <span className="text-[9px] uppercase tracking-widest" style={{ color: g.rar.css }}>{g.rar.name}</span>
+                      {r.primeLabel && (
+                        <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-lime-300/90">
+                          <Flower2 className="size-3" />{r.primeLabel}
+                        </span>
+                      )}
                     </div>
-                    <div className="mt-0.5 text-[11px] italic opacity-70">{r.sp.blurb}</div>
-                    <div className="mt-1.5 text-[11px] leading-snug opacity-85">{r.sp.role}</div>
-                    {r.primeLabel && (
-                      <div className={`mt-1.5 flex items-center gap-1 text-[11px] ${r.priming ? 'text-lime-300' : 'text-amber-300/80'}`}>
-                        <Flower2 className="size-3" />
-                        Primes: {r.primeLabel}{r.priming ? ' — now' : ' — not now'}
-                      </div>
-                    )}
-                    <div className={`mt-1.5 text-[11px] ${ft.css}`}>
-                      {ft.label} in this climate
-                    </div>
+                    <p className="px-3 pb-2 text-[11px] italic leading-snug text-muted-foreground">{r.sp.blurb}</p>
+
                     {r.unlocked && (
-                      <div className="mt-1.5 space-y-0.5 text-[11px] opacity-70">
-                        <div>grows in {dur(r.growSec)} · sells {coin(r.sell)}</div>
-                        <div className={r.shape > 1.05 ? 'text-amber-300/80' : 'opacity-70'}>
-                          {r.shape > 2 ? 'worth very little until nearly grown'
-                            : r.shape > 1.05 ? 'loses value if cut early'
-                            : 'the same rate whenever you cut it'}
-                        </div>
-                        {r.primeLabel && <div className="text-lime-300/70">at full prime · sells {coin(r.sell * r.primeMax)}, and sheds most of its seed</div>}
+                      <div className="grid grid-cols-3 gap-px border-y border-border/60 bg-border/60">
+                        {[['grows in', dur(r.growSec)], ['sells', coin(r.sell)], ['seed held', String(snap.seeds[r.ti])]]
+                          .map(([k, v]) => (
+                          <div key={k} className="bg-card px-3 py-1.5">
+                            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">{k}</div>
+                            <div className="text-[12px] tabular-nums">{v}</div>
+                          </div>
+                        ))}
                       </div>
                     )}
-                    {!r.unlocked && disc && <div className="mt-1.5 text-[11px] text-lime-300/80">{disc.hint} ({disc.have}/{disc.need})</div>}
-                    {!r.unlocked && !disc && <div className="mt-1.5 text-[11px] opacity-60">Available in the shop.</div>}
+
+                    <div className="flex flex-col gap-1.5 px-3 py-2">
+                      <div className={`text-[11px] ${ft.css}`}>{ft.label} in this climate</div>
+                      <p className="text-[11px] leading-snug text-foreground/85">{r.sp.role}</p>
+                      {r.primeLabel && r.unlocked && (
+                        <p className="text-[10.5px] leading-snug text-lime-300/70">
+                          At full prime it sells for {coin(r.sell * r.primeMax)}, and sheds most of its seed —
+                          but only once fully grown.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="border-t border-border/60 px-3 py-1.5 text-[10.5px] text-muted-foreground">
+                      {!r.unlocked && disc ? <>{disc.hint} <span className="tabular-nums">({disc.have}/{disc.need})</span></>
+                        : !r.unlocked ? 'Available in the shop.'
+                        : r.priming ? 'In its prime right now — go and cut it.'
+                        : 'Sown with the same drag as cutting.'}
+                    </div>
                   </TooltipContent>
                 </Tooltip>
               )

@@ -2,7 +2,7 @@ import {
   CFG, UPGRADES, SPECIES, SP, PRIMES, primePrice, OFF_PRIME_SEED,
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
-  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP,
+  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 import {
@@ -83,6 +83,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const brushR    = () => CFG.brushRadius + lv('swath') * 0.82
   const machSpeed = () => CFG.machineSpeed * (1 + lv('wheels') * 0.34)
   const machWork  = () => CFG.machineWork / (1 + lv('wheels') * 0.34)
+  const machDeck  = () => CFG.machineDeck * (1 + lv('wheels') * 0.06)
   const siloCap   = () => CFG.siloCap * (1 + lv('silo') * 0.6)
   const upCost    = u  => Math.floor(u.base * Math.pow(u.growth, lv(u.id)))
   const machineCost = () => Math.floor(MACHINE_BASE * Math.pow(MACHINE_GROWTH, S.run.machines.length))
@@ -114,10 +115,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       isDusk: ph >= p.daylight - tw && ph < p.daylight + tw,
       isDawn: ph >= 1 - tw || ph < tw,
       weather: plotWeather(idx, t),
-      // Continuous, not boolean: heating the Moor should fade Rimegrass out,
-      // not switch it off between one counter tier and the next. (§21.1)
-      coldness: Math.min(1, Math.max(0, -axisPos(idx, 'temp')) / SEVERITY_RAMP),
-      rads:     Math.min(1, Math.max(0,  axisPos(idx, 'rad'))  / SEVERITY_RAMP),
+      // Flags now, so these are simply on or off (§29). The severity ramp of
+      // §21.1 existed because counters could leave a half-cold plot; nothing
+      // moves a climate any more, so there is no half to fade through.
+      coldness: axisPos(idx, 'temp') < 0 ? 1 : 0,
+      rads:     axisPos(idx, 'rad') > 0 ? 1 : 0,
       daylight: p.daylight,
     }
   }
@@ -174,14 +176,24 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const sp = SPECIES[ti]
     const m = { growth: 1, value: 1, ready: 1, cap: 1, seed: 1 }
     const mm = masteryMods(ti)
-    const hard = (sp.hardiness ?? 1) * mm.hardiness
+    // Boolean axes (§29): a plot is cold or it is not, and a species wants cold
+    // or it does not. The offset is CLAMPED to ±1 rather than halved — wanting
+    // a condition the ground lacks is a full penalty, the same as it was under
+    // continuous values. Halving it let vacuum grasses leak onto Earth plots,
+    // because neutral ground stopped counting as genuinely wrong.
+    //
+    // Hardiness is now the only thing expressing DEGREE, and the only way to
+    // soften a plot at all, so mastery may never drop it below half. Without
+    // the floor a fully mastered Legendary grows well everywhere and the nine
+    // plots collapse into one. (§23.5)
+    const hard = (sp.hardiness ?? 1) * Math.max(0.5, mm.hardiness)
     let misfit = 0, axes = 0
     for (const k of AXIS_KEYS) {
       const want = sp.climate?.[k] ?? 0
       const have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
       axes++
-      const off = (have - want) * hard
+      const off = Math.max(-1, Math.min(1, (have - want) * MISMATCH)) * hard
       if (Math.abs(off) > 1e-6) {
         const mod = AXIS_MODS[k](off)
         for (const s in mod) m[s] *= mod[s]
@@ -212,13 +224,23 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function fit(idx, ti) {
     const sp = SPECIES[ti]
     const mm = masteryMods(ti)
-    const hard = (sp.hardiness ?? 1) * mm.hardiness
+    // Boolean axes (§29): a plot is cold or it is not, and a species wants cold
+    // or it does not. The offset is CLAMPED to ±1 rather than halved — wanting
+    // a condition the ground lacks is a full penalty, the same as it was under
+    // continuous values. Halving it let vacuum grasses leak onto Earth plots,
+    // because neutral ground stopped counting as genuinely wrong.
+    //
+    // Hardiness is now the only thing expressing DEGREE, and the only way to
+    // soften a plot at all, so mastery may never drop it below half. Without
+    // the floor a fully mastered Legendary grows well everywhere and the nine
+    // plots collapse into one. (§23.5)
+    const hard = (sp.hardiness ?? 1) * Math.max(0.5, mm.hardiness)
     let misfit = 0, axes = 0
     for (const k of AXIS_KEYS) {
       const want = sp.climate?.[k] ?? 0, have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
       axes++
-      const off = (have - want) * hard
+      const off = Math.max(-1, Math.min(1, (have - want) * MISMATCH)) * hard
       misfit += off * off
     }
     return 1 / (1 + 2.6 * (misfit / Math.max(1, axes)))
@@ -278,7 +300,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function primeWorth(ti, idx) {
     const k = SPECIES[ti].prime
     if (!k) return 1
-    const cold = Math.min(1, Math.max(0, -axisPos(idx, 'temp')) / SEVERITY_RAMP)
+    const cold = axisPos(idx, 'temp') < 0 ? 1 : 0   // a flag now (§29)
     return primePrice(PRIMES[k].open(plotOf(idx), CFG.twilight, cold))
   }
   const primeMult = (ti, idx, t = now) =>
@@ -493,7 +515,18 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         m.work += dt
         if (m.work < work) continue
         m.work = 0
-        if (banked < cap) banked += harvest(f, m.target, now, false, 0, 0)
+        // the deck takes a swathe, not a single cell
+        if (banked < cap) {
+          const r = machDeck(), rC = Math.ceil(r)
+          const tx = m.target % f.w, ty = (m.target / f.w) | 0
+          for (let oy = -rC; oy <= rC; oy++) for (let ox = -rC; ox <= rC; ox++) {
+            if (ox * ox + oy * oy > r * r) continue
+            const cx = tx + ox, cy = ty + oy
+            if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
+            if (banked >= cap) break
+            banked += harvest(f, cy * f.w + cx, now, false, 0, 0)
+          }
+        }
         claimed.delete(m.target)
         m.target = -1
       }
@@ -863,7 +896,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     axisPos, fit, plotMods, primeWorth, isPrimed, masteryMods, harvestsOf, speciesValues, isPriming, primePower, primeMult,
     maturity, maturityFrac, machineWants,
     harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
-    lv, brushR, machSpeed, machWork, siloCap, machineCost, upCost, ownsField,
+    lv, brushR, machSpeed, machWork, machDeck, siloCap, machineCost, upCost, ownsField,
     growthMul, valueMul, shapeOf, handMul,
     actions, save, load, applyOffline, resize, step, snapshot, stats, inspect,
     checkDiscoveries, discoveryProgress,

@@ -1725,3 +1725,77 @@ Also confirmed from playtesting: the tree's base should be the generic `+x%` nod
 Journey monotonic across all nine plots (1.07×–2.55×). 27 species, no permanent prime windows, climate provably immutable under 5,000 harvests, save/load clean.
 
 **Six of nine plots still have exactly one live answer** — Chalk Hill, the Moor, Dust Plain, Exclusion Zone, Orbital and Mars. Only the Backyard (3), Meadow (2) and Riverbank (2) offer a real choice. With the kit gone there is no longer a terraforming route to a second answer either, so this is now the single clearest gap between the design and §18.1's stated target of "two or three live answers per plot".
+
+---
+
+## 25. Every plot has a real choice — v1.4
+
+Closes §24.5's open item. Nine plots, two or more live answers each, and a flat 2.0×–2.3× step across the journey. Built and measured.
+
+### 25.1 One root cause, not two
+
+§24.5 listed two problems: six plots had a single live answer, and §24.2 had orphaned some species. They turned out to be the same problem read from two ends.
+
+Removing the kit **orphaned exactly the species that had been designed for terraformed climates** — states that no longer exist:
+
+| Species | Wanted | Which plot had it |
+|---|---|---|
+| **Ironroot** | high gravity | none — built for a ballasted Orbital |
+| **Aftergrass** | dense atmosphere | none — the post-terraforming Mars crop |
+| **Cleargrass** | shielded ground | none — built for a shielded Exclusion Zone |
+| **Hushgrass · Pampas** | sheltered | none |
+| **Bamboo** | real heat | none — the Dust Plain only reached +0.3 |
+
+Six species wanting climates nowhere in the game, and six plots wanting a second species. **The fix was to make those wants meet**, not to invent more content.
+
+### 25.2 Three plots gained a climate
+
+Each is something the place should plausibly have had all along:
+
+- **Backyard** — `wind: −0.30`. A garden is sheltered by definition; fences and houses. It also gives the opening plot some character of its own rather than being defined by having none.
+- **Riverbank** — `temp: +0.35`. Warm as well as wet, which is what a river valley is, and what Bamboo wanted.
+- **Exclusion Zone** — `wind: −0.40`. Decades of unchecked growth have grown up enough to break the wind. Thematically the strongest of the three: the shelter *is* the abandonment.
+
+### 25.3 Species that had to move
+
+Two could not be saved by a plot change, because the climates they wanted cannot exist in this set — no plot will ever be high-gravity or have dense air.
+
+- **Ironroot** was the answer to a ballasted Orbital. Low gravity suits "grows short and holds on hard" equally well, so it became a squat vacuum grass — and Orbital's second answer. Note it needed `light: +0.40` too: Orbital's glare was hitting it full in the face, and its first re-homing attempt still measured 46%.
+- **Aftergrass** was the crop of a thickened Mars. It is now the *patient* half of Mars — same dead ground, far slower about it, `shape 2.2`. Pioneer leads by hand, Aftergrass is what you leave running.
+- **Cleargrass** wanted shielded ground; it now wants *good* ground — rich and sheltered. As the roster's best seed engine (×3.2 yield) that reads better anyway: it will only do its work somewhere pleasant.
+
+### 25.4 Fit problems and rate problems are different repairs
+
+A useful distinction that fell out of the tuning. A runner-up sitting at 45–65% of its plot's winner is failing for one of two reasons, and they need opposite fixes:
+
+- **Poor climate fit** → fix the *climate vector*. Marram was at 48% on the Dust Plain with a fit of 0.80, fighting a glare it had no preference for; adding `light: +0.45` took it to 86%.
+- **Good fit, low rate** → fix the *value*. Tussock had a fit of **0.97** on the Moor — better than the Rimegrass beating it — and still sat at 56%. That is not a fit problem and no climate change would have touched it. Raising its value took it to 79%.
+
+Checking fit *before* reaching for a number saved several wrong repairs.
+
+### 25.5 Bases re-solved, and Caesia was underpowered
+
+Value changes moved the journey, so plot bases were re-solved against measured throughput. The Exclusion Zone came out wanting a base of **43** — higher than Orbital's — which was the solver reporting a species problem as a plot problem: Caesia, a Legendary, was simply too weak. Raising its value let the Exclusion Zone settle at 19.9, in order between Dust Plain and Orbital.
+
+Final bases: 1.0 · 1.03 · 1.5 · 5.05 · 6.35 · 7.7 · 19.9 · 29.5 · 20. Mars is nominally lower than Orbital because it is 1.25 fields to Orbital's 0.8.
+
+### 25.6 Measured
+
+| | |
+|---|---|
+| Live answers per plot | Backyard 3 · Meadow 4 · Riverbank 2 · Chalk 2 · Moor 2 · Dust 2 · Exclusion 2 · Orbital 2 · Mars 2 |
+| Journey | 2.13 · 2.02 · 2.26 · 2.00 · 2.18 · 2.11 · 2.15 · 2.13 × |
+| Species with no home | none — lowest best-fit is 0.69 |
+| §4.3 lap:grow | unchanged; Wild 1.03 on one field, Marram 1.14 on four, Sedge 1.78 on nine |
+
+All headless checks pass: no duplicate keys, no permanent prime windows, value curves monotonic to grown then flat, ground immutable under 3,000 harvests, save/load clean.
+
+**§18.1's target is met for the first time.** It has been open since the plots were authored.
+
+### 25.7 Still open
+
+- **§18.7's ending still has no mechanism** (§24.3). Unchanged and unaddressed; it remains the largest hole in the design.
+- **"Why grass?" is still unanswered** since §24.2 withdrew "because grass terraforms".
+- **§23's mastery tree is unbuilt**, and with the kit gone it is the only remaining per-plot investment.
+- **Seed surplus still has no sink** (§21.16). The tree is the intended answer.
+- **`shape` is still a mechanical remap** rather than an authored choice — 17 of 27 species sit at 1.4 because that is where the old two-stage value landed.

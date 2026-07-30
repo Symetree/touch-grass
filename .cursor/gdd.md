@@ -1799,3 +1799,71 @@ All headless checks pass: no duplicate keys, no permanent prime windows, value c
 - **§23's mastery tree is unbuilt**, and with the kit gone it is the only remaining per-plot investment.
 - **Seed surplus still has no sink** (§21.16). The tree is the intended answer.
 - **`shape` is still a mechanical remap** rather than an authored choice — 17 of 27 species sit at 1.4 because that is where the old two-stage value landed.
+
+---
+
+## 26. Grass that travels — v1.5
+
+§19.4 promised that "the same species behaves differently per plot… without needing a variant." Measured, that promise was gone: **the roster averaged 0.88 live plots per species**, and almost every specialist was a spike — Rainreed read 100% on the Riverbank and 15, 14, 4, 2, 0 everywhere else.
+
+### 26.1 What makes a species broad or narrow
+
+Two things, and neither is a dedicated parameter:
+
+> **Breadth = a mild want, on an axis several plots share.**
+> **Spike = a strong want, on an axis only one plot has.**
+
+Fescue wants `temp −0.25` — one mild want — and reads 65/51/25/52/41 across the journey. Rainreed wants `water +0.75`, an axis unique to the Riverbank, and reads 100 then nothing. Low `hardiness` flattens the profile further, since it scales how much being off-target stings.
+
+The plot set already contained clusters nobody was exploiting:
+
+| Shared axis | Plots |
+|---|---|
+| rich soil | Meadow · Riverbank · Dust · Exclusion · Mars |
+| bright | Chalk · Dust · Orbital |
+| cold + dim | Moor · Mars |
+| thin air + low gravity | Orbital · Mars |
+| sheltered | Backyard · Exclusion |
+| arid | Chalk · Dust |
+
+Timothy was the clearest waste: it wanted `wind +0.5`, and windswept exists on exactly one plot. Retuned to a mild `fert +0.35` it becomes the seed engine you plant across five — the identity §17.4 always claimed for it.
+
+### 26.2 Breadth costs peak
+
+**A broad species is live on several plots and wins none of them** (from the Meadow onward — see below). Otherwise a portable crop dominates the local one and specialists become pointless.
+
+That gives a real decision with a cozy shape: *one crop that works on three fields, or three crops each optimal on one.* Convenience against optimisation, rather than a right answer and a wrong one.
+
+Nine species were retuned for breadth — Fescue, Timothy, Ryegrass, Bentgrass, Clover, Barley, Pampas, Stormgrass and (briefly) Cleargrass. Result: **Bentgrass is live on three plots** (Backyard, Meadow, Chalk Hill) and wins none; Clover and Barley on two each.
+
+**The Backyard is exempt.** It is the tutorial plot at ×1 base, and letting ordinary grass win your own garden is the right read — nothing you plant while learning is wrong. It now carries nine live answers, which is undifferentiated *by design* rather than by accident.
+
+### 26.3 Breadth is bracket-local, and that is a hard structural cap
+
+Making a Common broad does not let it travel the whole journey. **A Common's raw value cannot compete on a ×20 plot however well it fits** — Fescue's value is ~4 against Pioneer's 85, and normalising within a plot cancels the base but not the species' own numbers.
+
+So breadth means 2–3 plots *within your own bracket's range*, never nine. That is worth stating plainly because it caps what any amount of climate tuning can achieve.
+
+**The arithmetic also caps the average.** With 9 plots and 26 sowable species, if each plot carries ~3 live answers there are 27 live slots in total, so the average is ~1.04 live plots per species — which is exactly what it now measures. Raising that average meaningfully means accepting more live answers per plot, not more travel per species. §18.1's "two or three per plot" and a high travel average are the same number pulling in opposite directions.
+
+### 26.4 A measurement trap worth remembering
+
+Two species read as dead that were not:
+
+- **Bamboo** measured 48% on active rate at the Riverbank and **100% on idle** — it is the crop you leave standing, and an active-rate metric cannot see it.
+- **Stormgrass** measured 49% active and **84% idle** on the Moor.
+
+This is §16.5's warning arriving for the third time: a flat table cannot see a conditional winner. Any species that looks dead should be checked on **active, idle and seed** before it is touched.
+
+Also caught: the openness sampler was striding 288s across a 172s dusk window, so **Duskthorn reported "0% open"** on Chalk Hill when it is exactly 12%. Sample narrow windows at a stride well under their width; several earlier figures in this document were quietly wrong because of it.
+
+### 26.5 Measured
+
+| | |
+|---|---|
+| Live plots per species | 1.04 average (was 0.88) · Bentgrass 3, Clover 2, Barley 2 |
+| Live answers per plot | Backyard 9 (deliberate) · Meadow 2 · Riverbank 3 · rest 2 |
+| Journey | 1.23×–3.40×, monotonic |
+| Species with no home | none |
+
+Still genuinely thin: **Timothy, Sunwheat and Bamboo** are live on no plot by active rate. Bamboo is fine on idle; Timothy should be judged on seed and is at 70% there; Sunwheat is the one that wants another look.

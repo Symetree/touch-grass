@@ -1,0 +1,1660 @@
+# Touch Grass — Game Design Document
+
+**Status:** Draft v1.0 — July 2026 · §17–19 built in `proto/`
+**Scope:** Converting the existing ambient WebGL toy (`index.html`) into a commercial cozy idle game.
+**Companion docs:** `.cursor/context.md` (systems/behaviour), `.cursor/design.md` (colour/visual reference).
+
+---
+
+## Where things stand (read this first)
+
+**Two codebases, different jobs.**
+
+| | What it is | Status |
+|---|---|---|
+| `index.html` | The original WebGL toy — Three.js, 295k instanced blades, day/night, rain, audio. **The visual target.** | Untouched by the design work. Still the renderer the real game will use. |
+| `proto/` | Vite + React + Tailwind + shadcn. A lo-fi, colour-coded prototype of the **whole economy**, built to tune feel before touching the renderer. | Working. `cd proto && npm run dev` |
+
+**Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
+
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §23 supersedes §22 and removes the climate kit — spec only, not yet built.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+
+**Built and verified:** §17 (cutting keeps the plant), §18 (nine plots, counters), §19 (per-plot clocks, blooms), §21 (climate axes — plots are climates, not problems; the soil gate is gone).
+
+**Not done:** none of the numbers are balanced. Nine plots × sixteen species × twelve effects is a large surface and only the *mechanisms* are verified, not the *values*. Plot bases (×1.0→×20) and counter costs are first-pass. The Dev panel exposes the tuning constants and reports live clock, weather and effect severities.
+
+**Verify changes headlessly** — the game core is framework-agnostic and importable:
+```
+node --input-type=module -e "import { createGame } from './proto/src/game/core.js'; ..."
+```
+This caught every real bug in the build; the browser caught almost none of them.
+
+> **v0.2 changes:** Maturity curve compressed ~4× and split into two visible stages so active play is continuously viable. Lap time introduced as the primary tuning constant. Prestige/seasonal reset removed from the core design and deferred to an optional post-launch mode.
+>
+> **v0.3 changes:** Sowing added as a second verb. Seed introduced as a tiered consumable (Wild / Meadow / Heirloom / Heritage) where higher tiers pay more but grow slower — making seed choice the player-facing dial between active and idle play. Auto-sell on cut. Biome arc set. Mower silos.
+
+---
+
+## 1. Vision
+
+You tend a field of tall grass. You cut it by hand because cutting it feels good. You sell it, and the money buys more field, better grass, and little machines that cut for you — but the machines are impatient, and you are not, so your hands are always worth more than theirs.
+
+The existing build is a meditative toy: 295,000 simulated blades, tactile cursor response, ASMR snips, day/night, rain. **That toy is the product.** Everything in this document exists to give the player a reason to keep touching the grass — never a reason to stop.
+
+### Design pillars
+
+1. **The hand beats the machine.** Manual cutting is always the highest-value action. Automation buys you freedom from obligation, not from the game.
+2. **Attention is rewarded; absence is never punished.** Active play earns at a higher rate. Idle play earns for far longer. Both are valid ways to play and neither is the "correct" one.
+3. **Nothing is urgent.** No timers you can fail, no decay, no punishment for absence. Coming back is always a gift, never a repair job.
+4. **The reward is the field.** Progress is legible as beauty first and numbers second. Prefer showing over telling; prefer diegetic over UI.
+5. **Protect the frame.** The tight camera and blade-scale detail are the asset. No design decision may make the grass smaller.
+
+### Anti-pillars (explicitly rejected)
+
+- Popups announcing offline earnings
+- Persistent shop UI covering the field
+- Scientific-notation number inflation
+- Any fail state, penalty, or decay
+- Automation that makes manual cutting pointless
+
+---
+
+## 2. Locked decisions
+
+| Question | Decision |
+|---|---|
+| Tone | Pure cozy — gentle, optional, no pressure |
+| Idle model | Hybrid — automation earns, but pays less than hands |
+| Commercial intent | Paid release, Steam/itch, target ~$7 |
+| Sell model | Auto-sell on cut — no inventory, no haul, no capacity chore |
+| Currency | **Coins only.** Seed is a tiered consumable, not a parallel currency |
+| Second verb | **Sowing** — same drag gesture as cutting, on a mode toggle with its own cursor. Optional: wild grass regrows free, seed upgrades it |
+| Cut feedback | Coin motes flying to the counter — no floating numbers |
+| Launch | Title over the live field, fades on first input |
+| World growth | Continuous pannable world; biomes as regions expanded into |
+| Presentation | Dual: fullscreen fidelity mode + windowed companion mode |
+| Endgame | **Self-contained arc, no prestige.** Content runs to a natural conclusion, then free-play sandbox. Prestige deferred to optional post-launch mode. |
+| Character | None — the player is the cursor; the hand cursors are the only embodiment |
+
+---
+
+## 3. Core loops
+
+### Moment to moment (seconds)
+Drag across grass → blades bend and part → snip audio fires → clip particles spray → coins tick up. This already exists mechanically; only the coin tick is new.
+
+Then, on the same gesture in sow mode: drag across cut ground → seed scatters → that patch will come back better than wild.
+
+### Session (minutes)
+Survey the field → cut what's ready → sow behind yourself → spend on gear, seed, or land → pan to newly opened ground → repeat. Cutting and sowing interleave, so the lap is never dead time waiting on regrowth. Session ends whenever the player likes; nothing is left in a bad state.
+
+### Meta (hours to days)
+Expand across the world → unlock biomes with higher-value species → deploy automation into plots you aren't personally tending → accumulate permanent soil richness across seasons.
+
+---
+
+## 4. The economy
+
+### 4.1 Value model
+
+The single most important rule in the game:
+
+> **Grass is worth more the taller it is.**
+
+```
+cellValue = seedTierBaseValue × maturityMultiplier × biomeMultiplier × soilRichness
+```
+
+Cut grass **auto-sells on the spot** — coins tick up as you drag. No inventory, no cart, no trip to a barn. The one exception is mower output, which banks into per-plot silos (§5).
+
+### 4.2 Two-stage growth
+
+Growth happens in two visually distinct stages. This is what makes the rule work for both play styles.
+
+**Stage 1 — Regrowth (0 → ~45 s).** Stubble returns to normal blade height. Fast, close to the current build's ~20 s regrowth feel. This is the active player's cycle.
+
+**Stage 2 — Overgrowth (~45 s → ~12 min).** Grass continues *past* normal height into visibly overgrown territory — taller, seed heads, richer colour. Decelerating. This is what the absent player comes back to.
+
+| Time since cut | Appearance | Value | Read |
+|---|---|---|---|
+| 0–10 s | Stubble | 0.15× | Just cut |
+| **45 s** | **Full normal height** | **1.0×** | **Ready — the active-play target** |
+| 2 min | Slightly over | 1.8× | |
+| 5 min | Visibly tall | 3.0× | |
+| 12 min+ | Overgrown, seed heads | **5.0× (cap)** | Fully mature |
+
+**These are base values at `growthRate = 1.0`.** Growth rate is an upgradable stat (§4.9 axis B) that divides both stage durations:
+
+```
+stage1Duration = 45 s   / growthRate
+capDuration    = 12 min / growthRate
+```
+
+| growthRate | Stage 1 (→1.0×) | Cap (→5.0×) |
+|---|---|---|
+| 1.0 (start) | 45 s | 12 min |
+| 1.8 | 25 s | 6.7 min |
+| 2.6 | 17 s | 4.6 min |
+| 3.5 (max) | **13 s** | **3.4 min** |
+
+Both stages scale together so the curve keeps its shape — the grass simply lives faster. **Floor the fully-upgraded stage 1 around 10–12 s.** Below that, grass is effectively always ready, maturity stops meaning anything, and the whole value model flattens into "cut constantly."
+
+The curve decelerates deliberately. Consequences:
+
+- **Active lapping earns ~3× the rate of patient harvesting** (1.33×/min vs 0.42×/min). Active play is the higher-rate option, as it should be.
+- **Idle compensates with duration, not rate.** Thirty minutes of active play plus twenty-three hours of mowers both contribute meaningfully to a day's income. This is the hybrid model working as intended.
+- **The cap makes absence safe.** A weekend away earns the same as fifteen minutes away. There is no optimal check-in schedule to solve for — which is what keeps this cozy instead of a scheduling problem.
+
+### 4.3 Lap time is the primary tuning constant
+
+> **A full circuit of the starting plot should take ≈ 45 s — the same time it takes cut grass to return to 1.0×.**
+
+This single relationship is what makes active play work. Cut your way across the plot and by the time you arrive back at the start, it's ready again. The player never stands around waiting, and never has to think about timing — the geometry handles it.
+
+Two things follow:
+
+1. **Field size enforces the minimum harvest interval.** You physically cannot re-cut a cell faster than your lap time, so the value curve doesn't need to punish fast cutting. Geometry already does.
+2. **Gear upgrades create demand for land.** Faster cutting shortens your lap until you start outrunning regrowth and hitting stubble. Buying land lengthens the lap and fixes it. Land purchases therefore have a *felt* purpose beyond a bigger number — they restore the rhythm your new gear broke.
+
+Keep this ratio intact as gear and plots scale. If a lap ever gets meaningfully shorter than regrowth, active play degrades into waiting; that is the failure state this whole section exists to prevent.
+
+### 4.4 Why this carries the design
+
+- Visual height and value stay **coupled** — the player can see what a patch is worth, so nothing needs explaining
+- It creates a genuine spatial decision: cut here now, or leave it and work elsewhere
+- It rewards *looking* at the field, which is the reason the field was built
+- Overgrown grass is legibly different from normal grass, so the offline reward reads instantly
+- It is the offline-progress system and the active-play system at once
+
+**Coupling is non-negotiable.** If value keeps climbing after the grass has visually stopped growing, the player is reading invisible state and the diegetic teaching in §10 collapses. Whatever the final numbers, height and value cap at the same moment.
+
+### 4.5 Seed — the second verb
+
+Cut ground **always regrows Wild grass for free.** A player who never sows still has a complete, working game. Sowing is how you make ground better than wild, and it's never an obligation.
+
+**Sowing uses the same drag gesture as cutting**, on a mode toggle. It reuses the trail/brush system wholesale, so the second verb inherits the tactile quality of the first rather than becoming menu work.
+
+The toggle drives a **cursor change** — the build already ships `Hand32.svg` and `Sci32.svg`, so a third sowing cursor slots straight into the existing custom-cursor system. This is the only input scheme that behaves identically on touch, where cutting is already a two-finger drag.
+
+#### Seed tiers
+
+Four tiers. **Higher tiers pay more but grow slower** — this tradeoff is the heart of the system.
+
+| Tier | Stage 1 (→ready) | Cap time | Ready value | Cap value | Seed cost |
+|---|---|---|---|---|---|
+| **Wild** | 45 s | 12 min | 1 | 5 | free — regrows on its own |
+| **Meadow** | 75 s | 20 min | 2 | 9 | low |
+| **Heirloom** | 2.5 min | 40 min | 5 | 22 | mid |
+| **Heritage** | 5 min | 80 min | 11 | 50 | high |
+
+*(First-pass numbers at `growthRate = 1.0`, for tuning in Phase 1.5. Growth rate upgrades divide all durations as in §4.2.)*
+
+#### Tiers are brackets; grass types live inside them
+
+A **tier** is an economic bracket. Within each tier sit multiple **grass types**, which differ in silhouette, seed head, and one functional trait.
+
+> **The dividing line: tier owns growth time and value. Type owns everything else.**
+
+This constraint is what keeps the system legible. The tier system works because tier means exactly one thing — the fast/cheap ↔ slow/valuable dial of §4.5. If one Heirloom grew fast and another grew slow, tier would stop being a single readable axis and the dial would blur. So types never vary growth time or value; they vary traits *orthogonal* to the tier axis:
+
+| Trait | Effect |
+|---|---|
+| Seed yield | Higher drop chance at every maturity |
+| Density | More blades per cell — more clips, better tactile feedback |
+| Resilience | More harvests before reverting to Wild |
+| Weather affinity | Grows faster in rain, or tolerates drought |
+
+**One trait per type**, describable in a sentence. Seed price varies with the trait, which self-balances — the better type costs more, so there's no dominant pick. Two types per tier at launch (8 total), expandable.
+
+This is cheap content: a "type" is a parameter set — height/width/lean distributions, segment count, seed-head geometry — not modeled art. Biomes contribute their own types over time, so variety grows without multiplying balance work.
+
+**Tiers must be distinguishable by silhouette, not palette.** Palette is already carrying time of day, weather, and biome; asking it to also encode seed tier will not survive a night rainstorm in the Bioluminescent biome. Height, blade width, curvature, and seed-head shape are the channels available. This needs to be solved visually *before* the economy is built on top of it — if a player can't tell Meadow from Heirloom at a glance from the locked camera, the entire sowing decision is invisible and the mechanic is dead.
+
+#### Why this is the best mechanic in the design
+
+**Seed tier is the player-facing dial between active and idle play.** Lapped at its own ready-time, each tier pays roughly comparably per minute — but the tier has to *match your lap length*:
+
+- Plant **Heritage** on a small plot while actively lapping at 45 s and you arrive at unripe grass four times out of five. The game teaches you this without a word of text.
+- Plant **Wild or Meadow** for tight, attentive sessions on ground you're circling constantly.
+- Plant **Heirloom or Heritage** before you walk away, or on plots you've handed to mowers — their 80-minute cap is what makes an overnight absence worth something.
+
+So the active/idle balance stops being a number the designer has to solve and becomes a decision the player makes every time they sow. Nobody is playing it wrong.
+
+#### Seed comes from patience or from coins
+
+| Source | Cost | Speed |
+|---|---|---|
+| Harvest fully-matured grass | Free | Slow — you must let a patch reach its cap |
+| Buy from the shop | Coins | Instant |
+
+**Any cut grass can drop seed of its own tier — the chance scales with maturity.**
+
+| Maturity at cut | Seed drop chance |
+|---|---|
+| Ready (1.0×) | ~8% |
+| Mid | ~30% |
+| Near cap | ~70% |
+| Full cap | 100% |
+
+Superlinear, so patience is strongly rewarded without ever being *required*. This matters: a threshold rule would mean every fast lap felt like a wasted cut, which punishes exactly the active play style §4.3 exists to protect. A curve means every cut contributes something and patience is a lever, not a gate.
+
+It also creates a clean bootstrapping loop. Buy a little Heirloom seed, sow it, let some reach cap, harvest seed, expand from there. Patient players farm their own supply; impatient players buy it. **Time or money, same input.**
+
+#### Reversion
+
+A sown cell holds its tier for a number of harvests (first pass: **3–5**), then **reverts directly to Wild** — not one tier at a time. Nature reclaims it.
+
+Straight-to-Wild is the better rule on three counts: it's one line to explain, it's one field of state per cell rather than a degradation ladder, and the drop is sharp enough that maintenance genuinely matters — which is what makes the auto-sowing upgrade feel worth its price.
+
+The cadence is still forgiving: you re-sow a plot every few laps, never every cell every time.
+
+*Tuning question for Phase 1.5: is harvest-count the right unit, or should it be wall-clock time? Harvest-count is fairer to idle players, who accumulate fewer harvests.*
+
+### 4.6 The offline reward is the field, not a popup
+
+Standard idle games open with "You earned 12,400 while away!" We do not do this. The player returns to a **visibly overgrown, uncut field** and gets to harvest it. Same psychological payoff, delivered diegetically, at zero cost to the mood. Stage-2 overgrowth exists primarily to make this moment land.
+
+### 4.7 Currency
+
+**Coins are the only currency.** Seed is a consumable stock, not a parallel economy — it is bought with coins, spent by sowing, and tracked as four separate counts rather than as spendable wealth.
+
+This matters for the HUD: one number is always visible (coins). Seed counts appear only in the sow interface, where they're relevant.
+
+Magnitudes stay legible — if a number needs a suffix to be readable, the curve is wrong.
+
+**Without prestige resets this matters more, not less.** Numbers now grow monotonically across the entire game with no cycle to bring them back down, so the full-game magnitude ceiling has to be designed up front rather than absorbed by resets. Pick the ceiling first, then fit the curves to it.
+
+### 4.8 Cost curves
+
+Research consensus across Cookie Clicker (1.15), Clicker Heroes (1.07), and AdVenture Capitalist (1.07–1.15) puts the satisfying band at **1.07–1.15**.
+
+| Purchase class | Model | Growth |
+|---|---|---|
+| Gear (discrete, impactful, ~25–40 across the full game) | Hand-authored costs | n/a |
+| Land plots | `cost = base × r^owned` | 1.13 |
+| Mowers | `cost = base × r^owned` | 1.15 |
+| Species/quality upgrades | Hand-authored, gated by biome | n/a |
+
+**Pacing target:** a purchase roughly every 45–90 s in the first hour, stretching to 5–10 min deep into the game. Hand-author the gear tree; use curves only for repeatables.
+
+### 4.9 The upgrade tree — four axes
+
+Every upgrade belongs to exactly one axis.
+
+**A · Hands** — ground covered per minute
+- Cut width (`uBrushSize` already exists as a uniform)
+- Cut speed — drag velocity sustainable before cuts start missing
+- Reach — distance from cursor at which a cut registers
+
+**B · Grass** — what a patch is worth and how fast it gets there
+- **Growth rate** — compresses all maturity stages across every tier (§4.2)
+- Density — blades per cell; the existing tier count constants
+- Overgrowth ceiling — raises each tier's cap value
+- Seed yield — chance/quantity of seed dropped by fully-matured grass
+- Sow width — how much ground one sowing pass covers
+
+Note that **seed tier is not an upgrade** — it's a per-sowing choice (§4.5). Axis B upgrades make *every* tier better; the tier you plant is a decision you re-make constantly. This keeps the most frequent choice in the game out of the upgrade tree, where it would have become a solved problem.
+
+**C · Land** — how much ground exists
+- Plots
+- Biome access
+
+**D · Machines** — idle throughput
+- Mower count
+- Mower speed and width
+- Mower uptime
+
+> **Design rule: no purchase is ever a mistake.** Every upgrade is a straightforward improvement. The axes interact (below) but never so that buying one makes another bad. If a player can regret a purchase, the tree is wrong — regret is anti-cozy.
+
+#### Phase 1 set — three Hands, three Grass
+
+The six upgrades that carry the first hour, before sowing exists. An even split so both axes are understood by the time seed arrives.
+
+| Upgrade | Axis | Effect |
+|---|---|---|
+| **Wider Swath** | A | More ground covered per pass — raises `uBrushSize` |
+| **Sharper Edge** | A | Cut faster without missing cells at speed |
+| **Longer Reach** | A | Cuts register further from the cursor |
+| **Richer Soil** | B | Growth rate — divides all maturity durations (§4.2) |
+| **Denser Turf** | B | More blades per cell: more value, and more clips per cut |
+| **Deeper Roots** | B | Raises the maturity cap value |
+
+Two properties worth preserving as this list grows:
+
+- **Every axis-A upgrade is felt in the hand immediately.** The player doesn't read that cutting got better, they feel it on the next drag. Front-load these.
+- **Richer Soil teaches the lap-time relationship early.** Buying it shortens regrowth, which the player experiences as "the field keeps up with me now." That intuition is what makes land purchases legible later (§4.10).
+
+Absolute costs are an output of Phase 1.5 tuning, not a design decision. The constraint is the pacing target in §4.8: a purchase every 45–90 s through the first hour.
+
+### 4.10 Growth rate is the counterweight to land
+
+§4.3 established the failure mode: upgrade your hands enough and your lap outruns regrowth, so you arrive at stubble. There are now **two** answers, and they're different playstyles rather than different efficiencies:
+
+| | Effect | Feel |
+|---|---|---|
+| **More land (C)** | Lengthens the lap | A bigger world to roam. More total ground, more panning, more variety. |
+| **Faster growth (B)** | Shortens regrowth | The same ground supports a tighter working area. Less panning, more cutting, a concentrated garden you know well. |
+
+Neither is optimal; they're moods. Once the world spans many plots, lap length becomes a **player choice** anyway — you work a region you like and leave the rest to mowers — at which point growth rate is simply what makes a small region productive.
+
+Two useful properties:
+
+- **Growth rate can never break the rhythm.** The §4.3 failure is laps *shorter* than regrowth. Faster growth only ever moves away from that, so it's safe to upgrade freely and needs no balancing warnings.
+- **It lifts idle income too.** A 6-min mower lap against a 12-min cap harvests ~3.2×; double growth and the same mower arrives at capped 5.0× grass, roughly +56% for free. Growth rate is the one axis that meaningfully serves both play styles.
+
+**Over-cutting is soft-failed, not punished.** Arriving early yields immature grass at reduced value — never zero, never blocked. The stubble under your cursor is its own feedback, and the fix is whichever of B or C you feel like buying.
+
+---
+
+## 5. Automation — "the machine is slow"
+
+Mowers are purchasable units that harvest a plot automatically.
+
+*(Superseding v0.1: that draft kept manual cutting ahead by having mowers harvest at low maturity — "the machine is impatient." Under the compressed, decelerating curve in §4, frequent low-maturity cutting is the **highest**-rate strategy, so impatience would have made mowers optimal rather than inferior. The mechanism has to be throughput instead.)*
+
+> **A mower covers ground far more slowly than a pair of hands.**
+
+That single property does all the work, and it does it self-consistently:
+
+| | Lap time (starting plot) | Maturity at harvest | Rate |
+|---|---|---|---|
+| Player | ~45 s | ~1.0× | **~1.33×/min** |
+| Mower | ~6 min | ~3.2× (grass is overgrown by the time it arrives) | **~0.53×/min** |
+
+The mower harvests *more valuable* grass and still earns roughly 40% of the player's rate, because it harvests so much less of it. One variable, easy to tune, no hidden penalty, and it survives changes to the maturity curve.
+
+Secondary properties:
+- Mowers work while the game is closed — this is the idle hook
+- Mowers are visible and a little charming; catching one working when you pan is a small pleasure
+- Mower upgrades improve **speed and coverage** — the same axis as the mechanism, so upgrading a mower always visibly means "it goes faster"
+- A plot can hold several mowers; stacking them approaches but never reaches hand-cutting throughput
+
+### 5.1 Mowers cut; they do not sow
+
+Basic mowers harvest only. Sown ground under a mower reverts to Wild on the normal schedule (§4.5), so an unattended plot quietly becomes a Wild plot. That's not a punishment — it still earns — but it's a standing, legible reason to visit your fields personally.
+
+**The Sower** is a separate, later, pricier unit that re-sows behind itself from a seed stock you stake to that plot. It's the upgrade that finally makes a plot run truly unattended, and it should feel like a significant purchase because it is.
+
+This gives automation two distinct upgrade beats instead of one, and preserves pillar 1 through the midgame.
+
+### 5.2 Silos
+
+Mower output banks into a **per-plot silo** rather than auto-selling. Silos have a capacity, upgradable, and stop accepting when full.
+
+This is the offline cap, and it's diegetic: nothing is ever lost, you simply stop accruing until you return and empty it. No hard timer, no "your last six hours didn't count," no popup doing arithmetic at you. A silo that's been full for a while is its own gentle nudge to come back, and a bigger silo is a legible thing to want.
+
+Sizing rule of thumb: a starting silo should fill in roughly a normal night's absence, so the first upgrade is motivated by real experience rather than by a number on a shop card.
+
+**Collection is automatic on pan.** Bringing a plot into view empties its silo, with coin motes flying to the counter. No clicks, no collect-all button, and it scales painlessly to a large world. It also does real design work: it makes the routine act of visiting your fields pay out, which reinforces §5.1's reason to go there in person. A silo sitting full because you never panned over is the intended gentle nudge, not a failure.
+
+*Consider making collection radius an upgradable quality-of-life axis later — it sits on the persistent side of §7.1, so it survives a future prestige.*
+
+**Design guard:** if playtesting shows players stationing mowers everywhere and never cutting, the speed ratio is wrong. The target feeling is "I let the machines handle the far fields so I can tend the good grass myself."
+
+---
+
+## 6. World structure
+
+> **Revised in prototype:** free 2D panning replaced by **fixed screen-sized fields stacked vertically** — the field exactly fills the viewport and you scroll down to the next field, up to the previous. Simpler to build (no instance streaming across a continuous plane), and it keeps the camera genuinely locked, which §6.1 cares about most.
+>
+> **This breaks the §4.10 counterweight and replaces it with something better.** Buying land no longer lengthens your lap, because every field is one screen. Instead, the lap is `one-screen lap × fields you rotate through`. Measured: at Wider Swath lv8 a single field laps in 7.3 s against a 25 s regrowth (ratio 0.29 — badly outrunning), but rotating six owned fields laps in 43.6 s (ratio 1.75 — comfortable). So land still fixes the problem, just by giving you somewhere else to be rather than more ground in one place. It also makes scrolling between fields the natural rhythm of play, which is exactly what the scroll navigation wants. The prototype's stats panel reports both ratios.
+
+### 6.1 Pannable continuous world
+
+The camera **keeps its exact pose** — position `(0, 18, 4)`, look-at `(0, 1, -29)`, FOV 35 — and translates laterally across a world that grows as you buy land. It never pulls back.
+
+This is non-negotiable and it's the reason: the current framing makes individual blades legible, with visible S-curves and tip gradients. Zooming out to show more land converts your best asset into noise. Panning gives the same "my world grew" feedback while every frame stays at the tuned scale.
+
+### 6.2 Plots
+
+The world is a grid of plots, each roughly one screen wide. Each plot has:
+- An owned/unowned state
+- A biome
+- A per-cell growth grid (extending today's 48×48 `mowCells`)
+- Zero or more stationed mowers
+
+Unowned plots are visible at the edge of the frame as a soft haze or fence line — the player can always see where they're going next.
+
+### 6.3 Biomes
+
+Biomes are **regions of the continuous world**, not separate levels. Panning far enough in a direction transitions into new terrain. Each biome supplies:
+- A grass species (geometry parameters: height range, width, lean, segment count)
+- A palette set for day/night/rain (your existing 4-snapshot system, per biome)
+- A base value multiplier
+- An ambient audio bed
+- Optional biome-specific weather
+
+**The arc runs real → surreal → space.** Six biomes:
+
+| # | Biome | Character | Notes |
+|---|---|---|---|
+| 1 | **Meadow** | Temperate fescue, soft green | The starting home. This is today's build. |
+| 2 | **Barley** | Golden farmland, strong wind | Closest to the existing blade geometry and gust system. |
+| 3 | **Wetland** | Reeds and pampas, mist, standing water | Tall plumes; a genuinely different silhouette. |
+| 4 | **Bamboo** | Towering vertical stalks | Last of the real. Biggest geometry departure — segment counts and proportions all change. |
+| 5 | **Bioluminescent** | Glowing, night-forward, fungal | First surreal step. **Reuses the existing firefly glow system**, so it's cheaper than it looks. |
+| 6 | **Orbital** | Zero-g, floating blades, void | The finale. Wind and gravity assumptions in the vertex shader stop applying — expect this one to be its own project. |
+
+Each biome supplies its own seed tier variants, palette set, audio bed, and value multiplier. The real→surreal turn at #5 is the game's one big tonal move; it should be earned and it should land.
+
+Biome transitions in a continuous world need a blend zone. Budget for it; a hard seam will look broken. The Bamboo→Bioluminescent transition is both the hardest blend and the most important moment in the game — plan it deliberately rather than letting it fall out of the streaming system.
+
+---
+
+## 7. Endgame — no prestige
+
+**The game must stand on its own without a reset mechanic.** Progression runs forward only: expand the world, unlock every biome and species, buy every piece of gear, reach a fully-tended world. Then the game becomes a sandbox you can return to and potter around in indefinitely.
+
+### Why prestige is out (for now)
+
+Prestige is the genre's purest min-max mechanic, and the cozy research is direct about optimization pressure being what degrades coziness. More practically: **a design that needs prestige to be satisfying is a design with a hole in it.** Building the arc to work without a reset forces the content, pacing, and upgrade tree to carry their own weight. If they can't, that's a problem worth discovering now rather than papering over with a treadmill.
+
+### What this changes
+
+| Area | Consequence |
+|---|---|
+| Content volume | Everything must be reachable in one run — no reset to stretch content across. Raises the bar on the gear tree and biome count. |
+| Number magnitude | No cycles to bring numbers back down. Full-game ceiling must be designed up front (§4.7). |
+| Pacing | The late game has to resolve rather than loop. Needs a real sense of completion. |
+| Long tail | Shorter than a prestige design. Accept this; cozy games are forgiven for ending. |
+
+### Deferred: prestige as an opt-in mode
+
+For players who specifically want the treadmill, prestige returns post-launch as an **explicitly optional** mode — never the default, never required, never surfaced to players who haven't finished the base arc. The agricultural framing from v0.1 is worth keeping when that happens: let the field go to seed, winter passes, soil richness compounds, species and biomes persist. It reads as the year turning rather than as a reset, and it reuses the existing `applyWeather()` palette-transition architecture.
+
+Design it later, against a finished game. Do not let it influence the core economy now.
+
+### 7.1 Per-run vs persistent — decide now, use later
+
+> **At launch there is no reset, so everything is persistent.** This taxonomy is a *save-schema* decision, not a live gameplay one.
+
+Deciding it now is close to free and buys a lot: if the save file separates `run` state from `meta` state from day one, adding prestige post-launch is a data migration rather than a redesign. Getting this wrong means retrofitting the split across every system that touches progression.
+
+**The four principles:**
+
+1. **Purchased power resets.** Rebuying it *is* the run. Without this there's no run.
+2. **Discovery persists.** Re-finding something you already found is tedium, not gameplay.
+3. **Meta-multipliers persist.** This is the entire payoff of resetting.
+4. **Convenience persists.** Never make a player re-earn quality of life. Pure friction, zero reward.
+
+| State | Resets (`run`) | Persists (`meta`) | Principle |
+|---|:---:|:---:|---|
+| Currency | ● | | 1 |
+| Cut width / speed / reach (axis A) | ● | | 1 |
+| Growth rate (axis B) | ● | | 1 |
+| Density, overgrowth ceiling (axis B) | ● | | 1 |
+| Plots owned (axis C) | ● | | 1 |
+| Mowers — count, speed, width (axis D) | ● | | 1 |
+| Sale price / market upgrades | ● | | 1 |
+| Seed stock on hand (all four tiers) | ● | | 1 |
+| Per-cell sown tier | ● | | 1 |
+| Silo contents and capacity | ● | | 1 |
+| Sower units | ● | | 1 |
+| Seed tiers unlocked for purchase | | ● | 2 |
+| Biomes discovered / map revealed | | ● | 2 |
+| **Soil richness** | | ● | 3 |
+| Pan speed, overview map, auto-collect | | ● | 4 |
+| Cosmetics, palettes, unlocked weather | | ● | 4 |
+| Settings, quality tier, keybinds | | ● | 4 |
+| Statistics, totals, playtime | | ● | 4 |
+
+**Soil richness is the only meta-multiplier**, and it should multiply **value, not growth**. A persistent growth multiplier would compound with axis B and quietly erode the §4.3 lap-time rhythm across runs; a value multiplier leaves all timing untouched and only makes the same actions pay more. Keep the rhythm tuning in exactly one place.
+
+**Edge cases worth ruling on before writing the schema:**
+- Currently-equipped species on each plot — resets with the plot, but the *unlock* persists
+- Mower positions — reset (the mowers are gone)
+- In-progress grass maturity — resets to stubble; winter cleared the field
+- Tutorial/first-time-seen flags — persist, always
+
+### Seasons as atmosphere (unrelated, still worth having)
+
+Decoupled from any reset mechanic, seasonal *visuals* remain cheap and lovely — the 2D palette lerp already in the build extends naturally to a season axis. Purely cosmetic, plus perhaps species availability. **No growth-rate penalty in any season** — that would be a punishment mechanic, which pillar 3 rules out.
+
+---
+
+## 8. Presentation modes
+
+Two modes, sharing one simulation, differing in fidelity and framing.
+
+### Fidelity mode (fullscreen)
+Today's build. Full blade counts, tight camera, all effects. For focused 20–60 minute sessions.
+
+### Companion mode (windowed)
+A small window the player keeps at the edge of their screen while working. This is the commercial gimmick — it is what made Rusty's Retirement legible to buyers — and it comes with a hard constraint:
+
+> **An idle game people leave open for hours has a completely different performance budget than a toy people open for three minutes.**
+
+At 295k blades and ~1.37M triangles you will spin fans and drain batteries, which produces refund-grade reviews. Companion mode requires:
+
+| Lever | Target |
+|---|---|
+| Blade count | 15–25k (roughly 5–8% of fidelity mode) |
+| DPR | 1.0, possibly lower |
+| Frame rate | Capped 30 fps, or lower when unfocused |
+| Rain streaks | 2–5k instead of 50k |
+| Fireflies | Reduced population, no glow instances |
+| Unfocused behaviour | Explicit low-power path — do not rely on rAF throttling alone |
+
+Companion mode should still be *pretty*. It is a diorama, not a downgrade — frame it tighter so fewer blades fill more of the window.
+
+### Quality tiers
+Expose Low / Medium / High / Ultra covering blade counts, rain density, firefly counts, DPR, and shadow/haze work. Default by detected GPU capability. Your existing dev panel already tunes most of these live — promoting it to a real settings menu is mostly plumbing.
+
+---
+
+## 9. UI and the aesthetic contract
+
+The field is full-bleed and beautiful. A conventional idle-game shop panel would wreck it.
+
+**Persistent HUD:** coins, seed counts, and a shop button. Both currencies stay visible in *both* modes — they do not swap with the cut/sow toggle. Mode-swapping HUD elements read as unstable, and the sow decision needs seed stock visible while you're still cutting, since that's when you're deciding what to sow next.
+
+The seed strip only appears once sowing is unlocked, so the opening minutes stay as clean as today's build.
+
+Small, cornered, low opacity, fades further when idle.
+
+**Launch:** the field renders immediately with the title and a Play prompt over the top, fading on first input. Keeps the wordless reveal that makes the current build feel special, while still giving a paid release the front door players look for. Save, settings, and quit live behind an icon button, not a separate screen.
+
+**Everything else is summoned.** Shop, upgrades, map, settings all appear on demand and **dismiss completely** — a full session must be playable with nothing on screen. Extend the existing icon-button + morphing info-card pattern rather than introducing a new UI language; it's the cheapest path to something that already feels like this game.
+
+**Cut feedback — coin motes, not floating numbers.** Cutting throws small glinting particles that arc toward the coin counter. This reuses the existing 1200-slot clip pool, gives strong moment-to-moment payoff with zero text on screen, and keeps the field clean. Floating `+7`s would teach the maturity curve marginally faster and make a beautiful field look like a mobile game; motes are worth the trade.
+
+*Watch mote density.* Clip particles already spray on every cut — motes are additive on top of that. If it reads as busy, cut motes to a sampled subset rather than one per cell.
+
+**Diegetic where possible:**
+- Grass maturity is communicated by grass height, not a number
+- Plot ownership by fence lines or haze, not a map overlay
+- Mower status by watching the mower
+- Time of day and weather by the world itself, as they already are
+
+The player should be able to play a full session with no panel open.
+
+---
+
+## 10. First ten minutes
+
+The most important ten minutes in a paid cozy game. No tutorial text.
+
+| Time | Beat |
+|---|---|
+| 0:00 | Field. No UI at all. Cursor bends grass. Let it breathe. |
+| 0:20 | Cursor changes to scissors on hold; first cut. Snip, clips, satisfaction. |
+| 0:40 | Currency counter fades in, small, corner. First coins. |
+| 1:00 | First patch they cut has visibly regrown, on its own. The loop is legible without a word of text. |
+| 1:30 | First gear upgrade affordable — wider cut. Immediate, tactile improvement. |
+| 3:00 | A neglected corner has grown *past* normal height. Player notices tall grass pays more. **Taught by observation, never stated.** |
+| 4:30 | First seed affordable. Sow mode introduced — same drag, new verb. Meadow seed on a patch of Wild ground. |
+| 6:00 | That patch comes back visibly better than the wild grass around it. The comparison is the tutorial. |
+| 5:00 | First plot affordable. Camera pans for the first time — the reveal that the world is bigger. |
+| 8:00 | First mower. It keeps working after you close the game. |
+| 10:00 | Weather surfaces as mechanical: rain accelerates growth. |
+
+---
+
+## 11. Technical implications
+
+What has to change in `index.html`. Ordered roughly by risk.
+
+| # | Work | Notes |
+|---|---|---|
+| 1 | **Grass instance streaming** | 295k blades currently cover one screen. A pannable multi-plot world must allocate instances to the visible window and recycle them on pan. Biggest single refactor in the plan. |
+| 2 | **Dynamic field bounds** | `fieldMinX/MaxX/MinZ/MaxZ` are computed once at init and feed grass, trail, and mow UVs via `uFieldMinX/Z` and `uFieldInvW/D`. All of this must become per-plot or camera-relative. |
+| 3 | **Wall-clock growth state** | `mowElapsed` is frame-accumulated. Offline growth needs `Date.now()` deltas, persisted per cell, with clamping against clock manipulation. |
+| 4 | **Persistence layer** | None exists today. Save: currency, gear, plots, mower positions/state, per-cell cut timestamps, soil richness, settings. localStorage for web, file-backed for the Steam build. **Split the schema into `run` and `meta` from the first commit** per §7.1 — everything persists at launch, but the boundary must exist so prestige is later a migration, not a rewrite. |
+| 5 | **Packaging** | Single 143KB HTML importing Three.js from esm.sh will not ship on Steam — needs offline-capable bundling and an Electron or Tauri wrapper. |
+| 6 | **Modularization** | 143KB single file becomes unmanageable with an economy, upgrade tree, save system, and settings. Needs a bundler and real module boundaries. |
+| 7 | **Two-stage growth** | Current regrowth is a single `safeDelta / 20.0` decay to baseline height. Needs a second stage driving `aHeight` *above* 1.0 into overgrowth, with value read from the same value the shader uses — height and worth must not diverge (§4.4). |
+| 7b | **Per-cell seed tier** | `mowCells` currently stores one timestamp per cell. It needs to become a struct: cut timestamp, sown tier, harvests-since-sowing. Four tiers means four growth curves resolved per cell, and the tier must reach the shader so tiers look visually distinct. |
+| 7c | **Sow mode** | A second brush mode on the existing trail/mow ping-pong RT infrastructure. Mechanically close to `renderMowPass` but writing tier instead of cut state — the cheapest major feature in this list. |
+| 8 | **Seasonal palettes** *(optional)* | Extend the existing `applyWeather()` 2D bilinear palette lerp to include a season axis. Cosmetic only. Cheap, high visual payoff, cut freely if time is short. |
+| 9 | **Quality tiers** | Promote the dev panel's live-tuning knobs into a real settings menu with GPU-based defaults. |
+| 10 | **Companion mode** | Second camera framing, second perf profile, window management. |
+| 11 | **Biome blend zones** | Continuous world needs terrain/palette transitions that don't seam. |
+
+### Housekeeping first
+- The uncommitted `grassMaterial.side` change from `DoubleSide` → `FrontSide` contradicts `context.md`, which records it as reverted for causing visible culling artefacts. Re-test or revert before building on top of it.
+- No `.gitignore` — `.DS_Store` and `node_modules` are polluting status.
+- The uncommitted `uMowActive` / `uTrailActive` uniform gating is a sound optimization consistent with the documented perf work.
+
+---
+
+## 12. Risks
+
+| Risk | Severity | Mitigation |
+|---|---|---|
+| Economy destroys the toy's intrinsic appeal | **Critical** | Prototype the loop in the current single field first. If the field is less fun to touch with money attached, stop and rethink before building world systems. |
+| Thermals/battery in companion mode | **High** | Hard perf budget from day one, not a late optimization pass. |
+| Instance streaming complexity | **High** | Prototype panning across two plots before committing to biomes. |
+| Lap time drifts out of sync with regrowth as gear scales | **High** | The failure mode §4.3 exists to prevent — fast gear on a small plot turns active play back into waiting. Instrument lap time vs regrowth and re-check at every gear tier, not just at launch. |
+| No prestige means a shorter long tail than genre norms | **Medium** | Accepted deliberately. Cozy games are forgiven for ending. Revisit as an optional mode post-launch if the audience asks. |
+| Content must carry the full arc with no reset to stretch it | **Medium** | Raises the bar on gear tree depth and biome count. Budget for it now rather than discovering the gap in late production. |
+| No character hurts Steam page conversion | **Medium** | Lean the capsule art on the field itself and on the hand cursors as embodiment. Consider mowers as incidental mascots. |
+| Scope — commercial + expansion + biomes is the largest version of every fork | **Medium** | Phase it (below). Rusty's Retirement began as a two-week prototype that proved the loop first. |
+| Marketing runway | **Medium** | Rusty's launched on ~140k wishlists off well-timed festival exposure. Steam page and wishlist campaign need to start long before the game is done. |
+
+---
+
+## 13. Phasing
+
+**Phase 0 — Housekeeping.** `.gitignore`, resolve the `FrontSide` question, commit the WIP.
+
+**Phase 1 — Prove the loop.** Single existing field. Two-stage growth, maturity-based value, auto-sell, coins, 5–6 gear upgrades across axes A and B (including growth rate), localStorage save with the `run`/`meta` split in place. Wild grass only — **no sowing yet.** No panning, no biomes, no mowers. *Gate: is the toy better or worse with money in it?*
+
+**Phase 1.5 — Tune the rhythm.** Dial lap time against regrowth until continuous active play feels good with zero dead time, then verify it still holds at max cut speed and at max growth rate independently. Cheap, and everything downstream inherits these numbers. *Gate: can you cut for ten minutes straight without ever waiting on grass?*
+
+**Phase 1.75 — The second verb.** Sow mode on the existing brush infrastructure, all four seed tiers, seed drops from matured grass, reversion. This is where the design's best idea either proves out or doesn't. *Gate: does choosing a seed tier feel like an interesting decision, or like homework?*
+
+**Phase 2 — Automation.** Mowers, differentiated by coverage speed. Offline growth on wall-clock time. *Gate: does manual cutting still feel worth doing?*
+
+**Phase 3 — The world.** Instance streaming, dynamic field bounds, panning, plot purchase. Highest technical risk; prototype across two plots before scaling.
+
+**Phase 4 — Biomes.** 4–5 regions with species, palettes, audio, blend zones.
+
+**Phase 5 — Resolve the arc.** Late-game pacing, a real sense of completion, sandbox free-play after. This is the work prestige would otherwise have hidden.
+
+**Phase 6 — Ship.** Quality tiers, companion mode, settings, packaging, Steam integration.
+
+**Post-launch (optional).** Seasonal palettes; prestige mode if the audience wants it.
+
+---
+
+## 14. Prototype findings
+
+`prototype.html` is a lo-fi, top-down, colour-coded build of the full loop — cutting, sowing, all four tiers, upgrades, land, mowers, silos, save. Built to tune feel before touching the renderer. Two things it measured that paper couldn't:
+
+**The paper growth times were ~2× too slow.** §4.2's 45 s Wild ready-time was set against an imagined lap. The prototype's live lap readout shows a screenful of grass laps in **~24 s**, so the player was outrunning regrowth at a ratio of **0.31 before buying a single upgrade** — the §4.3 failure mode present from the first second of play. Wild ready is now **25 s**, cap **480 s**, with the other tiers scaled to match, landing the base ratio at 0.96. The whole tier table should be treated as calibrated-against-measurement, not authored.
+
+**`requestAnimationFrame` stops dead in a hidden tab.** Discovered when the loop silently froze during testing. This directly affects companion mode (§8): a game meant to keep running while the player works on something else **cannot drive its simulation from rAF**. It needs a wall-clock tick — `setInterval`, a Web Worker, or catch-up integration from `Date.now()` deltas — with rAF used only for rendering when visible. Worth deciding early; it shapes how the update loop is structured.
+
+Measured at base gear, no upgrades: hand **~95 coins/s** vs two mowers **~21 coins/s** — hand beats machine by **4.6×**, comfortably above the §5 target. Seed conservation, tier reversion, and save roundtrip all verify exactly.
+
+### Dormancy changes the rhythm (added)
+
+Cut ground now sits **dormant for 60 s** before Wild even begins growing. Sowing skips dormancy entirely — you actively planted, the ground isn't recovering — which quietly gives seed a second reason to exist beyond value: **it buys back a minute.**
+
+The balance consequence is large and deliberate. Effective regrowth is now `60 s dormant + 25 s to ready = 85 s` against a **26 s** single-field lap, so one field alone sits at ratio **0.31**. Dormancy therefore *forces* the multi-field rotation the scroll navigation was built for — roughly **four fields** are needed to sustain continuous cutting (4 × 26 s = 104 s ≥ 85 s). Land is no longer merely nice to own; it is the only way to keep your hands busy.
+
+### Mowers seek, they don't sweep (added)
+
+Mowers were a serpentine line-by-line sweep that cut everything including stubble. They are now **agents that seek the nearest mature cell**, ignore anything below its tier's ready value, and claim targets so no two ever share one or stack on the same square. This makes **travel speed** a real upgrade axis (Geared Wheels), and it reads clearly on screen — mowers visibly park at the edge of a dormant patch waiting for it to come back.
+
+### Wild is now near-worthless (added)
+
+Wild dropped from `ready 1 / cap 5` to `ready 0.2 / cap 1` — a 5× cut. A fully mature wild cell pays **1 coin**.
+
+**This overturns §4.5's "a player who never sows still has a complete, working game."** Wild is no longer a viable income source; it is the raw material you sow *onto*. Sowing moves from optional enrichment to the actual economy, and the pillar-3 promise that nothing is required now holds only in the weak sense that nothing punishes you. Worth deciding whether that's the intended shape before it hardens — the alternative is to keep Wild low but not negligible, so neglect is merely inefficient rather than pointless.
+
+### Sowing only ever touches Wild ground (added)
+
+Previously sowing re-charged whenever the brush passed back over land you'd already sown, and a newly armed tier would overwrite an older planting. Both are gone: **a cell that is not Wild cannot be sown at all.**
+
+Consequences worth knowing:
+- Dragging back over your own work costs nothing and changes nothing.
+- You cannot upgrade a Meadow patch to Heritage directly. It has to run out its harvests and revert to Wild first, which makes tier choice a **commitment** rather than a repaintable layer — a meaningful strengthening of the §4.5 decision.
+- The Sower's existing `tier === 0` check was already consistent with this.
+
+### Sowing auto-buys (added)
+
+Running out of seed mid-pass used to stop you dead and send you to the shop. Sowing now buys the armed tier automatically from coins as it goes, and only fails when you genuinely can't afford it. Removes a chore without removing the cost.
+
+---
+
+## 15. Revised loop — v0.4
+
+This section supersedes the scattered notes in §14 and the parts of §4–6 it contradicts. It is the current design.
+
+### 15.1 One cut, one sow
+
+Harvesting a sown cell takes the crop and returns the ground to **Wild**. Re-sow to replant, or leave it.
+
+The `cuts till wild` counter is gone. A cell is now just *what's growing on it* and *when it was last cut* — no hidden per-cell state the player has to track, and no amortisation to explain. Profit per cell is simply harvest value minus seed cost.
+
+The two verbs now interleave: cut a swath, sow it behind you, move on. By the time you've sown, the first stretch is growing. That fills the gap that used to be dead time.
+
+**Seed prices need dividing by roughly 5**, since they were priced to amortise across five harvests. At today's numbers Heritage would cost 50 to return 50 — exactly break-even.
+
+### 15.2 Wild is a safety net, not an income source
+
+Wild exists so that a player who runs out of money cannot soft-lock. It is deliberately a trickle, not a living.
+
+This makes ground recovery long — **120–180s** — and that is fine, because of the following.
+
+### 15.3 Recovery belongs to the ground, and never touches the main loop
+
+Recovery is a property of the soil, so it is **flat across all tiers**. Sowing sets the cell's clock past it, so a sown cell never experiences recovery at all. The two paths separate completely:
+
+| Path | Sequence |
+|---|---|
+| **Sowing** | cut → sow → grows at the tier's own speed. Recovery never enters it. |
+| **Fallback** | cut → don't sow → wait out recovery → Wild trickles back. |
+
+Three consequences, all good:
+
+- **The tier spread is preserved in full.** A flat constant added to every tier would compress the 6.7× Wild→Heritage range down to 2.7×, which is what made tiers feel like they ripened at the same time. Because sown grass skips recovery entirely, the full spread survives however long recovery is.
+- **Richer Soil stops being damped.** It was delivering a 21% improvement from a 3.64× multiplier because the unscaled dormancy constant dominated the cycle. With recovery off the main loop it scales the whole growing stage cleanly.
+- **Rotation pressure comes from the seed you chose, not a global constant.** Plant Meadow and one field sustains you; plant Heritage and you'll want three or four. The player sets their own pace by what they sow.
+
+### 15.4 Machines cut and re-sow, as one unit
+
+The separate Sower is merged into the mower. Because one cut strips ground to Wild, a mower that couldn't re-sow would degrade a field to pennies after a single pass — automation would actively damage your land.
+
+- **Global fleet.** You own N machines and assign them across fields freely, at no cost. Buying a field never means re-buying machinery.
+- **Pause**, so a field you want to hand-tend stays untouched.
+- **Player-set harvest threshold** — cut at X% maturity. Low for volume, high for value.
+
+That threshold is load-bearing. Machines currently cut at *ready*, which on Heritage land means harvesting 11 where 50 was available — roughly half the achievable throughput, and near-zero margin after seed cost. **The active/idle dial cannot work while machines harvest at ready**, because it makes high tiers bad everywhere. Fixed, the dial works as designed: low tiers for the field in front of you, high tiers for the fields you've handed to machines.
+
+### 15.5 Seed stays a choice, and the choice gets surfaced
+
+Net of seed cost, over a cell's life, coins per second:
+
+| Tier | Lapped at ready | Lapped at full maturity |
+|---|---|---|
+| Meadow | 0.0177 | 0.0102 |
+| Heirloom | **0.0236** | 0.0123 |
+| Heritage | 0.0044 | 0.0123 |
+
+There is genuine depth here — Heritage is the *worst* option played actively, and the optimum is the middle tier played fast. But nothing in the game shows coins-per-second, so a player sees "bigger numbers, costs more" and reasonably concludes higher is better.
+
+**Superseded in v0.6.** The coins/min figure was removed from player-facing UI in favour of the raw inputs — what a ripe patch **sells** for, how long it **grows**, and how much **seed** you hold. A derived score answers the question for the player; the inputs let them answer it themselves, and they don't go stale when a biome or fertilizer bonus applies that the formula didn't know about. Coins/min survives only in the dev panel, where it's a tuning instrument rather than advice.
+
+Separately: tiers still differ on **one axis dressed as two** — speed and value are perfectly correlated, so it reads as a ladder. Giving tiers orthogonal traits (one self-sustains on seed drops, one drops none and must be bought, one tolerates neglect) would make the choice legible without arithmetic. Still open.
+
+### 15.6 Land
+
+- **Better on arrival.** Each field down is ~15–25% richer, with a larger jump every few fields as a new biome begins. Descending is progression, not repetition — and it fixes the "new land is an empty obligation" feeling that the Wild nerf created.
+- **Snapped screens**, one field per viewport. The transition animates as a **cube rotating around one axis**, to sell fields as separate rooms rather than a continuous strip.
+
+### 15.7 Fertilizer
+
+A **consumable third brush mode**: spread it on ground you choose to raise the yield of whatever is sown there. Its original job — shortening recovery — is worthless now that recovery only affects the broke path, so it operates on the main loop instead. Sits alongside seed as a second, finer spatial investment.
+
+### 15.8 Onboarding
+
+Sowing must be taught **early and unmissably** — prompted the moment the player has cut a meaningful patch, well before they could strip the opening field. A new player who clears the field without knowing about seed faces three minutes of bare ground, which is a first-session quit risk. Fix it in onboarding, not by softening the recovery number.
+
+---
+
+## 16. Species — the roster (v0.5)
+
+Supersedes the four-tier model in §4.5 and §15.5.
+
+### 16.1 Rarity IS the bracket
+
+Common · Uncommon · Rare · Epic · Legendary, replacing the bespoke Wild→Heritage ladder. The words are instantly readable in a way invented tier names are not, and that recognisability is worth real money in a genre players already know.
+
+The earlier objection to rarity was that it would be a **second ladder running parallel** to the tiers. That objection dies once rarity simply *is* the bracket — there is only ever one ordering. Rarity owns the economic bracket; species inside a bracket are sidegrades carrying orthogonal traits.
+
+| Bracket | Colour | Species |
+|---|---|---|
+| **Common** | green | Wild, Fescue, Timothy, Ryegrass, Bentgrass |
+| **Rare** | blue | Barley, Foxtail, Reed |
+| **Epic** | violet | Pampas, Bamboo |
+| **Legendary** | gold | Fenglow, Nullgrass |
+
+Four brackets, not five. Uncommon was folded into Common, and **Common is green rather than white** — white only ever made sense as an inherited MMO convention, and in a game about grass it reads as dead. Green is the honest colour for "ordinary grass," which leaves the ladder as green → blue → violet → gold.
+
+### 16.2 The field encodes ripeness. Nothing else.
+
+Neither rarity nor species colours the grass.
+
+**Rarity can't**, because its palette fights the subject — white grass reads as dead, blue as water, gold as dying. **Species can't either**, because a field wearing twelve hues stops reading as a field. Both were tried on paper and both fail for the same underlying reason: the ground is a *place*, not a data channel.
+
+So the field shows one plausible plant whose colour moves with ripeness — young growth yellower and paler, ripe growth deeper and more saturated — over bare earth. That is the entire world palette.
+
+**Rarity lives in the UI**: a coloured dot and label on picker rows, shop cards, and the inspector. The seed picker groups by bracket and lists three columns — `sells · grows · seed` — with no pace-relative framing anywhere.
+
+**Species lives in two places**: the UI, and an on-demand **planting overlay**. Switching to Sow tints the field by species so you can see your layout at the moment you're deciding where to plant; switching back to Cut restores the natural view. Diagnostic when wanted, invisible when not — which is why `mapHue` exists on each species and is used by nothing else.
+
+### 16.3 No renderer makes twelve species glanceable
+
+Don't design as though one will. The layers that do work:
+
+- **Glanceable:** ripeness, and bare vs growing. That's it, by choice.
+- **On demand:** the sow-mode planting overlay.
+- **On inspection:** hover names the species, its bracket, and its character. In the real Three.js build, near-field blades additionally carry silhouette — height, width, curl, seed head — since a species there is a parameter set, not new art.
+
+On the 3D question specifically: the prototype should **not** move to 3D. Its value is that the whole economy runs headlessly in Node and can be measured; a 3D rebuild costs that and buys nothing for tuning. `index.html` already is the 3D engine, and it can express the roster when the loop is settled.
+
+### 16.4 The roster
+
+Each species exists because it *plays* differently. There is a rough power gradient — later species have higher ceilings — but **ready time rises with value**, so the surfaced coins/min table still picks different winners at different lap lengths.
+
+| Species | Role |
+|---|---|
+| Wild | Safety net. A trickle, not a living. |
+| Fescue | Workhorse. Fast, cheap, low value. |
+| Timothy | Seed engine — drops ×2.6 seed. Plant it to fund planting. |
+| Ryegrass | The control. No gimmick; the baseline others are judged against. |
+| Bentgrass | Front-loaded (`shape 0.18`) — 86% of value at 25% through its window. Machines love it. |
+| Barley | Cash crop. High coin, ×0.1 seed — a money sink you keep buying. |
+| Foxtail | Back-loaded (`shape 1.9`) — ×12 for waiting to full ripeness vs Ryegrass's ×4.1. Machines cut it far too early. |
+| Reed | Wetland native. #4 in a Meadow field, #1 in its own. |
+| Pampas | Fertilizer sponge — ×3.4 fed, where Ryegrass manages ×1.75. |
+| Bamboo | Absence crop. Too slow to lap; plant before you leave. |
+| Fenglow | Bioluminescent native. The first thing you grow that isn't quite a plant. |
+| Nullgrass | Endgame. Ignores the soil — recovery time doesn't apply to it. |
+
+**`shape` is the key new parameter.** Below 1 it front-loads the ripening climb (plateaus early, machine-friendly); above 1 it back-loads it (rewards cutting at exactly the right moment, wasted on machines). It turns the machine/hand split into a property of the plant rather than a slider.
+
+### 16.5 Six species never top the flat table — and that's correct
+
+Reed, Pampas, Fenglow, Timothy, Foxtail and Fescue never win the raw coins/min ranking. They are **conditional winners** the flat table can't see: Reed needs its biome, Pampas needs feeding, Foxtail needs patience, Timothy pays in seed rather than coins. Verified individually in context — each wins decisively in the situation it was designed for.
+
+This is a **UI honesty problem, not a balance one**: a headline number that ignores the condition makes a good species look bad. Returned seed is now folded into the rate so self-seeders read correctly. Biome and fertilizer bonuses still are not, and want surfacing.
+
+### 16.6 Acquisition
+
+Staples are **bought** so a player is never stuck; specialists are **discovered** by meeting a condition that teaches the thing they're good at:
+
+| Species | Unlocked by |
+|---|---|
+| Bentgrass | 400 harvests at 90%+ ripeness |
+| Foxtail | 120 harvests at *full* ripeness |
+| Pampas | Feeding 300 patches |
+| Reed | 250 harvests in the Wetland |
+| Fenglow | 200 harvests in the Bioluminescent fields |
+
+Each condition is the behaviour the species rewards — you discover Foxtail by already having learned to wait.
+
+---
+
+## 17. Sowing rework — v0.7
+
+Supersedes §15.1–15.3 (one cut / one sow, recovery, Wild-as-safety-net) and the fertilizer parts of §15.7.
+
+### 17.1 The diagnosis
+
+Sowing was **100% obligation and 0% decision**. Cut a swath, Tab, re-trace the identical path, Tab, repeat — same species, same place, always correct. The lap-time calculation literally read `passes × 2 — a lap is now cut + sow`: sowing doubled the labour of every lap and added no choice at all.
+
+The root cause was that **cutting destroyed information**. A Fescue patch became Wild the moment you harvested it, and sowing existed only to repair the damage you'd just done.
+
+The override confusion was the same bug wearing a different hat. Because sowing only worked on Wild ground, dragging over your own planting failed silently, you couldn't upgrade a patch without cutting it first, and there was no way to see what was planted where.
+
+### 17.2 Cutting takes the crop, not the plant
+
+**The plant stays in the ground.** Cut it, it regrows as itself on its own timer, for free. Seed is spent only to *change* what a patch grows.
+
+| | Before | Now |
+|---|---|---|
+| Sowing is | required after every cut | done when you want something different |
+| Decision content | none | all of it |
+| Override rule | never allowed, silently | always allowed — its only purpose |
+| Lap cost | ×2 | ×1 |
+| Seed is | a running cost | a capital cost |
+
+The override question dissolves rather than getting answered: you only sow deliberately, so sowing always replaces. All that's needed is *seeing what you're about to replace* — a held key shows the species overlay in any mode.
+
+### 17.3 What this deletes
+
+**Recovery (`recoverySec`) — gone entirely.** The bare stage existed so cut ground had somewhere to go before Wild crept back. Cut ground is never empty now. The anti-softlock reasoning goes with it: nothing can take your grass away, so there's no floor to catch you.
+
+**Fertilizer — gone.** Feed mode, `fertBoost`, `fertCost`, the per-cell `fert` array. Back to two verbs: Cut and Sow.
+
+**Machine re-sowing — gone.** Machines were merged with Sowers only because cutting stripped ground to Wild. Ground now replants itself, so machines simply cut.
+
+### 17.4 Seed becomes the progression gate
+
+Seed only buys **conversions**. A field is ~6,400 cells, so converting one costs `cells × seedCost` — roughly 42,000 for Bamboo, 96,000 for Nullgrass. Substantial and meaningful.
+
+- **Common seed is buyable** so you can never stall.
+- **Rare and above must be farmed** from harvests. This is what makes seed a genuine gate rather than a coin gate, and it gives drop rates, Timothy, and harvesting at full ripeness real weight.
+- **Conversions are paid as you drag**, with a live running total in the HUD.
+
+Two species roles sharpen as a result:
+
+- **Timothy becomes infrastructure.** A patch kept purely to farm the seed that funds converting land elsewhere. Its ×2.6 yield stops being a curiosity.
+- **Barley becomes pure coin.** At ×0.1 seed it gives almost nothing toward expansion — income that doesn't compound into estate growth.
+
+**Bootstrapping:** acquiring a species grants a starter packet of its seed (~200–500), enough for a first patch you then grow out to farm more. Otherwise farmed-only seed is a chicken-and-egg trap.
+
+**Pleasant accident worth preserving:** at `seedExp 1.6` a full-ripeness harvest drops roughly one seed per cell, so **harvesting a field at full ripeness funds converting one field of the same species.** Expansion is naturally paced by patient harvesting.
+
+### 17.5 Two species lose their identity to the deletions
+
+**Pampas** was defined entirely by fertilizer response. Proposed replacement: it **grows faster in large contiguous blocks** — "answers to space" rather than to feeding. That restores a spatial consideration the game otherwise loses with fertilizer, and it's an axis nothing else uses. *Needs confirming before build.*
+
+**Nullgrass** was "ignores the soil — recovery doesn't apply to it," and recovery no longer exists. Proposed replacement: it **ignores biome, always counting as native** and taking the ×1.6 bonus wherever it's planted. Keeps the "grows without reference to the ground" line intact and makes it a genuine endgame universal.
+
+The **`fertUsed` discovery condition** for Pampas also needs replacing.
+
+### 17.6 Knock-ons to check when building
+
+- Onboarding toast still says "cut ground goes bare for 150s" — rewrite.
+- `recoveryFrac` and the brown bare-ground colour leave the renderer; the field is always grass.
+- A freshly cut cell now renders as very dark green rather than earth, which should read as "just cut".
+- New land starts Wild — a trickle until converted. That preserves the anti-softlock property without needing recovery.
+- After conversion, income is **pure profit**. All economic pressure now sits on purchase prices; mid-game tension depends entirely on land, machine, upgrade, and seed costs.
+
+---
+
+## 18. Land, environment and the journey — v0.9
+
+Replaces the `×1.15 per field` formula in §15.6 and the six-biome sketch in §6.3.
+
+### 18.1 A plot is a problem with several defensible answers
+
+Land was a multiplier, not a place. Now **every plot applies environmental penalties**, and progressing means solving them — which also gives fertilizer, deleted in §17 for being a meaningless +75%, a real job as the specific answer to poor soil.
+
+The trap to avoid is one-species-per-plot: that's a lookup, not a decision. The fix is that **effects must not scale everything uniformly.** When an effect hits `ready` value, `cap` value, growth speed, and seed yield *differently*, each plot becomes a question about what *kind* of grass suits it — and there are usually two or three live answers.
+
+| Environment | Punishes | So it favours |
+|---|---|---|
+| Cold / low light — growth ↓ | slow species; a 57-min Bamboo becomes two hours | **fast** species, or heavy heating |
+| Waterlogged — ceiling ↓ | back-loaded species; Foxtail's payoff is at the cap | **front-loaded** grass |
+| Poor soil — *ready* ↓↓, cap untouched | fast lapping; early value is gutted | **patient** species |
+| Drought — growth ↓↓, value ↑ | anything lapped often | **high-cap** species |
+| Wind — seed ↓ | your seed supply | **self-seeders**, or bought species |
+| Heat — growth ↑, value ↓ | value per patch | **cheap fast** species, churning volume |
+| Low gravity — ceiling ↑ | nothing | **back-loaded** grass |
+| Radiation — seed ↓↓, mutation ↑ | propagation | whatever you'll sacrifice to farm mutations |
+
+Poor soil wants patience; waterlogged punishes it. **Two plots, opposite answers, one roster.** Depth comes from effects being non-uniform, not from more plants.
+
+Constraint from pillar 3: effects are **drags on efficiency, never destruction**. Target ~35–50% of solved output — clearly worth fixing, still workable meanwhile.
+
+### 18.2 The nine plots
+
+Each carries 2–3 deliberately interacting effects. Counters install per plot, in **tiers** (cloche → heated soil → greenhouse), so severity is a spending dial rather than a yes/no.
+
+| # | Plot | Effects | Tension it creates |
+|---|---|---|---|
+| 1 | **Backyard** | none — physically smaller than the rest | Home. The tutorial. |
+| 2 | **The Meadow** | rich soil | A gift. Teaches that plots differ, kindly. |
+| 3 | **Riverbank** | waterlogged, abundant water | Fast growth but a low ceiling — front-loaded grass, or drainage |
+| 4 | **Chalk Hill** | poor thin soil, good light | Early value gutted; wait for the cap, or compost |
+| 5 | **The Moor** | cold, wind | Slow growth *and* a starved seed supply — two problems wanting different answers |
+| 6 | **Dust Plain** | drought, mineral-rich | Barely grows, pays enormously. The patient player's plot. |
+| 7 | **Exclusion Zone** | radiation, abandoned rich soil | Rich ground you can't propagate on. Shield it, or farm the mutations. |
+| 8 | **Orbital Farm** | no soil, constant light, low gravity | Nothing grows without feed; if it does, the ceiling is the highest anywhere |
+| 9 | **Mars** | cold, low light, thin air, iron-rich | The finale. See §18.4. |
+
+### 18.3 Sixteen species, two traits each
+
+Every species now carries a **timing trait** (how its value curve behaves) and an **environmental trait** (what ground it suits). That's what makes the roster interact with the plots rather than run alongside them — and it fixes the six species that previously never topped the flat table.
+
+| Bracket | Species | Timing trait | Environmental trait |
+|---|---|---|---|
+| Common | **Wild** | free trickle | never fails anywhere |
+| | **Fescue** | fast workhorse | mild cold |
+| | **Timothy** | self-seeder ×2.6 | wind — sets seed regardless |
+| | **Ryegrass** | no gimmick, the baseline | none, deliberately |
+| | **Bentgrass** | front-loaded, plateaus early | wind — grows low |
+| | **Clover** *(new)* | fast, low value | **enriches the ground it grows in** |
+| Rare | **Barley** | high coin, ×0.1 seed | drought |
+| | **Foxtail** | back-loaded, ×12 for waiting | poor soil |
+| | **Reed** | steady | waterlogged, saline |
+| | **Marram** *(new)* | low value, very cheap seed | poor soil + drought — the coloniser |
+| Epic | **Pampas** | slow, high cap | poor soil, drought |
+| | **Bamboo** | very slow, very high cap | heat |
+| | **Switchgrass** *(new)* | mid value, self-seeding | drought + cold — the hostile-Earth all-rounder |
+| Legendary | **Fenglow** | mid-slow | low light — makes its own |
+| | **Nullgrass** | highest cap | vacuum, no soil, radiation |
+| | **Caesia** *(new)* | value *rises* with radiation | **draws radiation out of the ground** |
+
+This also re-homes the two species orphaned by §17 without inventing anything: **Pampas** becomes the hardy one now fertilizer is gone, **Nullgrass** the space plant now recovery is gone.
+
+### 18.4 The thread that ties it together: grass changes the ground
+
+Three species don't just tolerate their environment — they **alter it**:
+
+- **Clover** enriches poor soil as it grows. The gentle, early version.
+- **Caesia** draws radiation down over time, so farming the Exclusion Zone slowly heals it. This is real — phytoremediation, and sunflowers were genuinely planted at Chernobyl for exactly this.
+- **Mars** is that mechanic at full scale.
+
+That is the game's spine, and it arrived by accident while laying out the roster. **Greening Mars is the win condition**: it begins with every effect at maximum and ends needing *no counters at all* — grass growing unaided on a dead planet. §7 said the late game "has to resolve rather than loop" without saying how; this resolves it using the environment system as its own endgame rather than bolting on a new mechanic.
+
+It also answers a question the game has never answered: **why grass?** Because grass terraforms. The Exclusion Zone foreshadows Mars, and Clover foreshadows both.
+
+### 18.5 The Exclusion Zone
+
+Named, and framed as what it actually became — an accidental wildlife haven where nature reclaimed the ground. That fits a game about grass taking land back, and Caesia's phytoremediation gives the player a way to participate in the healing rather than merely profit from the site.
+
+This needs genuine care in the writing. It is a place where people died and cannot return, and the tone has to acknowledge that rather than treating radiation as a fun modifier. Restraint over spectacle; no jokes.
+
+### 18.6 Tolerant vs dependent
+
+Countering an effect must not **debuff** a specialist — it should erode its *edge*. If tolerance is "ignores this effect" rather than "gets a bonus here", the maths handles it:
+
+| | Reed | Everything else |
+|---|---|---|
+| Riverbank, undrained | cap ×1.0 | cap ×0.5 |
+| Riverbank, drained | cap ×1.0 | cap ×0.9 |
+
+Reed is exactly as good as before; everyone else caught up, and the gap fell from 2× to 1.1×. That preserves §4.9's **no purchase is ever a mistake** — "I bought a thing and my farm got worse" is the precise feeling a cozy game must not produce.
+
+**A small marked set are dependent instead**, feeding on their condition rather than merely surviving it. Countering genuinely reduces them, and that's the point: it makes *not* buying an upgrade a live strategy.
+
+- **Caesia** — value rises with radiation, and it draws radiation down as it grows. It eats its own advantage.
+- **Reed** — needs standing water rather than tolerating it. Taught early at the Riverbank, so the idea is cheap to learn before it matters at the Exclusion Zone.
+
+Because counters install **per plot**, this is never something done to the player: shielding plot 7 is a deliberate decision about plot 7.
+
+Second-order benefit: without dependency, the endgame trends toward everything countered and one best species everywhere. Dependent species make some plots worth deliberately leaving hostile.
+
+### 18.7 Pioneer, and the greening of Mars
+
+The win condition is a **species**, not a shopping list. Pioneer is a fictional grass whose roots liberate CO₂ locked in the regolith — thickening the atmosphere and warming the planet as it spreads.
+
+*(Grounded loosely in the real proposal: Mars' atmosphere is 95% CO₂ but only ~0.6% of Earth's pressure, and terraforming schemes rely on releasing CO₂ frozen in the poles and adsorbed in soil. Jakosky & Edwards concluded in 2018 that there isn't enough accessible CO₂ to do it with current technology — which is exactly the gap a fictional biological method fills. "Pioneer" is also real ecology: the term for the first organisms to colonise barren ground and make it habitable for everything after.)*
+
+**The loop:**
+
+1. Mars begins at maximum hostility — cold, low light, thin air. Nothing grows without a pressure dome.
+2. Under domes, you farm Pioneer.
+3. The more Pioneer is growing, the more the atmosphere thickens: thin-air and cold effects **fall over time**.
+4. Eventually Mars supports grass in the open, and the domes come down.
+5. Win.
+
+This needs **no new mechanic** — it is the existing sow/cut loop operating at planetary scale, driven by how much Pioneer is planted. Progress is not a number but the planet visibly changing: the field's palette shifting rust → green across the arc, which is a real payoff for the renderer and the clearest possible expression of "the reward is the field" (pillar 4).
+
+**It also resolves §18.6's ending tension by itself.** As Pioneer greens Mars, Mars stops needing Pioneer — the species that makes the ending possible is the one the ending renders obsolete. Nothing is taken from the player; the loss is structural and quiet, and it means something.
+
+And it completes the spine from §18.4: **Clover** enriches a patch, **Caesia** heals a site, **Pioneer** changes a world. Same idea at three scales, taught in order.
+
+### 18.8 Open before build
+
+- Nine authored plots plus sixteen species is a lot of hand-tuning. Sequence it: system first, then author Backyard→Moor, then the rest.
+- Radiation → mutation needs a discovery ruleset of its own.
+- Ground-altering species (Clover, Caesia) need per-plot mutable state, which nothing else currently requires.
+- A story frame still needed. With no protagonist, the surviving version is *you're not conquering, you're following the grass* — told through plot descriptions and the order of the journey.
+
+---
+
+## 19. Bloom conditions and plot clocks — v1.0
+
+### 19.1 A plant has two rules, not one
+
+Terraria splits a herb into **suitable soil** (where it can exist) and **blooming condition** (when it's worth taking). Our species only ever had the first kind — everything was a growth timer.
+
+Bloom adds a genuinely different axis: **presence at a moment**, rather than patience over a duration. Daybloom and Moonglow are economically identical; they're interesting because they ask you to be there at opposite times.
+
+The loop it creates is the point: **you glance at the sky, see it's raining, and know which field to go cut.**
+
+**Blooming grass is worth several times more and is the only time a species sheds seed.** That ties timing to the seed economy, so windows matter for expansion as well as income.
+
+Guard against pillar 3: bloom is a **bonus on a workable base**, never the only way a species pays. Missing tonight's window costs an opportunity, not an evening.
+
+### 19.2 The hard part is already built
+
+`index.html` already simulates and renders day/night — a 2s eased TOD lerp across grass palette, sky, ground and sun direction, with fireflies at night — plus a full rain system with thunder, streaks, and audio. **Every condition this design gates on already exists and already looks good.** They are currently decorative toggles.
+
+This settles a question open since §14: weather and time must become **autonomous cycles**, not buttons.
+
+### 19.3 Soil is a hard gate
+
+Specialists can only be sown on their plots; five plain grasses grow anywhere. Instantly legible, makes each plot's roster feel distinct, and stops one species blanketing the world.
+
+| Species | Grows on | Blooms |
+|---|---|---|
+| Fescue, Ryegrass, Timothy, Bentgrass, Clover | anywhere | — always at value |
+| **Sunwheat** | Meadow, Chalk Hill | daylight |
+| **Moonfescue** | Meadow, Moor | night |
+| **Duskthorn** | Chalk Hill, Dust Plain | dusk only — narrow, and pays for it |
+| **Rainreed** | Riverbank | while raining |
+| **Stormgrass** | Moor, Riverbank | thunderstorms only |
+| **Rimegrass** | Moor | clear cold nights |
+| **Dustbloom** | Dust Plain | clear daylight |
+| **Caesia** | Exclusion Zone | radiation — so, always, there |
+| **Pioneer** | Mars, Orbital | always — it has other work to do |
+
+**Naming convention: plain name = plain grass, evocative name = has a condition.** The name itself signals that a species has a trick, before the player reads anything.
+
+**Duskthorn** merges Foxtail's back-loaded curve with a narrow window — the same idea said twice, so say it once: worth little until the moment, then a great deal.
+
+### 19.4 Every plot runs its own clock
+
+Day length and the day:night ratio are **per plot**, which is both real and mechanically rich — high latitudes have long summer nights, low orbit gives sixteen sunrises a day, Mars runs a 24h39m sol.
+
+| Plot | Cycle | Daylight | Why |
+|---|---|---|---|
+| Backyard | 16 min | 0.55 | Gentle and familiar |
+| The Meadow | 20 min | 0.55 | The baseline |
+| Riverbank | 20 min | 0.50 | Overcast, wet |
+| Chalk Hill | 24 min | 0.65 | Open and sunny |
+| The Moor | 30 min | **0.35** | Long nights — night-bloomers thrive here |
+| Dust Plain | 30 min | **0.72** | Long blazing days — the inverse |
+| Exclusion Zone | 20 min | 0.55 | Ordinary Earth, which is the point |
+| Orbital Farm | **3 min** | 0.50 | Sixteen sunrises. Every condition fires constantly. |
+| Mars | 40 min | 0.50 but dim | Long, and never truly bright |
+
+Three things fall out of this:
+
+- **The same species behaves differently per plot.** Moonfescue is excellent on the Moor and mediocre on the Dust Plain, without needing a variant.
+- **Orbital Farm becomes the bloom farm.** Three-minute cycles mean day and night bloomers both fire constantly — a real identity, and a genuine reason to want that plot beyond its value multiplier.
+- **Scrolling becomes spectacular.** Turning from a night Moor to a blazing Dust Plain, through the cube fold, is a real moment and costs nothing extra to build.
+
+**No stored state required.** A plot's phase is derived from wall-clock time: `phase = (now / cycleLength) % 1`. It works offline for free, survives save/load trivially, and machines harvesting while you're away get the right blooms automatically.
+
+**Weather is per plot too**, derived the same way from a seeded function of plot and time — so it rains on the Riverbank while the Dust Plain bakes, with no state to persist. *(My call rather than yours — flag it if you'd rather weather were global.)*
+
+### 19.5 Cost of this change
+
+- The renderer's TOD becomes a **per-plot parameter** rather than a global toggle. Not hard, but it touches the palette lerp, sky, and sun direction.
+- Fireflies, rain and thunder become plot-local.
+- Bloom state must be computable for any plot at any time — trivial given the derived-phase approach.
+
+---
+
+## 20. Open questions
+
+- Is "Coins" the final name, or is there something more diegetic that doesn't read gamey?
+- How many grass types per tier, and are they purely cosmetic or lightly differentiated?
+- Are types unlocked by biome, by discovery, or purchased?
+- Silhouette language: which channels encode tier (height? width? curvature? seed head?) and which are free for type identity?
+- Is reversion counted in harvests or wall-clock time? (§4.5 — harvests is fairer to idle players.)
+- Can you sow *over* standing grass, or only bare/cut ground?
+- What does the third (sowing) cursor look like, and does it need a 64px variant like the existing pair?
+- Do coin motes need their own audio, or does the existing snip carry it?
+- Do mowers need positioning/pathing strategy, or is stationing them enough?
+- What is the total world size at full completion — how many plots?
+- How overgrown is *fully* overgrown? Stage-2 height needs a visual ceiling that still reads as grass, not as a different plant.
+- Does overgrown grass change the cutting *feel* — slower drag, heavier snip, denser clips? A tactile difference would sell the value curve better than any number.
+- Should some gear improve cut **width** vs **speed** as distinct axes? Width shortens laps geometrically, speed shortens them linearly — they stress the §4.3 ratio differently.
+- Does weather stay a manual toggle, or become an autonomous cycle once it has mechanical weight?
+- Is there a soundtrack beyond the existing ambient beds?
+- Steam Deck / controller support?
+- Accessibility: the entire game is currently a precision drag. What is the alternative input path?
+
+---
+
+## 21. Climate — v1.1
+
+Supersedes §18.1's effect table, §18.6's tolerant/dependent split, and §19.3's per-plot soil whitelist. Built and measured in `proto/`.
+
+### 21.0 The diagnosis
+
+§18 treated a plot as **a problem with a correct answer**. Everything followed from that: effects were "drags" to be removed, counters "answered" them, and §18.1 set a target of *35–50% of solved output* for unsolved ground.
+
+Measured, the frame did not hold up:
+
+- **Counters bought almost nothing.** Natives `tolerate` their own plot's effects, so the species you would actually plant there was immune to the very problems you were paying to fix. Across all seven counterable plots, installing every counter changed the best achievable output by **1.00×**. The counter economy — roughly 890k of purchases across the game — was inert for anyone playing well.
+- **Two plots got actively worse.** Draining the Riverbank cost 34% and shielding the Exclusion Zone 36%, because dependent species lost their bonus and nothing gained. Riverbank drainage cost 23,444 — 3.6× the plot's own land price — to reduce income.
+- **The band and the design contradicted each other.** §18.1 wanted effects *non-uniform and dodgeable by playstyle*, and also wanted unsolved plots at 35–50%. An effect you can dodge by lapping slower is by construction not costing you 60%. Poor soil measured at 70% and could not be pushed lower without ceasing to be dodgeable.
+
+### 21.1 A prime is a strength, not a switch
+
+`BLOOMS[x].test` now returns **0…1** rather than a boolean, and the multiplier is `1 + (BLOOM_MULT − 1) × strength`.
+
+Time-of-day and weather conditions stay binary — the player cannot buy their way out of night. The two conditions that read an *environmental severity* ramp instead, because that severity is a spending dial:
+
+> Rimegrass blooms on clear cold nights, tested as `severity > 0.2`. The Moor's cold is 0.65; heating tier 2 takes it to 0.182. Its bloom window went **7% → 0%** and on its only plot it fell below a buyable Common. An upgrade silently deleted a species — the exact outcome §4.9 forbids.
+
+Seed shedding scales with the same strength, so a half-bloom sheds half as readily. Mars' cold crossed the identical threshold at tier 3; Caesia cleared its 0.05 line by 0.03.
+
+### 21.2 A plot is a climate, not a problem
+
+**There is no unsolved plot, so there is nothing to fix.**
+
+Eight signed axes, each running −1 … +1 through a temperate 0: temperature, water, fertility, light, exposure, radiation, gravity, atmosphere. A plot sits somewhere on each. **A counter does not remove anything — it slides the plot along an axis.** Heating the Moor does not undo cold; it makes the Moor warm, so the frost grass that thrived stops thriving and heat-lovers move in. Both are valid ways to farm the Moor.
+
+A species declares the climate it *wants*, and **every penalty is measured relative to that preference** — `plotPosition − speciesPreference`. This one rule replaced three hand-authored ones:
+
+| Was | Now |
+|---|---|
+| `tolerates: ['cold']` | prefers cold, so cold ground reads as offset zero |
+| `needs: ['radiation']` + `dependency: 1.6` | prefers irradiated, so shielding moves the ground away from it |
+| per-plot `soil` whitelist | climate distance (§21.5) |
+
+§18.6's dependent species now **falls out of the model** rather than being marked by hand. Shielding the Exclusion Zone reduces Caesia because it moves the ground away from what Caesia wants — no special case, no `dependency` field.
+
+Each axis direction still bends **different stats** — growth ↓ punishes slow species, cap ↓ punishes back-loaded ones, ready ↓ punishes fast lapping, seed ↓ punishes expansion. That non-uniformity was §18.1's load-bearing idea and it survives intact.
+
+### 21.3 Thriving, and why Ryegrass is the control
+
+Preferring an extreme **and standing in it** pays a premium on top of avoiding the penalty. Adaptation is upside, not merely the absence of harm.
+
+A species that prefers temperate earns this nowhere — which is precisely what makes **Ryegrass the control** §16.4 always claimed it was, now as a property of the model rather than an assertion.
+
+**`hardiness` rises with rarity**, and this is load-bearing. It was backwards: Pioneer sat at 0.70 (hardy), so with the soil gate gone it was the best species on seven of nine plots including the Backyard. A Legendary tuned for Mars must be *dreadful* off it — that fussiness is what earns its ceiling. Wild 0.15 barely notices where it is; Pioneer 1.75.
+
+### 21.4 What stops every plot converging on one climate
+
+The obvious failure of a terraforming model: neutralise every plot, grow one common everywhere, collect the ×20. Three things prevent it.
+
+1. **Overshoot is capped.** Kit reaches temperate cheaply and only a limited distance past. A fully heated Moor is a decent warm plot and never as warm as the Dust Plain is natively.
+2. **A plot's multiplier is partly earned by its climate.** Mars pays ×20 *because it is Mars*. Flatten it and you keep only `BASE_FLOOR` of that. Without this, terraforming is strictly dominant.
+3. **Only the counter that moves an axis toward temperate is ever on sale.** You cannot buy a heater to make the Moor colder. This removes an entire class of mistake purchase without limiting terraforming — overshoot still carries you past neutral, and the opposite kit unlocks once it does.
+
+**The purchase must announce the trade.** Buying heating *is* a loss if you keep growing Rimegrass. That is the point, but it means the shop has to say so before you spend — implemented as a standing line on the plot tab: *"Kit does not fix this ground — it moves it. Whatever thrives here now will stop, and something else will start."*
+
+### 21.5 The soil gate is gone
+
+§19.3 hard-whitelisted which species could be sown where. That directly fought the climate model: heat the Moor and the heat-lovers you are meant to plant *were not admitted*, because the whitelist was fixed to the plot's identity rather than its climate.
+
+**Anything may now be sown anywhere.** What stops you planting Rainreed on Mars is that badly-mismatched grass **creeps** — total climate misfit stretches maturity and thins the crop. The wrong plant in the wrong place takes forever and pays little, without ever being forbidden.
+
+This is strictly better than the whitelist on three counts: terraformed ground genuinely opens up, the picker shows a gradient (*thrives · suits · struggles · barely grows*) instead of a lock, and a species' identity lives in one field instead of two that could disagree.
+
+### 21.6 "No purchase is a mistake" cannot survive terraforming literally
+
+§4.9 says no upgrade may ever leave the player worse off. Under the climate model that rule **cannot hold as written**, and it is worth saying so plainly rather than tuning toward an impossible target.
+
+Terraforming is *directional*. Shading the Dust Plain and netting its sun is a legal purchase — both counters move real extremes toward temperate — and it leaves you with cold, arid, dim ground that nothing in the roster wants. No amount of tuning fixes that, because the player asked for a climate that has no crop.
+
+So the rule is restated for kit specifically:
+
+> **A good path always exists, and the trade is always legible.** Every plot has at least one terraforming direction that pays. The shop states before you spend that kit *moves* the ground rather than fixing it, and the seed picker shows what thrives in the climate you would be creating.
+
+Upgrades in §4.9's original sense — hands, grass, machines — keep the absolute guarantee. It is only *climate* purchases that became a choice with a wrong answer, and that is the price of them being a choice at all.
+
+### 21.7 Every kit installs on every plot
+
+Kit was briefly restricted to the direction that moved a plot toward temperate — you could heat the Moor but not cool it. That was a mistake, and it smuggled the old frame back in: it treated each plot as having a *correct* adjustment.
+
+**All eleven pieces of climate kit install on all nine plots**, including ones already sitting at the extreme you would be pushing toward, and including the temperate Backyard. A plot is a starting climate, not a puzzle with a matching key. You can make your Backyard hot because you want to grow Bamboo in it.
+
+Two properties keep this from collapsing:
+
+- **The two kits on an axis net out.** Heating and shade cancel rather than stacking or depending on install order, so opposing purchases are wasteful but never surprising.
+- **Kit reaches roughly ±0.45; native extremes run 0.65–0.9.** A heated Backyard is a mild warm plot and never a Dust Plain. Terraforming lets you *choose* a climate; it does not let you manufacture the good ones, so the nine authored plots stay distinct.
+
+*Open: everything is buyable on plot 1 from the first minute, which is a great deal of choice with no teaching. Gating kit behind research or progression is the obvious fix and is not yet built.*
+
+### 21.8 "Prime", and a window is priced by how rarely it opens
+
+Blooms all paid a flat ×3.2 regardless of how hard they were to catch. That made the easy ones strictly better and produced the permanent-multiplier bug twice over — Caesia blooming on radiation on the only permanently irradiated plot, and Rainreed blooming on rain while *also* preferring wet ground.
+
+**Renamed from "bloom" to "prime."** Grasses do flower, but the word carries wildflowers with it and this is a game about grass. A species is now *in its prime* — readable without botany, no floral association, and it leaves Dustbloom's name intact. `bloom: 'storm'` became `prime: 'storm'`, `BLOOMS` became `PRIMES`, and the UI reads *"Primes at dusk"*.
+
+**Every condition must be missable.** `always` and `radiation` are deleted outright. One was not a window at all; the other was permanently open wherever it applied, which is exactly what made Caesia a hidden ×3.2. A *common* window is fine — rain comes and goes — but a window that never closes is a multiplier wearing a costume. Pioneer, which held `always`, now has no window; its value lives in its own numbers.
+
+**Each surviving condition carries its own price, derived from how much of the time its window is open:**
+
+| Condition | Window | Pays |
+|---|---|---|
+| Daylight | 55% | ×2.09 |
+| Night · Clear daylight | 45% | ×2.33 |
+| Rain | 28% | ×3.14 |
+| Clear cold nights | 15% | ×5.00 |
+| Dusk · Dawn | 12% | ×6.00 |
+| Thunderstorms | 11% | ×6.45 |
+
+Average income across conditions comes out roughly flat, so no bloom is a trap — but **the player who actually shows up for a rare window is paid enormously for it**, which is the active-play reward §19.1 wanted and never had.
+
+**Priced off the condition, not the plot.** This matters: if the multiplier adjusted to each plot's local uptime it would cancel out the best property in §19.4 — that Moonfescue is superb on the Moor *because the Moor's nights run long*. The price is global; the uptime is local; the difference between them is the design.
+
+Two consequences worth noting:
+
+- **Storms and dusk became genuinely valuable**, where both were previously also-rans against a flat ×3.2 that any easy condition could collect.
+- **Pioneer had its own values raised** to replace the permanent multiplier it lost, so its worth lives in the plant rather than in a window it could never miss.
+
+### 21.9 The weather was broken, and it was hiding inside the balance
+
+Priced windows only work if the weather actually varies. Testing for permanently-open conditions caught a real bug in `vhash`, the derived-weather hash:
+
+> `h = x * 374761393 + y * 668265263` overflows past 2^53 for any present-day timestamp, and its output clustered low rather than spanning 0…1. So `r > wet` almost never fired. **The Riverbank rained permanently and the Moor sat in permanent thunderstorm.**
+
+Rewritten with `Math.imul` so it stays in int32 throughout, measured rain and storm frequencies now match their authored values to within 0.005 on every plot.
+
+This had been silently inflating every weather-primed species for the whole tuning pass — Rainreed and Stormgrass most of all — and several plot `base` values were compensating for it. With the bug fixed and bases re-solved against honest weather, **the journey is a clean 1.87× per plot from the Backyard to Mars**. It is worth noting how this was found: not by playing, but by asserting a design invariant ("no condition may be permanently open") and testing it headlessly across all nine plots.
+
+### 21.10 A plot wants two crops, not one — and the second is for absence
+
+Every extreme plot had collapsed to a single correct crop. The cause was not climate fit: on the Orbital Farm, **Nullgrass and Fescue score identical fit (0.67) and Nullgrass still earns eight times more.** A specialist standing on its home ground collects full bracket power *and* full fit at once, and nothing from a lower bracket can catch it.
+
+But the measurement was also wrong, and that mattered more. Ranking by best coins/sec always crowns a fast, front-loaded species — §4.2 established that active lapping out-rates patient harvesting roughly 3× — so **every back-loaded crop reads as dead when it is actually the machine and overnight answer.** Tussock scored 25% on the flat table with *better* fit than the Rimegrass beating it. §16.5 warned about exactly this: some species never top the flat table, and that is correct.
+
+The honest test is per play style:
+
+> **A plot has a real decision when active play and absence want different grass.**
+
+Four species were added so each hostile plot has a patient half to go with its active one, and Barley was re-cut as the Dust Plain's absence crop — §18.3 always called it the cash crop, and back-loading it gave that plot the half it lacked.
+
+| Plot | Intended active | Intended absence |
+|---|---|---|
+| Riverbank | **Sedge** — front-loaded, no window | Rainreed — primes in rain |
+| The Moor | Rimegrass — primes on cold nights | **Tussock** — back-loaded, no window |
+| Dust Plain | Dustbloom — primes in clear sun | Barley — back-loaded, near-zero seed |
+| Exclusion Zone | Caesia — feeds on radiation | **Ashgrass** — merely tolerates it, back-loaded |
+
+**These pairs do not yet deliver the fork, and the reason is §21.8's pricing.** Measured on both metrics — coins/sec at ready for active, coins per patch at full ripeness for absence — the incumbent wins *both* on every plot:
+
+| Plot | Active (coins/s) | Absence (coins/patch) |
+|---|---|---|
+| The Moor | Rimegrass 0.575 · Tussock 0.209 | Rimegrass 573 · Tussock 413 |
+| Dust Plain | Dustbloom 0.808 · Barley 0.298 | Dustbloom 989 · Barley 477 |
+| Exclusion Zone | Caesia 0.776 · Ashgrass 0.418 | Caesia 1073 · Ashgrass 759 |
+
+The cause is that **a window priced on its global rarity is worth far more on the plot the species was built for**, because that plot's own climate supplies the condition:
+
+| Species | Window | Priced for | Actually open here | Averages | Should average |
+|---|---|---|---|---|---|
+| Stormgrass | Thunderstorms | 11% | **32%** (Moor) | ×2.72 | ×1.60 |
+| Rimegrass | Clear cold nights | 15% | **32%** (Moor) | ×2.29 | ×1.60 |
+| Rainreed | Rain | 28% | **57%** (Riverbank) | ×2.22 | ×1.60 |
+| Dustbloom | Clear daylight | 45% | **69%** (Dust Plain) | ×1.92 | ×1.60 |
+| Duskthorn · Sunwheat · Hushgrass | dusk · day · dawn | — | as priced | ×1.33–1.67 | ×1.60 |
+
+The species whose windows are *clock*-based land on their price. The ones whose windows are *weather or temperature* based — the same axes their climate preference sits on — collect up to ×2.72 where ×1.60 was intended. That is a permanent multiplier wearing a costume, one layer down from the `always` and `radiation` conditions deleted in §21.8.
+
+Until it is fixed, no back-loaded crop can compete on its home plot, and the active/absence fork stays theoretical.
+
+**Ashgrass earns its place twice over.** Caesia *feeds* on radiation, so shielding the plot costs you it (§18.6). Ashgrass merely tolerates radiation, so shielding never hurts it — the Exclusion Zone now has an answer whether you leave it hot or clean it up.
+
+#### Orbital and Mars are single-crop on purpose
+
+Their second answer is unlocked by terraforming rather than by the roster, which is the climate model paying off:
+
+| | As found | Terraformed |
+|---|---|---|
+| Orbital Farm | Nullgrass alone | **Ironroot** with ballast — the entire reason that kit exists |
+| Mars | Pioneer alone | Rimegrass under a dome; Sunwheat and Barley once heated and lit |
+
+That last row is §18.7 arriving on its own. Mars begins growing nothing but Pioneer and ends growing ordinary Earth grass — **the species that makes the ending possible is the one the ending renders obsolete**, falling out of the numbers rather than being scripted.
+
+### 21.11 Grass out of its prime still sets seed
+
+A hard zero outside the window made every off-prime harvest feel wasted, which punishes exactly the casual player pillar 2 protects. Off-prime harvests now shed at `OFF_PRIME_SEED = 0.12` of the primed rate — measured at 13% of harvests dropping seed against 100% at full prime.
+
+The window stays a strong reason to show up; the rest of the day stops being worthless.
+
+### 21.13 Windows are priced per plot, not globally
+
+§21.8 priced each window on how rare its condition is *across the game*. That was not enough, because **a window is supplied by the very plot its species was built for.** Stormgrass primes on thunderstorms and lives on the Moor, which storms 32% of the time against the 11% its price assumed — so it collected ×2.72 where ×1.60 was intended.
+
+The pattern was sharp. Clock-gated species landed on their price; weather- and temperature-gated ones all drifted up:
+
+| Species | Window | Priced for | Open on its plot | Was | Now |
+|---|---|---|---|---|---|
+| Stormgrass | Thunderstorms | 11% | 32% | ×2.72 | ×1.62 |
+| Rimegrass | Clear cold nights | 15% | 36% | ×2.29 | ×1.61 |
+| Rainreed | Rain | 28% | 57% | ×2.22 | ×1.62 |
+| Dustbloom | Clear daylight | 45% | 67% | ×1.92 | ×1.60 |
+| Duskthorn · Sunwheat · Hushgrass | dusk · day · dawn | — | as priced | ✓ | ×1.60 |
+
+Each condition now declares `open(plot)` — an analytic expression of how much of the time it holds there, not a sampled one — and is priced from that. **Every window averages ×1.60 wherever it is planted, while its peak still ranges ×1.89 to ×6.00.** Catching Duskthorn's 12% dusk window pays six times over; nothing can outgrow its price by living where its own weather comes from. This closes the class of bug for good, including for species added later.
+
+**What it costs.** §19.4's "Moonfescue is superb on the Moor because its nights run long" no longer shows up as more income. It shows up as more *opportunity*: on the Moor you can cut Moonfescue through most of a session, on the Dust Plain you get a narrow scramble for the same total. That is the better version of the idea anyway — it changes how a plot plays rather than how much it pays.
+
+### 21.14 One growth stage, not two
+
+Supersedes §4.2's two-stage growth and the `ready` / `fully ripe` split throughout.
+
+Grass had **three** layers of timing: a ready value, a fully-ripe value with a curve between them, and a prime window on top. That is one more than the game can explain. Collapsed to **grown + prime**:
+
+| Was | Now |
+|---|---|
+| `readyT` + `capT` | `growT` — one timer |
+| `ready` + `cap` values | `value` — one number |
+| `shape` bending stage 2 | `shape` bending the *only* stage |
+
+`value(t) = value × (elapsed / growT)^shape`, holding flat once grown.
+
+**`shape` survives, repointed and now ≥ 1** — it is what stops the collapse flattening the roster. Value used to climb linearly to ready, which meant coins/sec was *flat* for any lap shorter than ready: cutting a slow crop early cost nothing. Remove stage 2 with that intact and every species reduces to `value ÷ growT`, and §4.5's central decision — plant a slow crop on a field you lap fast and you arrive at unripe grass — disappears. Applying `shape` to the single stage keeps it:
+
+| shape | Reads as | Measured (Backyard) |
+|---|---|---|
+| 1.0 — Bentgrass, Sedge, Marram | the same rate whenever you cut it | flat 0.0395/s at 25%, 50%, 75%, 100% grown |
+| 1.4 — most of the roster | loses a little if cut early | — |
+| 2.6 — Duskthorn | worth almost nothing until nearly grown | 0.0013/s at 25% → 0.0118/s at 100% |
+
+Below 1.0 would make cutting *immediately* optimal, so the axis is deliberately one-sided: species range from forgiving to demanding, never from demanding to degenerate. **Peak rate is `value / growT` at every shape**, so shape is purely what you lose by arriving early — which is why the collapse preserved plot balance exactly (`growT = readyT × 2.5`, `value = ready × 2.5`, ratio untouched).
+
+**Deeper Roots** lost its old job of raising a ceiling that no longer exists. It now softens the curve — young grass is worth more, cutting early costs less — and can never push a species below 1.0.
+
+**Absence stops accruing at grown.** Returning after a weekend earns the same as returning after ten minutes, which is pillar 3 exactly: nothing decays, and there is no optimal check-in schedule to solve. Real idle income comes from machines banking into silos, which already exists. §4.6's "come back to a visibly overgrown field" becomes "come back to a fully grown one".
+
+**Grow time stayed where §4.3 put it.** The collapse initially set `growT = readyT × 2.5` for readable numbers, which quietly broke the primary tuning constant: against a ~26s field lap, Fescue's lap:grow ratio fell to **0.29** — outrunning the grass 3.4× — where the old 35s ready time sat at a healthy 0.73. Grow times are back at the old ready times and values kept, which is a uniform rate scalar rather than a balance change. Measured at base gear:
+
+| Crop | Grows in | 1 field | 4 fields | 9 fields |
+|---|---|---|---|---|
+| Wild | 25s | **1.03** | 4.10 | 9.23 |
+| Fescue | 35s | 0.73 | 2.93 | 6.59 |
+| Marram | 90s | 0.28 | **1.14** | 2.56 |
+| Sedge | 130s | 0.20 | 0.79 | **1.78** |
+| Pioneer | 300s | 0.09 | 0.34 | **0.77** |
+
+That is §6's revised lap model working — `one-screen lap × fields you rotate through` — and §4.10's counterweight with it: Wider Swath lv8 drops the lap to 7.3s and pushes every crop toward wanting more land. **This ratio needs re-checking after any change to grow times or brush size**; it is the one number that decides whether active play has dead air in it.
+
+**What this deletes from the design:** the front-loaded/back-loaded framing of §16.4 and the active/absence species pairs of §21.10 are gone as *value-curve* ideas. They return as *forgiveness* ideas — a shape-1.0 crop is what you hand to machines, a shape-2.6 crop is what you cut yourself — which is the same decision with one less mechanism behind it.
+
+### 21.15 Two things playtesting caught
+
+Both from the first real session, and neither was visible to any headless test.
+
+**A prime now requires the grass to be fully grown.** The multiplier applied at any maturity, so half-grown grass in an open window collected the whole bonus — which made the window worth catching *early* and quietly undercut the reason to wait. Prime and maturity now have to land together. Measured on Moonfescue: 7.53 coins at 99.9% grown, 17.57 the moment it finishes.
+
+A pleasant consequence: machines cut at 70% maturity by default, so **they never collect a prime bonus at all.** Pillar 1 — the hand beats the machine — gets stronger for free.
+
+**Every seed is purchasable.** §17.4 made Rare and above farm-only, reasoning that it kept seed "a genuine gate rather than a coin gate". Measured, that gate cost **14–30 minutes of continuous cutting to convert one field to one species**, with no way to pay past it. Duskthorn was worst at 30 minutes, because its dusk window is open 13% of the time and off-window harvests shed at 12%.
+
+This restores §4.5's original bargain, which §17.4 had overridden without saying so: *"Patient players farm their own supply; impatient players buy it. Time or money, same input."* Farming remains much the cheaper route; coins are the impatient one. Buying a full field outright:
+
+| Bracket | Cost to convert one plot |
+|---|---|
+| Common | 3,000 – 12,000 |
+| Rare | 8,000 – 24,000 |
+| Epic | 30,000 – 55,000 |
+| Legendary | 70,000 – 161,000 |
+
+Those land where §17.4 estimated them (~42k for Bamboo, ~96k for Nullgrass), so the intended cost of conversion was right all along — only the *unavailability* was wrong.
+
+**Still unresolved: seed surplus.** Once ground is converted, cutting consumes no seed (§17.2), so every later harvest produces seed with nowhere to go. Seed is a bottleneck before conversion and dead weight after, because it has exactly one job. Candidate answers — a seed exchange, selling surplus, or seed as a research currency — are open; see §21.16.
+
+### 21.16 Measured, and what is still open
+
+Verified headlessly across **23 species × 9 plots**: all values finite and positive, growth curves monotonic, sowing unrestricted, wrong-direction kit refused, save/load round-trip clean.
+
+**The journey is monotonic on all nine plots** (1.06×–3.13× per step) after retuning plot `base` values — Riverbank 2.4→1.0, Chalk Hill 3.4→5.8, Orbital 13→26.8 and so on. Those numbers are now solved against measured throughput rather than authored by feel.
+
+**Every axis has adapted species on both sides.** The roster filled out to 23: Barley (arid), Hushgrass (sheltered), Cleargrass (shielded, self-seeding), Ironroot (high gravity), Bamboo (heat), Pampas (sheltered/arid), Aftergrass (dense atmosphere). Discovery conditions tie each to the plot that teaches its trait.
+
+Still open, in priority order:
+
+1. **Seed has nothing to do after conversion.** The bottleneck half is fixed (§21.15); the surplus half is not. Under consideration: a per-species **research** track using seed as its currency, which would give surplus a permanent sink and could also carry the kit gating in item 2. The risk to design against is §4.9 — research sunk into a species you later abandon is exactly the regret a cozy game must not produce.
+2. **Climate kit needs a progression gate.** All eleven pieces are buyable on the Backyard from the first minute (§21.7). Research, or unlocking a kit when you first meet the climate it addresses, would pace it.
+2. **Five plots still have one dominant crop** — Riverbank, Dust Plain, Exclusion Zone, Orbital, Mars. The Backyard, Meadow, Chalk Hill and Moor each carry 2–4 live answers, so the shape is reachable; those five want a pass.
+4. **A species whose climate preference correlates with its own bloom still double-dips**, just far less now that windows are priced. Rainreed prefers wet ground and blooms on rain, so on the wettest plot its window sits open far more than the 28% its price assumes. Worth a rule: prefer bloom conditions a species' own climate does not make likelier.
+5. Discovery conditions still reference `biomeHarvests` by plot index, which assumes species belong to plots — worth revisiting now that they do not.
+
+---
+
+## 22. Mastery — the species skill tree *(superseded by §23)*
+
+Answers the open half of §21.16: seed is a bottleneck before you convert ground and dead weight after, because it has exactly one job. This gives it a second one. Not built — spec only.
+
+### 22.1 What it is for
+
+Three jobs, in order of importance:
+
+1. **A permanent sink for surplus seed.** The problem it exists to solve.
+2. **A reason to keep growing one thing.** The game currently rewards moving on — each plot pays more than the last. Nothing rewards depth.
+3. **Keeping early species relevant late.** Fescue is outclassed by plot 5 and never comes back. A fully mastered Fescue should still be worth planting on Mars. That is a better answer to §7's "the late game has to resolve rather than loop" than more content is.
+
+### 22.2 Two currencies, and why both
+
+| Resource | Spent on | Can it be bought? |
+|---|---|---|
+| **Seed of that species** | individual nodes | Yes — §21.15 made all seed purchasable |
+| **Harvests of that species** | unlocking each tier | **No** |
+
+This pairing is the whole structure. Seed alone would let a rich player coin-rush a tree they had never grown, which is the opposite of mastery. Harvest count cannot be bought at any price.
+
+> **Money buys breadth. Time buys depth.**
+
+*Per-species harvest counts are not currently tracked — `meta` has `ripeHarvests`, `primeHarvests`, `biomeHarvests` and friends, but nothing per species. That is the one new piece of state this needs.*
+
+### 22.3 The tiers
+
+| Tier | Name | Gate | Nodes |
+|---|---|---|---|
+| 1 | **Husbandry** | none | growth speed · value · seed yield. Small, repeatable. |
+| 2 | **Adaptation** | harvests | climate tolerance — lowers `hardiness`, so it suffers less off its preferred climate |
+| 3 | **Timing** | more harvests | prime window width and strength (see §22.5) |
+| 4 | **Signature** | many harvests, plus every node below | one bespoke capstone per species |
+
+Tier 2 has a clean mechanical hook: `hardiness` already exists and already does exactly this, running 0.15 (Wild, barely notices where it is) to 1.75 (Pioneer, dreadful anywhere but Mars). Research walks it down.
+
+### 22.4 No node is ever a mistake
+
+**There are no mutually exclusive branches.** Every node is eventually purchasable; the tree gates *order and pace*, never forcing a choice between two things you cannot both have. Which node you take first is a pacing decision, not a permanent commitment.
+
+This is what keeps §4.9 intact under a system that would normally break it. A skill tree with real branches produces "I built wrong", which is the precise feeling a cozy game must not create.
+
+The second regret risk — investing in a species you later abandon — is answered by the resource itself: **surplus seed has no other use, so spending it costs no opportunity.** There is nothing else you could have done with it. That is why this mechanism is safe *and* why it had to be seed rather than coins.
+
+### 22.5 Prime research collides with §21.13, and the fix must be deliberate
+
+§21.13 prices a prime window off how open it is, so that no species can outgrow its price. Which means **widening a window automatically lowers what it pays, and average income does not move at all**:
+
+| Duskthorn's dusk window | Open | Pays | Average |
+|---|---|---|---|
+| as authored | 12% | ×6.00 | ×1.60 |
+| +50% wider | 18% | ×4.33 | ×1.60 |
+| +100% wider | 24% | ×3.50 | ×1.60 |
+| +200% wider | 36% | ×2.67 | ×1.60 |
+
+Flat by construction. A naive "longer prime" node would be a purchase that does nothing — the worst possible outcome for a capstone tier.
+
+The fix is to **freeze the price at the unresearched width**: research widens the window while it keeps paying what the narrow window paid. Then a wider prime is pure gain, and it reads correctly — you have not made dusk longer, you have made your grass able to use more of it. Tier 3 must be built this way or not at all.
+
+### 22.6 Shared shape, bespoke capstone
+
+27 species × a full authored tree is unshippable, and §18.8 already flags hand-tuning as the scaling risk. So **tiers 1–3 are the same node types for every species**, with costs scaled by rarity, and only the tier-4 Signature is authored individually. Three shared tiers plus 27 capstones — and the UI is learnable once rather than 27 times.
+
+The capstones are where character lives. Sketches, to show the intended range:
+
+| Species | Signature |
+|---|---|
+| **Marram** — the coloniser | spreads into adjacent unsown cells on its own |
+| **Timothy · Cleargrass** — the seed engines | sheds seed for *every* species growing on that plot |
+| **Bentgrass · Sedge** — the machine crops | machines cut them at full value regardless of threshold |
+| **Duskthorn** — all-or-nothing | pays more the closer to the exact moment you cut |
+| **Clover · Caesia · Pioneer** — the ground-alterers | alter faster; for Pioneer that means the Mars ending arrives sooner |
+| **Wild** | becomes genuinely worth planting — the joke that is also a real reward |
+
+Marram's is worth noting: self-spreading grass is auto-sowing, which §17.3 deleted as a machine feature. As a hard-won capstone on one species it is fine, and it is the most *characterful* thing in the list.
+
+### 22.7 Risks
+
+| Risk | Severity | Note |
+|---|---|---|
+| Optimisation pressure — §7 is blunt that this is what degrades coziness | **High** | Mitigated by §22.4: with no exclusive branches there is no build to solve, only an order to pick |
+| A mastered species flattens the plot design | **High** | Tolerance research directly attacks the climate model's main lever. `hardiness` needs a floor, and this wants instrumenting the moment it exists |
+| Surface area — a fourth spending system alongside upgrades, kit and land | Medium | §4.5's test applies: an interesting decision, or homework? Shared shape is the mitigation |
+| Finite — complete all 27 and surplus is dead again | Low | Accepted. That is the endgame, and §7 wants the arc to resolve rather than loop |
+
+### 22.8 Save schema
+
+Research is **`meta`** under §7.1 — principle 2 (discovery persists) and principle 3 (meta-multipliers persist). Per-species harvest counts likewise. If prestige ever arrives, mastery is exactly the kind of thing that should survive it.
+
+### 22.9 Open before build
+
+- **Tier 3 pricing** — freeze the multiplier at the unresearched width (§22.5), or raise a floor under it? Freezing is simpler and reads better; flag if you would rather it scaled.
+- **Should mastering a species also grant a small bracket-wide bonus?** It would mean investment never fully strands — mastering Fescue makes all Common grass slightly better. Cheap insurance against the abandonment regret, at the cost of muddying "this is *my* Fescue".
+- **Should research gate climate kit?** All eleven pieces are currently buyable on the Backyard in minute one (§21.16 item 2). A research track could carry that gate, but kit is per-*plot* while mastery is per-*species*, so they may not want to share a system.
+- **How many nodes per tier**, and the seed cost curve. Wants measuring against how fast an actively farmed species accumulates surplus.
+
+---
+
+## 23. Mastery, redesigned — v1.2
+
+Supersedes §22 entirely, and removes the climate kit of §21.4, §21.6 and §21.7. Spec only; not built.
+
+Two decisions drive it. **The climate kit is removed** — in play it went barely used, and its removal makes the game more itself: ground-altering species become the *only* way to change ground, which is §18.4's stated spine rather than a flavour subsystem. And **mastery takes over the kit's job**: you no longer change the ground to suit your grass, you master grass to suit the ground.
+
+### 23.1 What the research says, and where §22 was wrong
+
+Skill-tree literature is direct that §22's central choice was the safe one that also drains the point:
+
+- **Exclusivity is the mechanism.** Trees exist for "impacting, committing, long-lasting choices"; *"if every skill can be unlocked eventually, the tree is not living up to its full potential."* §22.4's no-exclusive-branches design removed the reason to have a tree.
+- **The resolution is sequencing, not softness:** specialise for the duration of play, then open the tree to completion afterwards. Commitment where it matters, completion once it does not.
+- **A node quality ladder.** *Bad*: no gameplay change. *OK*: lifts a restriction on an existing mechanic. *Good*: adds a new tool. Measured densities of meaningful nodes range from 17% (*Control*) to 76% (*AC: Origins*). The named failure is "bloated menus of +5% damage upgrades players click through without thinking" — **which is exactly what §22.3's tier 1 was.**
+- **Start smaller than instinct suggests** — three branches, five meaningful nodes each is called plenty.
+- **Never gate core mechanics** behind the tree.
+
+And the finding that matters most here: cozy-idle design should let heterogeneous players optimise toward their **preferred reengagement frequency** rather than converging on one optimum. That is the key to an exclusive tree that stays cozy — **the branches sort by how you play, not by how strong you are.** You are not picking a better build, you are picking your own rhythm.
+
+**Prime is dropped from the tree**, per §22.5: window width is worth literally nothing under §21.13's pricing, and freezing the price to make it work was a hack.
+
+### 23.2 Structure: three branches, five nodes, shallow shared and deep exclusive
+
+Each species has the same three branches, sorted by reengagement frequency:
+
+| Branch | For the crop you… | Serves |
+|---|---|---|
+| **Hand** | cut yourself, often | active play |
+| **Field** | leave standing, to machines or absence | idle play |
+| **Root** | grow to propagate and to change ground | the seed economy and terraforming |
+
+**Nodes 1–2 of every branch are open. Nodes 3–5 lock to one chosen branch.** So a species' first steps are free exploration, and its depth is a commitment. Full completion opens in the late game, per §23.1.
+
+That split does real work: it means the tree teaches itself with no risk, then asks for a decision once you understand what you are deciding.
+
+### 23.3 The shared nodes
+
+Deliberately weighted toward *lifting restrictions* rather than adding percentages. Only the entry node of each branch is a flat bump, and it is there as the cheap first taste.
+
+**Hand** — for a crop you lap yourself
+1. *Quicken* — grows faster
+2. **Forgiving** — walks `shape` toward 1.0, so cutting early costs less. Lifts the early-cut penalty §21.14 introduced
+3. **Second Cut** — a harvested patch regrows from part-grown rather than bare, shortening every subsequent lap
+4–5. species-unique (§23.4)
+
+**Field** — for a crop you leave standing
+1. *Hardy* — lowers `hardiness`, so it suffers less off its preferred climate
+2. **Standing** — value continues to creep past grown, to a small cap. Reintroduces §4.2's overgrowth as an *earned* reward rather than a default, which is the right home for an idea we deleted for being unconditional
+3. **Full Cut** — machines harvest this species only when fully grown, ignoring the global threshold. Lifts the restriction found in §21.15: machines cut at 70% and so never collect a prime at all
+4–5. species-unique
+
+**Root** — for a crop you grow to spread
+1. *Prolific* — sheds more seed
+2. **Sets Anywhere** — sheds seed at full rate outside its prime, lifting the `OFF_PRIME_SEED` penalty
+3. **Broadcast** — one seed sows several cells, cutting conversion cost outright
+4–5. species-unique
+
+That is 6 shared nodes of which **4 lift a restriction and 2 are flat bumps** — a meaningful density around 67%, in the band the research points at rather than the "+5% menu" it warns against.
+
+### 23.4 The deep nodes are about native environment
+
+Nodes 4–5 are authored per species, and the strongest class of them **inverts an axis modifier**: the very thing that punishes everything else on that ground becomes this species' advantage. That is the mechanical form of "truly mastering a species", and it is only legible because §21.2 made every penalty relative to a species' own climate preference.
+
+| Species | Deep node | What it inverts |
+|---|---|---|
+| **Rimegrass** | value scales with how cold the ground is | cold normally slows growth |
+| **Dustbloom** | drought speeds its growth instead of slowing it | drought is the harshest growth penalty in the game |
+| **Rainreed** | ignores the waterlogged ceiling entirely | waterlogged is a pure ceiling penalty |
+| **Bamboo** | heat raises its value instead of scorching it | heat trades growth for value |
+| **Nullgrass** | full growth rate in vacuum | thin air is a near-total growth stop |
+| **Barley** | sheds no seed at all, but doubles its value | leans all the way into what it already is |
+| **Marram** | spreads into adjacent unsown cells unaided | self-sowing, deleted in §17.3 as a machine feature — fine as one species' capstone |
+| **Timothy · Cleargrass** | sheds seed for *every* species on that plot | makes them infrastructure, as §17.4 always claimed |
+| **Clover · Caesia · Pioneer** | alter their axis across a radius, and faster | for Pioneer this directly accelerates the Mars ending |
+| **Wild** | becomes genuinely worth planting | the joke that is also a real reward |
+
+27 species × 2 authored nodes is 54 pieces of authoring against 6 shared ones — tractable, and it is where all the character lives.
+
+### 23.5 How this replaces the kit
+
+The kit was the per-plot money sink: coins in, plot output up. Mastery takes that role with a different shape:
+
+| | Climate kit (removed) | Mastery |
+|---|---|---|
+| Bought with | coins | seed, gated by harvests |
+| Changes | the ground | the grass |
+| Scope | one plot | one species, everywhere |
+| Fixes a hostile plot by | making it less hostile | making your grass suited to it |
+
+Two consequences worth stating. **Coins lose a sink**, so land, machines and the axis A–D upgrades now carry all coin spending; that wants checking against §4.8's pacing target. And **`hardiness` reduction is now the only way to soften a plot at all**, which makes it the single most dangerous number in the design — it needs a hard floor, or plots stop mattering and §21's whole climate model flattens.
+
+### 23.6 What removing the kit costs
+
+Worth being honest about what is lost, not just simplified:
+
+- **§18.6's "leave this plot hostile" strategy goes.** It depended on being *able* to shield the Exclusion Zone and choosing not to. With no shielding, Caesia simply always thrives there — the fork disappears.
+- **§18.7's Mars framing needs rewriting.** "Nothing grows without a pressure dome" has no dome any more. The arc still works and is arguably cleaner: only Nullgrass and Pioneer tolerate Mars at all, Pioneer thickens the air as it grows, and eventually ordinary grass follows. The domes were scaffolding the species already made unnecessary.
+- **§21.4's anti-convergence machinery becomes dead** — `REACH`, `BASE_FLOOR`, the toward-neutral purchase rule, the netting-out of opposing kit. All of it existed to stop terraforming flattening the plots, and without kit there is nothing to flatten.
+- 28 references across `proto/src` come out, plus the shop's climate tab.
+
+### 23.7 Before building: `proto/` is not in version control
+
+**Zero files under `proto/` are tracked by git**, and there is no `.gitignore` at the repo root — §11's housekeeping list flagged the missing ignore file and it is still missing. A deletion of this size with no commit behind it has no undo.
+
+Commit the working prototype first. That is a two-minute job and it is the difference between "try removing the kit and see" and "remove the kit and hope".
+
+### 23.8 Open before build
+
+- **Node counts and the seed cost curve.** Wants measuring against how fast an actively farmed species accumulates surplus — the whole point is that surplus has somewhere to go.
+- **What unlocks full completion?** A plot count, a total-harvest milestone, or finishing the Mars arc. It should read as the game relaxing its grip, not as another gate.
+- **Does mastery grant anything bracket-wide?** Still open from §22.9. Cheap insurance against abandonment regret, at the cost of muddying "this is *my* Fescue".
+- **`hardiness` floor.** The number §23.5 identifies as most dangerous. Needs a value and a test before tolerance nodes exist.

@@ -210,7 +210,7 @@ export const SPECIES = [
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits for thunder.',
-    growT: 140, value: 20, seedCost: 3.2,
+    growT: 322, value: 46, seedCost: 3.2,
     shape: 1.4, seedYield: 1, prime: 'storm',
     climate: { wind: 0.30, water: 0.35 }, hardiness: 0.75,
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
@@ -218,7 +218,7 @@ export const SPECIES = [
   },
   {
     key: 'rimegrass', name: 'Rimegrass', rarity: 2, mapHue: 196, blurb: 'Sweetens in the frost.',
-    growT: 150, value: 16.25, seedCost: 3.4,
+    growT: 70, value: 7.58, seedCost: 3.4,
     shape: 1.4, seedYield: 0.9, prime: 'coldNight',
     climate: { temp: -0.75, wind: 0.40 }, hardiness: 1.25,
     source: { discover: { stat: 'biomeHarvests', biome: 4, need: 200, hint: 'Harvest 200 patches on the Moor.' } },
@@ -266,7 +266,7 @@ export const SPECIES = [
   },
   {
     key: 'sedge', name: 'Sedge', rarity: 2, mapHue: 174, blurb: 'Thick, fast, and everywhere the water is.',
-    growT: 130, value: 22.5, seedCost: 3.0,
+    growT: 55, value: 9.52, seedCost: 3.0,
     shape: 1.0, seedYield: 1.0, prime: null,
     climate: { water: 0.70, fert: 0.20 }, hardiness: 1.05,
     source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches on the Riverbank.' } },
@@ -274,7 +274,7 @@ export const SPECIES = [
   },
   {
     key: 'tussock', name: 'Tussock', rarity: 2, mapHue: 88, blurb: 'Coarse, slow, and worth the wait.',
-    growT: 145, value: 16, seedCost: 3.3,
+    growT: 334, value: 36.86, seedCost: 3.3,
     shape: 2.2, seedYield: 1.0, prime: null,
     climate: { temp: -0.60, wind: 0.55 }, hardiness: 1.15,
     source: { discover: { stat: 'biomeHarvests', biome: 4, need: 220, hint: 'Harvest 220 patches on the Moor.' } },
@@ -282,7 +282,7 @@ export const SPECIES = [
   },
   {
     key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 300, blurb: 'Came back first, and never left.',
-    growT: 165, value: 46, seedCost: 4.0,
+    growT: 379, value: 105.66, seedCost: 4.0,
     shape: 2.2, seedYield: 0.8, prime: null,
     climate: { rad: 0.60, fert: 0.35 }, hardiness: 1.25,
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in the Exclusion Zone.' } },
@@ -290,7 +290,7 @@ export const SPECIES = [
   },
   {
     key: 'caesia', name: 'Caesia', rarity: 3, mapHue: 282, blurb: 'Thrives on what nothing else will touch.',
-    growT: 200, value: 60, seedCost: 7,
+    growT: 90, value: 27, seedCost: 7,
     // No prime: `prime: 'radiation'` on the one plot that always has radiation
     // was the same idea said twice. Said once, in its climate preference. (§21.3)
     shape: 1.4, seedYield: 1.1, prime: null,
@@ -308,7 +308,7 @@ export const SPECIES = [
   },
   {
     key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
-    growT: 300, value: 85, seedCost: 16,
+    growT: 141, value: 39.95, seedCost: 16,
     shape: 1.4, seedYield: 1.2, prime: null,
     climate: { atm: -0.65, temp: -0.80, light: -0.60, fert: 0.50, grav: -0.40 }, hardiness: 1.75,
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
@@ -316,7 +316,7 @@ export const SPECIES = [
   },
   {
     key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'The second wave, where the first one held.',
-    growT: 220, value: 80, seedCost: 9,
+    growT: 484, value: 176, seedCost: 9,
     shape: 1.4, seedYield: 1.3, prime: null,
     climate: { atm: -0.60, temp: -0.70, light: -0.50, fert: 0.45, grav: -0.35 }, hardiness: 1.50,
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 500, hint: 'Harvest 500 patches on Mars.' } },

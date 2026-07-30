@@ -1867,3 +1867,71 @@ Also caught: the openness sampler was striding 288s across a 172s dusk window, s
 | Species with no home | none |
 
 Still genuinely thin: **Timothy, Sunwheat and Bamboo** are live on no plot by active rate. Bamboo is fine on idle; Timothy should be judged on seed and is at 70% there; Sunwheat is the one that wants another look.
+
+---
+
+## 27. Rhythm, not rank — v1.6
+
+Withdraws §26.2's rule that a broad species must never win a plot.
+
+### 27.1 The thing §26 got wrong
+
+§26 assumed each plot needs one peak species, so anything usable on several plots had to be capped below the local specialist. That is a hierarchy dressed up as a choice — the player still has a right answer, they are just allowed a convenient wrong one.
+
+The better model:
+
+> **Climate says WHERE a species works, and it may work on several plots at full strength.**
+> **Within a plot, the choice is CYCLE — a fast cheap crop or a slow valuable one, both genuinely good.**
+
+Nothing needs to be second-best. Two crops on the same ground can be equally strong and still a real decision, because they ask for different rhythms.
+
+### 27.2 Why equal-rate pairs are a genuine choice
+
+Peak rate is `value / growT` (§21.14), so **scaling both together holds the rate exactly** and changes only the cadence. A 55-second crop worth 16 and a 350-second crop worth 98 earn identically per second — and are completely different to play:
+
+| | fast, cheap | slow, valuable |
+|---|---|---|
+| Suits | a tight lap on few fields | many fields, or coming back later |
+| Idle value | low per patch | high per patch — this is the whole difference when you are away |
+| Arriving early | costs little | costs a lot, so it wants a matched lap |
+| §4.3 field count | 1–2 fields | 9+ fields |
+
+So the decision is *how do you want to play this field*, with no power gradient attached to the answer. That is the cozy shape: no correct choice, only a rhythm.
+
+### 27.3 Forgiving goes fast, demanding goes slow
+
+Assigning the pairs turned out to have a rule sitting in the data already:
+
+**A crop that punishes early cutting (`shape` 2.2+) is wasted on a tight lap and perfectly happy on a long one.** A forgiving crop (`shape` 1.0–1.4) pays the same whenever you arrive, which is exactly what a fast lap needs.
+
+So `shape` and `growT` want to move together — and where they did not, the plot had no rhythm choice at all.
+
+### 27.4 What changed
+
+Four plots measured as having no cycle spread: Riverbank 1.2×, the Moor 1.1×, the Exclusion Zone 1.3×, Mars 1.0× — every good crop finishing within seconds of every other.
+
+Eight species were rescaled, rate held constant to three decimal places:
+
+| | was | now | rate |
+|---|---|---|---|
+| Sedge | 130s | **55s** | 0.173 |
+| Stormgrass | 140s | **322s** | 0.143 |
+| Rimegrass | 150s | **70s** | 0.108 |
+| Tussock | 145s | **334s** | 0.110 |
+| Caesia | 200s | **90s** | 0.300 |
+| Ashgrass | 165s | **379s** | 0.279 |
+| Pioneer | 300s | **141s** | 0.283 |
+| Aftergrass | 220s | **484s** | 0.364 |
+
+Every plot now has a real fast/slow choice — spreads of 2.0× to 6.1×. The Riverbank runs Sedge at 57s, Rainreed at 125s and Stormgrass at 350s, all within 1% of each other on rate.
+
+### 27.5 Measured
+
+| | |
+|---|---|
+| Cycle spread per plot | 2.0× – 6.1×, all nine |
+| Live answers per plot | 2+, all nine |
+| Journey | 1.35× – 3.40×, monotonic |
+| §4.3 lap:grow | every crop has a field count that suits it — Wild at 1, Nullgrass at 9, Aftergrass beyond 9 |
+
+Aftergrass at 484s now sits past what nine fields can lap, which is correct: it is the crop you plant on Mars and come back to tomorrow.

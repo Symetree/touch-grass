@@ -2044,3 +2044,26 @@ The fix was not a number. Chalk Hill's own blurb reads *"under an open sky"*, so
 All nine plots carry 2+ live answers; journey monotonic; every climate value is a flag; the hardiness floor holds under every tolerance node; save/load clean; no console errors.
 
 Nine species pairs now share identical flag profiles — Rimegrass/Tussock, Caesia/Ashgrass, Pioneer/Aftergrass, Ironroot/Nullgrass, Marram/Dustbloom, Hushgrass/Pampas and others. **That is the design, not a collapse:** those are §27's fast/slow twins, which were always meant to share ground and differ on rhythm. Climate says where; cycle and value say how you play it.
+
+### 29.6 Flags exposed six homeless species, and the rule that fixes them
+
+The boolean conversion made a failure visible that decimals had been smearing over. **Sunwheat wanted exactly one flag — `blazing` — and no plot was *about* light.** Every bright plot (Chalk, Dust, Orbital) carries three or four conditions, so Sunwheat matched one and missed the rest; the gentle plots had no light at all, so it was penalised there too. It topped out at 46% and lived nowhere. Its `Daylight` prime made it worse: the most common window in the game, so §21.13 prices it lowest.
+
+Checking all three axes turned up five more in the same state — including **Rainreed and Sedge, the Riverbank's own signatures**, displaced because Bamboo wanted `heat · waterlogged` exactly and they wanted only `waterlogged`.
+
+> **Under flags, a species must match its home plot's WHOLE set, or something that does will take the plot off it.** A partial match is no longer a partial score; it is an invitation.
+
+The repairs were nearly all thematic, and each plot's own blurb named the fix:
+
+| | was | now | why |
+|---|---|---|---|
+| **The Meadow** | `rich` | `rich · blazing` | "Good open ground under a wide sky." One flag made it both crowded — six live answers, everything half-matching — and homeless for the game's sun grass. Sunwheat now wins it and the plot drops to a real choice of two. |
+| **Chalk Hill** | `barren · blazing` | `+ windswept` | "Under an open sky." Orbital's Ironroot was winning Chalk on an exact two-flag match; Orbital is not windy. |
+| **Rainreed · Sedge** | `waterlogged` | `heat · waterlogged` | A warm river is what they live in. |
+| **Duskthorn** | `arid · barren` | `barren · blazing` | Chalk lost `arid` in quantisation. |
+| **Moonfescue** | `cold · dim` | `cold · windswept` | No plot was cold-and-dim but not also Martian. |
+| **Cleargrass** | `rich · sheltered` | `sheltered` | The only rich-and-sheltered plot is the Exclusion Zone, which is *also* irradiated — and radiation guts seed. The roster's best seed engine had no ground that would let it work. "Given good ground and still air" is a sheltered garden. |
+
+Afterwards only **Ryegrass** sits under the line, at 74%, and that is correct: §16.4 defines it as "no gimmick at all — the baseline everything else is judged against". A control that is always decent and never optimal is doing its job.
+
+Every plot now carries 2–4 live answers, the Riverbank has its own signatures back, and the journey stays monotonic.

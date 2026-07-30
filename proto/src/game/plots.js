@@ -91,8 +91,8 @@ export const PLOTS = [
   {
     key: 'meadow', name: 'The Meadow', base: 1.03, cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
-    climate: { fert: 1 },
-    blurb: 'Good ground, freely given. Enjoy it while it lasts.',
+    climate: { fert: 1, light: 1 },
+    blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
     key: 'riverbank', name: 'Riverbank', base: 1.5, cells: 1.0,

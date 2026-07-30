@@ -5,12 +5,17 @@ import {
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, SEVERITY_RAMP,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
+import {
+  TRUNK, BRANCHES, CROWNS, MASTERY, trunkCost, branchCost, crownCost,
+  BRANCH_GATE, CROWN_GATE, FREE_ALL_GATE,
+} from './mastery.js'
 
 export { CFG, UPGRADES, SPECIES, SP, PLOTS, AXES }
+export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v8'   // v7 saves carry `counters` and `altered`, both gone
+const SAVE_KEY = 'tg_proto_v9'   // v8 predates mastery
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -23,6 +28,7 @@ export function freshState() {
       view: 0,
       machines: [],
       silos: {},
+      mastery: {},         // speciesKey -> { trunk:{}, branch, nodes:{}, crown }
       armed: SP.fescue,
       threshold: CFG.threshold,
       spent: 0,            // coins spent on seed this stroke, for the HUD
@@ -32,7 +38,7 @@ export function freshState() {
       totalCut: 0, totalCoins: 0, totalSeed: 0, playtime: 0,
       firstRun: true, taughtSow: false,
       ripeHarvests: 0, perfectHarvests: 0, nightHarvests: 0, stormHarvests: 0,
-      primeHarvests: 0, biomeHarvests: {},
+      primeHarvests: 0, biomeHarvests: {}, speciesHarvests: {},
     },
     savedAt: Date.now(),
   }
@@ -121,6 +127,37 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   // will change it — you bring grass that suits the ground or you don't. (§24)
   const axisPos = (idx, k) => plotOf(idx).climate?.[k] ?? 0
 
+  // ── mastery (§23) — what a species' own tree is doing for it
+  const mast = (ti) => (S.run.mastery[SPECIES[ti].key] ||= { trunk: {}, branch: null, nodes: {}, crown: false })
+  const trunkLv = (ti, id) => mast(ti).trunk[id] || 0
+  const hasNode = (ti, id) => !!mast(ti).nodes[id]
+  const harvestsOf = (ti) => S.meta.speciesHarvests[ti] || 0
+  const crownOf = (ti) => (mast(ti).crown ? MASTERY[SPECIES[ti].key]?.crown : null)
+
+  // Everything the tree contributes, gathered once.
+  function masteryMods(ti) {
+    const m = { growth: 1, value: 1, seedYield: 1, hardiness: 1, misfit: 1,
+                offPrime: 1, sowCells: 1, ceiling: 1, shapeFloor: 0 }
+    m.growth    *= 1 + trunkLv(ti, 'vigour') * 0.06
+    m.value     *= 1 + trunkLv(ti, 'body') * 0.07
+    m.seedYield *= 1 + trunkLv(ti, 'setting') * 0.12
+    if (hasNode(ti, 'brisk'))    m.growth *= 1.15
+    if (hasNode(ti, 'lenient'))  m.shapeFloor = 1
+    if (hasNode(ti, 'heavy'))    m.value *= 1.25
+    if (hasNode(ti, 'keeping'))  m.ceiling *= 1.20
+    if (hasNode(ti, 'weather'))  m.hardiness *= 0.6
+    if (hasNode(ti, 'prolific')) m.seedYield *= 1.6
+    if (hasNode(ti, 'anytime'))  m.offPrime *= 4
+    if (hasNode(ti, 'broadcast'))m.sowCells = 3
+    if (hasNode(ti, 'rooted'))   m.hardiness *= 0.7
+    if (hasNode(ti, 'thrifty'))  m.misfit *= 0.6
+    if (hasNode(ti, 'settled'))  m.hardiness *= 0.5
+    const crown = crownOf(ti)
+    if (crown === 'steadfast') m.shapeFloor = 1
+    if (crown === 'endless')   m.ceiling *= 1.6
+    return m
+  }
+
   // Composed modifiers for one species on one plot.
   //
   // Everything is measured RELATIVE to what the species wants, so there is no
@@ -136,7 +173,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function plotMods(idx, ti) {
     const sp = SPECIES[ti]
     const m = { growth: 1, value: 1, ready: 1, cap: 1, seed: 1 }
-    const hard = sp.hardiness ?? 1
+    const mm = masteryMods(ti)
+    const hard = (sp.hardiness ?? 1) * mm.hardiness
     let misfit = 0, axes = 0
     for (const k of AXIS_KEYS) {
       const want = sp.climate?.[k] ?? 0
@@ -153,11 +191,13 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (Math.abs(want) > 0.15 && d < THRIVE_WIDTH)
         m.value *= 1 + THRIVE * Math.abs(want) * (1 - d / THRIVE_WIDTH)
     }
+    // Native: ground that already suits it suits it half again as well
+    if (crownOf(ti) === 'native' && fit(idx, ti) > 0.7) m.value *= 1.5
     // MEAN, not sum. Summing meant Mars — extreme on five axes at once —
     // stacked five penalties, so any partial terraforming left a chimera
     // climate nothing could farm and one purchase tanked the plot until you
     // had bought them all. Misfit is how wrong the ground is on average.
-    misfit /= Math.max(1, axes)
+    misfit = (misfit / Math.max(1, axes)) * mm.misfit
     // Total misfit stretches maturity. This is what replaced the soil gate:
     // the wrong grass in the wrong place creeps rather than being forbidden.
     m.growth /= 1 + MISFIT_GROWTH * misfit
@@ -171,7 +211,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   // old boolean "grows here": the picker shows a gradient, not a lock.
   function fit(idx, ti) {
     const sp = SPECIES[ti]
-    const hard = sp.hardiness ?? 1
+    const mm = masteryMods(ti)
+    const hard = (sp.hardiness ?? 1) * mm.hardiness
     let misfit = 0, axes = 0
     for (const k of AXIS_KEYS) {
       const want = sp.climate?.[k] ?? 0, have = axisPos(idx, k)
@@ -213,14 +254,18 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const sp = SPECIES[ti]
     const m = plotMods(idx, ti)
     return {
-      value:  sp.value * plotOf(idx).base * valueMul() * m.value * m.ready * m.cap,
-      growth: growthMul() * m.growth,
+      value:  sp.value * plotOf(idx).base * valueMul() * m.value * m.ready * m.cap * masteryMods(ti).value,
+      growth: growthMul() * m.growth * masteryMods(ti).growth,
       seed:   m.seed,
     }
   }
   // Deeper Roots softens the curve, so young grass is worth more. It can never
   // push a species below 1.0, where cutting early would become free.
-  const shapeOf = (sp) => Math.max(1, 1 + (sp.shape - 1) * (1 - lv('roots') * 0.06))
+  const shapeOf = (sp, ti) => {
+    const t = ti == null ? SPECIES.indexOf(sp) : ti
+    if (t >= 0 && masteryMods(t).shapeFloor === 1) return 1
+    return Math.max(1, 1 + (sp.shape - 1) * (1 - lv('roots') * 0.06))
+  }
   // How strongly a species is in prime right now, 0..1 (§21.1).
   function primePower(ti, idx, t = now) {
     const b = SPECIES[ti].prime
@@ -236,7 +281,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const cold = Math.min(1, Math.max(0, -axisPos(idx, 'temp')) / SEVERITY_RAMP)
     return primePrice(PRIMES[k].open(plotOf(idx), CFG.twilight, cold))
   }
-  const primeMult = (ti, idx, t = now) => 1 + (primeWorth(ti, idx) - 1) * primePower(ti, idx, t)
+  const primeMult = (ti, idx, t = now) =>
+    1 + (primeWorth(ti, idx) - 1) * primePower(ti, idx, t) * (crownOf(ti) === 'windfall' ? 1.5 : 1)
   const isPriming = (ti, idx, t = now) => primePower(ti, idx, t) > 0
 
   // The best a species could ever prime on THIS plot as it currently stands.
@@ -265,8 +311,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const dt = (t - f.cutAt[i]) / 1000
     if (dt <= 0) return 0
     const gt = SPECIES[ti].growT / Math.max(0.05, v.growth)
-    if (dt < gt) return v.value * Math.pow(dt / gt, shapeOf(SPECIES[ti]))
-    return v.value * primeMult(ti, f.idx, t)
+    if (dt < gt) return v.value * Math.pow(dt / gt, shapeOf(SPECIES[ti], ti))
+    const ceil = masteryMods(ti).ceiling
+    const over = ceil > 1 ? Math.min(ceil, 1 + (ceil - 1) * Math.min(1, (dt / gt - 1) / 3)) : 1
+    return v.value * over * primeMult(ti, f.idx, t)
   }
   // Is this patch grown AND in its window — the only state that pays the prime
   // multiplier and sheds seed freely.
@@ -281,7 +329,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const gt = SPECIES[f.tier[i]].growT / Math.max(0.05, v.growth)
     const dt = (t - f.cutAt[i]) / 1000
     if (dt <= 0 || v.value <= 0) return 0
-    return Math.pow(Math.min(1, dt / gt), shapeOf(SPECIES[f.tier[i]]))
+    return Math.pow(Math.min(1, dt / gt), shapeOf(SPECIES[f.tier[i]], f.tier[i]))
   }
 
   // ── harvest / sow
@@ -298,9 +346,23 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
 
     // A species sheds most of its seed in its prime (§19.1), in proportion to
     // how strongly it is priming (§21.1) — but never nothing outside it.
-    const seedGate = SPECIES[ti].prime ? OFF_PRIME_SEED + (1 - OFF_PRIME_SEED) * power : 1
-    if (Math.random() < Math.pow(frac, CFG.seedExp) * SPECIES[ti].seedYield * v.seed * seedGate) {
+    const mm = masteryMods(ti)
+    const off = Math.min(1, OFF_PRIME_SEED * mm.offPrime)
+    const seedGate = SPECIES[ti].prime ? off + (1 - off) * power : 1
+    if (Math.random() < Math.pow(frac, CFG.seedExp) * SPECIES[ti].seedYield * mm.seedYield * v.seed * seedGate) {
       S.run.seeds[ti]++; S.meta.totalSeed++
+      // Openhanded: this plant sets seed for whatever else shares the plot
+      if (crownOf(ti) === 'universal' && Math.random() < 0.5) {
+        const others = [...new Set(Array.from(f.tier).filter(x => x > 0 && x !== ti))]
+        if (others.length) { const o = others[(Math.random() * others.length) | 0]
+          S.run.seeds[o]++; S.meta.totalSeed++ }
+      }
+    }
+    // Volunteer: a grown patch quietly seeds the bare ground beside it
+    if (crownOf(ti) === 'spread' && Math.random() < 0.04) {
+      const w = f.w, n = f.w * f.h
+      const nb = [i - 1, i + 1, i - w, i + w].filter(j => j >= 0 && j < n && f.tier[j] === 0)
+      if (nb.length) { const j = nb[(Math.random() * nb.length) | 0]; f.tier[j] = ti; f.cutAt[j] = t }
     }
 
     const coins = val * (byHand ? handMul() : 1)
@@ -316,8 +378,13 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (c.weather === 'storm') S.meta.stormHarvests++
       if (priming) S.meta.primeHarvests++
       S.meta.biomeHarvests[f.idx] = (S.meta.biomeHarvests[f.idx] || 0) + 1
+      S.meta.speciesHarvests[ti] = (S.meta.speciesHarvests[ti] || 0) + 1
     }
-    f.cutAt[i] = t                       // same species, straight back into growth
+    // Aftercut: it comes back part-grown rather than from bare
+    if (hasNode(ti, 'aftercut')) {
+      const gt = SPECIES[ti].growT / Math.max(0.05, v.growth)
+      f.cutAt[i] = t - gt * 0.30 * 1000
+    } else f.cutAt[i] = t              // same species, straight back into growth
     S.meta.totalCut++
     return coins
   }
@@ -336,8 +403,12 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function sow(f, i, ti) {
     if (ti <= 0 || !S.meta.unlocked[ti]) return false
     if (f.tier[i] === ti) return false                            // already this
-    if (S.run.seeds[ti] < 1 && !ensureSeed(ti)) return false
-    S.run.seeds[ti]--
+    const cells = masteryMods(ti).sowCells
+    if (!(f._sowCredit > 0)) {
+      if (S.run.seeds[ti] < 1 && !ensureSeed(ti)) return false
+      S.run.seeds[ti]--
+      f._sowCredit = cells - 1
+    } else f._sowCredit--
     f.tier[i] = ti
     f.cutAt[i] = now
     return true
@@ -487,6 +558,46 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const c = sp.source.buy; if (S.run.coins < c) return false
       S.run.coins -= c; S.meta.unlocked[ti] = true; S.run.seeds[ti] += 300; return true
     },
+    buyTrunk(ti, id) {
+      const sp = SPECIES[ti], node = TRUNK.find(n => n.id === id)
+      const m = mast(ti), l = m.trunk[id] || 0
+      if (!node || l >= node.max) return false
+      const c = trunkCost(sp, l)
+      if (S.run.seeds[ti] < c) return false
+      S.run.seeds[ti] -= c; m.trunk[id] = l + 1; return true
+    },
+    chooseBranch(ti, key) {
+      const m = mast(ti)
+      if (m.branch || !MASTERY[SPECIES[ti].key]?.branches.includes(key)) return false
+      m.branch = key; return true
+    },
+    buyNode(ti, key, depth) {
+      const sp = SPECIES[ti], m = mast(ti)
+      const spec = MASTERY[sp.key]
+      if (!spec?.branches.includes(key)) return false
+      // depth 0 is open to both branches; deeper needs the branch committed,
+      // until FREE_ALL_GATE harvests relax it (§23.1)
+      const freed = harvestsOf(ti) >= FREE_ALL_GATE
+      // depth 0 is free on both branches; buying deeper is what commits you
+      if (depth > 0 && !freed && m.branch && m.branch !== key) return false
+      if (harvestsOf(ti) < BRANCH_GATE[depth]) return false
+      const node = BRANCHES[key].nodes[depth]
+      if (!node || m.nodes[node.id]) return false
+      if (depth > 0 && !m.nodes[BRANCHES[key].nodes[depth - 1].id]) return false
+      const c = branchCost(sp, depth)
+      if (S.run.seeds[ti] < c) return false
+      S.run.seeds[ti] -= c
+      m.nodes[node.id] = true
+      if (depth > 0 && !m.branch) m.branch = key
+      return true
+    },
+    buyCrown(ti) {
+      const sp = SPECIES[ti], m = mast(ti)
+      if (m.crown || harvestsOf(ti) < CROWN_GATE) return false
+      const c = crownCost(sp)
+      if (S.run.seeds[ti] < c) return false
+      S.run.seeds[ti] -= c; m.crown = true; return true
+    },
     buyMachine() {
       const c = machineCost()
       if (S.run.coins < c || !ownsField(S.run.view)) return false
@@ -548,7 +659,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const d = JSON.parse(raw)
       S = { run: d.run, meta: d.meta, savedAt: d.savedAt }
       S.run.ownedCount ??= 1; S.run.view ??= 0; S.run.spent ??= 0
-      S.run.machines ??= []
+      S.run.machines ??= []; S.run.mastery ??= {}
+      S.meta.speciesHarvests ??= {}
       S.run.threshold ??= CFG.threshold
           S.meta.unlocked ??= startingSpecies(); S.meta.biomeHarvests ??= {}
       for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','primeHarvests'])
@@ -711,6 +823,29 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         up: Object.fromEntries(UPGRADES.map(u => [u.id, upCost(u)])),
         species: SPECIES.map(sp => (buyable(sp) ? sp.source.buy : null)),
       },
+      mastery: SPECIES.map((sp, ti) => {
+        if (ti === 0 || !S.meta.unlocked[ti]) return null
+        const m = mast(ti), spec = MASTERY[sp.key], h = harvestsOf(ti)
+        const freed = h >= FREE_ALL_GATE
+        return {
+          ti, key: sp.key, name: sp.name, rarity: sp.rarity,
+          seeds: S.run.seeds[ti], harvests: h, branch: m.branch, crown: m.crown,
+          trunk: TRUNK.map(n => ({ ...n, level: m.trunk[n.id] || 0,
+            cost: (m.trunk[n.id] || 0) < n.max ? trunkCost(sp, m.trunk[n.id] || 0) : null })),
+          branches: spec.branches.map(key => ({
+            key, name: BRANCHES[key].name, blurb: BRANCHES[key].blurb,
+            chosen: m.branch === key, locked: !!m.branch && m.branch !== key && !freed,
+            nodes: BRANCHES[key].nodes.map((n, d) => ({
+              ...n, depth: d, owned: !!m.nodes[n.id], cost: branchCost(sp, d),
+              gate: BRANCH_GATE[d], ready: h >= BRANCH_GATE[d],
+              prev: d === 0 || !!m.nodes[BRANCHES[key].nodes[d - 1].id],
+            })),
+          })),
+          crownInfo: { ...CROWNS[spec.crown], key: spec.crown,
+            cost: crownCost(sp), gate: CROWN_GATE, ready: h >= CROWN_GATE },
+          freed,
+        }
+      }).filter(Boolean),
       rates, stats: stats(), hover: inspect(), meta: { ...S.meta },
       nextPlot: S.run.ownedCount < PLOTS.length ? PLOTS[S.run.ownedCount] : null,
     }
@@ -725,7 +860,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     get mode() { return mode }, get motes() { return motes }, get mouse() { return mouse },
     get now() { return now }, set now(v) { now = v },
     getField, makeField, computeFieldDims, plotOf, plotPhase, plotWeather, conditions,
-    axisPos, fit, plotMods, primeWorth, isPrimed, speciesValues, isPriming, primePower, primeMult,
+    axisPos, fit, plotMods, primeWorth, isPrimed, masteryMods, harvestsOf, speciesValues, isPriming, primePower, primeMult,
     maturity, maturityFrac, machineWants,
     harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
     lv, brushR, machSpeed, machWork, siloCap, machineCost, upCost, ownsField,

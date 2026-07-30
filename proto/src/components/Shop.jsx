@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card } from '@/components/ui/card'
@@ -7,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 
 import { UPGRADES, SPECIES, RARITIES, AXES, discoverable } from '@/game/config'
 import { fmt } from '@/lib/fmt'
-import { Coins, Tractor, Flower2 } from 'lucide-react'
+import { Coins, Tractor, Flower2, Sprout, Lock } from 'lucide-react'
 
 const dur = (s) => (s >= 60 ? `${Math.round(s / 60)}m` : `${Math.round(s)}s`)
 const coin = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
@@ -45,6 +46,7 @@ function Item({ name, desc, price, affordable, level, onBuy, swatch }) {
 }
 
 export function Shop({ open, onOpenChange, snap, actions }) {
+  const [masterKey, setMasterKey] = useState(null)
   const grid = 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
   const ups = (axis) => UPGRADES.filter((u) => u.axis === axis).map((u) => {
     const l = snap.up[u.id] ?? 0, maxed = l >= u.max, c = snap.costs.up[u.id]
@@ -71,6 +73,7 @@ export function Shop({ open, onOpenChange, snap, actions }) {
             <TabsTrigger value="seed">Seed</TabsTrigger>
             <TabsTrigger value="hands">Hands</TabsTrigger>
             <TabsTrigger value="grass">Grass</TabsTrigger>
+            <TabsTrigger value="mastery">Mastery</TabsTrigger>
             <TabsTrigger value="machines">Machines</TabsTrigger>
           </TabsList>
 
@@ -124,9 +127,11 @@ export function Shop({ open, onOpenChange, snap, actions }) {
 
             <TabsContent value="seed" className="mt-3">
               <p className="mb-3 text-xs text-muted-foreground">
-                Every seed is for sale, at a price that climbs steeply with rarity — or grow your own,
-                which is why prime windows matter: a species sheds most of its seed while in its prime,
-                and only once fully grown. Time or money, same input.
+                Two steps, not one. A species has to be <b className="text-foreground/80">acquired</b> first —
+                bought outright, or discovered by doing the thing it rewards. After that its
+                <b className="text-foreground/80"> seed is always on sale</b>, at a price that climbs steeply with rarity.
+                Growing your own is far cheaper, which is why prime windows matter: a species sheds most of its
+                seed while in its prime, and only once fully grown. Time or money, same input.
               </p>
               <div className={grid}>
                 {SPECIES.map((sp, i) => {
@@ -165,14 +170,14 @@ export function Shop({ open, onOpenChange, snap, actions }) {
                     const lot = sp.rarity >= 3 ? 50 : sp.rarity >= 2 ? 100 : 200
                     return <Item key={sp.key} name={`${sp.name} seed`} desc={desc} swatch={RARITIES[sp.rarity].css}
                       price={`${fmt(sp.seedCost * lot)} / ${lot}`} affordable={snap.coins >= sp.seedCost * lot}
-                      onBuy={() => actions.buySeed(i, lot)} />
+                      level="acquired" onBuy={() => actions.buySeed(i, lot)} />
                   }
                   if (discoverable(sp)) {
                     return <Item key={sp.key} name={sp.name} desc={desc} swatch={null}
-                      price="found, not bought" affordable={false} level="undiscovered" />
+                      price="discover it, then its seed is on sale" affordable={false} level="not yet found" />
                   }
                   return <Item key={sp.key} name={`Acquire ${sp.name}`} desc={desc} swatch={RARITIES[sp.rarity].css}
-                    price={fmt(cost)} affordable={snap.coins >= cost} level="new" onBuy={() => actions.buySpecies(i)} />
+                    price={`${fmt(cost)} to acquire`} affordable={snap.coins >= cost} level="not owned" onBuy={() => actions.buySpecies(i)} />
                 })}
               </div>
             </TabsContent>
@@ -187,6 +192,103 @@ export function Shop({ open, onOpenChange, snap, actions }) {
             <TabsContent value="grass" className="mt-3">
               <p className="mb-3 text-xs text-muted-foreground">What a patch is worth, and how fast it gets there. Applies everywhere.</p>
               <div className={grid}>{ups('B')}</div>
+            </TabsContent>
+
+            {/* ── mastery: where surplus seed goes (§23) */}
+            <TabsContent value="mastery" className="mt-3">
+              {(() => {
+                const list = snap.mastery || []
+                if (!list.length) return <p className="text-xs text-muted-foreground">Acquire a species first.</p>
+                const sel = list.find((m) => m.key === masterKey) || list[0]
+                const seedFor = (c) => sel.seeds >= c
+                return (
+                  <>
+                    <p className="mb-3 text-xs text-muted-foreground">
+                      Spend a species' own <b className="text-foreground/80">seed</b> to master it — which is
+                      where surplus seed goes once your ground is converted. Depth is gated by
+                      <b className="text-foreground/80"> harvests of that species</b>, and harvests cannot be bought.
+                      Money buys breadth; time buys depth.
+                    </p>
+                    <div className="mb-3 flex flex-wrap gap-1.5">
+                      {list.map((m) => (
+                        <button key={m.key} onClick={() => setMasterKey(m.key)}
+                          className={['flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs transition',
+                            m.key === sel.key ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50'].join(' ')}>
+                          <span className="size-2 rounded-full" style={{ background: RARITIES[m.rarity].css }} />
+                          {m.name}
+                          {m.crown && <span className="text-[9px] text-amber-300">★</span>}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mb-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
+                      <span className="text-sm font-semibold">{sel.name}</span>
+                      <span className="text-muted-foreground">
+                        <Sprout className="mr-1 inline size-3" />{fmt(sel.seeds)} seed held
+                      </span>
+                      <span className="text-muted-foreground">{fmt(sel.harvests)} harvested</span>
+                      {sel.freed && <span className="text-lime-300/80">both branches open</span>}
+                    </div>
+
+                    <h4 className="mb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">Trunk</h4>
+                    <div className={grid}>
+                      {sel.trunk.map((n) => (
+                        <Item key={n.id} name={n.name} level={`${n.level}/${n.max}`}
+                          desc={<>{n.desc}<br /><b className="text-foreground/80">{n.eff(n.level)}</b></>}
+                          price={n.cost == null ? 'MAX' : `${fmt(n.cost)} seed`}
+                          affordable={n.cost != null && seedFor(n.cost)}
+                          onBuy={() => actions.buyTrunk(sel.ti, n.id)} />
+                      ))}
+                    </div>
+
+                    <h4 className="mb-1.5 mt-4 text-[10px] uppercase tracking-widest text-muted-foreground">
+                      Branches — the first node of each is free to try; going deeper commits you
+                    </h4>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {sel.branches.map((b) => (
+                        <Card key={b.key} className={['gap-0 p-3', b.locked ? 'opacity-40' : ''].join(' ')}>
+                          <div className="mb-0.5 flex items-center gap-2">
+                            <span className="text-sm font-semibold">{b.name}</span>
+                            {b.chosen && <span className="text-[9px] uppercase tracking-wider text-lime-300">chosen</span>}
+                            {b.locked && <Lock className="size-3 text-muted-foreground" />}
+                          </div>
+                          <p className="mb-2 text-[11px] italic text-muted-foreground">{b.blurb}</p>
+                          <div className="flex flex-col gap-1">
+                            {b.nodes.map((n) => {
+                              const can = !b.locked && !n.owned && n.ready && n.prev && seedFor(n.cost)
+                              return (
+                                <button key={n.id} disabled={!can}
+                                  onClick={() => actions.buyNode(sel.ti, b.key, n.depth)}
+                                  className={['rounded-sm px-2 py-1.5 text-left text-xs transition',
+                                    n.owned ? 'bg-lime-300/10 text-lime-300/90'
+                                      : can ? 'bg-accent/60 hover:bg-accent' : 'text-muted-foreground opacity-50'].join(' ')}>
+                                  <div className="flex items-baseline justify-between gap-2">
+                                    <span className="font-medium">{n.name}</span>
+                                    <span className="shrink-0 text-[10px]">
+                                      {n.owned ? 'owned'
+                                        : !n.ready ? `${fmt(n.gate)} harvests`
+                                        : `${fmt(n.cost)} seed`}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] opacity-70">{n.desc}</div>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
+
+                    <h4 className="mb-1.5 mt-4 text-[10px] uppercase tracking-widest text-muted-foreground">Crown</h4>
+                    <Item name={sel.crownInfo.name} level={sel.crown ? 'earned' : `${fmt(sel.crownInfo.gate)} harvests`}
+                      swatch={RARITIES[sel.rarity].css}
+                      desc={sel.crownInfo.desc}
+                      price={sel.crown ? 'earned' : `${fmt(sel.crownInfo.cost)} seed`}
+                      affordable={!sel.crown && sel.crownInfo.ready && seedFor(sel.crownInfo.cost)}
+                      onBuy={() => actions.buyCrown(sel.ti)} />
+                  </>
+                )
+              })()}
             </TabsContent>
 
             <TabsContent value="machines" className="mt-3">

@@ -158,6 +158,7 @@ export default function App() {
   const wrap = (fn) => (...a) => { const r = fn?.(...a); sync(); return r }
   const actions = act && {
     buyUpgrade: wrap(act.buyUpgrade), buySeed: wrap(act.buySeed),
+    buyTrunk: wrap(act.buyTrunk), buyNode: wrap(act.buyNode), buyCrown: wrap(act.buyCrown),
     buySpecies: wrap(act.buySpecies), buyMachine: wrap(act.buyMachine),
     buyCounter: wrap(act.buyCounter),
     setCfg: wrap(act.setCfg), setThreshold: wrap(act.setThreshold),

@@ -25,6 +25,7 @@ export const CFG = {
   machineDeck:   2.4,   // cells, radius of the cut
   threshold:     0.7,   // machines cut at this fraction of full ripeness
 
+  slotCells:    6000,   // ground per machine slot (§33.4)
   siloCap:     60000,
   scrollSec:    0.55,
   smoothField:     1,
@@ -53,4 +54,9 @@ export const UPGRADES = [
     base:28000, growth:1.15, max:12, eff:l => `${Math.round(CFG.siloCap*(1+l*0.6))} cap` },
 ]
 
-export const MACHINE_BASE = 48000, MACHINE_GROWTH = 1.22
+// Machines are now the main sink, because slots are what land buys (§33.4).
+// At the old 1.22 growth the 49th machine cost 960M against ~19k/s of income —
+// the slots a full map opens up could never have been filled. A gentler ladder
+// makes filling a plot a real project rather than an impossible one: all 49
+// cost ~27M together, against ~24 minutes of endgame income.
+export const MACHINE_BASE = 12000, MACHINE_GROWTH = 1.12

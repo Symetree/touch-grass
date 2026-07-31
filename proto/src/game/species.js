@@ -7,7 +7,7 @@
 //
 // What survives is at most TWO species per climate, and where there are two they
 // are a RHYTHM PAIR (§27): same ground, same coins per second, opposite lap.
-// Rainreed is 110 seconds on the Riverbank and Bamboo is 260 — you pick the one
+// Rainreed is 110 seconds in the Mekong Delta and Bamboo is 260 — you pick the one
 // that matches how often you intend to come back, not the one that pays more.
 //
 // Rarity IS the bracket, not a second ladder beside one. Common→Legendary is
@@ -79,10 +79,10 @@ export const RARITIES = [
 // more open than paid for. Pricing per plot closes it for good, including for
 // species added later.
 //
-// What per-plot pricing costs: §19.4's "Moonfescue is superb on the Moor
-// because its nights run long" no longer shows up as more income. It shows up
-// as more OPPORTUNITY — on the Moor you can cut it through most of a session,
-// on the Dust Plain you get a narrow scramble for the same total.
+// What per-plot pricing costs: §19.4's "Moonfescue is superb where the nights
+// run long" no longer shows up as more income. It shows up as more OPPORTUNITY —
+// on Svalbard you can cut it through most of a session, in the Sinai you get a
+// narrow scramble for the same total.
 const WINDOW_VALUE = 0.6      // every window averages ×1.6 on its own plot
 const MIN_OPEN = 0.02
 
@@ -150,7 +150,7 @@ export const SPECIES = [
     key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Prefers ground nothing else wants.',
     growT: 45, shape: 1.4, seedYield: 1.3, prime: null,
     climate: { fert: -1 }, source: { discover: { stat: 'totalCut', need: 4000, hint: 'Cut 4,000 patches of anything.' } },
-    role: 'Thin soil suits it, which makes it the answer on Chalk Hill and still useful in orbit. A short lap on ground that starves everything else.',
+    role: 'Thin soil suits it, which makes it the answer in the Badlands and in the Sinai, and still useful in orbit. A short lap on ground that starves everything else.',
   },
   {
     key: 'bent', name: 'Bentgrass', rarity: 0, mapHue: 140, blurb: 'Ripens flat and even.',
@@ -174,63 +174,63 @@ export const SPECIES = [
     key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 168, blurb: 'Drinks while it can.',
     growT: 110, shape: 1.4, seedYield: 1.2, prime: 'rain',
     climate: { temp: 1, water: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches on the Riverbank.' } },
-    role: 'The short lap on the Riverbank. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches in the Mekong Delta.' } },
+    role: 'The short lap in the Mekong Delta. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
   },
   {
     key: 'bamboo', name: 'Bamboo', rarity: 2, mapHue: 148, blurb: 'Slow to start, then unstoppable.',
     growT: 260, shape: 1.8, seedYield: 0.7, prime: null,
     climate: { temp: 1, water: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches on the Riverbank.' } },
-    role: 'The long lap on the Riverbank, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches in the Mekong Delta.' } },
+    role: 'The long lap in the Mekong Delta, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
   },
   {
     key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
     growT: 85, shape: 1.4, seedYield: 1, prime: 'night',
-    climate: { temp: -1, wind: 1 },
+    climate: { temp: -1, light: -1 },
     source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
-    role: 'The short lap on the Moor, where the nights run long. Its window is wide and its lap is tight, so it suits a session you are actually sitting through.',
+    role: 'The short lap on Svalbard, where the sun is up a quarter of the time. Its window is wide and its lap is tight, so it suits a session you are actually sitting through.',
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
     growT: 300, shape: 1.4, seedYield: 0.9, prime: 'storm',
-    climate: { temp: -1, wind: 1 },
+    climate: { temp: -1, light: -1 },
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
-    role: 'The long lap on the Moor, and the narrowest window in the game — the Moor storms 30% of the time, which is why the payoff is enormous when it lands. Ignore the weather and it is ordinary grass.',
+    role: 'The long lap on Svalbard, and the narrowest window in the game — a third of the Arctic year is blizzard, which is why the payoff is enormous when it lands. Ignore the weather and it is ordinary grass.',
   },
   {
     key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
     growT: 100, shape: 2.6, seedYield: 0.9, prime: 'dusk',
     climate: { fert: -1, light: 1, wind: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches on Chalk Hill.' } },
-    role: 'Matches Chalk Hill exactly, and shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
+    source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches in the Badlands.' } },
+    role: 'Matches the Badlands exactly, and shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
   },
   {
     key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',
     growT: 95, shape: 2.2, seedYield: 1.1, prime: null,
     climate: { water: -1, light: 1 }, source: { buy: 22000 },
-    role: 'No window, but a hard curve: it holds its value back until nearly grown. The short lap on the Dust Plain, and the one Rare you can simply buy.',
+    role: 'No window, but a hard curve: it holds its value back until nearly grown. The short lap in the Sinai, and the one Rare you can simply buy.',
   },
   {
     key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
     growT: 175, shape: 1.4, seedYield: 0.8, prime: 'clearDay',
-    climate: { temp: 1, water: -1, fert: 1, light: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches on the Dust Plain.' } },
-    role: 'Matches the Dust Plain on all four flags — the long lap there, against Barley the short one. Clear daylight is nearly always available on that plot, so its window is wide and its premium modest.',
+    climate: { temp: 1, water: -1, fert: -1, light: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches in the Sinai Desert.' } },
+    role: 'Matches the Sinai on all four flags — the long lap there, against Barley the short one. It rains six days in a hundred, so its clear-day window is almost always open and its premium modest.',
   },
   {
     key: 'cleargrass', name: 'Cleargrass', rarity: 2, mapHue: 132, blurb: 'Breeds true, given good ground and still air.',
     growT: 150, shape: 1.4, seedYield: 4.2, prime: null, pay: 0.55,
     climate: { fert: 1, wind: -1, rad: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in the Exclusion Zone.' } },
+    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in Chernobyl.' } },
     role: 'Pays barely half the going rate in coins and four times over in seed. The engine that funds every mastery tree you own — and the only thing that still sets seed under radiation.',
   },
   {
     key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 288, blurb: 'Thrives on what drove everything else out.',
     growT: 380, shape: 2.2, seedYield: 0.6, prime: null,
     climate: { fert: 1, wind: -1, rad: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in the Exclusion Zone.' } },
-    role: 'The long lap in the Exclusion Zone, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
+    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in Chernobyl.' } },
+    role: 'The long lap in Chernobyl, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
   },
   {
     key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 172, blurb: 'Roots in nothing at all.',

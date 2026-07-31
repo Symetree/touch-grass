@@ -87,6 +87,16 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const siloCap   = () => CFG.siloCap * (1 + lv('silo') * 0.6)
   const upCost    = u  => Math.floor(u.base * Math.pow(u.growth, lv(u.id)))
   const machineCost = () => Math.floor(MACHINE_BASE * Math.pow(MACHINE_GROWTH, S.run.machines.length))
+  // ── how much land pays (§33.4)
+  // A machine is work- and travel-limited, not land-limited: on a field twice
+  // the size one mower earns exactly the same. Measured, Mars (85,629 cells)
+  // earned LESS than Chernobyl (45,156), so "more ground" was not a reason to
+  // buy anything. Ground now buys SLOTS — a plot supports one machine per
+  // SLOT_CELLS of area, so a bigger place is somewhere you can work harder
+  // rather than somewhere that pays more per pass. Land raises the ceiling,
+  // machines fill it, and the machine price ladder decides how fast.
+  const machinesOn = idx => S.run.machines.reduce((n, m) => n + (m.f === idx ? 1 : 0), 0)
+  const machineSlots = idx => { const f = getField(idx); return Math.max(1, Math.round(f.w * f.h / CFG.slotCells)) }
   const ownsField = i => i >= 0 && i < S.run.ownedCount && i < PLOTS.length
   const plotOf = i => PLOTS[Math.min(i, PLOTS.length - 1)]
 
@@ -282,14 +292,27 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   // ── growth
   // One value, one timer. There is no ready/ripe split any more: grass grows to
   // grown and holds there. (§21.14)
+  // MEMOISED. This is called once PER CELL by the machine targeting scan, and
+  // `plotMods` inside it loops eight axes and rebuilds the mastery table every
+  // time. With plots now up to ~85,000 cells (§33.1) that was ~85,000 full
+  // climate solves per machine per retarget — enough to stall the sim outright.
+  // Nothing in here changes except when an upgrade or a mastery node is bought,
+  // so an epoch counter is all the invalidation it needs.
+  let svCache = new Map()
+  const bumpMods = () => { svCache = new Map() }
   function speciesValues(ti, idx) {
+    const k = ti * 1000 + idx
+    const hit = svCache.get(k)
+    if (hit !== undefined) return hit
     const sp = SPECIES[ti]
     const m = plotMods(idx, ti)
-    return {
-      value:  sp.value * plotOf(idx).base * valueMul() * m.value * m.ready * m.cap * masteryMods(ti).value,
+    const out = {
+      value:  sp.value * valueMul() * m.value * m.ready * m.cap * masteryMods(ti).value,
       growth: growthMul() * m.growth * masteryMods(ti).growth,
       seed:   m.seed,
     }
+    svCache.set(k, out)
+    return out
   }
   // Deeper Roots softens the curve, so young grass is worth more. It can never
   // push a species below 1.0, where cutting early would become free.
@@ -485,14 +508,31 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
 
   // ── machines: cut only. The ground replants itself. (§17.3)
   const machineWants = (f, i, t) => f.tier[i] !== 0 && maturityFrac(f, i, t) >= (S.run.threshold ?? CFG.threshold)
+  // Nearest ripe cell, found by EXPANDING RINGS from the machine rather than by
+  // scanning the whole field. The old version was O(cells) per retarget and ran
+  // several times a second per machine; once §33.1 grew plots to ~85,000 cells
+  // that was millions of maturity solves a second and the sim stalled outright.
+  //
+  // Same answer, because a cell in ring r is at least r away: once the best
+  // Euclidean distance found is under r, no later ring can beat it. On a field
+  // with grass standing this reads a handful of rings; only a nearly-bare field
+  // degrades to the full sweep it used to do every time.
   function retarget(f, m, claimed, t) {
-    const n = f.w * f.h
+    const mx = Math.round(m.x), my = Math.round(m.y)
+    const maxR = Math.max(f.w, f.h)
     let best = -1, bestD = Infinity
-    for (let i = 0; i < n; i++) {
-      if (claimed.has(i) || !machineWants(f, i, t)) continue
-      const cx = i % f.w, cy = (i / f.w) | 0
-      const d = (cx - m.x)**2 + (cy - m.y)**2
+    const consider = (cx, cy) => {
+      if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) return
+      const i = cy * f.w + cx
+      if (claimed.has(i) || !machineWants(f, i, t)) return
+      const d = (cx - m.x) ** 2 + (cy - m.y) ** 2
       if (d < bestD) { bestD = d; best = i }
+    }
+    for (let r = 0; r <= maxR; r++) {
+      if (best >= 0 && (r - 1) * (r - 1) > bestD) break
+      if (r === 0) { consider(mx, my); continue }
+      for (let dx = -r; dx <= r; dx++) { consider(mx + dx, my - r); consider(mx + dx, my + r) }
+      for (let dy = -r + 1; dy <= r - 1; dy++) { consider(mx - r, my + dy); consider(mx + r, my + dy) }
     }
     m.target = best
     if (best >= 0) claimed.add(best)
@@ -581,7 +621,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const u = UPGRADES.find(x => x.id === id)
       if (!u || lv(id) >= u.max) return false
       const c = upCost(u); if (S.run.coins < c) return false
-      S.run.coins -= c; S.run.up[id]++; return true
+      S.run.coins -= c; S.run.up[id]++; bumpMods(); return true
     },
     buyField() {
       if (S.run.ownedCount >= PLOTS.length) return false
@@ -607,7 +647,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (!node || l >= node.max) return false
       const c = trunkCost(sp, l)
       if (S.run.seeds[ti] < c) return false
-      S.run.seeds[ti] -= c; m.trunk[id] = l + 1; return true
+      S.run.seeds[ti] -= c; m.trunk[id] = l + 1; bumpMods(); return true
     },
     chooseBranch(ti, key) {
       const m = mast(ti)
@@ -630,7 +670,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const c = branchCost(sp, depth)
       if (S.run.seeds[ti] < c) return false
       S.run.seeds[ti] -= c
-      m.nodes[node.id] = true
+      m.nodes[node.id] = true; bumpMods()
       if (depth > 0 && !m.branch) m.branch = key
       return true
     },
@@ -639,11 +679,12 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (m.crown || harvestsOf(ti) < CROWN_GATE) return false
       const c = crownCost(sp)
       if (S.run.seeds[ti] < c) return false
-      S.run.seeds[ti] -= c; m.crown = true; return true
+      S.run.seeds[ti] -= c; m.crown = true; bumpMods(); return true
     },
     buyMachine() {
       const c = machineCost()
       if (S.run.coins < c || !ownsField(S.run.view)) return false
+      if (machinesOn(S.run.view) >= machineSlots(S.run.view)) return false
       S.run.coins -= c
       const k = S.run.machines.length
       const f = getField(S.run.view)
@@ -654,7 +695,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     toggleMachine(i) { const m = S.run.machines[i]; if (m) m.paused = !m.paused },
     gatherMachinesHere() {
       const f = getField(S.run.view)
-      for (const m of S.run.machines) { m.f = S.run.view; m.target = -1; m.work = 0; m.x = f.w/2; m.y = f.h/2 }
+      let room = machineSlots(S.run.view) - machinesOn(S.run.view)
+      for (const m of S.run.machines) {
+        if (m.f === S.run.view || room <= 0) continue
+        m.f = S.run.view; m.target = -1; m.work = 0; m.x = f.w/2; m.y = f.h/2; room--
+      }
     },
     pauseAllHere(p) { for (const m of S.run.machines) if (m.f === S.run.view) m.paused = p },
     setThreshold(v) { S.run.threshold = Math.max(0.05, Math.min(1, v)) },
@@ -675,7 +720,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     },
     reset() {
       store?.removeItem(SAVE_KEY)
-      S = freshState(); fields = {}
+      S = freshState(); fields = {}; bumpMods()
       computeFieldDims(); getField(0)
       camY = 0; turn = 0; motes.length = 0; mouse.down = false; mode = 'cut'
     },
@@ -700,7 +745,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     if (!raw) { getField(0); return null }
     try {
       const d = JSON.parse(raw)
-      S = { run: d.run, meta: d.meta, savedAt: d.savedAt }
+      S = { run: d.run, meta: d.meta, savedAt: d.savedAt }; bumpMods()
       S.run.ownedCount ??= 1; S.run.view ??= 0; S.run.spent ??= 0
       S.run.machines ??= []; S.run.mastery ??= {}
       S.meta.speciesHarvests ??= {}
@@ -723,7 +768,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       return applyOffline(Date.now() - (d.savedAt || Date.now()))
     } catch (e) {
       console.warn('save load failed', e)
-      S = freshState(); fields = {}; getField(0); return null
+      S = freshState(); fields = {}; bumpMods(); getField(0); return null
     }
   }
   function applyOffline(elapsedMs) {
@@ -819,6 +864,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const passes = W / (brushR() * 2 * CFG.cellPx)
     return {
       fieldW: f.w, fieldH: f.h, cells: f.w * f.h,
+      slots: machineSlots(S.run.view), slotsUsed: machinesOn(S.run.view),
       lap: passes * (H / 900), brushR: brushR(), passes,
       growth: growthMul(), value: valueMul(),
       machSpeed: machSpeed(), machWork: machWork(),
@@ -855,7 +901,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       up: { ...S.run.up }, ownedCount: S.run.ownedCount, view: idx, maxPlots: PLOTS.length,
       unlocked: [...S.meta.unlocked], discovery: SPECIES.map((_, i) => discoveryProgress(i)),
       mode, turn, threshold: S.run.threshold ?? CFG.threshold,
-      plot: { key: p.key, name: p.name, blurb: p.blurb, base: p.base }, climate,
+      plot: { key: p.key, name: p.name, blurb: p.blurb }, climate,
       cond: c,
       machines: S.run.machines.map((m, i) => ({ i, f: m.f, paused: m.paused })),
       machinesHere: S.run.machines.filter(m => m.f === idx).length,
@@ -907,6 +953,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     maturity, maturityFrac, machineWants,
     harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
     lv, brushR, machSpeed, machWork, machDeck, siloCap, machineCost, upCost, ownsField,
+    machineSlots, machinesOn,
     growthMul, valueMul, shapeOf, handMul,
     actions, save, load, applyOffline, resize, step, snapshot, stats, inspect,
     checkDiscoveries, discoveryProgress,

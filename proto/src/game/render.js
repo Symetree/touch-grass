@@ -59,7 +59,7 @@ function rasterise(G, f, overlay) {
 
 // ── the sky of each plot, from its own clock (§19.4)
 // Night is a cold wash, dawn and dusk are warm. Cheap, and it means turning
-// from a night Moor to a blazing Dust Plain reads instantly.
+// from a night on Svalbard to a blazing Sinai noon reads instantly.
 function skyWash(c) {
   if (c.isDusk || c.isDawn) return { css: 'rgba(226,120,52,0.30)', op: 1 }
   if (!c.isDay) {
@@ -139,7 +139,7 @@ function drawFace(G, ctx, idx, y, h) {
   ctx.beginPath(); ctx.rect(0, y, G.W(), h); ctx.clip()
 
   if (!G.ownsField(idx)) {
-    const buyable = idx === G.S.run.ownedCount && idx < G.plotOf(idx).base !== undefined
+    const buyable = idx === G.S.run.ownedCount
     ctx.fillStyle = idx === G.S.run.ownedCount ? '#141810' : '#0b0d0a'
     ctx.fillRect(0, y, G.W(), h)
     if (idx === G.S.run.ownedCount) {

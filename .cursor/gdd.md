@@ -2312,3 +2312,118 @@ anywhere in the game where the grass you start with is not worth planting.
 - The mastery trees were pruned to the surviving 20 but their branch/crown
   assignments were not revisited against the new flat-rate economy.
 - Nothing here has been playtested; it is measured.
+
+---
+
+## §33 — Land instead of a multiplier, and real places
+
+### 33.1 The base multiplier is gone
+
+Each plot carried a flat income multiplier climbing 1.0 → 56.8. After §32 pulled
+the ladders out of species values and out of thriving, it was the only income
+ladder left in the game — and it was the least motivated thing in it. Nothing in
+the fiction explains why the same work pays fifty-seven times more on Mars, and
+it drove per-cut values to 13,656 coins, which is not a number a game about
+mowing a lawn should print.
+
+Removed entirely. `plot.base` no longer exists.
+
+**What replaces it is the ground.** `cells` scales a plot's AREA, spread now from
+0.45 to 8.5 — 4,500 cells in the Backyard against 85,629 on Mars.
+
+### 33.2 Sinai: Rich → Barren
+
+A dust plain that is fertile is a contradiction the blurb had to argue its way
+around. Sand and scoured rock are barren; saying so costs nothing and reads
+instantly. Dustbloom follows it (`temp+ water− fert− light+`) and still matches
+its home on all four flags.
+
+### 33.3 Svalbard replaces the Moor
+
+The Moor and Chalk Hill were both WINDSWEPT — the same headline condition on two
+plots one step apart, which is why they read as the same place twice. Svalbard
+trades wind for DIM: at 78°N the sun barely clears the horizon, so the light is
+the hostile thing, not the exposure. Daylight drops to 0.25 and a third of the
+year is blizzard, which suits Moonfescue's night window and Stormgrass's storm
+window better than the Moor ever did. Both move to `temp− light−`.
+
+Windswept now belongs to the Badlands alone.
+
+### 33.4 Ground buys SLOTS, because it does not buy income
+
+Measured first, which is the only reason this section exists. A machine is work-
+and travel-limited, not land-limited: on a field twice the size, one mower earns
+exactly the same. At twelve machines each, **Mars (85,629 cells) earned 2,869/s
+against Chernobyl's (45,156 cells) 8,803/s.** More ground was not a reason to buy
+anything, so "more land to plant grass on" was not yet true in the engine.
+
+A plot now supports **one machine per 6,000 cells of area** — 1 in the Backyard,
+14 on Mars, 49 across the whole map. Land raises the ceiling; machines fill it;
+the machine price ladder decides how fast. At full build-out:
+
+    Backyard    1 slot        35/s          Chernobyl   8 slots    5,703/s
+    Meadow      1 slot        58/s          Orbital    10 slots    3,482/s
+    Mekong      2 slots      829/s          Mars       14 slots    8,166/s
+    Badlands    3 slots      334/s
+    Svalbard    4 slots    1,211/s          total              21,334/s
+
+Machines are now the main sink and were repriced to suit: at the old 1.22 growth
+the 49th machine cost 960M. **12,000 × 1.12ⁿ** puts all 49 at ~27M, about 24
+minutes of endgame income. Land is deliberately the MINORITY sink — pricing it as
+the main purchase would double-charge for the same income — at **20,000 × 1.95ⁿ**,
+~4.4M for all eight, with paybacks between 47s and 345s.
+
+### 33.5 Two performance bugs the bigger fields exposed
+
+Both were pre-existing and both would have stalled the browser at the new sizes.
+
+- **`speciesValues` was recomputed per cell.** The machine targeting scan calls
+  it once for every cell in the field, and it rebuilds an eight-axis climate solve
+  and the whole mastery table each time. Now memoised behind an epoch bumped on
+  any upgrade or mastery purchase — the only things that can change it.
+- **`retarget` was O(cells) per machine per retarget**, several times a second.
+  At 85,000 cells that is millions of maturity solves a second. Replaced with an
+  expanding ring search that stops once no further ring can beat the best distance
+  found. Identical answer; reads a handful of rings when grass is standing.
+
+### 33.6 Finding: machines prefer the SLOW half of every rhythm pair
+
+Measured at twelve machines, the long-lap species wins every pair:
+
+    Mekong    Bamboo    3.95×      Chernobyl  Ashgrass   5.11×
+    Svalbard  Stormgrass 1.95×     Orbital    Nullgrass  1.69×
+    Sinai     Dustbloom 3.78×      Mars       Aftergrass 2.14×
+
+This **contradicts §32.3 and §21.14**, which hold that shape 1.0 and a short lap
+are what machines want. The cause is that a machine's rate is limited per CUT,
+not per second of growth, so per-cut value — which is just growth time — decides
+its income. The rhythm pair is therefore not a real choice for idle play: slow
+always wins.
+
+Not fixed here. It predates this section; the measurement only exposed it. The
+fix is mechanical rather than numeric — machine throughput needs to read the
+value actually standing rather than the value of whatever cell it lands on.
+
+### 33.7 Real places
+
+Names now draw on real ground, chosen so the real climate matches the flags:
+
+    Riverbank       → Mekong Delta     hot, flooded, rains over half the time
+    Chalk Hill      → The Badlands     eroded rock, thin soil, wide open sky
+    The Moor        → Svalbard         78°N, snow, a third of the year weather
+    Dust Plain      → Sinai Desert     sand, 72% daylight, rain 6 days in 100
+    Exclusion Zone  → Chernobyl        forty years alone, forest grown back
+
+Backyard, The Meadow, Orbital Farm and Mars keep their names — the first two
+because being ordinary and yours is the point, the last two because they already
+are what they are.
+
+### 33.8 Still open
+
+- **Plot income is not quite monotonic**: Chernobyl (5,703/s) out-earns the
+  Orbital Farm (3,482/s) despite costing half as much. One inversion, one step
+  wide, and Mars is correctly the best.
+- §33.6 above, which is the largest of these.
+- Land and machine prices are calibrated against measured machine income only.
+  Hand income at each stage has not been measured since §28.
+- Nothing here has been playtested.

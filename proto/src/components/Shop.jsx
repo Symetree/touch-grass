@@ -81,7 +81,7 @@ export function Shop({ open, onOpenChange, snap, actions }) {
                 <div className="text-sm font-semibold">{snap.plot.name}</div>
                 <p className="mt-0.5 text-xs italic text-muted-foreground">{snap.plot.blurb}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Base value ×{snap.plot.base.toFixed(1)} · a {Math.round(snap.cond.daylight * 100)}% daylight cycle.
+                  {fmt(snap.cells)} cells of ground · a {Math.round(snap.cond.daylight * 100)}% daylight cycle.
                 </p>
               </div>
               {snap.climate.length === 0 && (
@@ -194,12 +194,16 @@ export function Shop({ open, onOpenChange, snap, actions }) {
             <TabsContent value="machines" className="mt-3">
               <p className="mb-3 text-xs text-muted-foreground">
                 Machines cut only — the ground replants itself. They're stationed on the plot you're viewing and move for free.
+                Ground is what lets you run more of them: this plot has room for <b className="text-foreground/80">{snap.slots}</b>,
+                and <b className="text-foreground/80">{snap.slotsUsed}</b> {snap.slotsUsed === 1 ? 'is' : 'are'} working it.
               </p>
               <div className={grid}>
                 <Item name="Machine"
                   desc={<>Seeks out grown patches and cuts them, banking to this plot's silo.<br /><b className="text-foreground/80">Slow — it buys you freedom, not throughput.</b></>}
-                  price={fmt(snap.costs.machine)} affordable={snap.coins >= snap.costs.machine}
-                  level={`${snap.machines.length} owned`} onBuy={actions.buyMachine} />
+                  price={fmt(snap.costs.machine)}
+                  affordable={snap.coins >= snap.costs.machine && snap.slotsUsed < snap.slots}
+                  level={snap.slotsUsed >= snap.slots ? 'plot full' : `${snap.slotsUsed}/${snap.slots} here`}
+                  onBuy={actions.buyMachine} />
                 {ups('D')}
               </div>
               <Card className="mt-3 gap-0 p-3">

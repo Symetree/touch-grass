@@ -81,15 +81,27 @@ export const MISFIT_VALUE  = 2.2
 // many species are live on each plot.
 export const MISMATCH = 0.55
 
-// The base multiplier is the ONLY income ladder in the game now. §32.2 removed
-// the one hiding in species values and §32.5 removed the one hiding in thriving,
-// so these nine numbers carry progression by themselves — and had to be re-solved
-// once they did. They are chosen so each plot's best crop earns ~1.75x the last:
-// Mars was paying LESS than the Orbital Farm before the solve, because it used to
-// lean on Aftergrass' hand-written 176 rather than on its own base. (§32.6)
+// ─── There is no base multiplier any more (§33.1) ────────────────────────────
+// Each plot used to carry a flat income multiplier climbing 1.0 → 56.8, and
+// after §32 removed the ladders hidden in species values and in thriving, it was
+// the ONLY income ladder left. It was also the least motivated thing in the
+// game: nothing in the fiction explains why the same work pays fifty-seven times
+// more on Mars, and it drove per-cut values to 13,656 coins, which is not a
+// number a game about mowing a lawn should ever print.
+//
+// WHAT REPLACES IT IS THE GROUND ITSELF. `cells` scales a plot's AREA, and area
+// is a ceiling on how much grass can regrow per second. It does not multiply
+// your hands — you cut at your own pace on any plot — so a bigger field pays
+// only once you have machines enough to work it. Land raises the ceiling;
+// machines fill it. That is the loop, and it is the honest version of "more land
+// to plant grass on" as a reason to buy the next place.
+//
+// Consequence worth knowing: early on you are capacity-limited, not land-limited,
+// so a big plot bought too soon sits mostly idle. That is a real decision rather
+// than a strictly-correct purchase order.
 export const PLOTS = [
   {
-    key: 'backyard', name: 'Backyard', base: 1.0, cells: 0.45,
+    key: 'backyard', name: 'Backyard', cells: 0.45,
     cycleSec: 960, daylight: 0.55, wet: 0.18, storm: 0.05,
     // ORDINARY GROUND — no flags at all, and it is the only plot like that.
     // It used to be `wind: -1`, which made the tutorial plot the EASIEST in the
@@ -102,49 +114,57 @@ export const PLOTS = [
     blurb: 'Where it starts. Small, plain, and yours already.',
   },
   {
-    key: 'meadow', name: 'The Meadow', base: 1.27, cells: 1.0,
+    key: 'meadow', name: 'The Meadow', cells: 0.8,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
     climate: { fert: 1, light: 1 },
     blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
-    key: 'riverbank', name: 'Riverbank', base: 1.87, cells: 1.0,
+    key: 'mekong', name: 'Mekong Delta', cells: 1.2,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 1, temp: 1 },
-    blurb: 'Warm, wet ground with a low ceiling. Bring something that likes its feet wet.',
+    blurb: 'Hot, flooded, and green to the horizon. It rains more than half the time here — bring something that drinks.',
   },
   {
-    key: 'chalk', name: 'Chalk Hill', base: 2.96, cells: 1.0,
+    key: 'badlands', name: 'The Badlands', cells: 1.7,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     climate: { fert: -1, light: 1, wind: 1 },
-    blurb: 'Thin white soil over rock, under an open sky. Young grass is worth nothing here — patience is the only answer.',
+    blurb: 'Eroded rock under the most open sky on Earth. Nothing to root in, nothing to hide behind.',
   },
   {
-    key: 'moor', name: 'The Moor', base: 6.05, cells: 1.1,
-    cycleSec: 1800, daylight: 0.35, wet: 0.45, storm: 0.30,
-    climate: { temp: -1, wind: 1 },
-    blurb: 'Long cold nights and a wind that will not let seed settle.',
+    // SNOW, and the counterweight to the Badlands (§33.3). These two used to be
+    // the Moor and Chalk Hill, and both were WINDSWEPT — the same headline
+    // condition on two plots one step apart, which is why they read as the same
+    // place twice. Svalbard trades wind for DIM: at 78°N the sun barely clears
+    // the horizon, so the light is the hostile thing, not the exposure.
+    key: 'svalbard', name: 'Svalbard', cells: 2.4,
+    cycleSec: 1800, daylight: 0.25, wet: 0.50, storm: 0.35,
+    climate: { temp: -1, light: -1 },
+    blurb: 'Seventy-eight degrees north. The sun barely clears the horizon, the snow never fully goes, and a third of the year is weather.',
   },
   {
-    key: 'dust', name: 'Dust Plain', base: 10.57, cells: 1.15,
+    // Rich → BARREN (§33.2). A dust plain that is fertile is a contradiction the
+    // blurb had to argue its way around; sand and scoured rock are barren, and
+    // saying so costs nothing and reads instantly.
+    key: 'sinai', name: 'Sinai Desert', cells: 3.3,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
-    climate: { water: -1, fert: 1, light: 1, temp: 1 },
-    blurb: 'Mineral-rich and almost rainless. Barely grows; pays enormously.',
+    climate: { water: -1, fert: -1, light: 1, temp: 1 },
+    blurb: 'Sand, scoured rock and seventy-two per cent daylight. It rains six days in a hundred.',
   },
   {
-    key: 'exclusion', name: 'Exclusion Zone', base: 16.66, cells: 1.1,
+    key: 'chernobyl', name: 'Chernobyl', cells: 4.5,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
     climate: { rad: 1, fert: 1, wind: -1 },
-    blurb: 'Left alone for decades, and the ground came back on its own — grown up enough to break the wind. Little will set seed here, and one thing loves it.',
+    blurb: 'Left alone for forty years, and the forest came back on its own — grown tall enough to break the wind. Little will set seed here, and two things love it.',
   },
   {
-    key: 'orbital', name: 'Orbital Farm', base: 32.46, cells: 0.8,
+    key: 'orbital', name: 'Orbital Farm', cells: 6.2,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: -1, grav: -1, light: 1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
-    key: 'mars', name: 'Mars', base: 56.8, cells: 1.25,
+    key: 'mars', name: 'Mars', cells: 8.5,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
     climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
@@ -152,4 +172,7 @@ export const PLOTS = [
 ]
 
 export const PLOT_BY_KEY = Object.fromEntries(PLOTS.map((p, i) => [p.key, i]))
-export const landCost = (owned) => Math.floor(30000 * Math.pow(2.05, owned - 1))
+// Land is the MINORITY sink — it raises a ceiling that machines then cost real
+// money to fill, so pricing it as the main purchase would double-charge for the
+// same income. All eight plots together come to ~4.4M against ~27M of machines.
+export const landCost = (owned) => Math.floor(20000 * Math.pow(1.95, owned - 1))

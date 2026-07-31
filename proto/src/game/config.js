@@ -4,7 +4,8 @@ export {
 } from './species.js'
 export {
   PLOTS, PLOT_BY_KEY, AXES, AXIS_KEYS, AXIS_MODS,
-  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH, landCost,
+  THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
+  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, landCost,
 } from './plots.js'
 
 import { SPECIES as _SP } from './species.js'

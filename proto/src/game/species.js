@@ -86,23 +86,63 @@ export const RARITIES = [
 const WINDOW_VALUE = 0.6      // every window averages ×1.6 on its own plot
 const MIN_OPEN = 0.02
 
+// ─── Prime CONDITIONS, composed from atoms (§34.3) ───────────────────────────
+// These used to be eight fixed windows — day, night, rain, storm and so on — so
+// a species could only ever ask for one thing. A condition is now a LIST of
+// atoms that all have to hold at once, which makes "cold nights" and "storms
+// after dark" expressible without inventing a bespoke entry for each.
+//
+// Two kinds of atom, and the difference matters for pricing:
+//   CLOCK and WEATHER atoms turn on and off as a plot runs.
+//   GROUND atoms (cold, heat, blazing, dim, still, windy, irradiated) read the
+//   plot's fixed climate, so they are 1 or 0 for the whole life of that plot.
+// A ground atom therefore does not narrow the window on the plot that has it —
+// it decides WHICH plots the species can prime on at all. Somewhere it does not
+// hold, the species simply never primes and pays the plain rate forever.
+//
+// `open` multiplies, which assumes the atoms are independent. Clock and weather
+// are driven by separate generators so that holds; ground atoms are constants.
+const ATOM = {
+  day:    { label: 'daylight',    open: (p) => p.daylight,           test: (c) => (c.isDay ? 1 : 0) },
+  night:  { label: 'darkness',    open: (p) => 1 - p.daylight,       test: (c) => (c.isDay ? 0 : 1) },
+  dusk:   { label: 'dusk',        open: (p, tw) => Math.min(1, 2*tw), test: (c) => (c.isDusk ? 1 : 0) },
+  dawn:   { label: 'first light', open: (p, tw) => Math.min(1, 2*tw), test: (c) => (c.isDawn ? 1 : 0) },
+  clear:  { label: 'clear skies', open: (p) => 1 - p.wet,            test: (c) => (c.weather === 'clear' ? 1 : 0) },
+  rain:   { label: 'rain',        open: (p) => p.wet,                test: (c) => (c.weather !== 'clear' ? 1 : 0) },
+  storm:  { label: 'a storm',     open: (p) => p.storm,              test: (c) => (c.weather === 'storm' ? 1 : 0) },
+  // ground atoms — constants per plot
+  cold:   { label: 'cold ground', open: (p) => (p.climate?.temp < 0 ? 1 : 0),  test: (c) => c.coldness },
+  heat:   { label: 'warm ground', open: (p) => (p.climate?.temp > 0 ? 1 : 0),  test: (c) => c.warmth },
+  dim:    { label: 'low sun',     open: (p) => (p.climate?.light < 0 ? 1 : 0), test: (c) => c.dimness },
+  blazing:{ label: 'hard light',  open: (p) => (p.climate?.light > 0 ? 1 : 0), test: (c) => c.glare },
+  still:  { label: 'still air',   open: (p) => (p.climate?.wind < 0 ? 1 : 0),  test: (c) => c.stillness },
+  rads:   { label: 'radiation',   open: (p) => (p.climate?.rad > 0 ? 1 : 0),   test: (c) => c.rads },
+}
+
+const sentence = (parts) =>
+  parts.length === 1 ? parts[0]
+    : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1]
+
+const condition = (...keys) => ({
+  atoms: keys,
+  label: sentence(keys.map((k) => ATOM[k].label)),
+  open: (p, tw) => keys.reduce((a, k) => a * ATOM[k].open(p, tw), 1),
+  // ALL of them, so the weakest atom governs.
+  test: (c) => keys.reduce((a, k) => Math.min(a, ATOM[k].test(c)), 1),
+})
+
 export const PRIMES = {
-  day:       { label: 'Daylight',          open: (p) => p.daylight,
-               test: (c) => (c.isDay ? 1 : 0) },
-  night:     { label: 'Night',             open: (p) => 1 - p.daylight,
-               test: (c) => (c.isDay ? 0 : 1) },
-  dusk:      { label: 'Dusk',              open: (p, tw) => Math.min(1, 2 * tw),
-               test: (c) => (c.isDusk ? 1 : 0) },
-  dawn:      { label: 'Dawn',              open: (p, tw) => Math.min(1, 2 * tw),
-               test: (c) => (c.isDawn ? 1 : 0) },
-  rain:      { label: 'Rain',              open: (p) => p.wet,
-               test: (c) => (c.weather !== 'clear' ? 1 : 0) },
-  storm:     { label: 'Thunderstorms',     open: (p) => p.storm,
-               test: (c) => (c.weather === 'storm' ? 1 : 0) },
-  clearDay:  { label: 'Clear daylight',    open: (p) => p.daylight * (1 - p.wet),
-               test: (c) => (c.isDay && c.weather === 'clear' ? 1 : 0) },
-  coldNight: { label: 'Clear cold nights', open: (p, tw, cold) => (1 - p.daylight) * (1 - p.wet) * cold,
-               test: (c) => (!c.isDay && c.weather === 'clear' ? c.coldness : 0) },
+  day:        condition('day'),
+  night:      condition('night'),
+  clearDay:   condition('day', 'clear'),
+  coldNight:  condition('night', 'cold'),
+  warmRain:   condition('rain', 'heat'),
+  nightStorm: condition('storm', 'night'),
+  clearDusk:  condition('dusk', 'clear'),
+  clearDawn:  condition('dawn', 'clear'),
+  hotClearDay:condition('day', 'clear', 'heat'),
+  stillDawn:  condition('dawn', 'still'),
+  radNight:   condition('night', 'rads'),
 }
 
 // The ceiling any window can reach, for UI copy and sanity clamps.
@@ -141,16 +181,10 @@ export const SPECIES = [
   //    of several plots at once, so they stay live across the whole game where
   //    the specialists below are pinned to one address. (§32.4)
   {
-    key: 'timothy', name: 'Timothy', rarity: 0, mapHue: 76, blurb: 'Sets seed generously on good ground.',
-    growT: 50, shape: 1.2, seedYield: 1.7, prime: null, pay: 0.85,
-    climate: { fert: 1 }, source: { buy: 1200 },
-    role: 'Pays slightly under the line and makes it back in seed. The first thing you buy, and the reason you can afford to sow a whole plot.',
-  },
-  {
-    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Prefers ground nothing else wants.',
-    growT: 45, shape: 1.4, seedYield: 1.3, prime: null,
-    climate: { fert: -1 }, source: { discover: { stat: 'totalCut', need: 4000, hint: 'Cut 4,000 patches of anything.' } },
-    role: 'Thin soil suits it, which makes it the answer in the Badlands and in the Sinai, and still useful in orbit. A short lap on ground that starves everything else.',
+    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Copes with soil nothing else will.',
+    growT: 45, shape: 1.4, seedYield: 1.7, prime: null, pay: 0.85,
+    climate: { fert: -1 }, source: { buy: 1200 },
+    role: 'The first thing you buy, and the reason you can afford to sow a whole plot. Its barren mark is a TOLERANCE, not a taste — it shrugs off thin ground and still takes the bonus on good ground like anything else.',
   },
   {
     key: 'bent', name: 'Bentgrass', rarity: 0, mapHue: 140, blurb: 'Ripens flat and even.',
@@ -165,14 +199,14 @@ export const SPECIES = [
   //    ignore the window, and beats it only if you show up. (§32.2)
   {
     key: 'sunwheat', name: 'Sunwheat', rarity: 1, mapHue: 52, blurb: 'Opens to full sun and closes without it.',
-    growT: 80, shape: 1.4, seedYield: 1, prime: 'day',
+    growT: 80, shape: 1.4, seedYield: 1, prime: 'clearDay',
     climate: { light: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 1, need: 200, hint: 'Harvest 200 patches in the Meadow.' } },
     role: 'Wants light and pays in daylight, which most plots supply for half the cycle. The gentlest window in the game and the one that teaches the mechanic.',
   },
   {
     key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 168, blurb: 'Drinks while it can.',
-    growT: 110, shape: 1.4, seedYield: 1.2, prime: 'rain',
+    growT: 110, shape: 1.4, seedYield: 1.2, prime: 'warmRain',
     climate: { temp: 1, water: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches in the Mekong Delta.' } },
     role: 'The short lap in the Mekong Delta. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
@@ -187,20 +221,20 @@ export const SPECIES = [
   {
     key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
     growT: 85, shape: 1.4, seedYield: 1, prime: 'night',
-    climate: { temp: -1, light: -1 },
+    climate: { light: -1 },
     source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
-    role: 'The short lap on Svalbard, where the sun is up a quarter of the time. Its window is wide and its lap is tight, so it suits a session you are actually sitting through.',
+    role: 'Wants low sun and nothing else — the cold belongs to Stormgrass. That one mark makes it a traveller: decent on Svalbard, decent on Mars, and a tight lap wherever you are actually sitting and watching the clock.',
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
-    growT: 300, shape: 1.4, seedYield: 0.9, prime: 'storm',
-    climate: { temp: -1, light: -1 },
+    growT: 300, shape: 1.4, seedYield: 0.9, prime: 'nightStorm',
+    climate: { temp: -1, water: 1, light: -1 },
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
-    role: 'The long lap on Svalbard, and the narrowest window in the game — a third of the Arctic year is blizzard, which is why the payoff is enormous when it lands. Ignore the weather and it is ordinary grass.',
+    role: 'Cold, snow-fed and dark — it takes all three of Svalbard\u2019s marks, which nothing else does. Its condition is the narrowest in the game: a blizzard, after dark. Enormous when it lands, ordinary grass if you ignore the weather.',
   },
   {
     key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
-    growT: 100, shape: 2.6, seedYield: 0.9, prime: 'dusk',
+    growT: 100, shape: 2.6, seedYield: 0.9, prime: 'clearDusk',
     climate: { fert: -1, light: 1, wind: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches in the Badlands.' } },
     role: 'Matches the Badlands exactly, and shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
@@ -213,7 +247,7 @@ export const SPECIES = [
   },
   {
     key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
-    growT: 175, shape: 1.4, seedYield: 0.8, prime: 'clearDay',
+    growT: 175, shape: 1.4, seedYield: 0.8, prime: 'hotClearDay',
     climate: { temp: 1, water: -1, fert: -1, light: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches in the Sinai Desert.' } },
     role: 'Matches the Sinai on all four flags — the long lap there, against Barley the short one. It rains six days in a hundred, so its clear-day window is almost always open and its premium modest.',
@@ -221,14 +255,14 @@ export const SPECIES = [
   {
     key: 'cleargrass', name: 'Cleargrass', rarity: 2, mapHue: 132, blurb: 'Breeds true, given good ground and still air.',
     growT: 150, shape: 1.4, seedYield: 4.2, prime: null, pay: 0.55,
-    climate: { fert: 1, wind: -1, rad: 1 },
+    climate: { wind: -1, rad: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in Chernobyl.' } },
     role: 'Pays barely half the going rate in coins and four times over in seed. The engine that funds every mastery tree you own — and the only thing that still sets seed under radiation.',
   },
   {
     key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 288, blurb: 'Thrives on what drove everything else out.',
-    growT: 380, shape: 2.2, seedYield: 0.6, prime: null,
-    climate: { fert: 1, wind: -1, rad: 1 },
+    growT: 380, shape: 2.2, seedYield: 0.6, prime: 'radNight',
+    climate: { wind: -1, rad: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in Chernobyl.' } },
     role: 'The long lap in Chernobyl, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
   },
@@ -248,14 +282,14 @@ export const SPECIES = [
   {
     key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
     growT: 140, shape: 1.4, seedYield: 1.4, prime: null,
-    climate: { temp: -1, fert: 1, light: -1, grav: -1, atm: -1 },
+    climate: { temp: -1, light: -1, grav: -1, atm: -1 },
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
     role: 'The only thing that will take root on a dead planet, and it sets seed heavily so the next field is yours. Everything the journey has taught you, asked for at once.',
   },
   {
     key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'The second wave, where the first one held.',
-    growT: 480, shape: 1.4, seedYield: 0.5, prime: 'night',
-    climate: { temp: -1, fert: 1, light: -1, grav: -1, atm: -1 },
+    growT: 480, shape: 1.4, seedYield: 0.5, prime: 'coldNight',
+    climate: { temp: -1, light: -1, grav: -1, atm: -1 },
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 500, hint: 'Harvest 500 patches on Mars.' } },
     role: 'Follows Pioneer onto the same dead ground and takes eight minutes about it. Mars runs a forty-minute cycle, so its night window is the longest and rarest in the game.',
   },

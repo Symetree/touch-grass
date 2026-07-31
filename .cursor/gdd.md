@@ -2427,3 +2427,105 @@ are what they are.
 - Land and machine prices are calibrated against measured machine income only.
   Hand income at each stage has not been measured since §28.
 - Nothing here has been playtested.
+
+---
+
+## §34 — Fertility is a quality, and a prime is a condition
+
+### 34.1 No grass may prefer rich soil
+
+Playtest note, and it is correct: *all* grass would rather have good soil. A
+plant that copes on thin ground is exhibiting a TOLERANCE, not a preference.
+
+The old model claimed otherwise. Fertility sat in the two-sided preference table
+beside temperature and water, so a species marked `fert: -1` was read as WANTING
+barren ground — and was therefore **penalised for being moved somewhere better**.
+Timothy, meanwhile, existed almost entirely to prefer `fert: +1`, which is to say
+its whole identity was preferring the thing everything prefers.
+
+Fertility now leaves `AXIS_MODS` and works one way only:
+
+    rich ground     +35% value to EVERYONE, no exceptions, no way to want otherwise
+    barren ground   −45% ready for everyone, −10% for the species that tolerate it
+
+`fert: -1` on a species is a declaration of tolerance. It is never punished on
+good soil for holding it, it collects the rich bonus there like anything else,
+and it earns no thriving premium and no misfit either way.
+
+This is also the one honest "this ground is better" dial left after §33.1 deleted
+the base multiplier — and unlike that multiplier it is motivated. Fertile places
+pay more because they are fertile.
+
+**`fit()` had to follow.** It still counted fertility, so it printed 0.82 for
+Ashgrass in Chernobyl while `plotMods` applied no penalty at all — the number on
+screen disagreeing with the simulation beneath it. Both skip fert now.
+
+### 34.2 Svalbard's pair, corrected
+
+Stormgrass takes **wet**, as asked — and the cold, which Moonfescue was wrongly
+holding. Svalbard is `cold + wet + dim`, all three true of the real place, and
+Stormgrass names all three: the only species that matches it whole.
+
+Moonfescue keeps only **dim**. "Comes up silver after dark" was never a claim
+about temperature, and one mark makes it a TRAVELLER (§32.4) — respectable on
+Svalbard, respectable on Mars, and a tight lap anywhere you are watching a clock.
+It ranks #2 on both.
+
+### 34.3 A prime is a CONDITION, not a window
+
+Primes were eight fixed windows, so a species could ask for exactly one thing —
+day, or rain, or a storm. They are now composed from ATOMS that must all hold at
+once, which makes "cold nights" and "storms after dark" expressible without
+authoring a bespoke entry for each:
+
+    day · night · dusk · dawn · clear · rain · storm      clock and weather
+    cold · heat · dim · blazing · still · rads            ground
+
+The two kinds price differently, and the distinction is the interesting part.
+Clock and weather atoms turn on and off as a plot runs, so they narrow the
+window. **Ground atoms are constants** — they do not narrow anything on the plot
+that has them; they decide WHICH PLOTS the species can prime on at all. Somewhere
+the ground atom fails, the species never primes and pays the plain rate forever.
+
+`open` multiplies across atoms, which §21.13's per-plot pricing then converts to
+a payout, so a two-atom condition is automatically rarer and automatically pays
+more. Nothing about the pricing needed changing.
+
+    Sunwheat    daylight and clear skies          Duskthorn   dusk and clear skies
+    Rainreed    rain and warm ground              Dustbloom   daylight, clear skies, warm ground
+    Moonfescue  darkness                          Ashgrass    darkness and radiation
+    Stormgrass  a storm and darkness              Aftergrass  darkness and cold ground
+
+Stormgrass now holds the narrowest condition in the game: a blizzard, after dark,
+on the one plot that is cold and wet.
+
+### 34.4 Timothy is cut — nineteen species
+
+With `fert: +1` gone as a preference, Timothy became climate-neutral and joined
+Wild, Fescue and Ryegrass as a fourth grass wanting nothing. Its job — the cheap
+early buy that funds sowing a whole plot — went to **Clover**, which now costs
+1,200, sheds seed at 1.7× and pays 0.85 of the line to balance it. Clover's
+barren mark reads correctly under §34.1: a tolerance that costs it nothing on
+good ground.
+
+### 34.5 Measured after
+
+    every plot        its authored specialist is #1, at fit 1.00
+    Backyard          Fescue and Ryegrass tie at #1; Clover now reads fit 1.00
+    Svalbard          Stormgrass #1 (1.00), Moonfescue #2 (0.84)
+    Chernobyl         Ashgrass #1, Cleargrass #2, both fit 1.00
+    Mars              Aftergrass and Pioneer tied, both fit 1.00
+    per-cell rates    0.16 – 0.37 across all nine plots
+
+That last line is not a ramp and is not supposed to be one — §33.1 moved
+progression to area and machine slots, so per-cell rate should be flat. The
+spread that remains is the rich-soil bonus doing its work.
+
+### 34.6 Still open
+
+- §33.6 stands: machines still prefer the slow half of every rhythm pair.
+- Radiation is arguably the same shape of mistake fertility was — nobody *wants*
+  to be irradiated. It is left alone because the fiction actively wants two
+  species that love it, but if that ever reads wrong, `rad` should become a
+  tolerance on the same pattern.
+- Nothing playtested; measured only.

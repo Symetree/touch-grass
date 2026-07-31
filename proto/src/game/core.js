@@ -3,6 +3,7 @@ import {
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
+  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 import {
@@ -15,7 +16,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v10'  // v9 predates the roster cut — species indices moved
+const SAVE_KEY = 'tg_proto_v11'  // v10 predates the fertility rework and the Timothy cut
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -128,8 +129,12 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // Flags now, so these are simply on or off (§29). The severity ramp of
       // §21.1 existed because counters could leave a half-cold plot; nothing
       // moves a climate any more, so there is no half to fade through.
-      coldness: axisPos(idx, 'temp') < 0 ? 1 : 0,
-      rads:     axisPos(idx, 'rad') > 0 ? 1 : 0,
+      coldness:  axisPos(idx, 'temp')  < 0 ? 1 : 0,
+      warmth:    axisPos(idx, 'temp')  > 0 ? 1 : 0,
+      dimness:   axisPos(idx, 'light') < 0 ? 1 : 0,
+      glare:     axisPos(idx, 'light') > 0 ? 1 : 0,
+      stillness: axisPos(idx, 'wind')  < 0 ? 1 : 0,
+      rads:      axisPos(idx, 'rad')   > 0 ? 1 : 0,
       daylight: p.daylight,
     }
   }
@@ -198,7 +203,20 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     // plots collapse into one. (§23.5)
     const hard = (sp.hardiness ?? 1) * Math.max(0.5, mm.hardiness)
     let misfit = 0, axes = 0, thrive = 0, thriveN = 0
+    // FERTILITY IS NOT A PREFERENCE (§34.1). Everyone wants rich ground and
+    // nothing thrives in barren soil that would sulk in good soil, so it never
+    // enters the two-sided loop below: rich pays everyone, barren is slow for
+    // everyone, and `fert: -1` on a species buys most of that penalty off. It
+    // costs no thriving premium and no misfit either way — a barren-tolerant
+    // grass moved somewhere better is simply better off, as it should be.
+    const ground = axisPos(idx, 'fert')
+    if (ground > 0) m.value *= 1 + RICH_VALUE
+    else if (ground < 0) {
+      const tolerant = (sp.climate?.fert ?? 0) < 0
+      m.ready *= 1 - (tolerant ? BARREN_TOLERATED : BARREN_SLOW)
+    }
     for (const k of AXIS_KEYS) {
+      if (k === 'fert') continue
       const want = sp.climate?.[k] ?? 0
       const have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
@@ -257,6 +275,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const hard = (sp.hardiness ?? 1) * Math.max(0.5, mm.hardiness)
     let misfit = 0, axes = 0
     for (const k of AXIS_KEYS) {
+      // Fertility is a quality, not a preference (§34.1), so it cannot make a
+      // species fit a plot better or worse. Leaving it in here would have this
+      // read 0.82 for Ashgrass in Chernobyl while `plotMods` applied no penalty
+      // at all — the number on screen disagreeing with the simulation under it.
+      if (k === 'fert') continue
       const want = sp.climate?.[k] ?? 0, have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
       axes++
@@ -333,8 +356,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function primeWorth(ti, idx) {
     const k = SPECIES[ti].prime
     if (!k) return 1
-    const cold = axisPos(idx, 'temp') < 0 ? 1 : 0   // a flag now (§29)
-    return primePrice(PRIMES[k].open(plotOf(idx), CFG.twilight, cold))
+    // The plot is passed whole — ground atoms read its climate themselves (§34.3)
+    return primePrice(PRIMES[k].open(plotOf(idx), CFG.twilight))
   }
   const primeMult = (ti, idx, t = now) =>
     1 + (primeWorth(ti, idx) - 1) * primePower(ti, idx, t) * (crownOf(ti) === 'windfall' ? 1.5 : 1)
@@ -347,12 +370,15 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function primeCeiling(ti, idx) {
     const b = SPECIES[ti].prime
     if (!b) return 1
-    const { coldness, rads } = conditions(idx)
+    // Ground atoms are fixed for this plot, so they carry through unchanged; only
+    // the clock and weather get swung to their best case. (§34.3)
+    const g = conditions(idx)
     const best = [
       { isDay: true,  weather: 'clear' }, { isDay: false, weather: 'clear' },
-      { isDay: true,  weather: 'storm' }, { isDay: false, weather: 'rain'  },
+      { isDay: true,  weather: 'storm' }, { isDay: false, weather: 'storm' },
+      { isDay: false, weather: 'rain'  },
       { isDay: true,  weather: 'clear', isDusk: true }, { isDay: true, weather: 'clear', isDawn: true },
-    ].reduce((mx, c) => Math.max(mx, PRIMES[b].test({ coldness, rads, ...c })), 0)
+    ].reduce((mx, c) => Math.max(mx, PRIMES[b].test({ ...g, ...c })), 0)
     return 1 + (primeWorth(ti, idx) - 1) * Math.max(0, Math.min(1, best))
   }
 

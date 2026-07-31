@@ -77,7 +77,6 @@ export const CROWNS = {
 export const MASTERY = {
   wild:       { branches: ['hardy', 'seedsmith'],  crown: 'spread' },
   fescue:     { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
-  timothy:    { branches: ['seedsmith', 'hardy'],  crown: 'universal' },
   rye:        { branches: ['hardy', 'quickhand'],  crown: 'native' },
   bent:       { branches: ['quickhand', 'standing'], crown: 'steadfast' },
   clover:     { branches: ['seedsmith', 'hardy'],  crown: 'spread' },

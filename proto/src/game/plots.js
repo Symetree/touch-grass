@@ -46,8 +46,6 @@ export const AXIS_MODS = {
                        : { growth: 1 + 0.30 * x, value: 1 - 0.42 * x }),
   water: (x) => (x < 0 ? { growth: 1 + 0.72 * x, cap: 1 - 0.25 * x }
                        : { cap:    1 - 0.55 * x }),
-  fert:  (x) => (x < 0 ? { ready:  1 + 0.75 * x }
-                       : { value:  1 + 0.55 * x }),
   light: (x) => (x < 0 ? { growth: 1 + 0.50 * x }
                        : { growth: 1 + 0.22 * x, value: 1 - 0.18 * x }),
   wind:  (x) => (x < 0 ? { seed:   1 - 0.35 * x }
@@ -59,6 +57,28 @@ export const AXIS_MODS = {
   atm:   (x) => (x < 0 ? { growth: 1 + 0.88 * x }
                        : { growth: 1 + 0.35 * x }),
 }
+
+// ─── Fertility is not a preference, it is a QUALITY (§34.1) ──────────────────
+// Every other axis is two-sided: a plant genuinely wants cold or wants heat, and
+// neither end is better. Fertility is not like that. ALL grass would rather have
+// good soil. A plant that copes on thin ground is exhibiting TOLERANCE, not a
+// preference — nothing thrives in barren soil that would sulk in rich, and the
+// old model claimed exactly that, penalising a chalk grass for being moved
+// somewhere better.
+//
+// So fert left the preference table above and works one way only:
+//   rich ground   pays everyone, no exceptions and no way to want otherwise
+//   barren ground is slow for everyone EXCEPT the species that tolerate it
+// A species writing `fert: -1` is therefore declaring a TOLERANCE. It is never
+// punished on rich soil for holding it, and it still collects the rich bonus
+// there like anything else.
+//
+// This is also the one honest "this ground is better" dial left in the game
+// after §33.1 deleted the base multiplier — and it is motivated, which the
+// multiplier never was: fertile places pay more because they are fertile.
+export const RICH_VALUE  = 0.35   // rich soil pays everyone this much more
+export const BARREN_SLOW = 0.45   // barren soil costs this, unless tolerated
+export const BARREN_TOLERATED = 0.10   // what it still costs if you do tolerate it
 
 // Being adapted to an EXTREME and standing in it pays a premium. A species that
 // prefers temperate (want ≈ 0) never earns this anywhere — which is exactly
@@ -139,7 +159,7 @@ export const PLOTS = [
     // the horizon, so the light is the hostile thing, not the exposure.
     key: 'svalbard', name: 'Svalbard', cells: 2.4,
     cycleSec: 1800, daylight: 0.25, wet: 0.50, storm: 0.35,
-    climate: { temp: -1, light: -1 },
+    climate: { temp: -1, light: -1, water: 1 },
     blurb: 'Seventy-eight degrees north. The sun barely clears the horizon, the snow never fully goes, and a third of the year is weather.',
   },
   {

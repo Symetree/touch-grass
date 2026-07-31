@@ -41,7 +41,7 @@ export const CellInspector = forwardRef(function CellInspector({ hover, mode }, 
               <Separator />
               <div className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] ${hover.priming ? 'text-lime-300' : 'text-muted-foreground'}`}>
                 <Flower2 className="size-3 shrink-0" />
-                {hover.priming ? `In its prime — ${hover.primeLabel.toLowerCase()}` : `Primes at ${hover.primeLabel.toLowerCase()}`}
+                {hover.priming ? `In its prime — ${hover.primeLabel.toLowerCase()}` : `Primes in ${hover.primeLabel.toLowerCase()}`}
               </div>
             </>
           )}

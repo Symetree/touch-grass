@@ -1,5 +1,5 @@
 export {
-  SPECIES, SP, RARITIES, PRIMES, PRIME_MAX, primePrice, OFF_PRIME_SEED,
+  SPECIES, SP, RARITIES, PRIMES, PRIME_PAY, WINDOW_HOME, OFF_PRIME_SEED,
   startingSpecies, buyable, discoverable, seedBuyable,
 } from './species.js'
 export {

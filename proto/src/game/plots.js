@@ -95,7 +95,7 @@ export const WINDY_TOLERATED = 0.15   // what it still costs if you tolerate it
 //
 // It does NOT force the prime: a grass may grow by day and prime after dark,
 // which means leaving it standing through the light and cutting it in the dark.
-export const OFF_PHASE = 0.3   // growth rate outside a species' preferred phase
+export const OFF_PHASE = 0.55  // growth rate outside a species' preferred phase (§36.2)
 // NORMALISED against an even day, or a light preference would be a pure penalty:
 // unnormalised, a day-grower and a night-grower both banked 0.65 on a 50/50 plot
 // while a species with no preference banked 1.00, so Sunwheat was strictly worse

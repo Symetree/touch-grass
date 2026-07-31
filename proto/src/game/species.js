@@ -1,3 +1,4 @@
+import { PLOTS, PLOT_BY_KEY } from './plots.js'
 // ─── The roster ──────────────────────────────────────────────────────────────
 // TWENTY species across four rarity brackets. It was twenty-seven, and twenty
 // of those wanted LITERALLY the same ground as something else — fifteen distinct
@@ -83,9 +84,6 @@ export const RARITIES = [
 // run long" no longer shows up as more income. It shows up as more OPPORTUNITY —
 // on Svalbard you can cut it through most of a session, in the Sinai you get a
 // narrow scramble for the same total.
-const WINDOW_VALUE = 0.6      // every window averages ×1.6 on its own plot
-const MIN_OPEN = 0.02
-
 // ─── Prime CONDITIONS, composed from atoms (§34.3) ───────────────────────────
 // These used to be eight fixed windows — day, night, rain, storm and so on — so
 // a species could only ever ask for one thing. A condition is now a LIST of
@@ -141,10 +139,30 @@ export const PRIMES = {
   radNight:   condition('night', 'rads'),
 }
 
-// The ceiling any window can reach, for UI copy and sanity clamps.
-export const PRIME_MAX = 7
-export const primePrice = (open) =>
-  Math.min(PRIME_MAX, 1 + WINDOW_VALUE / Math.max(MIN_OPEN, open))
+// ─── A prime pays the SAME per cut, everywhere (§36.1) ───────────────────────
+// It used to pay MORE where the window was narrower — priced so that every
+// window averaged ×1.6 wherever it was planted. That killed the bug it was aimed
+// at (a plot quietly supplying its own species' window) but it over-corrected:
+// day length ended up affecting only RHYTHM and never income, which is precisely
+// why §35.1 then needed a separate growth-phase mechanic to make daylight mean
+// anything at all. Two systems pulling against each other.
+//
+// Now the multiplier is a constant. A narrow window does not pay more per cut —
+// it simply comes round less often, so the window WIDTH is the income effect and
+// no second mechanic is needed to supply one. It also means the number on screen
+// is the same number everywhere, which the old formula could never say.
+export const PRIME_PAY = 2.2
+
+// The catch, and the reason `windowHome` exists: under a flat multiplier a
+// species whose condition is open 10% of the time earns far less than one open
+// 68%, on every plot, forever. So each is calibrated against the openness on the
+// plot it was built for — it earns the going rate at home and less away from it,
+// which is the shape we actually want.
+export const WINDOW_HOME = {
+  sunwheat: 'meadow', moonfescue: 'backyard', rainreed: 'mekong',
+  duskthorn: 'badlands', dustbloom: 'sinai', stormgrass: 'svalbard',
+  ashgrass: 'chernobyl', nullgrass: 'orbital', aftergrass: 'mars',
+}
 
 // Grass out of its prime still sets *some* seed — just far less. A hard zero
 // made every off-window harvest feel wasted, which punishes exactly the casual
@@ -301,7 +319,15 @@ export const SPECIES = [
 // number. Every species earns the SAME coins per second at full growth. What
 // rarity buys instead is a WINDOW or a SEED HABIT — capability, not magnitude.
 const BASE_RATE = 0.15        // coins/sec at full growth, before plot and upgrades
-const WINDOW_AVG = 1 + WINDOW_VALUE   // what a prime window averages, anywhere
+// What this species' prime is worth ON AVERAGE at home — the divisor that keeps
+// a primed species on the flat rate there. Openness is read off the real plot,
+// so it tracks automatically when a plot's weather or day length is retuned.
+const homeAverage = (sp) => {
+  if (!sp.prime) return 1
+  const p = PLOTS[PLOT_BY_KEY[WINDOW_HOME[sp.key]]]
+  if (!p) return 1 + (PRIME_PAY - 1) * 0.45   // fallback: a middling window
+  return 1 + (PRIME_PAY - 1) * PRIMES[sp.prime].open(p, 0.06)
+}
 
 // A hard curve is worth more per cut because you cannot bank it early: at the
 // machine threshold of 0.7, shape 1.0 yields 70% of full and shape 2.6 yields
@@ -323,7 +349,7 @@ for (const s of SPECIES) {
   // somewhere visible — Cleargrass pays 0.55 and returns it four times over in
   // seed; Wild pays 0.13 because it is a fallback, not a crop.
   s.value = +(BASE_RATE * s.growT * shapeComp(s.shape) * (s.pay ?? 1) /
-              (s.prime ? WINDOW_AVG : 1)).toFixed(2)
+              homeAverage(s)).toFixed(2)
   s.seedCost = +Math.max(0.1, s.value / 16).toFixed(2)
 }
 

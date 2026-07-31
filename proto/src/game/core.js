@@ -1,5 +1,5 @@
 import {
-  CFG, UPGRADES, SPECIES, SP, PRIMES, primePrice, OFF_PRIME_SEED,
+  CFG, UPGRADES, SPECIES, SP, PRIMES, PRIME_PAY, OFF_PRIME_SEED,
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
@@ -363,8 +363,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function primeWorth(ti, idx) {
     const k = SPECIES[ti].prime
     if (!k) return 1
-    // The plot is passed whole — ground atoms read its climate themselves (§34.3)
-    return primePrice(PRIMES[k].open(plotOf(idx), CFG.twilight))
+    // Flat now (§36.1) — a prime pays the same per cut on every plot. What
+    // differs is how OFTEN the window comes round, and that is the whole of the
+    // location effect. `open` is still used, but only to price the species at
+    // build time (see homeAverage in species.js), never at harvest.
+    return PRIME_PAY
   }
   const primeMult = (ti, idx, t = now) =>
     1 + (primeWorth(ti, idx) - 1) * primePower(ti, idx, t) * (crownOf(ti) === 'windfall' ? 1.5 : 1)

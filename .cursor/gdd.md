@@ -2634,3 +2634,80 @@ So: no further condensation, and the roster stops at eighteen.
   nothing else, and converting it would strip them exactly as §35.3 stripped
   Bentgrass.
 - Nothing playtested; measured only.
+
+---
+
+## §36 — A prime pays the same everywhere
+
+### 36.1 Window width becomes the income, not the multiplier
+
+Challenged directly: *"why does pay per timed cut differ. it should be the same
+across the plots, if a window is shorter it should still pay the same, that's
+just the decision making steps that is needed."* Correct, and it dissolves a
+tension §35 had been working around.
+
+§21.13 priced narrow windows HIGHER so that every window averaged ×1.6 wherever
+it was planted. That killed a real bug — a plot quietly supplying its own
+species' window — but it over-corrected: with income held constant across plots,
+**day length could only ever affect rhythm, never suitability.** Which is exactly
+why §35.1 then had to invent a growth-phase mechanic to make daylight mean
+anything. Two systems pulling in opposite directions, one of them only there to
+undo the other.
+
+**`PRIME_PAY` is now a constant ×2.2.** A narrow window does not pay more per
+cut; it comes round less often. The WIDTH is the income effect, so nothing else
+has to supply one, and the number on screen is the same number everywhere — which
+the old formula could never say.
+
+    Sunwheat  Meadow (43% open)    ×2.2 per cut   1.52 average   1.00× (its home)
+    Sunwheat  Sinai  (68% open)    ×2.2 per cut   1.81 average   1.20×
+    Sunwheat  Svalbard (13% open)  ×2.2 per cut   1.15 average   0.76×
+
+### 36.2 Calibrating against the home plot, and the softer phase
+
+A flat multiplier has one sharp edge: a species whose condition opens 10% of the
+time earns far less than one open 68%, on every plot, forever. Duskthorn's clear
+dusk is 10.2% at home; Dustbloom's hot clear day is 67.7%. Unpriced, Duskthorn
+would be structurally poor everywhere.
+
+So each primed species is calibrated against the openness on **its own home
+plot** (`WINDOW_HOME`), read off the live plot data rather than authored, so it
+tracks if a plot's weather or day length is ever retuned. It earns the going rate
+at home and less away from it, which is the shape we wanted all along.
+
+`OFF_PHASE` also softens from 0.3 to **0.55**, narrowing the growth-phase spread
+from 1.69× to 1.32×:
+
+    Svalbard (25% day)   day-grower 0.855   night-grower 1.145
+    Backyard (55% day)   day-grower 1.029   night-grower 0.971
+    Sinai    (72% day)   day-grower 1.128   night-grower 0.872
+
+### 36.3 Note: the two now compound, deliberately
+
+For a species whose growth phase and prime agree, location hits twice — Sunwheat
+in the Sinai is 1.20× on window width and 1.13× on growth, about 1.35× in all;
+on Svalbard 0.76 × 0.855 ≈ 0.65×. A ~2× swing across the map.
+
+That is the intended reading — a sun grass strongly belongs in sunny places — and
+it is now delivered mostly as OPPORTUNITY (the window comes round more) rather
+than as a penalty on the grass itself. Worth watching in play; if it bites too
+hard, `OFF_PHASE` is the dial, because the window half is the half that is
+carrying the meaning.
+
+### 36.4 Measured after
+
+    every plot        its authored specialist is still #1
+    per-cell rates    0.159 – 0.370 across the nine plots
+    never top-3       Wild (the fallback), Ryegrass #4, Clover #4 — both by a
+                      metric that measures perfect hand-cutting only and cannot
+                      see the machine job or the seed job (§35.5)
+
+`PRIME_MAX`, `MIN_OPEN` and the `primePrice` formula are deleted.
+
+### 36.5 Still open
+
+- §33.6 stands: machines prefer the slow half of every rhythm pair.
+- `growsBy` remains invisible in the UI — no inspector line, no picker hint.
+  That is the real reason it reads as a penalty rather than as information, and
+  it is now the most valuable small change left.
+- Nothing playtested; measured only.

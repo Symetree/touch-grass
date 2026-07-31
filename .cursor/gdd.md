@@ -2162,3 +2162,153 @@ against the core (§28) rather than sliders over a live field. `Legend.jsx`,
 kept "just in case" is how a prototype accumulates two of everything.
 
 The top bar is now three buttons: **Shop**, **Research**, **Reset**.
+
+---
+
+## §32 — Rarity stops selling income
+
+Playtest report: *"Fescue gives around $3 where Cleargrass gives me $50, and I
+have access to both pretty much right at the beginning."* Both halves were true,
+and the second half of the investigation found something worse than the first.
+
+### 32.1 The acute bug: the tutorial plot was the easiest to specialise on
+
+The Backyard was `wind: -1`. Under boolean flags (§29) a plot's hostility is a
+COUNT — but a count of ONE is not a mild climate. It is a narrow lock with a
+cheap key: any species wanting exactly shelter and nothing else scored a perfect
+fit and collected the full thriving premium, on turn one, for free.
+
+Three species wanted exactly that — Hushgrass (R), Cleargrass (E), Pampas (E).
+All three were orphans of §24: their roles were written when an environment kit
+existed and shelter was something you BUILT. With the kit gone, the only
+sheltered ground left was the plot you are given.
+
+Measured on the Backyard, the swing was worse than the base gap:
+
+    Cleargrass   value ×1.55   (thriving, perfect fit)
+    Fescue       value ×0.73   (wanted `temp: -1`; the Backyard is temperate)
+
+A 2.1× swing on top of a 6.9× base-value gap, on the starting plot, against the
+starting grass. The starting grass was mismatched on the starting ground.
+
+**Fixed:** the Backyard has NO flags — it is the only plot like that, and zero,
+not one, is what "mild" means here. Fescue wants nothing either; "shrugs off a
+chill" is TOLERANCE, which is what low hardiness already said, and `temp: -1`
+said something different and stronger. The shelter species moved to the
+Exclusion Zone, whose blurb already described ground grown up enough to break
+the wind.
+
+### 32.2 The real bug: rarity was a second income ladder
+
+The acute fix was not the answer to the actual question, which was *"should there
+really be a base value gap?"* Measuring the roster:
+
+    per-cut value spread    37×   (4.8 → 176)
+    growth-time spread      14×   (35s → 484s)
+    coins/SECOND spread    4.8×
+
+Most of the gap was already just growth time — honestly earned by waiting, and
+exactly the rhythm trade §27 asked for. The remainder was rarity, and base
+coins/sec by bracket read **C 0.143 · R 0.131 · E 0.174 · L 0.275**: Rare was
+already paying LESS than Common. Rarity was selling income badly and
+inconsistently, while the plot base multiplier (1.0 → 29.5) sold it properly.
+Two exponential ladders multiplied into one thousandfold curve, and every
+species was obsolete the moment the next one landed.
+
+**Value is now derived, not authored.** There is no field to type a bigger
+number into:
+
+    value = BASE_RATE(0.15) × growT × shapeComp(shape) × pay / (prime ? 1.6 : 1)
+
+Every species earns the same coins per second at full growth. A hard curve is
+compensated because you cannot bank it early. A prime window divides the base by
+exactly what the window averages (×1.6 anywhere, by §21.13's pricing) — so a
+primed species pays the common rate if you ignore its window and beats it only
+if you show up. `pay` is the only licence to sit off the line and must be bought
+back visibly: Cleargrass pays 0.55 and returns it four times over in seed.
+
+Verified: unprimed species now sit within **1.18×** of each other.
+
+**What rarity buys instead is a WINDOW or a SEED HABIT.** Capability, not
+magnitude. Commons are plain grass with no condition; everything above names one.
+
+### 32.3 The bloat was measurable, not a matter of taste
+
+27 species resolved to **15 distinct climate vectors. 20 of 27 wanted literally
+the same ground as something else**, and within each group the only difference
+was the number — so the lower-rarity member existed purely to be obsoleted. That
+is why the roster read as bloat: it was not 27 choices, it was 15 with a
+discarded draft attached to most of them.
+
+**Cut seven** — Rimegrass, Tussock, Marram, Sedge, Hushgrass, Pampas, Caesia.
+Twenty remain. At most two species per climate, and where there are two they are
+a RHYTHM PAIR: same ground, same coins per second, opposite lap.
+
+    Riverbank   Rainreed 110s  ·  Bamboo 260s
+    The Moor    Moonfescue 85s ·  Stormgrass 300s
+    Dust Plain  Barley 95s     ·  Dustbloom 175s
+    Exclusion   Cleargrass 150s·  Ashgrass 380s
+    Orbital     Ironroot 120s  ·  Nullgrass 280s
+    Mars        Pioneer 140s   ·  Aftergrass 480s
+
+You pick the one that matches how often you intend to come back, not the one
+that pays more. Cleargrass was also re-gated from `totalSeed 3000` — a generic
+stat completable entirely in the Backyard, which is why it arrived at the start —
+to 200 harvests in the Exclusion Zone, matching its siblings.
+
+### 32.4 Travellers vs specialists
+
+A species naming ONE flag is a subset of several plots at once and stays live
+across the whole game; a five-flag species is pinned to one address. That is now
+the explicit split. Timothy (`fert+`), Clover (`fert-`), Bent (`wind+`) and
+Sunwheat (`light+`) are the travellers, and they are why plots without a
+dedicated pair still have options.
+
+Hardiness follows from it: **fussiness now tracks specialisation, not rank**
+(`[0.35, 0.60, 0.90, 1.10, 1.25, 1.40]` by flag count). It used to rise with
+rarity, which made "Legendary" promise both *valuable* and *fussy* from one word.
+
+### 32.5 Thriving was the same ladder, hidden
+
+`THRIVE` multiplied once PER MATCHED AXIS, so being home paid **1.55^n**:
+
+    1 flag  ×1.55      3 flags ×3.72      5 flags ×8.95
+
+Flag count rises with how late a species is, so this was the rarity income ladder
+rebuilt inside the fit system — invisibly, and it would have survived §32.2
+untouched. Being home is a FLAT premium now (the mean across matched axes).
+Naming more conditions is already rewarded by the mismatches you dodge and
+already punished everywhere else by hardiness; it does not also need a bonus.
+
+### 32.6 The plot bases had to be re-solved
+
+With both hidden ladders gone, the nine base multipliers are the ONLY income
+ladder left — and they had never had to carry it alone. Mars was paying LESS per
+second than the Orbital Farm, because it had been leaning on Aftergrass'
+hand-written 176 rather than on its own base of 20.
+
+Re-solved so each plot's best crop earns ~1.75× the last:
+
+    1.0 · 1.27 · 1.87 · 2.96 · 6.05 · 10.57 · 16.66 · 32.46 · 56.8
+
+### 32.7 What it measures out at
+
+    income ramp          exactly 1.75× per plot, monotonic through Mars
+    every species        reaches #1 or #2 on some plot (Bent #3; Wild is the
+                         deliberate fallback and tops nothing)
+    Common viability     a Common is within 1.0–2.3× of the best crop on EVERY
+                         plot — Fescue is #1 on the Backyard outright
+    unprimed rate spread 1.18×
+
+The last line is the one that answers the report. There is no longer a plot
+anywhere in the game where the grass you start with is not worth planting.
+
+### 32.8 Still open
+
+- `landCost` still grows 2.05× per plot against a 1.75× income ramp, so each
+  plot takes ~17% longer to afford than the last, compounding. That may be the
+  correct idle-game shape — upgrades and mastery are meant to absorb it — but it
+  has not been measured against real playtime.
+- The mastery trees were pruned to the surviving 20 but their branch/crown
+  assignments were not revisited against the new flat-rate economy.
+- Nothing here has been playtested; it is measured.

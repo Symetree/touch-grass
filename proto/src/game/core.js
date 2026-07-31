@@ -15,7 +15,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v9'   // v8 predates mastery
+const SAVE_KEY = 'tg_proto_v10'  // v9 predates the roster cut — species indices moved
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -187,7 +187,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     // the floor a fully mastered Legendary grows well everywhere and the nine
     // plots collapse into one. (§23.5)
     const hard = (sp.hardiness ?? 1) * Math.max(0.5, mm.hardiness)
-    let misfit = 0, axes = 0
+    let misfit = 0, axes = 0, thrive = 0, thriveN = 0
     for (const k of AXIS_KEYS) {
       const want = sp.climate?.[k] ?? 0
       const have = axisPos(idx, k)
@@ -200,9 +200,19 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       }
       misfit += off * off
       const d = Math.abs(have - want)
-      if (Math.abs(want) > 0.15 && d < THRIVE_WIDTH)
-        m.value *= 1 + THRIVE * Math.abs(want) * (1 - d / THRIVE_WIDTH)
+      if (Math.abs(want) > 0.15) {
+        thriveN++
+        if (d < THRIVE_WIDTH) thrive += Math.abs(want) * (1 - d / THRIVE_WIDTH)
+      }
     }
+    // MEAN, not product. Thriving used to multiply once PER MATCHED AXIS, so it
+    // paid 1.55^n — ×1.55 for a one-flag species at home and ×8.95 for a
+    // five-flag one. Flag count rises with how late a species is, so this was
+    // the rarity income ladder rebuilt inside the fit system, invisibly, right
+    // after §32.2 removed it from `value`. Being home is a flat premium now;
+    // naming more conditions is already rewarded by the mismatches you dodge,
+    // and already punished everywhere else by hardiness. (§32.5)
+    if (thriveN) m.value *= 1 + THRIVE * (thrive / thriveN)
     // Native: ground that already suits it suits it half again as well
     if (crownOf(ti) === 'native' && fit(idx, ti) > 0.7) m.value *= 1.5
     // MEAN, not sum. Summing meant Mars — extreme on five axes at once —

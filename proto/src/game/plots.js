@@ -11,7 +11,7 @@
 // wants cold or it does not. Decimal severities were doing no work a player
 // could see — nothing moves a climate any more, so there was no gradient left
 // to express — and their removal makes a plot's hostility read as a simple
-// count: the Backyard has one condition, Mars has five. (§29)
+// count: the Backyard has NO condition at all, and Mars has five. (§29, §32)
 //
 // DEGREE now lives entirely in `hardiness`, per species. The axis says WHICH
 // conditions a plant wants; hardiness says how much it minds being wrong.
@@ -81,57 +81,70 @@ export const MISFIT_VALUE  = 2.2
 // many species are live on each plot.
 export const MISMATCH = 0.55
 
+// The base multiplier is the ONLY income ladder in the game now. §32.2 removed
+// the one hiding in species values and §32.5 removed the one hiding in thriving,
+// so these nine numbers carry progression by themselves — and had to be re-solved
+// once they did. They are chosen so each plot's best crop earns ~1.75x the last:
+// Mars was paying LESS than the Orbital Farm before the solve, because it used to
+// lean on Aftergrass' hand-written 176 rather than on its own base. (§32.6)
 export const PLOTS = [
   {
     key: 'backyard', name: 'Backyard', base: 1.0, cells: 0.45,
     cycleSec: 960, daylight: 0.55, wet: 0.18, storm: 0.05,
-    climate: { wind: -1 },
-    blurb: 'Where it starts. Small, sheltered, and yours already.',
+    // ORDINARY GROUND — no flags at all, and it is the only plot like that.
+    // It used to be `wind: -1`, which made the tutorial plot the EASIEST in the
+    // game to match perfectly: one flag, so anything wanting exactly shelter
+    // scored a flawless fit and collected the thriving premium on turn one.
+    // Three species did, two of them Epic. Under boolean flags, hostility is a
+    // count, and a count of one is not a mild climate — it is a narrow lock
+    // with a cheap key. Zero is the mild climate. (§32)
+    climate: {},
+    blurb: 'Where it starts. Small, plain, and yours already.',
   },
   {
-    key: 'meadow', name: 'The Meadow', base: 1.03, cells: 1.0,
+    key: 'meadow', name: 'The Meadow', base: 1.27, cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
     climate: { fert: 1, light: 1 },
     blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
-    key: 'riverbank', name: 'Riverbank', base: 1.5, cells: 1.0,
+    key: 'riverbank', name: 'Riverbank', base: 1.87, cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 1, temp: 1 },
     blurb: 'Warm, wet ground with a low ceiling. Bring something that likes its feet wet.',
   },
   {
-    key: 'chalk', name: 'Chalk Hill', base: 5.05, cells: 1.0,
+    key: 'chalk', name: 'Chalk Hill', base: 2.96, cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     climate: { fert: -1, light: 1, wind: 1 },
     blurb: 'Thin white soil over rock, under an open sky. Young grass is worth nothing here — patience is the only answer.',
   },
   {
-    key: 'moor', name: 'The Moor', base: 6.35, cells: 1.1,
+    key: 'moor', name: 'The Moor', base: 6.05, cells: 1.1,
     cycleSec: 1800, daylight: 0.35, wet: 0.45, storm: 0.30,
     climate: { temp: -1, wind: 1 },
     blurb: 'Long cold nights and a wind that will not let seed settle.',
   },
   {
-    key: 'dust', name: 'Dust Plain', base: 7.7, cells: 1.15,
+    key: 'dust', name: 'Dust Plain', base: 10.57, cells: 1.15,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
     climate: { water: -1, fert: 1, light: 1, temp: 1 },
     blurb: 'Mineral-rich and almost rainless. Barely grows; pays enormously.',
   },
   {
-    key: 'exclusion', name: 'Exclusion Zone', base: 19.9, cells: 1.1,
+    key: 'exclusion', name: 'Exclusion Zone', base: 16.66, cells: 1.1,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
     climate: { rad: 1, fert: 1, wind: -1 },
     blurb: 'Left alone for decades, and the ground came back on its own — grown up enough to break the wind. Little will set seed here, and one thing loves it.',
   },
   {
-    key: 'orbital', name: 'Orbital Farm', base: 29.5, cells: 0.8,
+    key: 'orbital', name: 'Orbital Farm', base: 32.46, cells: 0.8,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: -1, grav: -1, light: 1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
-    key: 'mars', name: 'Mars', base: 20, cells: 1.25,
+    key: 'mars', name: 'Mars', base: 56.8, cells: 1.25,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
     climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',

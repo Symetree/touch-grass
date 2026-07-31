@@ -1,7 +1,17 @@
 // ─── The roster ──────────────────────────────────────────────────────────────
-// Twenty-seven species across four rarity brackets. Rarity IS the bracket, not a
-// second ladder beside one. Common→Legendary is instantly readable in a way
-// bespoke tier names are not. (GDD §16.1)
+// TWENTY species across four rarity brackets. It was twenty-seven, and twenty
+// of those wanted LITERALLY the same ground as something else — fifteen distinct
+// climate vectors between them. Within each of those groups the only difference
+// was the number, so the lower-rarity member existed purely to be obsoleted.
+// That is what made the roster read as bloat rather than choice. (§32.3)
+//
+// What survives is at most TWO species per climate, and where there are two they
+// are a RHYTHM PAIR (§27): same ground, same coins per second, opposite lap.
+// Rainreed is 110 seconds on the Riverbank and Bamboo is 260 — you pick the one
+// that matches how often you intend to come back, not the one that pays more.
+//
+// Rarity IS the bracket, not a second ladder beside one. Common→Legendary is
+// instantly readable in a way bespoke tier names are not. (GDD §16.1)
 //
 // Every species carries TWO rules, following Terraria's herbs (§19.1):
 //   climate — where it GROWS WELL. Not a gate: anything may be sown anywhere,
@@ -15,7 +25,9 @@
 // evocative name means it has a trick. The player reads that before any text.
 //
 //   growT           seconds from cut to fully grown (before Richer Soil)
-//   value           coins when fully grown (before plot and upgrade mults)
+//   value           DERIVED — see the block under the array. Every species earns
+//                   the same coins per second; value is just rate × growT.
+//   pay             optional, default 1. The only licence to sit off that line.
 //   shape           HOW HARD IT IS TO CUT EARLY, ≥1. Value accrues as
 //                   (elapsed/growT)^shape, so 1.0 is forgiving — the same coins
 //                   per second whenever you cut, which is what machines want —
@@ -33,11 +45,8 @@
 //                   which is why Ryegrass, preferring nothing, is the control.
 //                   This one field replaced `tolerates`, `needs` and
 //                   `dependency`: all three now fall out of it. (§21.2)
-//   hardiness       how sharply it feels being off its preference. It RISES
-//                   with rarity: Wild (0.15) barely notices where it is, while
-//                   Pioneer (1.75) is dreadful anywhere but Mars. That fussiness
-//                   is what earns a Legendary its ceiling — without it, the
-//                   endgame species is simply the best plant on every plot.
+//   hardiness       DERIVED from how many flags it names — fussiness follows
+//                   specialisation, not rank. Override only for character.
 //   source          'start' | { buy: cost } | { discover: … }
 
 // UI-only palette. Cards, borders, dots — never grass. (§16.2)
@@ -108,221 +117,191 @@ export const primePrice = (open) =>
 export const OFF_PRIME_SEED = 0.12
 
 export const SPECIES = [
-  // ── Plain grass. No conditions, grows anywhere, the dependable spine.
+  // ── Plain grass. Wants nothing, grows anywhere, the dependable spine.
   {
     key: 'wild', name: 'Wild', rarity: 0, mapHue: 68, blurb: 'Whatever creeps back on its own.',
-    growT: 25, value: 0.5, seedCost: 0,
-    shape: 1.4, seedYield: 1, prime: null,
+    growT: 25, shape: 1.4, seedYield: 1, prime: null, pay: 0.13,
     climate: {}, hardiness: 0.15, source: 'start',
     role: 'A trickle, not a living. There so you can never be stuck.',
   },
   {
     key: 'fescue', name: 'Fescue', rarity: 0, mapHue: 88, blurb: 'Quick, cheap, unfussy.',
-    growT: 35, value: 4.79, seedCost: 0.3,
-    shape: 1.4, seedYield: 1, prime: null,
-    climate: { temp: -1 }, hardiness: 0.55, source: 'start',
-    role: 'The workhorse. Suits a tight lap and a thin wallet, and shrugs off a chill.',
+    growT: 35, shape: 1.4, seedYield: 1, prime: null,
+    climate: {}, source: 'start',
+    role: 'The workhorse, and the tight half of the Backyard. Wants nothing, minds nothing, and pays the same rate as anything else — you simply have to come back for it.',
   },
   {
-    key: 'timothy', name: 'Timothy', rarity: 0, mapHue: 104, blurb: 'Runs to seed readily.',
-    growT: 50, value: 5, seedCost: 0.5,
-    shape: 1.4, seedYield: 2.6, prime: null,
-    climate: { fert: 1 }, hardiness: 0.55, source: { buy: 1200 },
-    role: 'Drops far more seed than it costs. Infrastructure — plant it to fund planting.',
+    key: 'rye', name: 'Ryegrass', rarity: 0, mapHue: 104, blurb: 'Steady, ordinary, everywhere.',
+    growT: 75, shape: 1.4, seedYield: 0.9, prime: null,
+    climate: {}, source: { buy: 4000 },
+    role: 'The long half of the Backyard. Preferring nothing, it never thrives and never suffers — the control every other species is read against.',
+  },
+
+  // ── One condition each. These are the TRAVELLERS: a single flag is a subset
+  //    of several plots at once, so they stay live across the whole game where
+  //    the specialists below are pinned to one address. (§32.4)
+  {
+    key: 'timothy', name: 'Timothy', rarity: 0, mapHue: 76, blurb: 'Sets seed generously on good ground.',
+    growT: 50, shape: 1.2, seedYield: 1.7, prime: null, pay: 0.85,
+    climate: { fert: 1 }, source: { buy: 1200 },
+    role: 'Pays slightly under the line and makes it back in seed. The first thing you buy, and the reason you can afford to sow a whole plot.',
   },
   {
-    key: 'rye', name: 'Ryegrass', rarity: 0, mapHue: 118, blurb: 'Dependable in every respect.',
-    growT: 60, value: 9.12, seedCost: 0.9,
-    shape: 1.4, seedYield: 1, prime: null,
-    climate: {}, hardiness: 0.45, source: { buy: 4000 },
-    role: 'No gimmick at all — the baseline everything else is judged against.',
+    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Prefers ground nothing else wants.',
+    growT: 45, shape: 1.4, seedYield: 1.3, prime: null,
+    climate: { fert: -1 }, source: { discover: { stat: 'totalCut', need: 4000, hint: 'Cut 4,000 patches of anything.' } },
+    role: 'Thin soil suits it, which makes it the answer on Chalk Hill and still useful in orbit. A short lap on ground that starves everything else.',
   },
   {
     key: 'bent', name: 'Bentgrass', rarity: 0, mapHue: 140, blurb: 'Ripens flat and even.',
-    growT: 70, value: 13, seedCost: 1.2,
-    shape: 1.0, seedYield: 0.8, prime: null,
-    climate: { wind: 1 }, hardiness: 0.6, source: { buy: 9000 },
-    role: 'Most of its value arrives early, then it plateaus. Machines love it; by hand there is nothing to wait for.',
-  },
-  {
-    key: 'clover', name: 'Clover', rarity: 0, mapHue: 128, blurb: 'Content with ground nothing else wants.',
-    growT: 45, value: 6.38, seedCost: 0.4,
-    shape: 1.4, seedYield: 1.3, prime: null,
-    climate: { fert: -1 }, hardiness: 0.55,
-    source: { discover: { stat: 'totalCut', need: 4000, hint: 'Cut 4,000 patches of anything.' } },
-    role: 'Pays little and asks for nothing. Where better grass sulks at thin soil, Clover simply gets on with it.',
+    growT: 70, shape: 1.0, seedYield: 0.8, prime: null,
+    climate: { wind: 1 }, source: { buy: 9000 },
+    role: 'Shape 1.0 — worth the same rate whenever it is cut, so nothing is ever wasted by arriving early. The one grass machines handle as well as your hands do.',
   },
 
-  // ── Conditioned grass. Evocative names, strong climate preferences, prime
-  //    windows. Sowable anywhere; worth planting only where they fit.
+  // ── Rare and above buy a WINDOW or a SEED HABIT, never a bigger number. Every
+  //    window averages ×1.6 wherever it is planted, and their base value is
+  //    divided by exactly that — so a primed species pays the common rate if you
+  //    ignore the window, and beats it only if you show up. (§32.2)
   {
-    key: 'sunwheat', name: 'Sunwheat', rarity: 1, mapHue: 48, blurb: 'Turns its head all day.',
-    growT: 80, value: 10, seedCost: 1.6,
-    shape: 1.4, seedYield: 1, prime: 'day',
-    climate: { light: 1 }, hardiness: 1.00, source: { discover: { stat: 'biomeHarvests', biome: 1, need: 200, hint: 'Harvest 200 patches in the Meadow.' } },
-    role: 'Ordinary by moonlight, excellent by daylight. The first plant that asks you when.',
+    key: 'sunwheat', name: 'Sunwheat', rarity: 1, mapHue: 52, blurb: 'Opens to full sun and closes without it.',
+    growT: 80, shape: 1.4, seedYield: 1, prime: 'day',
+    climate: { light: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 1, need: 200, hint: 'Harvest 200 patches in the Meadow.' } },
+    role: 'Wants light and pays in daylight, which most plots supply for half the cycle. The gentlest window in the game and the one that teaches the mechanic.',
   },
   {
-    key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 168, blurb: 'Opens after dark.',
-    growT: 85, value: 11.55, seedCost: 1.7,
-    shape: 1.4, seedYield: 1.1, prime: 'night',
-    climate: { temp: -1, wind: 1 }, hardiness: 1.00, source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
-    role: "Sunwheat's opposite. On the Moor, where nights run long, it is quietly superb.",
-  },
-  {
-    key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 186, blurb: 'Wants its feet wet.',
-    growT: 110, value: 12.5, seedCost: 2.4,
-    shape: 1.4, seedYield: 1.2, prime: 'rain',
-    climate: { water: 1, temp: 1 }, hardiness: 1.15,
+    key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 168, blurb: 'Drinks while it can.',
+    growT: 110, shape: 1.4, seedYield: 1.2, prime: 'rain',
+    climate: { temp: 1, water: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches on the Riverbank.' } },
-    role: 'Needs standing water, not merely survives it. Drain the plot and you lose it — that is the point.',
+    role: 'The short lap on the Riverbank. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
   },
   {
-    key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 22, blurb: 'Everything happens at the last moment.',
-    growT: 100, value: 7.5, seedCost: 2.0,
-    shape: 2.6, seedYield: 1, prime: 'dusk',
-    climate: { fert: -1, light: 1 }, hardiness: 1.10,
-    source: { discover: { stat: 'perfectHarvests', need: 120, hint: 'Harvest 120 patches at full ripeness.' } },
-    role: 'Worth little until the very end, then a great deal — and only at dusk. Machines cut it far too early.',
+    key: 'bamboo', name: 'Bamboo', rarity: 2, mapHue: 148, blurb: 'Slow to start, then unstoppable.',
+    growT: 260, shape: 1.8, seedYield: 0.7, prime: null,
+    climate: { temp: 1, water: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches on the Riverbank.' } },
+    role: 'The long lap on the Riverbank, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
   },
   {
-    key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Heavy in the ear, thin in the packet.',
-    growT: 95, value: 19.72, seedCost: 1.9,
-    shape: 2.2, seedYield: 0.1, prime: null,
-    climate: { water: -1, light: 1 }, hardiness: 0.7, source: { buy: 22000 },
-    role: 'Worth little until nearly grown, then a great deal — and almost no seed either way. The Dust Plain crop you leave to the machines while you cut Dustbloom by hand.',
+    key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
+    growT: 85, shape: 1.4, seedYield: 1, prime: 'night',
+    climate: { temp: -1, wind: 1 },
+    source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
+    role: 'The short lap on the Moor, where the nights run long. Its window is wide and its lap is tight, so it suits a session you are actually sitting through.',
   },
   {
-    key: 'hushgrass', name: 'Hushgrass', rarity: 1, mapHue: 158, blurb: 'Will not set a seed in a breeze.',
-    growT: 105, value: 11, seedCost: 2.1,
-    shape: 1.4, seedYield: 1.4, prime: 'dawn',
-    climate: { wind: -1 }, hardiness: 1.10,
-    source: { discover: { stat: 'primeHarvests', need: 200, hint: 'Harvest 200 patches while they are in prime.' } },
-    role: 'Wants still air, and opens at first light. A windbreak is not a repair here — it is the entire reason to plant it.',
-  },
-  {
-    key: 'marram', name: 'Marram', rarity: 1, mapHue: 56, blurb: 'Holds sand together for a living.',
-    growT: 90, value: 13.75, seedCost: 0.8,
-    shape: 1.0, seedYield: 1.8, prime: null,
-    climate: { water: -1, temp: 1, light: 1 }, hardiness: 1.00,
-    source: { buy: 18000 },
-    role: 'The coloniser. Cheap seed, quick returns and plenty of it — volume where Dustbloom plays for value.',
-  },
-  {
-    key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits for thunder.',
-    growT: 322, value: 46, seedCost: 3.2,
-    shape: 1.4, seedYield: 1, prime: 'storm',
-    climate: { wind: 1, water: 1 }, hardiness: 0.75,
+    key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
+    growT: 300, shape: 1.4, seedYield: 0.9, prime: 'storm',
+    climate: { temp: -1, wind: 1 },
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
-    role: 'The narrowest window in the game, and it pays for it. Storms are rare; be there.',
+    role: 'The long lap on the Moor, and the narrowest window in the game — the Moor storms 30% of the time, which is why the payoff is enormous when it lands. Ignore the weather and it is ordinary grass.',
   },
   {
-    key: 'rimegrass', name: 'Rimegrass', rarity: 2, mapHue: 196, blurb: 'Sweetens in the frost.',
-    growT: 70, value: 7.58, seedCost: 3.4,
-    shape: 1.4, seedYield: 0.9, prime: 'coldNight',
-    climate: { temp: -1, wind: 1 }, hardiness: 1.25,
-    source: { discover: { stat: 'biomeHarvests', biome: 4, need: 200, hint: 'Harvest 200 patches on the Moor.' } },
-    role: 'Needs the cold it grows in. Heat the Moor and Rimegrass is the price you pay.',
+    key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
+    growT: 100, shape: 2.6, seedYield: 0.9, prime: 'dusk',
+    climate: { fert: -1, light: 1, wind: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches on Chalk Hill.' } },
+    role: 'Matches Chalk Hill exactly, and shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
   },
   {
-    key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Opens under a hard sun.',
-    growT: 170, value: 20, seedCost: 4.2,
-    shape: 1.4, seedYield: 0.8, prime: 'clearDay',
-    climate: { water: -1, light: 1, temp: 1 }, hardiness: 1.20,
+    key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',
+    growT: 95, shape: 2.2, seedYield: 1.1, prime: null,
+    climate: { water: -1, light: 1 }, source: { buy: 22000 },
+    role: 'No window, but a hard curve: it holds its value back until nearly grown. The short lap on the Dust Plain, and the one Rare you can simply buy.',
+  },
+  {
+    key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
+    growT: 175, shape: 1.4, seedYield: 0.8, prime: 'clearDay',
+    climate: { temp: 1, water: -1, fert: 1, light: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches on the Dust Plain.' } },
-    role: 'Hardy, patient, and comes into its prime only when the sky is clear. The Dust Plain runs long days for a reason.',
-  },
-  {
-    key: 'bamboo', name: 'Bamboo', rarity: 2, mapHue: 150, blurb: 'Slow, and then enormous.',
-    growT: 260, value: 60, seedCost: 5.5,
-    shape: 1.8, seedYield: 0.7, prime: null,
-    climate: { temp: 1, water: 1 }, hardiness: 1.20,
-    source: { discover: { stat: 'biomeHarvests', biome: 5, need: 220, hint: 'Harvest 220 patches on the Dust Plain.' } },
-    role: 'Far too slow to lap — plant it before you walk away. It wants real heat, which on most ground means installing it.',
+    role: 'Matches the Dust Plain on all four flags — the long lap there, against Barley the short one. Clear daylight is nearly always available on that plot, so its window is wide and its premium modest.',
   },
   {
     key: 'cleargrass', name: 'Cleargrass', rarity: 2, mapHue: 132, blurb: 'Breeds true, given good ground and still air.',
-    growT: 150, value: 33, seedCost: 3.0,
-    shape: 1.4, seedYield: 4.2, prime: null,
-    climate: { wind: -1 }, hardiness: 1.15,
-    source: { discover: { stat: 'totalSeed', need: 3000, hint: 'Gather 3,000 seed of any kind.' } },
-    role: 'Sheds seed like nothing else, and will only do it in rich, sheltered ground. The seed engine, if you give it what it asks for.',
-  },
-  {
-    key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 20, blurb: 'Grows short and holds on hard, wherever it is put.',
-    growT: 120, value: 22, seedCost: 3.4,
-    shape: 1.0, seedYield: 0.9, prime: null,
-    climate: { grav: -1, fert: -1, atm: -1, light: 1 }, hardiness: 1.20,
-    source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches on the Orbital Farm.' } },
-    role: 'Squat, dense and quick, then it plateaus. Nothing to wait for, which is what makes orbit worth handing to machines.',
-  },
-  {
-    key: 'pampas', name: 'Pampas', rarity: 2, mapHue: 12, blurb: 'All plume, and easily spoiled.',
-    growT: 175, value: 27, seedCost: 4.4,
-    shape: 1.8, seedYield: 0.85, prime: null,
-    climate: { wind: -1 }, hardiness: 0.65,
-    source: { discover: { stat: 'perfectHarvests', need: 200, hint: 'Harvest 200 patches at full ripeness.' } },
-    role: 'Its plumes are the whole crop and wind strips them. The payoff for sheltering a plot rather than merely enduring it.',
-  },
-  {
-    key: 'sedge', name: 'Sedge', rarity: 2, mapHue: 174, blurb: 'Thick, fast, and everywhere the water is.',
-    growT: 55, value: 9.52, seedCost: 3.0,
-    shape: 1.0, seedYield: 1.0, prime: null,
-    climate: { water: 1, temp: 1 }, hardiness: 1.05,
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches on the Riverbank.' } },
-    role: 'Rainreed for machines. No window to wait for and nearly all its value arrives early — the Riverbank crop you leave running.',
-  },
-  {
-    key: 'tussock', name: 'Tussock', rarity: 2, mapHue: 88, blurb: 'Coarse, slow, and worth the wait.',
-    growT: 334, value: 44, seedCost: 3.3,
-    shape: 2.2, seedYield: 1.0, prime: null,
-    climate: { temp: -1, wind: 1 }, hardiness: 1.15,
-    source: { discover: { stat: 'biomeHarvests', biome: 4, need: 220, hint: 'Harvest 220 patches on the Moor.' } },
-    role: 'Rimegrass without the window — worth little until nearly grown, then a great deal. The Moor crop for someone who would rather not watch the sky.',
-  },
-  {
-    key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 300, blurb: 'Came back first, and never left.',
-    growT: 379, value: 105.66, seedCost: 4.0,
-    shape: 2.2, seedYield: 0.8, prime: null,
-    climate: { rad: 1, fert: 1 }, hardiness: 1.25,
+    growT: 150, shape: 1.4, seedYield: 4.2, prime: null, pay: 0.55,
+    climate: { fert: 1, wind: -1, rad: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in the Exclusion Zone.' } },
-    role: 'Tolerates the ground rather than feeding on it, so shielding never costs you. Back-loaded — the patient half of the Exclusion Zone.',
+    role: 'Pays barely half the going rate in coins and four times over in seed. The engine that funds every mastery tree you own — and the only thing that still sets seed under radiation.',
   },
   {
-    key: 'caesia', name: 'Caesia', rarity: 3, mapHue: 282, blurb: 'Thrives on what nothing else will touch.',
-    growT: 90, value: 27, seedCost: 7,
-    // No prime: `prime: 'radiation'` on the one plot that always has radiation
-    // was the same idea said twice. Said once, in its climate preference. (§21.3)
-    shape: 1.4, seedYield: 1.1, prime: null,
-    climate: { rad: 1, fert: 1 }, hardiness: 1.50,
-    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 150, hint: 'Harvest 150 patches in the Exclusion Zone.' } },
-    role: 'Feeds on the one thing that drives everything else off. The Exclusion Zone is not a problem to Caesia; it is the whole reason it is there.',
+    key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 288, blurb: 'Thrives on what drove everything else out.',
+    growT: 380, shape: 2.2, seedYield: 0.6, prime: null,
+    climate: { fert: 1, wind: -1, rad: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in the Exclusion Zone.' } },
+    role: 'The long lap in the Exclusion Zone, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
+  },
+  {
+    key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 172, blurb: 'Roots in nothing at all.',
+    growT: 120, shape: 1.0, seedYield: 0.8, prime: null,
+    climate: { fert: -1, light: 1, grav: -1, atm: -1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches on the Orbital Farm.' } },
+    role: 'Matches the Orbital Farm on all four flags, and shape 1.0 means a machine loses nothing to it. The short lap in orbit, and the best crop in the game to leave running.',
   },
   {
     key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
-    growT: 260, value: 40, seedCost: 11,
-    shape: 1.4, seedYield: 1, prime: null,
-    climate: { atm: -1, fert: -1, grav: -1, light: 1 }, hardiness: 1.60,
-    source: { buy: 120000 },
-    role: 'The only thing that grows out there before you can afford a dome.',
+    growT: 280, shape: 1.4, seedYield: 0.7, prime: 'night',
+    climate: { fert: -1, light: 1, grav: -1, atm: -1 }, source: { buy: 120000 },
+    role: 'The long lap in orbit. Sixteen sunrises a day means its night window opens every ninety seconds — a Legendary whose trick is frequency rather than size.',
   },
   {
     key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
-    growT: 141, value: 39.95, seedCost: 16,
-    shape: 1.4, seedYield: 1.2, prime: null,
-    climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 }, hardiness: 1.75,
+    growT: 140, shape: 1.4, seedYield: 1.4, prime: null,
+    climate: { temp: -1, fert: 1, light: -1, grav: -1, atm: -1 },
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
-    role: 'The only thing that will take root on a dead planet. Everything the journey has taught you, asked for at once.',
+    role: 'The only thing that will take root on a dead planet, and it sets seed heavily so the next field is yours. Everything the journey has taught you, asked for at once.',
   },
   {
     key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'The second wave, where the first one held.',
-    growT: 484, value: 176, seedCost: 9,
-    shape: 1.4, seedYield: 1.3, prime: null,
-    climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 }, hardiness: 1.50,
+    growT: 480, shape: 1.4, seedYield: 0.5, prime: 'night',
+    climate: { temp: -1, fert: 1, light: -1, grav: -1, atm: -1 },
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 500, hint: 'Harvest 500 patches on Mars.' } },
-    role: 'Follows Pioneer onto the same dead ground and takes far longer about it. Worth very little until it is fully grown, then a great deal — the crop you leave running on Mars.',
+    role: 'Follows Pioneer onto the same dead ground and takes eight minutes about it. Mars runs a forty-minute cycle, so its night window is the longest and rarest in the game.',
   },
 ]
+
+// ─── Value, hardiness and seed price are DERIVED, not authored (§32.2) ───────
+//
+// Every species used to carry a hand-written `value`, and rarity quietly became
+// a second income ladder beside the plots' own. The two multiplied: the base
+// multiplier climbs 1.0 → 29.5 across the nine plots, and value climbed another
+// 37× across the roster, so an endgame crop out-earned the starting one roughly
+// a thousandfold and every species was obsolete the moment the next one landed.
+//
+// Measured, the per-cut spread was 37× while the per-SECOND spread was only
+// 4.8× — meaning most of the gap was already just growth time, honestly earned
+// by waiting. The rest was rarity, and rarity should not sell income.
+//
+// So value is now a function, and there is no way to hand a species a bigger
+// number. Every species earns the SAME coins per second at full growth. What
+// rarity buys instead is a WINDOW or a SEED HABIT — capability, not magnitude.
+const BASE_RATE = 0.15        // coins/sec at full growth, before plot and upgrades
+const WINDOW_AVG = 1 + WINDOW_VALUE   // what a prime window averages, anywhere
+
+// A hard curve is worth more per cut because you cannot bank it early: at the
+// machine threshold of 0.7, shape 1.0 yields 70% of full and shape 2.6 yields
+// 41%. Without this, high-shape species are strictly worse at equal value.
+const shapeComp = (shape) => 1 + 0.15 * (shape - 1)
+
+// FUSSINESS FOLLOWS SPECIALISATION, NOT RANK. It used to rise with rarity,
+// which made "Legendary" mean "fussy" as well as "valuable" — two promises from
+// one word. A species minds being on the wrong ground in proportion to how
+// specific its demands are, whatever bracket it sits in. Ryegrass wants nothing
+// and travels anywhere; Aftergrass names five conditions and is dreadful
+// wherever they are not all met.
+const HARDINESS_BY_FLAGS = [0.35, 0.60, 0.90, 1.10, 1.25, 1.40]
+
+for (const s of SPECIES) {
+  const flags = Object.values(s.climate).filter(Boolean).length
+  s.hardiness ??= HARDINESS_BY_FLAGS[Math.min(flags, HARDINESS_BY_FLAGS.length - 1)]
+  // `pay` is the ONLY licence to sit off the line, and it must be bought back
+  // somewhere visible — Cleargrass pays 0.55 and returns it four times over in
+  // seed; Wild pays 0.13 because it is a fallback, not a crop.
+  s.value = +(BASE_RATE * s.growT * shapeComp(s.shape) * (s.pay ?? 1) /
+              (s.prime ? WINDOW_AVG : 1)).toFixed(2)
+  s.seedCost = +Math.max(0.1, s.value / 16).toFixed(2)
+}
 
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
 export const startingSpecies = () => SPECIES.map((s) => s.source === 'start')

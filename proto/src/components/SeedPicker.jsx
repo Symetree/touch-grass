@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { SPECIES, RARITIES } from '@/game/config'
-import { Sparkles, Lock, Flower2 } from 'lucide-react'
+import { Sparkles, Lock, Flower2, Sun, Moon } from 'lucide-react'
 
 const dur = (s) => (s >= 60 ? `${Math.round(s / 60)}m` : `${Math.round(s)}s`)
 const coin = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
@@ -77,7 +77,12 @@ export function SeedPicker({ snap, onArm }) {
                           <span className={`w-12 text-right text-[11px] tabular-nums ${r.priming ? 'text-lime-300' : 'text-amber-200/90'}`}>
                             {coin(r.sell * r.primeMult)}
                           </span>
-                          <span className="w-9 text-right text-[11px] tabular-nums text-muted-foreground">{dur(r.growSec)}</span>
+                          <span className={`flex w-12 items-center justify-end gap-0.5 text-[11px] tabular-nums ${
+                            r.growsBy && r.inPhase ? 'text-amber-300' : 'text-muted-foreground'}`}>
+                            {r.growsBy === 'day' ? <Sun className={`size-2.5 shrink-0 ${r.inPhase ? '' : 'opacity-40'}`} />
+                              : r.growsBy === 'night' ? <Moon className={`size-2.5 shrink-0 ${r.inPhase ? '' : 'opacity-40'}`} /> : null}
+                            {dur(r.growSec)}
+                          </span>
                           <span className="w-9 text-right text-[11px] tabular-nums text-muted-foreground/70">{snap.seeds[r.ti]}</span>
                           <span className="w-4 text-right">
                             {key && key <= 9 && (
@@ -97,11 +102,17 @@ export function SeedPicker({ snap, onArm }) {
                   <TooltipContent side="right" sideOffset={8}
                     arrowClassName="bg-card fill-card border-b border-r border-border/60"
                     className="flex w-[290px] max-w-[290px] flex-col items-stretch gap-0 rounded-md border border-border/60 bg-card/95 p-0 text-foreground shadow-xl backdrop-blur-md">
-                    <div className="flex items-baseline gap-2 px-3 pb-1.5 pt-2.5">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-3 pb-1.5 pt-2.5">
                       <span className="text-[13px] font-medium">{r.sp.name}</span>
                       <span className="text-[9px] uppercase tracking-widest" style={{ color: g.rar.css }}>{g.rar.name}</span>
+                      {r.growsBy && (
+                        <span className={`flex shrink-0 items-center gap-1 text-[10px] ${r.inPhase ? 'text-amber-300' : 'text-muted-foreground/70'}`}>
+                          {r.growsBy === 'day' ? <Sun className="size-3" /> : <Moon className="size-3" />}
+                          {r.inPhase ? 'growing fast' : `by ${r.growsBy}`}
+                        </span>
+                      )}
                       {r.primeLabel && (
-                        <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-lime-300/90">
+                        <span className="flex shrink-0 items-center gap-1 text-[10px] text-lime-300/90">
                           <Flower2 className="size-3" />{r.primeLabel}
                         </span>
                       )}

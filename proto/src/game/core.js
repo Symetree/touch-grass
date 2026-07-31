@@ -419,6 +419,21 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const grownSecs = (f, i, t) =>
     phaseElapsed(f.idx, f.cutAt[i], t, SPECIES[f.tier[i]].growsBy)
 
+  // How much REAL time is left, which is not the growing time left once a
+  // species only counts half the clock. Monotonic, so a short bisection inverts
+  // it exactly; it runs for one hovered cell, so the cost is nothing. (§37)
+  function timeToGrown(f, i, needed) {
+    if (needed <= 0) return 0
+    const gb = SPECIES[f.tier[i]].growsBy
+    if (!gb) return needed
+    let lo = 0, hi = needed / (OFF_PHASE * PHASE_NORM) + plotOf(f.idx).cycleSec
+    for (let k = 0; k < 40; k++) {
+      const mid = (lo + hi) / 2
+      if (phaseElapsed(f.idx, now, now + mid * 1000, gb) < needed) lo = mid; else hi = mid
+    }
+    return (lo + hi) / 2
+  }
+
   // A patch only comes into its prime once it is FULLY GROWN. Half-grown grass
   // in an open window used to collect the whole multiplier, which made the
   // window worth catching early and undercut the point of waiting. Now the
@@ -900,7 +915,9 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const ti = f.tier[i]
     const sp = SPECIES[ti]
     const v = speciesValues(ti, f.idx)
-    const elapsed = (now - f.cutAt[i]) / 1000
+    // Phase-weighted, like maturity() — this read raw wall time, so the panel
+    // could show a patch as grown while the simulation disagreed. (§37)
+    const elapsed = grownSecs(f, i, now)
     const gt = sp.growT / Math.max(0.05, v.growth)
     const grownNow = elapsed >= gt
     const power = grownNow ? primePower(ti, f.idx) : 0
@@ -910,7 +927,9 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       tier: ti, name: sp.name, rarity: sp.rarity, blurb: sp.blurb,
       value: maturity(f, i, now), valueByHand: maturity(f, i, now) * handMul(),
       frac: maturityFrac(f, i, now),
-      grown: elapsed >= gt, toGrown: Math.max(0, gt - elapsed),
+      grown: grownNow, toGrown: timeToGrown(f, i, gt - elapsed),
+      growsBy: sp.growsBy || null,
+      inPhase: !sp.growsBy || (conditions(f.idx).isDay === (sp.growsBy === 'day')),
       priming, primePower: power, primeMult: grownNow ? primeMult(ti, f.idx) : 1,
       primeLabel: sp.prime ? PRIMES[sp.prime].label : null,
       seedChance: Math.min(1, Math.pow(maturityFrac(f, i, now), CFG.seedExp)
@@ -947,6 +966,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         priming: isPriming(ti, idx), primeMult: primeMult(ti, idx),
         primeMax: primeCeiling(ti, idx),
         primeLabel: sp.prime ? PRIMES[sp.prime].label : null,
+        growsBy: sp.growsBy || null,
+        inPhase: !sp.growsBy || (conditions(idx).isDay === (sp.growsBy === 'day')),
       }
     })
     // A read-only portrait of the ground. Nothing to install; this is simply

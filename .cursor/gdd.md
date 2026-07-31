@@ -2711,3 +2711,46 @@ carrying the meaning.
   That is the real reason it reads as a penalty rather than as information, and
   it is now the most valuable small change left.
 - Nothing playtested; measured only.
+
+---
+
+## §37 — The growth phase becomes visible
+
+`growsBy` shipped in §35 with **zero UI references**. A hidden growth penalty is a
+tax; the same penalty labelled is information, and that gap was the real reason it
+read as a punishment rather than as a preference.
+
+### 37.1 What it shows now
+
+- **Seed list** — a sun or moon sits beside the grow time, lit amber when that
+  phase is currently running on the plot you are looking at and dimmed when it is
+  not. It updates live as the plot's clock turns, so the list itself tells you
+  what is worth sowing right now.
+- **Hover panel** — states it outright: *"Growing fast — this is its daylight"*
+  or *"Growing slowly — waits for dark"*.
+- **Species detail** — carries the wordy version, so the icon is explained the
+  first time it is met rather than being a glyph you have to decode.
+
+Both read `growsBy` and a new `inPhase` on the species rows, computed from the
+viewed plot's own clock.
+
+### 37.2 A bug this exposed
+
+`inspect()` was still measuring raw wall time — `(now - cutAt) / 1000` — while
+`maturity()` had moved to phase-weighted time in §35.1. So the hover panel could
+call a patch grown while the simulation disagreed, and its countdown was wrong for
+every one of the eleven species with a phase. Both now go through `grownSecs`.
+
+The countdown needed more than a swap. **Growing time left is not real time left**
+once a species only counts half the clock, and the relationship is not linear —
+it depends where in the cycle you are standing. `timeToGrown` bisects the
+(monotonic) phase integral to invert it exactly. It runs for one hovered cell, so
+forty iterations cost nothing.
+
+### 37.3 Still open
+
+- §33.6 stands: machines prefer the slow half of every rhythm pair.
+- The field render does not yet distinguish a patch that is growing fast from one
+  that is idling — only the panels say so. Colour-shifting grass by phase would
+  make it readable without hovering, and is the obvious next step.
+- Nothing playtested; measured only.

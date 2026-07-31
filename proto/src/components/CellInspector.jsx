@@ -2,7 +2,7 @@ import { forwardRef } from 'react'
 import { Card } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { RARITIES } from '@/game/config'
-import { Coins, Tractor, Flower2, Ban } from 'lucide-react'
+import { Coins, Tractor, Flower2, Ban, Sun, Moon } from 'lucide-react'
 
 const secs = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.ceil(s)}s`)
 
@@ -35,6 +35,18 @@ export const CellInspector = forwardRef(function CellInspector({ hover, mode }, 
             {!hover.grown && <Row l="grown in" v={secs(hover.toGrown)} />}
             <Row l="seed chance" v={`${Math.round(hover.seedChance * 100)}%`} />
           </div>
+
+          {hover.growsBy && (
+            <>
+              <Separator />
+              <div className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] ${hover.inPhase ? 'text-amber-300' : 'text-muted-foreground'}`}>
+                {hover.growsBy === 'day' ? <Sun className="size-3 shrink-0" /> : <Moon className="size-3 shrink-0" />}
+                {hover.inPhase
+                  ? `Growing fast — ${hover.growsBy === 'day' ? 'this is its daylight' : 'this is its darkness'}`
+                  : `Growing slowly — waits for ${hover.growsBy === 'day' ? 'daylight' : 'dark'}`}
+              </div>
+            </>
+          )}
 
           {hover.primeLabel && (
             <>

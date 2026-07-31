@@ -46,10 +46,6 @@ export const AXIS_MODS = {
                        : { growth: 1 + 0.30 * x, value: 1 - 0.42 * x }),
   water: (x) => (x < 0 ? { growth: 1 + 0.72 * x, cap: 1 - 0.25 * x }
                        : { cap:    1 - 0.55 * x }),
-  light: (x) => (x < 0 ? { growth: 1 + 0.50 * x }
-                       : { growth: 1 + 0.22 * x, value: 1 - 0.18 * x }),
-  wind:  (x) => (x < 0 ? { seed:   1 - 0.35 * x }
-                       : { seed:   1 - 0.70 * x }),
   rad:   (x) => (x < 0 ? { seed:   1 - 0.30 * x }
                        : { seed:   1 - 0.85 * x, value: 1 - 0.40 * x }),
   grav:  (x) => (x < 0 ? { cap:    1 - 0.60 * x }
@@ -76,6 +72,37 @@ export const AXIS_MODS = {
 // This is also the one honest "this ground is better" dial left in the game
 // after §33.1 deleted the base multiplier — and it is motivated, which the
 // multiplier never was: fertile places pay more because they are fertile.
+// WIND IS THE SAME SHAPE OF THING (§35.2). Nothing enjoys being blown about;
+// wind strips seed, and a grass that copes is tolerating it. As a preference it
+// was actually INVERTED — measured, a wind-loving grass collected 1.12x seed on
+// ordinary ground and only 1.00x on the windy plot, so preferring a condition
+// meant being punished everywhere else rather than rewarded where it held.
+// `wind: 1` on a species now reads as "tolerates wind". Sheltered is gone: a
+// plot that is not windy is simply normal.
+export const WINDY_SEED      = 0.55   // a windy plot costs everyone this much seed
+export const WINDY_TOLERATED = 0.15   // what it still costs if you tolerate it
+
+// ─── Light left the climate entirely (§35.1) ─────────────────────────────────
+// Dim and Blazing were about INTENSITY and bent growth and value, while a
+// separate `daylight` fraction decided how much of the cycle was day. Two light
+// numbers, unconnected, and only one of them visible: the Orbital Farm read
+// "Blazing" on a 50% day and Svalbard read "Dim" on a 25% day.
+//
+// Now there is one. A species may prefer to grow BY DAY or BY NIGHT, and it
+// banks full seconds in its own phase and only OFF_PHASE seconds in the other.
+// The plot's daylight fraction is therefore the whole story — 72% in the Sinai,
+// 25% on Svalbard — and the light flag is deleted from every plot.
+//
+// It does NOT force the prime: a grass may grow by day and prime after dark,
+// which means leaving it standing through the light and cutting it in the dark.
+export const OFF_PHASE = 0.3   // growth rate outside a species' preferred phase
+// NORMALISED against an even day, or a light preference would be a pure penalty:
+// unnormalised, a day-grower and a night-grower both banked 0.65 on a 50/50 plot
+// while a species with no preference banked 1.00, so Sunwheat was strictly worse
+// than Ryegrass everywhere. At daylight 0.5 a preference is now exactly neutral;
+// it pays above that in its own phase and costs below it. (§35.1)
+export const PHASE_NORM = 1 / (0.5 + 0.5 * OFF_PHASE)
+
 export const RICH_VALUE  = 0.35   // rich soil pays everyone this much more
 export const BARREN_SLOW = 0.45   // barren soil costs this, unless tolerated
 export const BARREN_TOLERATED = 0.10   // what it still costs if you do tolerate it
@@ -136,7 +163,7 @@ export const PLOTS = [
   {
     key: 'meadow', name: 'The Meadow', cells: 0.8,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
-    climate: { fert: 1, light: 1 },
+    climate: { fert: 1 },
     blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
@@ -148,8 +175,12 @@ export const PLOTS = [
   {
     key: 'badlands', name: 'The Badlands', cells: 1.7,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
-    climate: { fert: -1, light: 1, wind: 1 },
-    blurb: 'Eroded rock under the most open sky on Earth. Nothing to root in, nothing to hide behind.',
+    // Needs one real PREFERENCE, or nothing can belong here: fert and wind are
+    // both qualities now (§34.1, §35.2), so without this the Badlands had no
+    // climate at all and Duskthorn — its own specialist — was left with no
+    // marks and therefore no penalty anywhere, topping the Backyard. (§35.4)
+    climate: { temp: 1, fert: -1, wind: 1 },
+    blurb: 'Sun-baked eroded rock under the most open sky on Earth. Nothing to root in, and nothing to hide behind.',
   },
   {
     // SNOW, and the counterweight to the Badlands (§33.3). These two used to be
@@ -159,7 +190,7 @@ export const PLOTS = [
     // the horizon, so the light is the hostile thing, not the exposure.
     key: 'svalbard', name: 'Svalbard', cells: 2.4,
     cycleSec: 1800, daylight: 0.25, wet: 0.50, storm: 0.35,
-    climate: { temp: -1, light: -1, water: 1 },
+    climate: { temp: -1, water: 1 },
     blurb: 'Seventy-eight degrees north. The sun barely clears the horizon, the snow never fully goes, and a third of the year is weather.',
   },
   {
@@ -168,25 +199,25 @@ export const PLOTS = [
     // saying so costs nothing and reads instantly.
     key: 'sinai', name: 'Sinai Desert', cells: 3.3,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
-    climate: { water: -1, fert: -1, light: 1, temp: 1 },
+    climate: { water: -1, fert: -1, temp: 1 },
     blurb: 'Sand, scoured rock and seventy-two per cent daylight. It rains six days in a hundred.',
   },
   {
     key: 'chernobyl', name: 'Chernobyl', cells: 4.5,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
-    climate: { rad: 1, fert: 1, wind: -1 },
+    climate: { rad: 1, fert: 1 },
     blurb: 'Left alone for forty years, and the forest came back on its own — grown tall enough to break the wind. Little will set seed here, and two things love it.',
   },
   {
     key: 'orbital', name: 'Orbital Farm', cells: 6.2,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
-    climate: { fert: -1, grav: -1, light: 1, atm: -1 },
+    climate: { fert: -1, grav: -1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
     key: 'mars', name: 'Mars', cells: 8.5,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
-    climate: { atm: -1, temp: -1, light: -1, fert: 1, grav: -1 },
+    climate: { atm: -1, temp: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
   },
 ]

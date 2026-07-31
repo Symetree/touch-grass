@@ -78,7 +78,6 @@ export const MASTERY = {
   wild:       { branches: ['hardy', 'seedsmith'],  crown: 'spread' },
   fescue:     { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
   rye:        { branches: ['hardy', 'quickhand'],  crown: 'native' },
-  bent:       { branches: ['quickhand', 'standing'], crown: 'steadfast' },
   clover:     { branches: ['seedsmith', 'hardy'],  crown: 'spread' },
   sunwheat:   { branches: ['standing', 'quickhand'], crown: 'windfall' },
   moonfescue: { branches: ['quickhand', 'standing'], crown: 'windfall' },

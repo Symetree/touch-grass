@@ -3,7 +3,7 @@ import {
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
-  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED,
+  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, WINDY_SEED, WINDY_TOLERATED, OFF_PHASE, PHASE_NORM,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 import {
@@ -16,7 +16,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v11'  // v10 predates the fertility rework and the Timothy cut
+const SAVE_KEY = 'tg_proto_v12'  // v10 predates the fertility rework and the Timothy cut
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -215,8 +215,15 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const tolerant = (sp.climate?.fert ?? 0) < 0
       m.ready *= 1 - (tolerant ? BARREN_TOLERATED : BARREN_SLOW)
     }
+    // WIND, the same shape of thing (§35.2). It only ever touched seed, and now
+    // it only ever costs it — no grass enjoys being blown about, some merely
+    // cope. Sheltered no longer exists: a plot that is not windy is normal.
+    if (axisPos(idx, 'wind') > 0) {
+      const tolerant = (sp.climate?.wind ?? 0) > 0
+      m.seed *= 1 - (tolerant ? WINDY_TOLERATED : WINDY_SEED)
+    }
     for (const k of AXIS_KEYS) {
-      if (k === 'fert') continue
+      if (k === 'fert' || k === 'wind' || k === 'light') continue
       const want = sp.climate?.[k] ?? 0
       const have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
@@ -279,7 +286,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // species fit a plot better or worse. Leaving it in here would have this
       // read 0.82 for Ashgrass in Chernobyl while `plotMods` applied no penalty
       // at all — the number on screen disagreeing with the simulation under it.
-      if (k === 'fert') continue
+      if (k === 'fert' || k === 'wind' || k === 'light') continue
       const want = sp.climate?.[k] ?? 0, have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
       axes++
@@ -382,6 +389,33 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     return 1 + (primeWorth(ti, idx) - 1) * Math.max(0, Math.min(1, best))
   }
 
+  // ── how long a patch has effectively been growing (§35.1)
+  // A day-grower banks full seconds while the sun is up and only OFF_PHASE of a
+  // second after dark; a night-grower the reverse. Integrated analytically over
+  // the plot's cycle rather than sampled, so it is exact and costs nothing.
+  //
+  // The plot's `daylight` fraction is therefore the whole of what light means
+  // now: 72% in the Sinai, 25% on Svalbard. A day-grower reaches full size in
+  // roughly 1/0.82 of its stated time in the Sinai and 1/0.51 on Svalbard.
+  function phaseElapsed(idx, fromMs, toMs, growsBy) {
+    const secs = (toMs - fromMs) / 1000
+    if (!growsBy || secs <= 0) return Math.max(0, secs)
+    const p = plotOf(idx), T = p.cycleSec, d = p.daylight
+    const rDay = (growsBy === 'day' ? 1 : OFF_PHASE) * PHASE_NORM
+    const rNight = (growsBy === 'day' ? OFF_PHASE : 1) * PHASE_NORM
+    const dayLen = d * T, perCycle = dayLen * rDay + (T - dayLen) * rNight
+    // Both times are shifted onto a nearby cycle boundary first — epoch seconds
+    // are ~1e9 and differencing two integrals that large loses precision.
+    const from = fromMs / 1000, base = Math.floor(from / T) * T
+    const F = (x) => {
+      const n = Math.floor(x / T), rem = x - n * T
+      return n * perCycle + (rem <= dayLen ? rem * rDay : dayLen * rDay + (rem - dayLen) * rNight)
+    }
+    return F(toMs / 1000 - base) - F(from - base)
+  }
+  const grownSecs = (f, i, t) =>
+    phaseElapsed(f.idx, f.cutAt[i], t, SPECIES[f.tier[i]].growsBy)
+
   // A patch only comes into its prime once it is FULLY GROWN. Half-grown grass
   // in an open window used to collect the whole multiplier, which made the
   // window worth catching early and undercut the point of waiting. Now the
@@ -389,7 +423,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function maturity(f, i, t) {
     const ti = f.tier[i]
     const v = speciesValues(ti, f.idx)
-    const dt = (t - f.cutAt[i]) / 1000
+    const dt = grownSecs(f, i, t)
     if (dt <= 0) return 0
     const gt = SPECIES[ti].growT / Math.max(0.05, v.growth)
     if (dt < gt) return v.value * Math.pow(dt / gt, shapeOf(SPECIES[ti], ti))
@@ -402,13 +436,13 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function isPrimed(f, i, t) {
     const v = speciesValues(f.tier[i], f.idx)
     const gt = SPECIES[f.tier[i]].growT / Math.max(0.05, v.growth)
-    return (t - f.cutAt[i]) / 1000 >= gt ? primePower(f.tier[i], f.idx, t) : 0
+    return grownSecs(f, i, t) >= gt ? primePower(f.tier[i], f.idx, t) : 0
   }
   // How much of its worth this patch is currently carrying, 0..1.
   function maturityFrac(f, i, t) {
     const v = speciesValues(f.tier[i], f.idx)
     const gt = SPECIES[f.tier[i]].growT / Math.max(0.05, v.growth)
-    const dt = (t - f.cutAt[i]) / 1000
+    const dt = grownSecs(f, i, t)
     if (dt <= 0 || v.value <= 0) return 0
     return Math.pow(Math.min(1, dt / gt), shapeOf(SPECIES[f.tier[i]], f.tier[i]))
   }
@@ -976,7 +1010,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     get now() { return now }, set now(v) { now = v },
     getField, makeField, computeFieldDims, plotOf, plotPhase, plotWeather, conditions,
     axisPos, fit, plotMods, primeWorth, isPrimed, masteryMods, harvestsOf, speciesValues, isPriming, primePower, primeMult,
-    maturity, maturityFrac, machineWants,
+    maturity, maturityFrac, machineWants, phaseElapsed,
     harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
     lv, brushR, machSpeed, machWork, machDeck, siloCap, machineCost, upCost, ownsField,
     machineSlots, machinesOn,

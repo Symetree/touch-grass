@@ -113,9 +113,6 @@ const ATOM = {
   // ground atoms — constants per plot
   cold:   { label: 'cold ground', open: (p) => (p.climate?.temp < 0 ? 1 : 0),  test: (c) => c.coldness },
   heat:   { label: 'warm ground', open: (p) => (p.climate?.temp > 0 ? 1 : 0),  test: (c) => c.warmth },
-  dim:    { label: 'low sun',     open: (p) => (p.climate?.light < 0 ? 1 : 0), test: (c) => c.dimness },
-  blazing:{ label: 'hard light',  open: (p) => (p.climate?.light > 0 ? 1 : 0), test: (c) => c.glare },
-  still:  { label: 'still air',   open: (p) => (p.climate?.wind < 0 ? 1 : 0),  test: (c) => c.stillness },
   rads:   { label: 'radiation',   open: (p) => (p.climate?.rad > 0 ? 1 : 0),   test: (c) => c.rads },
 }
 
@@ -141,7 +138,6 @@ export const PRIMES = {
   clearDusk:  condition('dusk', 'clear'),
   clearDawn:  condition('dawn', 'clear'),
   hotClearDay:condition('day', 'clear', 'heat'),
-  stillDawn:  condition('dawn', 'still'),
   radNight:   condition('night', 'rads'),
 }
 
@@ -171,10 +167,10 @@ export const SPECIES = [
     role: 'The workhorse, and the tight half of the Backyard. Wants nothing, minds nothing, and pays the same rate as anything else — you simply have to come back for it.',
   },
   {
-    key: 'rye', name: 'Ryegrass', rarity: 0, mapHue: 104, blurb: 'Steady, ordinary, everywhere.',
-    growT: 75, shape: 1.4, seedYield: 0.9, prime: null,
+    key: 'rye', name: 'Ryegrass', rarity: 0, mapHue: 104, blurb: 'Ripens flat and even, anywhere.',
+    growT: 75, shape: 1.0, seedYield: 0.9, prime: null,
     climate: {}, source: { buy: 4000 },
-    role: 'The long half of the Backyard. Preferring nothing, it never thrives and never suffers — the control every other species is read against.',
+    role: 'The long half of the Backyard, and the machine common — shape 1.0, so it is worth the same rate whenever it is cut and a mower loses nothing to it. Bentgrass used to hold that job on top of a wind preference; with wind gone it had nothing else, so the job moved here. (§35.3)',
   },
 
   // ── One condition each. These are the TRAVELLERS: a single flag is a subset
@@ -186,12 +182,6 @@ export const SPECIES = [
     climate: { fert: -1 }, source: { buy: 1200 },
     role: 'The first thing you buy, and the reason you can afford to sow a whole plot. Its barren mark is a TOLERANCE, not a taste — it shrugs off thin ground and still takes the bonus on good ground like anything else.',
   },
-  {
-    key: 'bent', name: 'Bentgrass', rarity: 0, mapHue: 140, blurb: 'Ripens flat and even.',
-    growT: 70, shape: 1.0, seedYield: 0.8, prime: null,
-    climate: { wind: 1 }, source: { buy: 9000 },
-    role: 'Shape 1.0 — worth the same rate whenever it is cut, so nothing is ever wasted by arriving early. The one grass machines handle as well as your hands do.',
-  },
 
   // ── Rare and above buy a WINDOW or a SEED HABIT, never a bigger number. Every
   //    window averages ×1.6 wherever it is planted, and their base value is
@@ -200,7 +190,7 @@ export const SPECIES = [
   {
     key: 'sunwheat', name: 'Sunwheat', rarity: 1, mapHue: 52, blurb: 'Opens to full sun and closes without it.',
     growT: 80, shape: 1.4, seedYield: 1, prime: 'clearDay',
-    climate: { light: 1 },
+    climate: {}, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 1, need: 200, hint: 'Harvest 200 patches in the Meadow.' } },
     role: 'Wants light and pays in daylight, which most plots supply for half the cycle. The gentlest window in the game and the one that teaches the mechanic.',
   },
@@ -221,75 +211,75 @@ export const SPECIES = [
   {
     key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
     growT: 85, shape: 1.4, seedYield: 1, prime: 'night',
-    climate: { light: -1 },
+    climate: {}, growsBy: 'night',
     source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
     role: 'Wants low sun and nothing else — the cold belongs to Stormgrass. That one mark makes it a traveller: decent on Svalbard, decent on Mars, and a tight lap wherever you are actually sitting and watching the clock.',
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
     growT: 300, shape: 1.4, seedYield: 0.9, prime: 'nightStorm',
-    climate: { temp: -1, water: 1, light: -1 },
+    climate: { temp: -1, water: 1 }, growsBy: 'night',
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
     role: 'Cold, snow-fed and dark — it takes all three of Svalbard\u2019s marks, which nothing else does. Its condition is the narrowest in the game: a blizzard, after dark. Enormous when it lands, ordinary grass if you ignore the weather.',
   },
   {
     key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
     growT: 100, shape: 2.6, seedYield: 0.9, prime: 'clearDusk',
-    climate: { fert: -1, light: 1, wind: 1 },
+    climate: { temp: 1, fert: -1, wind: 1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches in the Badlands.' } },
-    role: 'Matches the Badlands exactly, and shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
+    role: 'Wants the heat and tolerates both the thin soil and the wind, which is the Badlands entire. Shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
   },
   {
     key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',
     growT: 95, shape: 2.2, seedYield: 1.1, prime: null,
-    climate: { water: -1, light: 1 }, source: { buy: 22000 },
+    climate: { water: -1 }, growsBy: 'day', source: { buy: 22000 },
     role: 'No window, but a hard curve: it holds its value back until nearly grown. The short lap in the Sinai, and the one Rare you can simply buy.',
   },
   {
     key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
     growT: 175, shape: 1.4, seedYield: 0.8, prime: 'hotClearDay',
-    climate: { temp: 1, water: -1, fert: -1, light: 1 },
+    climate: { temp: 1, water: -1, fert: -1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches in the Sinai Desert.' } },
     role: 'Matches the Sinai on all four flags — the long lap there, against Barley the short one. It rains six days in a hundred, so its clear-day window is almost always open and its premium modest.',
   },
   {
     key: 'cleargrass', name: 'Cleargrass', rarity: 2, mapHue: 132, blurb: 'Breeds true, given good ground and still air.',
     growT: 150, shape: 1.4, seedYield: 4.2, prime: null, pay: 0.55,
-    climate: { wind: -1, rad: 1 },
+    climate: { rad: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in Chernobyl.' } },
     role: 'Pays barely half the going rate in coins and four times over in seed. The engine that funds every mastery tree you own — and the only thing that still sets seed under radiation.',
   },
   {
     key: 'ashgrass', name: 'Ashgrass', rarity: 2, mapHue: 288, blurb: 'Thrives on what drove everything else out.',
     growT: 380, shape: 2.2, seedYield: 0.6, prime: 'radNight',
-    climate: { wind: -1, rad: 1 },
+    climate: { rad: 1 }, growsBy: 'night',
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in Chernobyl.' } },
     role: 'The long lap in Chernobyl, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
   },
   {
     key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 172, blurb: 'Roots in nothing at all.',
     growT: 120, shape: 1.0, seedYield: 0.8, prime: null,
-    climate: { fert: -1, light: 1, grav: -1, atm: -1 },
+    climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches on the Orbital Farm.' } },
     role: 'Matches the Orbital Farm on all four flags, and shape 1.0 means a machine loses nothing to it. The short lap in orbit, and the best crop in the game to leave running.',
   },
   {
     key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
     growT: 280, shape: 1.4, seedYield: 0.7, prime: 'night',
-    climate: { fert: -1, light: 1, grav: -1, atm: -1 }, source: { buy: 120000 },
+    climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day', source: { buy: 120000 },
     role: 'The long lap in orbit. Sixteen sunrises a day means its night window opens every ninety seconds — a Legendary whose trick is frequency rather than size.',
   },
   {
     key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
     growT: 140, shape: 1.4, seedYield: 1.4, prime: null,
-    climate: { temp: -1, light: -1, grav: -1, atm: -1 },
+    climate: { temp: -1, grav: -1, atm: -1 }, growsBy: 'night',
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
     role: 'The only thing that will take root on a dead planet, and it sets seed heavily so the next field is yours. Everything the journey has taught you, asked for at once.',
   },
   {
     key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'The second wave, where the first one held.',
     growT: 480, shape: 1.4, seedYield: 0.5, prime: 'coldNight',
-    climate: { temp: -1, light: -1, grav: -1, atm: -1 },
+    climate: { temp: -1, grav: -1, atm: -1 }, growsBy: 'night',
     source: { discover: { stat: 'biomeHarvests', biome: 8, need: 500, hint: 'Harvest 500 patches on Mars.' } },
     role: 'Follows Pioneer onto the same dead ground and takes eight minutes about it. Mars runs a forty-minute cycle, so its night window is the longest and rarest in the game.',
   },

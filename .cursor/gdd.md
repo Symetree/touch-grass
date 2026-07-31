@@ -2529,3 +2529,108 @@ spread that remains is the rich-soil bonus doing its work.
   species that love it, but if that ever reads wrong, `rad` should become a
   tolerance on the same pattern.
 - Nothing playtested; measured only.
+
+---
+
+## §35 — Light becomes a rhythm, wind becomes a tolerance
+
+### 35.1 Dim and Blazing are gone; a species grows by day or by night
+
+Asked directly what Dim and Blazing did, and the honest answer exposed the
+problem: **there were two light numbers and they were unconnected.**
+
+    light flag (Dim / Blazing)     how INTENSE the light is    bent growth and value
+    daylight fraction (0.25–0.72)  how much of the cycle is DAY drove prime windows only
+
+So "Blazing" told you nothing about day length. The Orbital Farm read Blazing on
+a 50% day; Svalbard read Dim on a 25% day. They correlated by authoring accident.
+Worse, the flag's effect was invisible — nothing on screen said it was happening.
+
+**The flag is deleted from every plot.** A species may now prefer to grow BY DAY
+or BY NIGHT: it banks full seconds in its own phase and `OFF_PHASE` (0.3) of a
+second in the other. The plot's daylight fraction is therefore the whole of what
+light means, and it is a number the player can already see.
+
+`phaseElapsed` integrates this analytically over the plot's cycle rather than
+sampling — exact, and free. Verified: over whole cycles it matches
+`n·T·(d·r₁ + (1−d)·r₂)` on all nine plots, and a species with no preference is
+untouched.
+
+**Normalisation was required and nearly missed.** Unnormalised, a day-grower and
+a night-grower both banked 0.65 on a 50/50 plot while a species with no
+preference banked 1.00 — so having a light preference was a *pure penalty* and
+Sunwheat was strictly worse than Ryegrass everywhere. `PHASE_NORM` makes a
+preference exactly neutral at daylight 0.5:
+
+    Sinai (72% day)     day-grower 1.24×   night-grower 0.76×
+    Backyard (55%)      day-grower 1.05×   night-grower 0.95×
+    Svalbard (25%)      day-grower 0.73×   night-grower 1.27×
+
+**It does not force the prime.** Nullgrass grows by day and primes after dark, so
+it must be left standing through the light and cut in the darkness. That is the
+point of keeping the two systems separate.
+
+### 35.2 Wind joins fertility as a quality
+
+Nothing enjoys being blown about. As a preference wind was measurably INVERTED:
+a wind-loving grass collected **1.12× seed on ordinary ground and only 1.00× on
+the windy plot**, so preferring a condition meant being punished everywhere else
+rather than rewarded where it held.
+
+Wind only ever touched seed, and now it only ever costs it — a windy plot is
+−55% seed for everyone, −15% for a species that tolerates it. **Sheltered is
+deleted**: a plot that is not windy is simply normal. `wind: 1` on a species now
+reads as "tolerates wind", exactly parallel to `fert: -1` under §34.1.
+
+### 35.3 Bentgrass is cut; Ryegrass takes the machine job
+
+With wind gone, Bentgrass had nothing left — the same shape of hole that killed
+Timothy in §34.4. Its real identity was never the wind but **shape 1.0**: the one
+grass worth the same rate whenever it is cut, which is what a mower wants. That
+job moved to Ryegrass, which was otherwise just "a slower Fescue". Eighteen
+species, and the Backyard pair is now a genuine fork — Fescue for hands, Ryegrass
+for machines.
+
+### 35.4 The Badlands needed a real preference back
+
+Converting fert and wind to qualities left the Badlands with NO climate at all,
+and its own specialist Duskthorn with no marks — therefore no penalty anywhere.
+It went straight to #1 on the Backyard, the Meadow *and* the Badlands, which is
+§32.1's bug returning by a new route.
+
+Both gain `temp: +1`. Sun-baked eroded rock at 65% daylight was always hot; the
+flag simply says so. Duskthorn now tops the Badlands alone, and is off the early
+plots entirely.
+
+**Watch this pattern.** Every axis converted from preference to quality removes a
+place something could belong. Three plots — Backyard, Meadow, Chernobyl — now
+have one preference flag or none, and are contested by travellers rather than
+owned by a specialist. That is acceptable, and it is also the budget spent.
+
+### 35.5 Where the roster stands
+
+Eighteen species, twelve distinct identities (preferences plus growth phase).
+Every plot's authored specialist tops it. The four remaining shared identities:
+
+    (no preference)      Wild · Fescue · Ryegrass · Clover   the plain commons
+    heat + wet           Rainreed 110s · Bamboo 260s          rhythm pair
+    barren, low-g, thin  Ironroot 120s · Nullgrass 280s       rhythm pair
+    cold, low-g, thin    Pioneer 140s · Aftergrass 480s       rhythm pair
+
+The three pairs are the §27 design. The four commons look redundant to the
+ranking metric — Ryegrass reaches only #4 and Clover #5 — but that metric
+measures perfect hand-cutting only, and **cannot see either of their jobs**:
+Ryegrass is the shape-1.0 machine grass and Clover is the 1.7× seed engine.
+Cutting on a number that cannot measure the thing being cut would be a mistake.
+So: no further condensation, and the roster stops at eighteen.
+
+### 35.6 Still open
+
+- §33.6 stands, and §35.3 sharpens it: machines prefer the slow half of every
+  rhythm pair, so Ryegrass being "the machine common" is a claim the current
+  machine model does not really support.
+- Radiation is now the last axis that is arguably a quality wearing a
+  preference's clothes. Left alone deliberately — Cleargrass and Ashgrass have
+  nothing else, and converting it would strip them exactly as §35.3 stripped
+  Bentgrass.
+- Nothing playtested; measured only.

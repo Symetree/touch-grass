@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §23, §24, §28, §29** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §23's mastery tree is now built.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **Built and verified:** §17 (cutting keeps the plant), §18 (nine plots), §19 (per-plot clocks, primes), §21 (climate axes, one growth stage, per-plot prime pricing), §24 (kit and altering removed — a plot is a fixed place).
 
@@ -1248,7 +1248,7 @@ Two properties keep this from collapsing:
 - **The two kits on an axis net out.** Heating and shade cancel rather than stacking or depending on install order, so opposing purchases are wasteful but never surprising.
 - **Kit reaches roughly ±0.45; native extremes run 0.65–0.9.** A heated Backyard is a mild warm plot and never a Dust Plain. Terraforming lets you *choose* a climate; it does not let you manufacture the good ones, so the nine authored plots stay distinct.
 
-*Open: everything is buyable on plot 1 from the first minute, which is a great deal of choice with no teaching. Gating kit behind research or progression is the obvious fix and is not yet built.*
+*Superseded: the kit was removed entirely in §24, so this no longer applies.*
 
 ### 21.8 "Prime", and a window is priced by how rarely it opens
 
@@ -1442,7 +1442,7 @@ Verified headlessly across **23 species × 9 plots**: all values finite and posi
 Still open, in priority order:
 
 1. **Seed has nothing to do after conversion.** The bottleneck half is fixed (§21.15); the surplus half is not. Under consideration: a per-species **research** track using seed as its currency, which would give surplus a permanent sink and could also carry the kit gating in item 2. The risk to design against is §4.9 — research sunk into a species you later abandon is exactly the regret a cozy game must not produce.
-2. **Climate kit needs a progression gate.** All eleven pieces are buyable on the Backyard from the first minute (§21.7). Research, or unlocking a kit when you first meet the climate it addresses, would pace it.
+2. ~~Climate kit needs a progression gate.~~ **Moot — the kit was removed entirely in §24.**
 2. **Five plots still have one dominant crop** — Riverbank, Dust Plain, Exclusion Zone, Orbital, Mars. The Backyard, Meadow, Chalk Hill and Moor each carry 2–4 live answers, so the shape is reachable; those five want a pass.
 4. **A species whose climate preference correlates with its own bloom still double-dips**, just far less now that windows are priced. Rainreed prefers wet ground and blooms on rain, so on the wettest plot its window sits open far more than the 28% its price assumes. Worth a rule: prefer bloom conditions a species' own climate does not make likelier.
 5. Discovery conditions still reference `biomeHarvests` by plot index, which assumes species belong to plots — worth revisiting now that they do not.
@@ -1451,7 +1451,7 @@ Still open, in priority order:
 
 ## 22. Mastery — the species skill tree *(superseded by §23)*
 
-Answers the open half of §21.16: seed is a bottleneck before you convert ground and dead weight after, because it has exactly one job. This gives it a second one. Not built — spec only.
+Answers the open half of §21.16: seed is a bottleneck before you convert ground and dead weight after, because it has exactly one job. This gives it a second one. **Superseded by §23; what shipped is recorded in §30.**
 
 ### 22.1 What it is for
 
@@ -1796,8 +1796,8 @@ All headless checks pass: no duplicate keys, no permanent prime windows, value c
 
 - **§18.7's ending still has no mechanism** (§24.3). Unchanged and unaddressed; it remains the largest hole in the design.
 - **"Why grass?" is still unanswered** since §24.2 withdrew "because grass terraforms".
-- **§23's mastery tree is unbuilt**, and with the kit gone it is the only remaining per-plot investment.
-- **Seed surplus still has no sink** (§21.16). The tree is the intended answer.
+- ~~§23's mastery tree is unbuilt~~ — **built** (§30). Nodes cost that species' own seed, tiers gate on its harvests.
+- ~~Seed surplus still has no sink~~ — **the tree is that sink** (§30). A full Common tree is ~31 field-laps of seed.
 - **`shape` is still a mechanical remap** rather than an authored choice — 17 of 27 species sit at 1.4 because that is where the old two-stage value landed.
 
 ---
@@ -2000,7 +2000,7 @@ Every value is now **−1, 0 or +1**. A plot is cold or it is not; a species wan
 | Plot | Conditions | |
 |---|---|---|
 | Backyard | sheltered | 1 |
-| The Meadow | rich | 1 |
+| The Meadow | rich · blazing | 2 |
 | Riverbank | heat · waterlogged | 2 |
 | Chalk Hill | barren · blazing · windswept | 3 |
 | The Moor | cold · windswept | 2 |
@@ -2067,3 +2067,60 @@ The repairs were nearly all thematic, and each plot's own blurb named the fix:
 Afterwards only **Ryegrass** sits under the line, at 74%, and that is correct: §16.4 defines it as "no gimmick at all — the baseline everything else is judged against". A control that is always decent and never optimal is doing its job.
 
 Every plot now carries 2–4 live answers, the Riverbank has its own signatures back, and the journey stays monotonic.
+
+---
+
+## 30. Reconciliation — what shipped vs what was written
+
+The document and the code had drifted. This section records the differences rather than rewriting history, since §1's rule is that sections are append-only. **Where an earlier section conflicts with this one, this one is what the code does.**
+
+Status trackers were corrected in place — an open-items list is meant to describe now, not then.
+
+### 30.1 The mastery tree shipped in a different shape than §23 specced
+
+§23 was written before the design settled and describes four named tiers. What was built is three layers with different names, and one of §23's tiers does not exist at all.
+
+| §23 specced | What shipped |
+|---|---|
+| Tier 1 **Husbandry** | **Trunk** — Vigour · Body · Setting, five levels each |
+| Tier 2 **Adaptation** | folded into the **Hardy** branch (Rooted · Thrifty · Settled) |
+| Tier 3 **Timing** — prime window width | **does not exist** |
+| Tier 4 **Signature** | **Crown** — one authored per species |
+| "shared shape, bespoke capstone" | **four branch archetypes**, two per species, plus six crown kinds |
+
+**Tier 3 was dropped deliberately.** §22.5 measured that widening a prime window is worth *literally nothing* under §21.13's pricing — the price is derived from the width, so average income is flat across a 3× widening. A "longer prime" node would have been a capstone-tier purchase that did nothing, and freezing the price to rescue it was a hack. Prime is not in the tree.
+
+What is actually in it:
+
+- **Branches:** Quick Hand (for grass you lap yourself) · Standing (for grass you leave standing) · Seedsmith (for grass you grow to spread) · Hardy (for grass you want to travel). Sorted by how you play, not by power.
+- **Crowns:** Volunteer · Openhanded · Steadfast · Native · Windfall · Endless.
+- **Gates:** branch nodes at 0 / 250 / 900 harvests, crown at 2,500, and at 6,000 the other branch opens — specialise while it matters, complete afterwards.
+- **Costs:** trunk `1800 × rarity × 1.75^level`, branch `6000 × rarity × 2.4^depth`, crown `90000 × rarity`. A full Common tree is ~31 field-laps of that species' seed.
+
+### 30.2 §26's travel figure no longer holds
+
+§26 measured **1.04 live plots per species** under continuous climate. Under flags it is **0.81**, because a partial match is no longer a partial score (§29.6) — species cluster harder onto the plot whose whole flag set they match.
+
+§26's *mechanism* still stands (breadth is a mild want on a shared axis; spike is a strong want on a unique one), but flags make breadth harder to express, since there are no mild wants any more. **This is an unresolved tension between §26 and §29** and is the most likely thing to want revisiting.
+
+### 30.3 Numbers that moved after their section was written
+
+- **§25.2's plot climates** were decimals — `wind: −0.30`, `temp: +0.35`, `wind: −0.40`. All are flags now (§29).
+- **§27's rescale table** recorded rates held constant to three decimals. Three have since moved deliberately: **Tussock** 0.110 → 0.132, **Ashgrass** and **Caesia** likewise, all raised in §25/§29.6 to keep their plots' second answers live. The *principle* — scale `growT` and `value` together and the rate is untouched — still holds; those specific rows no longer read as constant.
+- **§29.1's plot table** listed the Meadow at one condition. It gained `blazing` in §29.6 and now has two. Corrected in place.
+- **Costs throughout §4.8 and §10** predate §28's calibration by roughly 10×.
+
+### 30.4 Open items that are now moot
+
+- **"Climate kit needs a progression gate"** — the kit was removed entirely in §24.
+- **"Gating kit behind research is not yet built"** (§21.7) — same.
+- **"Seed surplus has no sink"** (§21.16) — the tree is the sink (§30.1).
+- **"`hardiness` needs a floor before any tolerance node exists"** (§23.5) — three tolerance nodes shipped without it, compounding to ×0.21; now clamped at ×0.5 (§29.2).
+
+### 30.5 Still genuinely open
+
+1. **§18.7's ending has no mechanism.** Removing ground-altering (§24) left the Mars win condition with nothing driving it, and withdrew §18.6's answer to "why grass?" without replacing it. Largest remaining design hole, and the only one needing a decision rather than work.
+2. **The simulation is driven by `requestAnimationFrame`**, so it stops in a hidden tab — §14 flagged this and §8's companion mode depends on it. `App.jsx` already passes `dt` into a core that does not care where time comes from, so the fix is contained.
+3. **`shape` is still a mechanical remap** — 17 of 27 species sit at 1.4 because that is where the old two-stage value landed. Which crops are genuinely forgiving and which demanding is unauthored.
+4. **§26 vs §29** — see §30.2.
+5. **Nothing has been playtested since §28's calibration**, which changed every cost in the game.

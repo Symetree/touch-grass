@@ -2124,3 +2124,41 @@ What is actually in it:
 3. **`shape` is still a mechanical remap** — 17 of 27 species sit at 1.4 because that is where the old two-stage value landed. Which crops are genuinely forgiving and which demanding is unauthored.
 4. **§26 vs §29** — see §30.2.
 5. **Nothing has been playtested since §28's calibration**, which changed every cost in the game.
+
+---
+
+## §31 — Research gets its own door
+
+### 31.1 Why it left the shop
+
+Mastery (§23) shipped as a sixth tab inside the shop, which was wrong on two
+counts and only became obvious once the tree had real content in it.
+
+The shop is where **coins** go. Mastery is where **seed** goes, and the depth
+gates are paid in **harvests**, which cannot be bought at all. Filing all three
+behind one button implies one economy with one currency; there are two, and the
+whole point of §23 is that money buys breadth while time buys depth. A tab is
+the weakest possible signal of that.
+
+The second count is simple space. Five tabs of shopping and one tab that is a
+tree does not read as a menu — the tree is the deepest screen in the game and
+was the one you were least likely to open, because it sat behind a button
+labelled with the other thing.
+
+So: **Research** is its own button in the top bar, keyed to **R** beside the
+shop's **E**. Same content, same actions, same gating. No mechanical change.
+
+### 31.2 The legend and the dev panel are gone
+
+The legend was a standing panel explaining the field's colours. It earned its
+place when the render was the product; it does not now that a cell's story is
+told by the inspector on hover and the seed list on demand. It was permanent
+screen furniture answering a question you stop asking in the first minute.
+
+The dev panel went with the Dev button that opened it. Every dial it exposed
+(`DEV_ROWS`) was a render or feel tunable, and tuning has moved into measurement
+against the core (§28) rather than sliders over a live field. `Legend.jsx`,
+`DevPanel.jsx` and `DEV_ROWS` are deleted rather than hidden — a dev affordance
+kept "just in case" is how a prototype accumulates two of everything.
+
+The top bar is now three buttons: **Shop**, **Research**, **Reset**.

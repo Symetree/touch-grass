@@ -4,8 +4,7 @@ import { SPECIES, CFG, PLOTS } from '@/game/config'
 import { draw } from '@/game/render'
 import { Hud } from '@/components/Hud'
 import { Shop } from '@/components/Shop'
-import { Legend } from '@/components/Legend'
-import { DevPanel } from '@/components/DevPanel'
+import { Research } from '@/components/Research'
 import { CellInspector } from '@/components/CellInspector'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -13,7 +12,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
-import { ShoppingBag, SlidersHorizontal, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
+import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
 
 export default function App() {
   const canvasRef = useRef(null)
@@ -21,7 +20,7 @@ export default function App() {
   const inspectRef = useRef(null)
   const [snap, setSnap] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
-  const [devOpen, setDevOpen] = useState(false)
+  const [researchOpen, setResearchOpen] = useState(false)
   const [resetArmed, setResetArmed] = useState(false)
 
   const sync = useCallback(() => {
@@ -105,6 +104,7 @@ export default function App() {
       const k = e.key.toLowerCase()
       if (e.key === 'Tab') { e.preventDefault(); G.actions.cycleMode() }
       else if (k === 'e') { e.preventDefault(); setShopOpen((v) => !v) }
+      else if (k === 'r') { e.preventDefault(); setResearchOpen((v) => !v) }
       else if (k === 'w' || e.key === 'ArrowUp') { e.preventDefault(); G.actions.gotoField(G.S.run.view - 1) }
       else if (k === 's' || e.key === 'ArrowDown') { e.preventDefault(); G.actions.gotoField(G.S.run.view + 1) }
       else if (e.key >= '1' && e.key <= '9') G.actions.armSeedNth(+e.key)
@@ -119,7 +119,7 @@ export default function App() {
     let lock = 0
     const onWheel = (e) => {
       const G = gameRef.current
-      if (!G || shopOpen || Math.abs(e.deltaY) < 8) return
+      if (!G || shopOpen || researchOpen || Math.abs(e.deltaY) < 8) return
       // A wheel over a scrollable panel belongs to that panel. Without this the
       // seed list and the field both move at once, which reads as the ground
       // sliding out from under you while you are reading.
@@ -131,7 +131,7 @@ export default function App() {
     }
     addEventListener('wheel', onWheel, { passive: true })
     return () => removeEventListener('wheel', onWheel)
-  }, [shopOpen, sync])
+  }, [shopOpen, researchOpen, sync])
 
   const onPointerDown = useCallback((e) => {
     const G = gameRef.current
@@ -187,10 +187,11 @@ export default function App() {
                 <ShoppingBag className="size-3.5" /> Shop
                 <kbd className="ml-0.5 rounded bg-black/25 px-1 text-[9px] opacity-70">E</kbd>
               </Button>
-              <Separator orientation="vertical" className="mx-0.5 !h-5" />
-              <Button size="sm" variant={devOpen ? 'secondary' : 'ghost'} className="h-7 gap-1.5 px-2.5" onClick={() => setDevOpen((v) => !v)}>
-                <SlidersHorizontal className="size-3.5" /> Dev
+              <Button size="sm" variant="secondary" className="h-7 gap-1.5 px-2.5" onClick={() => setResearchOpen(true)}>
+                <FlaskConical className="size-3.5" /> Research
+                <kbd className="ml-0.5 rounded bg-black/25 px-1 text-[9px] opacity-70">R</kbd>
               </Button>
+              <Separator orientation="vertical" className="mx-0.5 !h-5" />
               <Button size="sm" variant={resetArmed ? 'destructive' : 'ghost'} className="h-7 gap-1.5 px-2.5"
                 onClick={() => {
                   if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 3000); return }
@@ -229,9 +230,8 @@ export default function App() {
             )}
 
             <CellInspector ref={inspectRef} hover={snap.hover} mode={snap.mode} />
-            <Legend snap={snap} />
-            {devOpen && <DevPanel snap={snap} actions={actions} />}
             <Shop open={shopOpen} onOpenChange={setShopOpen} snap={snap} actions={actions} />
+            <Research open={researchOpen} onOpenChange={setResearchOpen} snap={snap} actions={actions} />
           </>
         )}
         <Toaster position="top-center" />

@@ -54,19 +54,3 @@ export const UPGRADES = [
 ]
 
 export const MACHINE_BASE = 48000, MACHINE_GROWTH = 1.22
-
-export const DEV_ROWS = [
-  ['cellPx', 8, 44, 1],
-  ['brushRadius', 0.5, 20, 0.1],
-  ['seedExp', 0.5, 4, 0.1],
-  ['machineSpeed', 0.1, 20, 0.1],
-  ['machineWork', 0, 8, 0.05],
-  ['machineDeck', 0.5, 6, 0.1],
-  ['siloCap', 2000, 400000, 2000],
-  ['scrollSec', 0.05, 1.5, 0.05],
-  ['weatherSec', 30, 900, 10],
-  ['twilight', 0.01, 0.25, 0.01],
-  ['smoothField', 0, 1, 1],
-  ['fieldBlur', 0, 1.5, 0.05],
-  ['motesOn', 0, 1, 1],
-]

@@ -16,7 +16,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v12'  // v10 predates the fertility rework and the Timothy cut
+const SAVE_KEY = 'tg_proto_v13'  // v12 predates equal-sized plots (§38)
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -88,14 +88,17 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const siloCap   = () => CFG.siloCap * (1 + lv('silo') * 0.6)
   const upCost    = u  => Math.floor(u.base * Math.pow(u.growth, lv(u.id)))
   const machineCost = () => Math.floor(MACHINE_BASE * Math.pow(MACHINE_GROWTH, S.run.machines.length))
-  // ── how much land pays (§33.4)
+  // ── how much land pays (§33.4, §38)
   // A machine is work- and travel-limited, not land-limited: on a field twice
-  // the size one mower earns exactly the same. Measured, Mars (85,629 cells)
-  // earned LESS than Chernobyl (45,156), so "more ground" was not a reason to
-  // buy anything. Ground now buys SLOTS — a plot supports one machine per
-  // SLOT_CELLS of area, so a bigger place is somewhere you can work harder
-  // rather than somewhere that pays more per pass. Land raises the ceiling,
-  // machines fill it, and the machine price ladder decides how fast.
+  // the size one mower earns exactly the same. So ground buys SLOTS — a plot
+  // supports one machine per `slotCells` of area, and machines fill the ceiling
+  // that land raises.
+  //
+  // Since §38 every plot is the same size, so every plot has the same four
+  // slots. Land still buys income, just LINEARLY: nine equal plots are nine
+  // fields regrowing at once, so owning N is N times the ceiling. The formula
+  // is unchanged and still reads the real grid, so it stays correct if plots
+  // are ever given different sizes again.
   const machinesOn = idx => S.run.machines.reduce((n, m) => n + (m.f === idx ? 1 : 0), 0)
   const machineSlots = idx => { const f = getField(idx); return Math.max(1, Math.round(f.w * f.h / CFG.slotCells)) }
   const ownsField = i => i >= 0 && i < S.run.ownedCount && i < PLOTS.length
@@ -300,7 +303,9 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     fieldW = Math.max(4, Math.ceil(W / CFG.cellPx))
     fieldH = Math.max(4, Math.ceil(H / CFG.cellPx))
   }
-  // Backyard is physically smaller, which sells the journey (§19.4)
+  // Every plot is the same size now (§38) — this stays because `cells` is still
+  // the dial, and because a plot drawn at a different scale to its neighbours
+  // was the thing that made area-as-progression cost more than it bought.
   const plotCells = idx => {
     const s = plotOf(idx).cells
     return { w: Math.max(4, Math.round(fieldW * Math.sqrt(s))), h: Math.max(4, Math.round(fieldH * Math.sqrt(s))) }

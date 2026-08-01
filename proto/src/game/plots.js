@@ -136,19 +136,25 @@ export const MISMATCH = 0.55
 // more on Mars, and it drove per-cut values to 13,656 coins, which is not a
 // number a game about mowing a lawn should ever print.
 //
-// WHAT REPLACES IT IS THE GROUND ITSELF. `cells` scales a plot's AREA, and area
-// is a ceiling on how much grass can regrow per second. It does not multiply
-// your hands — you cut at your own pace on any plot — so a bigger field pays
-// only once you have machines enough to work it. Land raises the ceiling;
-// machines fill it. That is the loop, and it is the honest version of "more land
-// to plant grass on" as a reason to buy the next place.
+// ─── AND EVERY PLOT IS NOW THE SAME SIZE (§38) ───────────────────────────────
+// §33.4 made `cells` the replacement ladder — area buys machine slots, so a
+// bigger place is somewhere you can work harder. It worked, but it cost the
+// thing it was drawn on: the field is scaled to fit one viewport, so Mars at
+// 8.5 was a 391×219 grid drawn in the same box as the Backyard's 90×50 and its
+// cells rendered about a quarter the size. The later the plot, the mushier it
+// looked, which is backwards.
 //
-// Consequence worth knowing: early on you are capacity-limited, not land-limited,
-// so a big plot bought too soon sits mostly idle. That is a real decision rather
-// than a strictly-correct purchase order.
+// Every plot is 1.0 now, ~10,000 cells on a 134×75 grid, and a cell draws at
+// exactly the same size everywhere.
+//
+// LAND STILL BUYS INCOME, just linearly instead of by area: nine equal plots
+// are nine independent fields regrowing at once, so owning N of them is N times
+// the ceiling and N times the machine slots. That is a gentler curve than area
+// gave, so `landCost` was re-derived to match it (see below) — a steep price on
+// a plot that adds the same income as the last one is just a wall.
 export const PLOTS = [
   {
-    key: 'backyard', name: 'Backyard', cells: 0.45,
+    key: 'backyard', name: 'Backyard', cells: 1.0,
     cycleSec: 960, daylight: 0.55, wet: 0.18, storm: 0.05,
     // ORDINARY GROUND — no flags at all, and it is the only plot like that.
     // It used to be `wind: -1`, which made the tutorial plot the EASIEST in the
@@ -161,19 +167,19 @@ export const PLOTS = [
     blurb: 'Where it starts. Small, plain, and yours already.',
   },
   {
-    key: 'meadow', name: 'The Meadow', cells: 0.8,
+    key: 'meadow', name: 'The Meadow', cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
     climate: { fert: 1 },
     blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
-    key: 'mekong', name: 'Mekong Delta', cells: 1.2,
+    key: 'mekong', name: 'Mekong Delta', cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 1, temp: 1 },
     blurb: 'Hot, flooded, and green to the horizon. It rains more than half the time here — bring something that drinks.',
   },
   {
-    key: 'badlands', name: 'The Badlands', cells: 1.7,
+    key: 'badlands', name: 'The Badlands', cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     // Needs one real PREFERENCE, or nothing can belong here: fert and wind are
     // both qualities now (§34.1, §35.2), so without this the Badlands had no
@@ -188,7 +194,7 @@ export const PLOTS = [
     // condition on two plots one step apart, which is why they read as the same
     // place twice. Svalbard trades wind for DIM: at 78°N the sun barely clears
     // the horizon, so the light is the hostile thing, not the exposure.
-    key: 'svalbard', name: 'Svalbard', cells: 2.4,
+    key: 'svalbard', name: 'Svalbard', cells: 1.0,
     cycleSec: 1800, daylight: 0.25, wet: 0.50, storm: 0.35,
     climate: { temp: -1, water: 1 },
     blurb: 'Seventy-eight degrees north. The sun barely clears the horizon, the snow never fully goes, and a third of the year is weather.',
@@ -197,25 +203,25 @@ export const PLOTS = [
     // Rich → BARREN (§33.2). A dust plain that is fertile is a contradiction the
     // blurb had to argue its way around; sand and scoured rock are barren, and
     // saying so costs nothing and reads instantly.
-    key: 'sinai', name: 'Sinai Desert', cells: 3.3,
+    key: 'sinai', name: 'Sinai Desert', cells: 1.0,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
     climate: { water: -1, fert: -1, temp: 1 },
     blurb: 'Sand, scoured rock and seventy-two per cent daylight. It rains six days in a hundred.',
   },
   {
-    key: 'chernobyl', name: 'Chernobyl', cells: 4.5,
+    key: 'chernobyl', name: 'Chernobyl', cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
     climate: { rad: 1, fert: 1 },
     blurb: 'Left alone for forty years, and the forest came back on its own — grown tall enough to break the wind. Little will set seed here, and two things love it.',
   },
   {
-    key: 'orbital', name: 'Orbital Farm', cells: 6.2,
+    key: 'orbital', name: 'Orbital Farm', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: -1, grav: -1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
-    key: 'mars', name: 'Mars', cells: 8.5,
+    key: 'mars', name: 'Mars', cells: 1.0,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
     climate: { atm: -1, temp: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
@@ -225,5 +231,11 @@ export const PLOTS = [
 export const PLOT_BY_KEY = Object.fromEntries(PLOTS.map((p, i) => [p.key, i]))
 // Land is the MINORITY sink — it raises a ceiling that machines then cost real
 // money to fill, so pricing it as the main purchase would double-charge for the
-// same income. All eight plots together come to ~4.4M against ~27M of machines.
-export const landCost = (owned) => Math.floor(20000 * Math.pow(1.95, owned - 1))
+// same income.
+//
+// The growth rate dropped from 1.95 to 1.45 with §38. Under area-scaling each
+// plot was bigger than the last and could carry a steeply rising price; equal
+// plots each add the SAME income, so a steep curve would mean every plot paying
+// back worse than the one before, forever. 1.45 still slows expansion down —
+// upgrades and mastery are what outrun it — without making the ninth plot a wall.
+export const landCost = (owned) => Math.floor(20000 * Math.pow(1.45, owned - 1))

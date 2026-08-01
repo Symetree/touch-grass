@@ -27,7 +27,7 @@ export const CFG = {
   machineDeck:   2.4,   // cells, radius of the cut
   threshold:     0.7,   // machines cut at this fraction of full ripeness
 
-  slotCells:    6000,   // ground per machine slot (§33.4)
+  slotCells:    2500,   // ground per machine slot (§33.4, regrained in §38)
   siloCap:     60000,
   scrollSec:    0.55,
   smoothField:     1,

@@ -2754,3 +2754,74 @@ forty iterations cost nothing.
   that is idling — only the panels say so. Colour-shifting grass by phase would
   make it readable without hovering, and is the obvious next step.
 - Nothing playtested; measured only.
+
+---
+
+## §38 — Every plot is the same size
+
+Asked for flatly, and it turned out to fix a rendering bug rather than only a
+consistency one.
+
+### 38.1 Oversized plots were never visible
+
+`cells` scaled a plot's area from 0.45 to 8.5 (§33.4). But `paintField` draws the
+field at NATURAL size and centres it — `drawW = f.w * cellPx` — so a field larger
+than the canvas is **cropped, not scaled down**:
+
+    Backyard       90×50    →  1080×600px    100% visible
+    Mekong Delta   147×82   →  1764×984px     83%
+    Svalbard       208×116  →  2496×1392px    41%
+    Chernobyl      284×159  →  3408×1908px    22%
+    Mars           391×219  →  4692×2628px    12%
+
+**About an eighth of Mars was ever on screen.** The later the plot, the less of
+your own ground you could see, which is the exact opposite of what buying it
+should feel like. Every plot is 1.0 now — 134×75, 10,050 cells, 1608×900px — so
+the field fills the viewport almost exactly and is fully visible everywhere.
+
+### 38.2 Land still buys income, linearly
+
+§33.4's ladder was area: a bigger plot supports more machines. With equal plots
+that becomes equal slots — four each, thirty-six across the map — so the ladder
+is now PLOT COUNT rather than plot size. Nine equal fields regrow at once, so
+owning N of them is N times the ceiling. The `machineSlots` formula is unchanged
+and still reads the real grid, so it stays correct if plots are ever given
+different sizes again.
+
+Two numbers were re-derived to match the flatter curve:
+
+- `slotCells` 6000 → **2500**, or every plot would land on the same one or two
+  slots and the machine ladder would have nowhere to go.
+- `landCost` growth 1.95 → **1.45**. Under area-scaling each plot was bigger than
+  the last and could carry a steep price; equal plots each add the SAME income, so
+  a steep curve means every plot paying back worse than the one before, forever.
+  Eight plots now total ~824k against ~5.8M of machines — land stays the minority
+  sink, as §33.4 intended.
+
+### 38.3 Measured
+
+    Backyard    Fescue      166/s      Chernobyl   Ashgrass   5,544/s
+    Meadow      Fescue      224/s      Orbital     Ironroot     723/s
+    Mekong      Bamboo    1,877/s      Mars        Pioneer    1,293/s
+    Badlands    Duskthorn   670/s
+    Svalbard    Stormgrass 1,633/s     all nine, 36 machines: 13,380/s
+
+Paybacks run 15s–257s on land.
+
+**Plot order no longer tracks income.** Mekong (plot 3) pays 1,877 where the
+Orbital Farm (plot 8) pays 723. With size equalised, a plot's income is entirely
+its best crop's value under a machine — and per §33.6 machines reward per-cut
+value, which is just growth time. Chernobyl wins because Ashgrass is 380 seconds.
+
+This is §33.6 surfacing rather than a new fault; equal size removed the area
+term that had been masking it. It is now the largest open problem in the economy,
+because it decides whether the plot order means anything at all.
+
+### 38.4 Still open
+
+- §33.6, now load-bearing: machines reward slow high-value crops, so plot income
+  tracks the local crop's growth time rather than progression. Fixing it means
+  changing what a machine's throughput reads, not retuning a number.
+- The Backyard is no longer physically smaller, so §19.4's "small yard sells the
+  journey" is gone. Cheap to restore by exempting plot 0 if it is missed.
+- Nothing playtested; measured only.

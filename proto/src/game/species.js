@@ -8,7 +8,7 @@ import { PLOTS, PLOT_BY_KEY } from './plots.js'
 //
 // What survives is at most TWO species per climate, and where there are two they
 // are a RHYTHM PAIR (§27): same ground, same coins per second, opposite lap.
-// Rainreed is 110 seconds in the Mekong Delta and Bamboo is 260 — you pick the one
+// Rainreed is 110 seconds on the Monsoon Flats and Bamboo is 260 — you pick the one
 // that matches how often you intend to come back, not the one that pays more.
 //
 // Rarity IS the bracket, not a second ladder beside one. Common→Legendary is
@@ -159,8 +159,8 @@ export const PRIME_PAY = 2.2
 // plot it was built for — it earns the going rate at home and less away from it,
 // which is the shape we actually want.
 export const WINDOW_HOME = {
-  sunwheat: 'meadow', moonfescue: 'backyard', rainreed: 'mekong',
-  duskthorn: 'badlands', dustbloom: 'sinai', stormgrass: 'svalbard',
+  sunwheat: 'meadow', moonfescue: 'backyard', rainreed: 'monsoon',
+  duskthorn: 'stonefields', dustbloom: 'sinai', stormgrass: 'svalbard',
   ashgrass: 'chernobyl', nullgrass: 'orbital', aftergrass: 'mars',
 }
 
@@ -216,15 +216,15 @@ export const SPECIES = [
     key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 168, blurb: 'Drinks while it can.',
     growT: 110, shape: 1.4, seedYield: 1.2, prime: 'warmRain',
     climate: { temp: 1, water: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches in the Mekong Delta.' } },
-    role: 'The short lap in the Mekong Delta. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches on the Monsoon Flats.' } },
+    role: 'The short lap on the Monsoon Flats. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
   },
   {
     key: 'bamboo', name: 'Bamboo', rarity: 2, mapHue: 148, blurb: 'Slow to start, then unstoppable.',
     growT: 260, shape: 1.8, seedYield: 0.7, prime: null,
     climate: { temp: 1, water: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches in the Mekong Delta.' } },
-    role: 'The long lap in the Mekong Delta, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches on the Monsoon Flats.' } },
+    role: 'The long lap on the Monsoon Flats, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
   },
   {
     key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
@@ -244,8 +244,8 @@ export const SPECIES = [
     key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
     growT: 100, shape: 2.6, seedYield: 0.9, prime: 'clearDusk',
     climate: { temp: 1, fert: -1, wind: 1 }, growsBy: 'day',
-    source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches in the Badlands.' } },
-    role: 'Wants the heat and tolerates both the thin soil and the wind, which is the Badlands entire. Shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
+    source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches in Stonefields.' } },
+    role: 'Wants the heat and tolerates both the thin soil and the wind, which is Stonefields entire. Shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
   },
   {
     key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',

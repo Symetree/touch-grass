@@ -173,23 +173,23 @@ export const PLOTS = [
     blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
   },
   {
-    key: 'mekong', name: 'Mekong Delta', cells: 1.0,
+    key: 'monsoon', name: 'Monsoon Flats', cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 1, temp: 1 },
-    blurb: 'Hot, flooded, and green to the horizon. It rains more than half the time here — bring something that drinks.',
+    blurb: 'Hot, flooded, and green to the horizon. It rains more than half the time and thunders through a fifth of it — bring something that drinks.',
   },
   {
-    key: 'badlands', name: 'The Badlands', cells: 1.0,
+    key: 'stonefields', name: 'Stonefields', cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     // Needs one real PREFERENCE, or nothing can belong here: fert and wind are
-    // both qualities now (§34.1, §35.2), so without this the Badlands had no
+    // both qualities now (§34.1, §35.2), so without this Stonefields had no
     // climate at all and Duskthorn — its own specialist — was left with no
     // marks and therefore no penalty anywhere, topping the Backyard. (§35.4)
     climate: { temp: 1, fert: -1, wind: 1 },
-    blurb: 'Sun-baked eroded rock under the most open sky on Earth. Nothing to root in, and nothing to hide behind.',
+    blurb: 'Sun-baked stone under the most open sky on Earth. Barely a finger of soil over the rock, and nothing anywhere to break the wind.',
   },
   {
-    // SNOW, and the counterweight to the Badlands (§33.3). These two used to be
+    // SNOW, and the counterweight to Stonefields (§33.3). These two used to be
     // the Moor and Chalk Hill, and both were WINDSWEPT — the same headline
     // condition on two plots one step apart, which is why they read as the same
     // place twice. Svalbard trades wind for DIM: at 78°N the sun barely clears

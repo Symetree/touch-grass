@@ -2825,3 +2825,44 @@ because it decides whether the plot order means anything at all.
 - The Backyard is no longer physically smaller, so §19.4's "small yard sells the
   journey" is gone. Cheap to restore by exempting plot 0 if it is missed.
 - Nothing playtested; measured only.
+
+---
+
+## §39 — Two plots renamed
+
+Neither the Mekong Delta nor the Badlands was landing, for opposite reasons.
+
+**The Badlands was a common noun wearing a place name.** Every other plot is a
+specific location — Svalbard, Chernobyl, Sinai, Mars — while "the badlands" is a
+Borderlands region, a Team Fortress map and a Fallout descriptor. It also blurred
+with the Sinai: both hot and barren, separated only by wind against aridity.
+
+**The Mekong Delta had the opposite problem** — it was arguably the aptest name in
+the set, since the Mekong is the rice bowl of Vietnam and rice is a grass grown in
+warm flooded fields, which is exactly this plot. But it is war-coded, and it
+shared a *Region + Landform* construction with "Sinai Desert" so the two rhymed.
+
+Both are now DESCRIPTIVE rather than real:
+
+    Mekong Delta  →  Monsoon Flats
+    The Badlands  →  Stonefields
+
+Monsoon Flats leads with the weather rather than the water, which is what actually
+governs play there — 55% rain and 18% storms, and Rainreed primes on warm rain.
+Stonefields matches "The Meadow" in shape and says thin soil over rock without
+needing the agricultural vocabulary "hardpan" would have.
+
+### 39.1 The set now has an arc
+
+    Backyard · The Meadow · Monsoon Flats · Stonefields   ordinary ground, described
+    Svalbard · Sinai Desert · Chernobyl                   Earth's named places
+    Orbital Farm · Mars                                   off-world
+
+Plain description first, real landmarks as you get further out, then space. The
+named places arriving late reads as escalation rather than inconsistency, which
+is what the earlier mixed ordering did not.
+
+Keys changed too (`mekong` → `monsoon`, `badlands` → `stonefields`), so
+`WINDOW_HOME` was updated with them — verified that every primed species' home
+still resolves, since an unresolved key silently falls back to a middling window
+and would have mispriced Rainreed and Duskthorn without erroring.

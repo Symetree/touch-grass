@@ -1,5 +1,6 @@
 // ─── The nine plots ──────────────────────────────────────────────────────────
-// Finite and authored, not a formula. Backyard → hostile Earth → orbit → Mars.
+// Finite and authored, not a formula. Backyard → hostile Earth → orbit.
+// Mars is cut from the first version (§41); its design notes stay in the GDD.
 // (GDD §18.2)
 //
 // ─── Climate axes (§21, §24) ─────────────────────────────────────────────────
@@ -11,7 +12,7 @@
 // wants cold or it does not. Decimal severities were doing no work a player
 // could see — nothing moves a climate any more, so there was no gradient left
 // to express — and their removal makes a plot's hostility read as a simple
-// count: the Backyard has NO condition at all, and Mars has five. (§29, §32)
+// count: the Backyard has NO condition at all, and Tiangong has three. (§29, §32)
 //
 // DEGREE now lives entirely in `hardiness`, per species. The axis says WHICH
 // conditions a plant wants; hardiness says how much it minds being wrong.
@@ -114,7 +115,7 @@ export const THRIVE = 0.55
 export const THRIVE_WIDTH = 0.6   // how far off-target the premium survives
 
 // There is no soil whitelist any more: anything may be sown anywhere. What
-// stops you planting Rainreed on Mars is that badly-mismatched grass CREEPS —
+// stops you planting Rainreed in orbit is that badly-mismatched grass CREEPS —
 // total climate misfit stretches maturity AND thins the crop, so the wrong
 // plant in the wrong place takes forever and pays little, without ever being
 // forbidden. These two carry the whole weight the hard gate used to. (§21.5)
@@ -215,16 +216,10 @@ export const PLOTS = [
     blurb: 'Left alone for forty years, and the forest came back on its own — grown tall enough to break the wind. Little will set seed here, and two things love it.',
   },
   {
-    key: 'orbit', name: 'Low Earth Orbit', country: '400 km up', cells: 1.0,
+    key: 'orbit', name: 'Tiangong', country: 'China · 400 km up', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: -1, grav: -1, atm: -1 },
-    blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
-  },
-  {
-    key: 'mars', name: 'Mars', country: '225 million km away', cells: 1.0,
-    cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
-    climate: { atm: -1, temp: -1, fert: 1, grav: -1 },
-    blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',
+    blurb: 'Sixteen sunrises a day, three hundred and ninety kilometres up. Nothing to root in, and no ceiling to speak of.',
   },
 ]
 

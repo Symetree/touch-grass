@@ -2925,3 +2925,65 @@ species against its home window, and an unresolved key there **falls back
 silently** to a middling 0.45 openness rather than throwing — so a missed rename
 would have quietly mispriced Sunwheat, Rainreed, Duskthorn and Nullgrass with no
 error to notice. Verified all nine resolve.
+
+---
+
+## §41 — Tiangong, and Mars is cut from the first version
+
+### 41.1 Low Earth Orbit → Tiangong, China
+
+Asked for a Chinese plot. Three slots could have taken one:
+
+- **Nullarbor → Loess Plateau** was the best climate match — hot summers, chronic
+  erosion, wind-scoured, thin poor soil — and the most resonant place on earth for
+  this game, since the Loess regreening is the largest ecological restoration ever
+  attempted. It would have needed a new blurb: loess is deep dust cut by gullies,
+  not the Nullarbor's finger of soil over limestone.
+- **Everglades → Poyang Lake**, whose exposed bed becomes seasonal grassland as
+  the monsoon recedes. Arguably a better grass story, but "River of Grass" and
+  Florida's storm frequency are hard to give up.
+- **Low Earth Orbit → Tiangong**, which displaces nothing.
+
+Tiangong was chosen. It orbits at ~390 km so *400 km up* stays true, and it is a
+real occupied place rather than a generic region. Country reads
+**China · 400 km up** — the only entry carrying both, which is right, because it
+is the only plot that is somewhere AND nowhere in particular.
+
+The cost, worth stating: low orbit stops being nobody's ground and becomes
+somebody's. The plot is now a facility rather than a landscape.
+
+### 41.2 Mars is cut, and Pioneer and Aftergrass with it
+
+Both wanted `cold + low-g + thin` — Mars's exact preference set minus its rich
+soil — and both unlocked from Mars harvests. With Mars gone they have no home and
+no gate, and they cannot move to Tiangong: orbit is not cold, and it already has
+its rhythm pair in Ironroot and Nullgrass.
+
+**Eight plots, sixteen species.** Mars was the last index, so no other plot's
+biome index shifted and no discovery gate broke — verified rather than assumed,
+along with `WINDOW_HOME`, where `aftergrass: 'mars'` would have fallen back
+silently rather than erroring.
+
+Everything Mars was is still in §18.2, §32 and §33 if it comes back.
+
+### 41.3 The Legendary bracket is down to one
+
+    Common 4 · Rare 5 · Epic 6 · Legendary 1
+
+Nullgrass alone. That is defensible — it is the last crop on the last plot, so
+one Legendary reads as the summit — but a rarity bracket with a single member
+makes its colour nearly decorative, and §16.1's claim that "rarity IS the
+bracket" gets thin at n=1.
+
+The obvious fix is promoting **Ashgrass** (Chernobyl's long lap, the biggest
+per-cut in the game at 140.8, prime on darkness and radiation). That would give
+each of the last two plots an Epic and a Legendary, which reads as a deliberate
+shape rather than an accident of the cut. Not done — it is a call about what
+Legendary should mean now, not a repair.
+
+### 41.4 Measured after
+
+Every plot's authored specialist still tops it; per-cell rates 0.159 – 0.370.
+32 machine slots across eight plots. Never top-3: Wild (the deliberate fallback),
+Ryegrass #4 and Clover #4 — both by a metric that measures perfect hand-cutting
+and cannot see the machine job or the seed job (§35.5).

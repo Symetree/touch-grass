@@ -91,8 +91,6 @@ export const MASTERY = {
   ironroot:   { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
   ashgrass:   { branches: ['standing', 'hardy'],   crown: 'endless' },
   nullgrass:  { branches: ['hardy', 'standing'],   crown: 'native' },
-  pioneer:    { branches: ['quickhand', 'seedsmith'], crown: 'spread' },
-  aftergrass: { branches: ['standing', 'hardy'],   crown: 'endless' },
 }
 
 // ─── What it costs ───────────────────────────────────────────────────────────

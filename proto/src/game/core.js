@@ -16,7 +16,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v14'  // v12 predates equal-sized plots (§38)
+const SAVE_KEY = 'tg_proto_v15'  // v12 predates equal-sized plots (§38)
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -253,7 +253,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     if (thriveN) m.value *= 1 + THRIVE * (thrive / thriveN)
     // Native: ground that already suits it suits it half again as well
     if (crownOf(ti) === 'native' && fit(idx, ti) > 0.7) m.value *= 1.5
-    // MEAN, not sum. Summing meant Mars — extreme on five axes at once —
+    // MEAN, not sum. Summing meant a five-axis plot like Mars stacked five
     // stacked five penalties, so any partial terraforming left a chimera
     // climate nothing could farm and one purchase tanked the plot until you
     // had bought them all. Misfit is how wrong the ground is on average.

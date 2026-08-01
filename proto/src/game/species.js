@@ -161,7 +161,7 @@ export const PRIME_PAY = 2.2
 export const WINDOW_HOME = {
   sunwheat: 'normandy', moonfescue: 'backyard', rainreed: 'everglades',
   duskthorn: 'nullarbor', dustbloom: 'sinai', stormgrass: 'svalbard',
-  ashgrass: 'chernobyl', nullgrass: 'orbit', aftergrass: 'mars',
+  ashgrass: 'chernobyl', nullgrass: 'orbit',
 }
 
 // Grass out of its prime still sets *some* seed — just far less. A hard zero
@@ -231,7 +231,7 @@ export const SPECIES = [
     growT: 85, shape: 1.4, seedYield: 1, prime: 'night',
     climate: {}, growsBy: 'night',
     source: { discover: { stat: 'nightHarvests', need: 250, hint: 'Harvest 250 patches at night.' } },
-    role: 'Wants low sun and nothing else — the cold belongs to Stormgrass. That one mark makes it a traveller: decent on Svalbard, decent on Mars, and a tight lap wherever you are actually sitting and watching the clock.',
+    role: 'Wants low sun and nothing else — the cold belongs to Stormgrass. That one mark makes it a traveller: decent on Svalbard, decent in orbit, and a tight lap wherever you are actually sitting and watching the clock.',
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
@@ -286,20 +286,6 @@ export const SPECIES = [
     growT: 280, shape: 1.4, seedYield: 0.7, prime: 'night',
     climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day', source: { buy: 120000 },
     role: 'The long lap in orbit. Sixteen sunrises a day means its night window opens every ninety seconds — a Legendary whose trick is frequency rather than size.',
-  },
-  {
-    key: 'pioneer', name: 'Pioneer', rarity: 3, mapHue: 96, blurb: 'Takes root where nothing has before.',
-    growT: 140, shape: 1.4, seedYield: 1.4, prime: null,
-    climate: { temp: -1, grav: -1, atm: -1 }, growsBy: 'night',
-    source: { discover: { stat: 'biomeHarvests', biome: 8, need: 300, hint: 'Harvest 300 patches on Mars.' } },
-    role: 'The only thing that will take root on a dead planet, and it sets seed heavily so the next field is yours. Everything the journey has taught you, asked for at once.',
-  },
-  {
-    key: 'aftergrass', name: 'Aftergrass', rarity: 3, mapHue: 112, blurb: 'The second wave, where the first one held.',
-    growT: 480, shape: 1.4, seedYield: 0.5, prime: 'coldNight',
-    climate: { temp: -1, grav: -1, atm: -1 }, growsBy: 'night',
-    source: { discover: { stat: 'biomeHarvests', biome: 8, need: 500, hint: 'Harvest 500 patches on Mars.' } },
-    role: 'Follows Pioneer onto the same dead ground and takes eight minutes about it. Mars runs a forty-minute cycle, so its night window is the longest and rarest in the game.',
   },
 ]
 

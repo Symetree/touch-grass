@@ -1,6 +1,6 @@
 import { PLOTS, PLOT_BY_KEY } from './plots.js'
 // ─── The roster ──────────────────────────────────────────────────────────────
-// TWENTY species across four rarity brackets. It was twenty-seven, and twenty
+// SIXTEEN species across four rarity brackets. It was twenty-seven. It was twenty-seven, and twenty
 // of those wanted LITERALLY the same ground as something else — fifteen distinct
 // climate vectors between them. Within each of those groups the only difference
 // was the number, so the lower-rarity member existed purely to be obsoleted.
@@ -8,7 +8,7 @@ import { PLOTS, PLOT_BY_KEY } from './plots.js'
 //
 // What survives is at most TWO species per climate, and where there are two they
 // are a RHYTHM PAIR (§27): same ground, same coins per second, opposite lap.
-// Rainreed is 110 seconds in the Everglades and Bamboo is 260 — you pick the one
+// Bamboo is 110 seconds in the Everglades and Rainreed is 260 — you pick the one
 // that matches how often you intend to come back, not the one that pays more.
 //
 // Rarity IS the bracket, not a second ladder beside one. Common→Legendary is
@@ -114,6 +114,39 @@ const ATOM = {
   rads:   { label: 'radiation',   open: (p) => (p.climate?.rad > 0 ? 1 : 0),   test: (c) => c.rads },
 }
 
+// ─── THE WHOLE PALETTE, for grass added later (§42.3) ────────────────────────
+// Ten atoms in three families. Of 175 combinations of one to three atoms, 115
+// can actually happen on some plot; the rest are contradictions. Only ten are
+// spoken for, so almost the entire space is free.
+//
+//   CLOCK  narrows the window, works on every plot
+//     day    25–72%     night  28–75%     dusk  12%     dawn  12%
+//     day+dusk · night+dusk · day+dawn · night+dawn   6% each — the narrowest
+//     windows available without tying the species to one place.
+//     (day and night are exactly complementary; Svalbard supplies both extremes,
+//     its 25% day being the same fact as its 75% night.)
+//
+//   WEATHER  narrows it further, works wherever that weather falls
+//     clear  45–100%    rain   0–59%      storm 0–39%
+//
+//   GROUND  does NOT narrow anything — it decides WHICH PLOTS can prime at all
+//     heat   Everglades · Nullarbor · Sinai
+//     cold   Svalbard only
+//     rads   Chernobyl only
+//
+// IMPOSSIBLE: day+night · dusk+dawn · clear+rain · clear+storm · cold+heat
+// REDUNDANT:  rain+storm — `rain` tests weather !== clear, so storm implies it
+//
+// THE ONE THING TO KNOW WHEN CHOOSING. A species is priced against its home
+// window (§36.2), so width is not power — it is CHARACTER. A wide window means
+// low value per cut collected constantly; a narrow one means high value per cut
+// you only collect by being there. Picking `dawn` (12%) over `clear` (up to
+// 100%) is choosing a different game for that crop, not a different flavour.
+//
+// A ground atom on top of a wide clock window gives the rarest shape of all:
+// `storm+night+cold` is 30% ON SVALBARD and zero everywhere else — a crop that
+// is superb at home and completely inert anywhere it is carried.
+
 const sentence = (parts) =>
   parts.length === 1 ? parts[0]
     : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1]
@@ -136,6 +169,8 @@ export const PRIMES = {
   clearDusk:  condition('dusk', 'clear'),
   clearDawn:  condition('dawn', 'clear'),
   hotClearDay:condition('day', 'clear', 'heat'),
+  warmDawn:   condition('dawn', 'heat'),
+  coldNightStorm: condition('storm', 'night', 'cold'),
   radNight:   condition('night', 'rads'),
 }
 
@@ -160,7 +195,7 @@ export const PRIME_PAY = 2.2
 // which is the shape we actually want.
 export const WINDOW_HOME = {
   sunwheat: 'normandy', moonfescue: 'backyard', rainreed: 'everglades',
-  duskthorn: 'nullarbor', dustbloom: 'sinai', stormgrass: 'svalbard',
+  duskthorn: 'nullarbor', dustbloom: 'sinai', stormgrass: 'svalbard', barley: 'sinai',
   ashgrass: 'chernobyl', nullgrass: 'orbit',
 }
 
@@ -213,18 +248,18 @@ export const SPECIES = [
     role: 'Wants light and pays in daylight, which most plots supply for half the cycle. The gentlest window in the game and the one that teaches the mechanic.',
   },
   {
-    key: 'rainreed', name: 'Rainreed', rarity: 1, mapHue: 168, blurb: 'Drinks while it can.',
-    growT: 110, shape: 1.4, seedYield: 1.2, prime: 'warmRain',
-    climate: { temp: 1, water: 1 },
-    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches in the Everglades.' } },
-    role: 'The short lap in the Everglades. Its window arrives on the weather rather than the clock, so it rewards being there rather than being punctual.',
-  },
-  {
-    key: 'bamboo', name: 'Bamboo', rarity: 2, mapHue: 148, blurb: 'Slow to start, then unstoppable.',
-    growT: 260, shape: 1.8, seedYield: 0.7, prime: null,
+    key: 'rainreed', name: 'Rainreed', rarity: 2, mapHue: 168, blurb: 'Drinks while it can.',
+    growT: 260, shape: 1.4, seedYield: 1.2, prime: 'warmRain',
     climate: { temp: 1, water: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 2, need: 400, hint: 'Harvest 400 patches in the Everglades.' } },
-    role: 'The long lap in the Everglades, against Rainreed the short one. Same ground, same rate, opposite rhythm: nothing for four minutes, then a great deal at once.',
+    role: 'The LONG lap in the Everglades, against Bamboo the short one. Its whole payoff is timing — taken in warm rain it is the biggest single cut on the plot, and taken dry you waited four minutes for very little. Its window comes on the weather rather than the clock, so it rewards being there over being punctual.',
+  },
+  {
+    key: 'bamboo', name: 'Bamboo', rarity: 1, mapHue: 148, blurb: 'The fastest-growing plant on earth.',
+    growT: 110, shape: 1.8, seedYield: 0.7, prime: null,
+    climate: { temp: 1, water: 1 },
+    source: { discover: { stat: 'biomeHarvests', biome: 2, need: 220, hint: 'Harvest 220 patches in the Everglades.' } },
+    role: 'The SHORT lap in the Everglades, and the quickest thing in the game — a real culm can put on the better part of a metre in a day. Shape 1.8 keeps it honest: a half-height culm is worth almost nothing, so being fast is no excuse for arriving early. No window, so it pays the same whenever you come.',
   },
   {
     key: 'moonfescue', name: 'Moonfescue', rarity: 1, mapHue: 196, blurb: 'Comes up silver after dark.',
@@ -235,7 +270,7 @@ export const SPECIES = [
   },
   {
     key: 'stormgrass', name: 'Stormgrass', rarity: 2, mapHue: 210, blurb: 'Waits all week for one bad night.',
-    growT: 300, shape: 1.4, seedYield: 0.9, prime: 'nightStorm',
+    growT: 300, shape: 1.4, seedYield: 0.9, prime: 'coldNightStorm',
     climate: { temp: -1, water: 1 }, growsBy: 'night',
     source: { discover: { stat: 'stormHarvests', need: 90, hint: 'Harvest 90 patches during thunderstorms.' } },
     role: 'Cold, snow-fed and dark — it takes all three of Svalbard\u2019s marks, which nothing else does. Its condition is the narrowest in the game: a blizzard, after dark. Enormous when it lands, ordinary grass if you ignore the weather.',
@@ -249,9 +284,9 @@ export const SPECIES = [
   },
   {
     key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',
-    growT: 95, shape: 2.2, seedYield: 1.1, prime: null,
+    growT: 95, shape: 2.2, seedYield: 1.1, prime: 'warmDawn',
     climate: { water: -1 }, growsBy: 'day', source: { buy: 22000 },
-    role: 'No window, but a hard curve: it holds its value back until nearly grown. The short lap in the Sinai, and the one Rare you can simply buy.',
+    role: 'Cut at first light, the way grain is in hot country — while the dew still holds the ear together and before the day cracks it open. A hard curve on top: it holds its value back until nearly grown. The short lap in the Sinai, and the one Rare you can simply buy.',
   },
   {
     key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
@@ -283,9 +318,9 @@ export const SPECIES = [
   },
   {
     key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
-    growT: 280, shape: 1.4, seedYield: 0.7, prime: 'night',
+    growT: 280, shape: 1.4, seedYield: 0.7, prime: 'clearDawn',
     climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day', source: { buy: 120000 },
-    role: 'The long lap in orbit. Sixteen sunrises a day means its night window opens every ninety seconds — a Legendary whose trick is frequency rather than size.',
+    role: 'The long lap in orbit, and the only crop that primes on SUNRISE. Sixteen of them a day up there, so its window opens every ninety seconds and closes twenty later — a Legendary whose trick is frequency rather than size. Nothing else in the game reads dawn.',
   },
 ]
 

@@ -2987,3 +2987,95 @@ Every plot's authored specialist still tops it; per-cell rates 0.159 – 0.370.
 32 machine slots across eight plots. Never top-3: Wild (the deliberate fallback),
 Ryegrass #4 and Clover #4 — both by a metric that measures perfect hand-cutting
 and cannot see the machine job or the seed job (§35.5).
+
+---
+
+## §42 — Bamboo gets its speed back, and the prime palette is mapped
+
+### 42.1 Bamboo and Rainreed swap laps
+
+Bamboo is the **fastest-growing plant on earth** — the record is about 91cm in a
+single day — and the game had it as the slowest crop in the roster. That is the
+one fact everybody knows about bamboo, inverted.
+
+They swap. **Bamboo 110s, Rainreed 260s**, and Rainreed keeps its rain.
+
+I nearly talked us out of this on a bad measurement. Comparing BASE values, the
+swap looked like it collapsed the pair's per-cut contrast from 4.15× to 1.35× —
+but a primed species' base is *deliberately* discounted by its home window
+(§36.2), so base is not what the player collects. Measured on what actually lands
+in the silo:
+
+    now    Rainreed  110s   timed 23.18      Bamboo 260s   43.68     1.88×
+    swap   Bamboo    110s         18.48      Rainreed 260s 54.78     2.96×
+
+The swap **improves** the contrast, and puts the big number on the slow crop,
+which is the right way round — today Bamboo is slow AND pays most, leaving
+Rainreed with no compensating peak. Rarity and gates swap with the laps: Bamboo
+is the Rare you meet at 220 harvests, Rainreed the Epic at 400.
+
+### 42.2 Every atom is now spoken for
+
+Audit found a third of the system idle: **dawn used by nothing**, `cold`
+orphaned when Mars was cut, and Moonfescue and Nullgrass sharing plain `night`.
+
+    Nullgrass   night      →  clearDawn        first light and clear skies
+    Stormgrass  nightStorm →  coldNightStorm   a storm, darkness and cold ground
+    Barley      (none)     →  warmDawn         first light and warm ground
+
+Nullgrass on **sunrise** is the best of these: Tiangong runs a 180-second cycle,
+so its window opens every ninety seconds and shuts twenty later — a Legendary
+whose trick is frequency rather than size. Barley reads as real practice: grain
+in hot country is cut at first light, while dew still holds the ear together and
+before the day cracks it open. Stormgrass gains `cold`, which does not change its
+Svalbard window (still 26%) but makes it genuinely zero anywhere else.
+
+All ten atoms are used, no two species share a condition, 9 of 16 have one.
+
+### 42.3 The full palette, for grass added later
+
+**175 combinations of one to three atoms. 115 can actually happen. Ten are
+spoken for**, so almost the whole space is open. Sampled against the real plots
+rather than multiplied out, because the atoms overlap in ways a table gets wrong
+— dusk straddles the day/night boundary, and `rain` already includes storms.
+
+    CLOCK — narrows the window, works everywhere
+      day 25–72%   night 28–75%   dusk 12%   dawn 12%
+      day+dusk · night+dusk · day+dawn · night+dawn — 6% each, the narrowest
+      windows available without tying a species to one place
+
+    WEATHER — narrows it further
+      clear 45–100%   rain 0–59%   storm 0–39%
+
+    GROUND — narrows nothing; decides WHICH PLOTS can prime at all
+      heat  Everglades · Nullarbor · Sinai
+      cold  Svalbard only
+      rads  Chernobyl only
+
+    IMPOSSIBLE  day+night · dusk+dawn · clear+rain · clear+storm · cold+heat
+    REDUNDANT   rain+storm — `rain` tests weather !== clear, so storm implies it
+
+**Day and night are exactly complementary** (`night = 1 − day`), and Svalbard
+supplies both extremes: its 25% day is the same fact as its 75% night. An earlier
+draft of this table said "day 55–72%", which was hand-written rather than read
+off the data and simply wrong.
+
+**Width is character, not power.** A species is priced against its home window,
+so a wide window means low value per cut collected constantly, and a narrow one
+means high value per cut you only get by being present. Choosing `dawn` (12%)
+over `clear` (up to 100%) picks a different game for that crop, not a flavour.
+
+**The rarest shape, and the game has one example.** A ground atom on top of a
+wide clock window: `storm+night+cold` is 30% **on Svalbard** and zero everywhere
+else. Not a narrow window — a wide one you can only ever have in one place. That
+is Stormgrass now, and it is the archetype to reach for when a plot needs a crop
+that is superb at home and inert the moment it is carried anywhere else.
+
+The palette is duplicated as a comment above `PRIMES` in `species.js`, which is
+where someone adding grass will actually be looking.
+
+### 42.4 Measured after
+
+Every plot's specialist still tops it. Home windows now span 10% (Duskthorn on
+the Nullarbor) to 68% (Dustbloom in the Sinai) — the full useful range, where
+before they clustered.

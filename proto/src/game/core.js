@@ -4,7 +4,7 @@ import {
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
   RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, WINDY_SEED, WINDY_TOLERATED,
-  LOWG_VALUE, LOWG_SEED, LOWG_TOLERATED, OFF_PHASE, PHASE_NORM,
+  LOWG_VALUE, LOWG_GROWTH, LOWG_TOLERATED, OFF_PHASE, PHASE_NORM,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 import {
@@ -17,7 +17,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v16'  // v12 predates equal-sized plots (§38)
+const SAVE_KEY = 'tg_proto_v17'  // v12 predates equal-sized plots (§38)
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -228,8 +228,8 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     // and only the species built for it get most of that back.
     if (axisPos(idx, 'grav') < 0) {
       const tolerant = (sp.climate?.grav ?? 0) < 0
-      m.value *= 1 + LOWG_VALUE                                   // taller, for everyone
-      m.seed  *= 1 - (tolerant ? LOWG_TOLERATED : LOWG_SEED)      // but seed will not settle
+      m.value  *= 1 + LOWG_VALUE                                    // taller, for everyone
+      m.growth *= 1 - (tolerant ? LOWG_TOLERATED : LOWG_GROWTH)     // but slower to get there
     }
     for (const k of AXIS_KEYS) {
       if (k === 'fert' || k === 'wind' || k === 'grav') continue

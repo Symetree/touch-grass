@@ -88,8 +88,8 @@ export const AXIS_MODS = {
 // does something a plant can be built around. The physics cuts BOTH ways and so
 // does the rule, which is what stops it being just another penalty:
 //
-//   less load to fight   →  the grass grows TALLER, so a patch is worth more
-//   no convection, no settling  →  seed does not fall where it should
+//   less load to fight        →  the grass grows TALLER, so a patch is worth more
+//   roots lose their down     →  water will not drain, so it grows SLOWER
 //
 // A first pass made low gravity a flat penalty on the reasoning that
 // microgravity harms plants — true, but it left Tiangong as barren-plus-low-g
@@ -97,11 +97,18 @@ export const AXIS_MODS = {
 // fell to 0.129/cell against the Backyard's 0.159: the ENDGAME plot paying worse
 // than the tutorial one. Two-sided fixes that and earns the axis its keep.
 //
-// `grav: -1` on a species now reads as "built for microgravity" — it keeps its
-// seed up there. Everyone gets the height.
+// A second pass put the downside on SEED, which was wrong for a different
+// reason: wind already costs seed, and two qualities bending the same stat is
+// the duplication that got the light axis deleted. GROWTH is the only stat no
+// quality touches — and it is the best-documented real problem up there, since
+// roots without gravity cannot tell which way is down and the water around them
+// will not drain, so the root zone goes hypoxic and uptake crawls.
+//
+// `grav: -1` on a species reads as "built for microgravity" — it barely feels
+// the slowdown. Everyone gets the height.
 export const LOWG_VALUE     = 0.40   // low gravity makes everything taller
-export const LOWG_SEED      = 0.60   // and costs everyone this much seed
-export const LOWG_TOLERATED = 0.15   // what seed still costs if you are built for it
+export const LOWG_GROWTH    = 0.45   // and everything slower to get there
+export const LOWG_TOLERATED = 0.12   // how much slower, if you are built for it
 
 export const WINDY_SEED      = 0.55   // a windy plot costs everyone this much seed
 export const WINDY_TOLERATED = 0.15   // what it still costs if you tolerate it
@@ -241,8 +248,8 @@ export const PLOTS = [
   {
     key: 'orbit', name: 'Tiangong', country: 'China · 400 km up', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
-    climate: { fert: -1, grav: -1 },
-    blurb: 'Sixteen sunrises a day, three hundred and ninety kilometres up. Nothing to root in, and no ceiling to speak of.',
+    climate: { fert: 1, grav: -1 },
+    blurb: 'A laboratory three hundred and ninety kilometres up, sixteen sunrises a day. Every root sits in engineered solution — the richest ground you will ever farm — and there is no ceiling at all.',
   },
 ]
 

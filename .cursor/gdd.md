@@ -3152,3 +3152,61 @@ still takes an offset on every axis the PLOT names. Their fit reads 1.00 on the
 Backyard and Normandy (which name nothing) and 0.61 on the five plots that do.
 Worth knowing: **that is the only thing keeping them home**, and it would stop
 working if a plot were ever added with no climate at all.
+
+---
+
+## §44 — Tiangong is a laboratory, and low gravity trades height for time
+
+### 44.1 A lab is the richest ground in the game
+
+Tiangong was `barren`, inherited from when the slot was a generic Orbital Farm
+and the fiction was "nothing to root in." A station is not a rock — every root
+up there sits in engineered nutrient solution, mixed to order. That is the
+richest medium anyone will ever farm.
+
+    Tiangong   barren → RICH
+
+Its two crops drop their barren tolerance with it. Ironroot and Nullgrass are
+microgravity specialists working in a lab, not poor-soil survivors, so `grav: -1`
+is now the whole of what they are.
+
+### 44.2 The downside for low gravity belongs on GROWTH
+
+Third pass at this, and the previous two were wrong for different reasons — §43.2
+records the first (flat penalty, which made the endgame plot the worst in the
+game). The second put the cost on SEED, and that was wrong because **wind already
+costs seed.** Two qualities bending the same stat is exactly the duplication that
+got the light axis deleted in §35.1.
+
+What each quality touches, which is the whole argument:
+
+    fert   rich → VALUE          barren → READY
+    wind   —                     windy  → SEED
+    grav   low-g → VALUE         low-g  → GROWTH   ← the only stat left free
+
+It is also the best-documented real problem up there. Roots without gravity
+cannot tell which way is down, and the water around them will not drain, so the
+root zone goes hypoxic and uptake crawls. The plant meanwhile spends energy on
+height it has no structural need for — which is the upside and the downside
+being the same fact.
+
+    low gravity   +40% value to everyone   ·   −45% growth, −12% if built for it
+
+Because rate is `value × growth / growT`, that lands as **×1.66 for a species
+built for it and ×1.04 for one that is not** — the mark is worth two-thirds more
+throughput, and everything else merely breaks even on the trade.
+
+### 44.3 Measured after
+
+    Backyard 0.159 · Normandy 0.219 · Everglades 0.260 · Nullarbor 0.259
+    Svalbard 0.245 · Sinai 0.222 · Chernobyl 0.370 · Tiangong 0.264
+
+Tiangong goes from **0.129 (worst in the game) to 0.264 (second only to
+Chernobyl)** — an endgame plot that finally reads like one. Every plot's authored
+specialist still tops it, and Tiangong now has a genuine pair rather than a
+runaway: **Nullgrass 0.264 · Ironroot 0.249.**
+
+The lab crops still do not leak: Ironroot ranks **#6** on both the Backyard and
+Normandy despite holding no preference at all, for the reason recorded in §43.4 —
+a preference-less species still takes an offset on every axis the PLOT names, and
+its fit only reaches 1.00 where the plot names nothing.

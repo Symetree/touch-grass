@@ -3,7 +3,8 @@ import {
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
-  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, WINDY_SEED, WINDY_TOLERATED, OFF_PHASE, PHASE_NORM,
+  RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, WINDY_SEED, WINDY_TOLERATED,
+  LOWG_VALUE, LOWG_SEED, LOWG_TOLERATED, OFF_PHASE, PHASE_NORM,
   landCost, MACHINE_BASE, MACHINE_GROWTH,
 } from './config.js'
 import {
@@ -16,7 +17,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v15'  // v12 predates equal-sized plots (§38)
+const SAVE_KEY = 'tg_proto_v16'  // v12 predates equal-sized plots (§38)
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -134,9 +135,6 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // moves a climate any more, so there is no half to fade through.
       coldness:  axisPos(idx, 'temp')  < 0 ? 1 : 0,
       warmth:    axisPos(idx, 'temp')  > 0 ? 1 : 0,
-      dimness:   axisPos(idx, 'light') < 0 ? 1 : 0,
-      glare:     axisPos(idx, 'light') > 0 ? 1 : 0,
-      stillness: axisPos(idx, 'wind')  < 0 ? 1 : 0,
       rads:      axisPos(idx, 'rad')   > 0 ? 1 : 0,
       daylight: p.daylight,
     }
@@ -225,8 +223,16 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const tolerant = (sp.climate?.wind ?? 0) > 0
       m.seed *= 1 - (tolerant ? WINDY_TOLERATED : WINDY_SEED)
     }
+    // LOW GRAVITY, same shape again (§43). Microgravity is not a gift — roots
+    // lose their sense of down and water will not drain — so it costs everyone,
+    // and only the species built for it get most of that back.
+    if (axisPos(idx, 'grav') < 0) {
+      const tolerant = (sp.climate?.grav ?? 0) < 0
+      m.value *= 1 + LOWG_VALUE                                   // taller, for everyone
+      m.seed  *= 1 - (tolerant ? LOWG_TOLERATED : LOWG_SEED)      // but seed will not settle
+    }
     for (const k of AXIS_KEYS) {
-      if (k === 'fert' || k === 'wind' || k === 'light') continue
+      if (k === 'fert' || k === 'wind' || k === 'grav') continue
       const want = sp.climate?.[k] ?? 0
       const have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
@@ -289,7 +295,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // species fit a plot better or worse. Leaving it in here would have this
       // read 0.82 for Ashgrass in Chernobyl while `plotMods` applied no penalty
       // at all — the number on screen disagreeing with the simulation under it.
-      if (k === 'fert' || k === 'wind' || k === 'light') continue
+      if (k === 'fert' || k === 'wind' || k === 'grav') continue
       const want = sp.climate?.[k] ?? 0, have = axisPos(idx, k)
       if (Math.abs(want) < 0.02 && Math.abs(have) < 0.02) continue
       axes++

@@ -312,14 +312,14 @@ export const SPECIES = [
   {
     key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 172, blurb: 'Roots in nothing at all.',
     growT: 120, shape: 1.0, seedYield: 0.8, prime: null,
-    climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day',
+    climate: { fert: -1, grav: -1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches in low orbit.' } },
     role: 'Matches low orbit on all four flags, and shape 1.0 means a machine loses nothing to it. The short lap in orbit, and the best crop in the game to leave running.',
   },
   {
     key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
     growT: 280, shape: 1.4, seedYield: 0.7, prime: 'clearDawn',
-    climate: { fert: -1, grav: -1, atm: -1 }, growsBy: 'day', source: { buy: 120000 },
+    climate: { fert: -1, grav: -1 }, growsBy: 'day', source: { buy: 120000 },
     role: 'The long lap in orbit, and the only crop that primes on SUNRISE. Sixteen of them a day up there, so its window opens every ninety seconds and closes twenty later — a Legendary whose trick is frequency rather than size. Nothing else in the game reads dawn.',
   },
 ]

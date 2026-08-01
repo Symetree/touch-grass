@@ -32,11 +32,9 @@ export const AXES = {
   temp:  { name:'Temperature', neg:'Cold',      pos:'Heat'        },
   water: { name:'Water',       neg:'Arid',      pos:'Waterlogged' },
   fert:  { name:'Fertility',   neg:'Barren',    pos:'Rich'        },
-  light: { name:'Light',       neg:'Dim',       pos:'Blazing'     },
   wind:  { name:'Exposure',    neg:'Sheltered', pos:'Windswept'   },
   rad:   { name:'Radiation',   neg:'Shielded',  pos:'Irradiated'  },
   grav:  { name:'Gravity',     neg:'Low',       pos:'High'        },
-  atm:   { name:'Atmosphere',  neg:'Thin',      pos:'Dense'       },
 }
 export const AXIS_KEYS = Object.keys(AXES)
 
@@ -49,10 +47,6 @@ export const AXIS_MODS = {
                        : { cap:    1 - 0.55 * x }),
   rad:   (x) => (x < 0 ? { seed:   1 - 0.30 * x }
                        : { seed:   1 - 0.85 * x, value: 1 - 0.40 * x }),
-  grav:  (x) => (x < 0 ? { cap:    1 - 0.60 * x }
-                       : { cap:    1 - 0.35 * x, ready: 1 + 0.25 * x }),
-  atm:   (x) => (x < 0 ? { growth: 1 + 0.88 * x }
-                       : { growth: 1 + 0.35 * x }),
 }
 
 // ─── Fertility is not a preference, it is a QUALITY (§34.1) ──────────────────
@@ -80,6 +74,35 @@ export const AXIS_MODS = {
 // meant being punished everywhere else rather than rewarded where it held.
 // `wind: 1` on a species now reads as "tolerates wind". Sheltered is gone: a
 // plot that is not windy is simply normal.
+// ─── Gravity is a quality too, and atmosphere is gone (§43) ──────────────────
+// Both axes existed to describe ONE plot once Mars was cut, and both were held
+// by the same two species with identical vectors — two whole axes for one place.
+//
+// ATMOSPHERE is deleted. Nothing can prefer thin air: it is CO2 partial
+// pressure, and less of it is worse for every plant that has ever lived. Alpine
+// species tolerate altitude through adaptation; none of them thrive on it and
+// sulk in thick air. As a preference it was claiming something impossible, and
+// as a quality it would only ever have described Tiangong, so it earns nothing.
+//
+// GRAVITY converts instead of deleting, because unlike thin air it genuinely
+// does something a plant can be built around. The physics cuts BOTH ways and so
+// does the rule, which is what stops it being just another penalty:
+//
+//   less load to fight   →  the grass grows TALLER, so a patch is worth more
+//   no convection, no settling  →  seed does not fall where it should
+//
+// A first pass made low gravity a flat penalty on the reasoning that
+// microgravity harms plants — true, but it left Tiangong as barren-plus-low-g
+// with no preference to thrive on, a pure-penalty plot. Measured, its best crop
+// fell to 0.129/cell against the Backyard's 0.159: the ENDGAME plot paying worse
+// than the tutorial one. Two-sided fixes that and earns the axis its keep.
+//
+// `grav: -1` on a species now reads as "built for microgravity" — it keeps its
+// seed up there. Everyone gets the height.
+export const LOWG_VALUE     = 0.40   // low gravity makes everything taller
+export const LOWG_SEED      = 0.60   // and costs everyone this much seed
+export const LOWG_TOLERATED = 0.15   // what seed still costs if you are built for it
+
 export const WINDY_SEED      = 0.55   // a windy plot costs everyone this much seed
 export const WINDY_TOLERATED = 0.15   // what it still costs if you tolerate it
 
@@ -218,7 +241,7 @@ export const PLOTS = [
   {
     key: 'orbit', name: 'Tiangong', country: 'China · 400 km up', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
-    climate: { fert: -1, grav: -1, atm: -1 },
+    climate: { fert: -1, grav: -1 },
     blurb: 'Sixteen sunrises a day, three hundred and ninety kilometres up. Nothing to root in, and no ceiling to speak of.',
   },
 ]

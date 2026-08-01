@@ -3079,3 +3079,76 @@ where someone adding grass will actually be looking.
 Every plot's specialist still tops it. Home windows now span 10% (Duskthorn on
 the Nullarbor) to 68% (Dustbloom in the Sinai) — the full useful range, where
 before they clustered.
+
+---
+
+## §43 — Atmosphere deleted, gravity converted
+
+Once Mars was cut, `grav` and `atm` existed to describe **one plot** — Tiangong —
+and were held by **two species with identical vectors**. Two whole climate axes
+for one place.
+
+### 43.1 Thin air cannot be preferred
+
+`atm` is deleted outright, not converted. Thin air is CO₂ partial pressure, and
+less of it is worse for every plant that has ever lived. Alpine species tolerate
+altitude through adaptation; none of them thrive on it and sulk in thick air. As
+a preference it claimed something impossible — the §34.1 test that moved
+fertility — and as a quality it would only ever have described Tiangong, so it
+earned nothing either way.
+
+### 43.2 Gravity converts, and had to be two-sided
+
+`grav` survives as a quality because, unlike thin air, it does something a plant
+can genuinely be built around.
+
+**The first pass got the direction wrong.** I made low gravity a flat penalty on
+the reasoning that microgravity harms plants — which is true (gravitropism fails,
+roots lose their sense of down, water pools instead of draining). But it left
+Tiangong as barren-plus-low-g with **no preference remaining to thrive on**: a
+pure-penalty plot. Measured, its best crop fell to **0.129/cell against the
+Backyard's 0.159 — the endgame plot paying worse than the tutorial one.**
+
+The physics cuts both ways, and so does the rule now:
+
+    less load to fight           →  grows TALLER, so a patch is worth more (+40%, everyone)
+    no convection, no settling   →  seed does not fall where it should (−60%, −15% if built for it)
+
+`grav: -1` on a species reads as **built for microgravity** — it keeps its seed up
+there. Everyone gets the height. Measured in orbit: **×0.85 seed for Ironroot and
+Nullgrass against ×0.40 for anything that is not.** Tiangong returns to **0.200**,
+above the Backyard, Normandy and the Sinai.
+
+### 43.3 The axis table, after
+
+    PREFERENCES (two-sided, a species can want either end)
+      temp   ·  water  ·  rad
+    QUALITIES (one-way, a species can only tolerate)
+      fert   rich pays everyone; barren slows everyone            (§34.1)
+      wind   windy costs everyone seed                            (§35.2)
+      grav   low-g pays everyone height, costs everyone seed      (§43.2)
+    DELETED
+      light  became the day/night growth phase                    (§35.1)
+      atm    nothing can prefer it and it described one plot       (§43.1)
+
+`light` was still sitting in `AXES` with no modifier and no user — a leftover
+from §35.1. Removed, along with the `dimness`, `glare` and `stillness` flags in
+`conditions()` that no prime atom has read since the same section.
+
+**Three preference axes left, and that is now the real constraint.** Every plot's
+identity has to come from `temp`, `water` and `rad`, plus its qualities, its
+daylight fraction and its weather. It is a smaller space than it looks and the
+next axis conversion would make it noticeably smaller — worth remembering before
+converting a fourth.
+
+### 43.4 Measured after
+
+    Backyard 0.159 · Normandy 0.219 · Everglades 0.260 · Nullarbor 0.259
+    Svalbard 0.245 · Sinai 0.222 · Chernobyl 0.370 · Tiangong 0.200
+
+Ironroot and Nullgrass no longer hold any preference at all — only two tolerances
+— but they did NOT leak onto the early plots, because a preference-less species
+still takes an offset on every axis the PLOT names. Their fit reads 1.00 on the
+Backyard and Normandy (which name nothing) and 0.61 on the five plots that do.
+Worth knowing: **that is the only thing keeping them home**, and it would stop
+working if a plot were ever added with no climate at all.

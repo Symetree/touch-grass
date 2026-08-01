@@ -16,7 +16,7 @@ export { TRUNK, BRANCHES, CROWNS, MASTERY }
 export const TIERS = SPECIES          // legacy alias for render/UI
 export const MODES = ['cut', 'sow']   // fertilizer is gone (§17.3)
 
-const SAVE_KEY = 'tg_proto_v13'  // v12 predates equal-sized plots (§38)
+const SAVE_KEY = 'tg_proto_v14'  // v12 predates equal-sized plots (§38)
 
 // ─── State ───────────────────────────────────────────────────────────────────
 export function freshState() {
@@ -404,7 +404,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   //
   // The plot's `daylight` fraction is therefore the whole of what light means
   // now: 72% in the Sinai, 25% on Svalbard. A day-grower reaches full size in
-  // roughly 1/0.82 of its stated time in the Sinai and 1/0.51 on Svalbard.
+  // roughly 1/0.86 of its stated time in the Sinai and 1/0.86 on Svalbard.
   function phaseElapsed(idx, fromMs, toMs, growsBy) {
     const secs = (toMs - fromMs) / 1000
     if (!growsBy || secs <= 0) return Math.max(0, secs)
@@ -990,7 +990,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       up: { ...S.run.up }, ownedCount: S.run.ownedCount, view: idx, maxPlots: PLOTS.length,
       unlocked: [...S.meta.unlocked], discovery: SPECIES.map((_, i) => discoveryProgress(i)),
       mode, turn, threshold: S.run.threshold ?? CFG.threshold,
-      plot: { key: p.key, name: p.name, blurb: p.blurb }, climate,
+      plot: { key: p.key, name: p.name, country: p.country, blurb: p.blurb }, climate,
       cond: c,
       machines: S.run.machines.map((m, i) => ({ i, f: m.f, paused: m.paused })),
       machinesHere: S.run.machines.filter(m => m.f === idx).length,

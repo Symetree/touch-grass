@@ -2866,3 +2866,62 @@ Keys changed too (`mekong` → `monsoon`, `badlands` → `stonefields`), so
 `WINDOW_HOME` was updated with them — verified that every primed species' home
 still resolves, since an unresolved key silently falls back to a middling window
 and would have mispriced Rainreed and Duskthorn without erroring.
+
+---
+
+## §40 — Nine real places, and a country each
+
+The set had four separate inconsistencies, and only three were worth fixing:
+
+    article      only "The Meadow" carried one
+    suffix       only "Sinai Desert" carried a landform
+    function     only "Orbital Farm" named what you DO there, not what it is
+    register     descriptive names early, real places late  ← deliberate, kept
+
+The fix went further than tidying: **every plot is now a real place**, and each
+carries a `country`.
+
+    1  Backyard          England                 no conditions
+    2  Normandy          France                  rich
+    3  Everglades        United States           hot · waterlogged
+    4  Nullarbor         Australia               hot · barren · windswept
+    5  Svalbard          Norway                  cold · waterlogged
+    6  Sinai             Egypt                   hot · arid · barren
+    7  Chernobyl         Ukraine                 rich · irradiated
+    8  Low Earth Orbit   400 km up               barren · low-g · thin
+    9  Mars              225 million km away     cold · rich · low-g · thin
+
+Each name was chosen against the plot's actual flags rather than its vibe:
+
+- **Normandy** — deep pasture and hedgerow, mild and damp, farmed a thousand
+  years. Rich soil is the whole of what this plot is.
+- **Everglades** — its own nickname is *the River of Grass*, a sawgrass prairie
+  standing in water, and Florida has the highest thunderstorm frequency in North
+  America, which is the 18% storms justified rather than asserted.
+- **Nullarbor** — Latin for *no trees*. The etymology is the blurb: limestone to
+  the horizon, a finger of soil over rock, nothing anywhere to break the wind.
+  No other candidate stated its own mechanics in its name.
+
+**The Backyard keeps its name** — it is the one plot you do not acquire, and
+"yours already" is the point of it. It takes a country like the rest, so nothing
+is inconsistent about it.
+
+**The last two swap country for distance** — *400 km up* and *225 million km
+away*. Once countries run out, the subtitle keeps escalating on a different unit,
+which reads as the journey continuing rather than the pattern breaking.
+
+### 40.1 The country is shown, not just stored
+
+A field nothing displays is a comment with extra steps. `country` is in the
+snapshot and rendered in two places: under the plot name in the shop's *This
+plot* tab, and beside it in the HUD. The Maps tab of the reference workbook has a
+Country column.
+
+### 40.2 Keys moved with the names
+
+`meadow → normandy`, `monsoon → everglades`, `stonefields → nullarbor`,
+`orbital → orbit`. `WINDOW_HOME` indexes plots by key to price each primed
+species against its home window, and an unresolved key there **falls back
+silently** to a middling 0.45 openness rather than throwing — so a missed rename
+would have quietly mispriced Sunwheat, Rainreed, Duskthorn and Nullgrass with no
+error to notice. Verified all nine resolve.

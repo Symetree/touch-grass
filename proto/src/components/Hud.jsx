@@ -27,6 +27,7 @@ function SkyChip({ cond, plot }) {
       <Icon className={`size-3.5 ${tone}`} />
       <span className={`text-[11px] ${tone}`}>{label}</span>
       <span className="text-[11px] text-muted-foreground">· {plot.name}</span>
+      {plot.country && <span className="text-[10px] text-muted-foreground/60">{plot.country}</span>}
     </div>
   )
 }

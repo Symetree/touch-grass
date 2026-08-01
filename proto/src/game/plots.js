@@ -85,7 +85,7 @@ export const WINDY_TOLERATED = 0.15   // what it still costs if you tolerate it
 // ─── Light left the climate entirely (§35.1) ─────────────────────────────────
 // Dim and Blazing were about INTENSITY and bent growth and value, while a
 // separate `daylight` fraction decided how much of the cycle was day. Two light
-// numbers, unconnected, and only one of them visible: the Orbital Farm read
+// numbers, unconnected, and only one of them visible: low orbit read
 // "Blazing" on a 50% day and Svalbard read "Dim" on a 25% day.
 //
 // Now there is one. A species may prefer to grow BY DAY or BY NIGHT, and it
@@ -154,7 +154,7 @@ export const MISMATCH = 0.55
 // a plot that adds the same income as the last one is just a wall.
 export const PLOTS = [
   {
-    key: 'backyard', name: 'Backyard', cells: 1.0,
+    key: 'backyard', name: 'Backyard', country: 'England', cells: 1.0,
     cycleSec: 960, daylight: 0.55, wet: 0.18, storm: 0.05,
     // ORDINARY GROUND — no flags at all, and it is the only plot like that.
     // It used to be `wind: -1`, which made the tutorial plot the EASIEST in the
@@ -167,34 +167,34 @@ export const PLOTS = [
     blurb: 'Where it starts. Small, plain, and yours already.',
   },
   {
-    key: 'meadow', name: 'The Meadow', cells: 1.0,
+    key: 'normandy', name: 'Normandy', country: 'France', cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.22, storm: 0.08,
     climate: { fert: 1 },
-    blurb: 'Good open ground under a wide sky, freely given. Enjoy it while it lasts.',
+    blurb: 'Deep pasture and hedgerow, mild and damp, worked for a thousand years. Freely given — enjoy it while it lasts.',
   },
   {
-    key: 'monsoon', name: 'Monsoon Flats', cells: 1.0,
+    key: 'everglades', name: 'Everglades', country: 'United States', cells: 1.0,
     cycleSec: 1200, daylight: 0.50, wet: 0.55, storm: 0.18,
     climate: { water: 1, temp: 1 },
-    blurb: 'Hot, flooded, and green to the horizon. It rains more than half the time and thunders through a fifth of it — bring something that drinks.',
+    blurb: 'A river of grass a hundred miles wide and a foot deep. It rains more than half the time and thunders through a fifth of it.',
   },
   {
-    key: 'stonefields', name: 'Stonefields', cells: 1.0,
+    key: 'nullarbor', name: 'Nullarbor', country: 'Australia', cells: 1.0,
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     // Needs one real PREFERENCE, or nothing can belong here: fert and wind are
-    // both qualities now (§34.1, §35.2), so without this Stonefields had no
+    // both qualities now (§34.1, §35.2), so without this the Nullarbor had no
     // climate at all and Duskthorn — its own specialist — was left with no
     // marks and therefore no penalty anywhere, topping the Backyard. (§35.4)
     climate: { temp: 1, fert: -1, wind: 1 },
-    blurb: 'Sun-baked stone under the most open sky on Earth. Barely a finger of soil over the rock, and nothing anywhere to break the wind.',
+    blurb: 'Latin for no trees, and it means it. Limestone to the horizon, barely a finger of soil over the rock, and nothing anywhere to break the wind.',
   },
   {
-    // SNOW, and the counterweight to Stonefields (§33.3). These two used to be
+    // SNOW, and the counterweight to the Nullarbor (§33.3). These two used to be
     // the Moor and Chalk Hill, and both were WINDSWEPT — the same headline
     // condition on two plots one step apart, which is why they read as the same
     // place twice. Svalbard trades wind for DIM: at 78°N the sun barely clears
     // the horizon, so the light is the hostile thing, not the exposure.
-    key: 'svalbard', name: 'Svalbard', cells: 1.0,
+    key: 'svalbard', name: 'Svalbard', country: 'Norway', cells: 1.0,
     cycleSec: 1800, daylight: 0.25, wet: 0.50, storm: 0.35,
     climate: { temp: -1, water: 1 },
     blurb: 'Seventy-eight degrees north. The sun barely clears the horizon, the snow never fully goes, and a third of the year is weather.',
@@ -203,25 +203,25 @@ export const PLOTS = [
     // Rich → BARREN (§33.2). A dust plain that is fertile is a contradiction the
     // blurb had to argue its way around; sand and scoured rock are barren, and
     // saying so costs nothing and reads instantly.
-    key: 'sinai', name: 'Sinai Desert', cells: 1.0,
+    key: 'sinai', name: 'Sinai', country: 'Egypt', cells: 1.0,
     cycleSec: 1800, daylight: 0.72, wet: 0.06, storm: 0.02,
     climate: { water: -1, fert: -1, temp: 1 },
     blurb: 'Sand, scoured rock and seventy-two per cent daylight. It rains six days in a hundred.',
   },
   {
-    key: 'chernobyl', name: 'Chernobyl', cells: 1.0,
+    key: 'chernobyl', name: 'Chernobyl', country: 'Ukraine', cells: 1.0,
     cycleSec: 1200, daylight: 0.55, wet: 0.30, storm: 0.10,
     climate: { rad: 1, fert: 1 },
     blurb: 'Left alone for forty years, and the forest came back on its own — grown tall enough to break the wind. Little will set seed here, and two things love it.',
   },
   {
-    key: 'orbital', name: 'Orbital Farm', cells: 1.0,
+    key: 'orbit', name: 'Low Earth Orbit', country: '400 km up', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: -1, grav: -1, atm: -1 },
     blurb: 'Sixteen sunrises a day. Nothing to root in, and no ceiling to speak of.',
   },
   {
-    key: 'mars', name: 'Mars', cells: 1.0,
+    key: 'mars', name: 'Mars', country: '225 million km away', cells: 1.0,
     cycleSec: 2400, daylight: 0.50, wet: 0, storm: 0,
     climate: { atm: -1, temp: -1, fert: 1, grav: -1 },
     blurb: 'Iron-red, airless, and cold. Nothing here has ever grown, and almost nothing will.',

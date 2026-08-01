@@ -78,7 +78,12 @@ export function Shop({ open, onOpenChange, snap, actions }) {
             {/* ── the plot itself: what the ground is like, and what is next */}
             <TabsContent value="plot" className="mt-3">
               <div className="mb-3">
-                <div className="text-sm font-semibold">{snap.plot.name}</div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-sm font-semibold">{snap.plot.name}</span>
+                  {snap.plot.country && (
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground">{snap.plot.country}</span>
+                  )}
+                </div>
                 <p className="mt-0.5 text-xs italic text-muted-foreground">{snap.plot.blurb}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {fmt(snap.cells)} cells of ground · a {Math.round(snap.cond.daylight * 100)}% daylight cycle.

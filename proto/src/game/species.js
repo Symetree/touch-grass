@@ -444,7 +444,7 @@ const homeAverage = (sp) => {
 }
 
 // A hard curve is worth more per cut because you cannot bank it early: at the
-// machine threshold of 0.7, shape 1.0 yields 70% of full and shape 2.6 yields
+// old 0.7 machine threshold, shape 1.0 yielded 70% of full and shape 2.6 yielded
 // 41%. Without this, high-shape species are strictly worse at equal value.
 const shapeComp = (shape) => 1 + 0.15 * (shape - 1)
 

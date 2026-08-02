@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§46** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§47** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -3563,3 +3563,172 @@ exactly as designed, and it is the clearest evidence so far that §36.1's flat
    exactly the §37 mistake `growsBy` made. A line on the Tiangong plot card, or
    a warm/cold tint on the phase indicator, would close it cheaply.
 5. **Nothing here has been playtested; it is measured.**
+
+---
+
+## §47 — Machines get a battery, and §33.6 finally closes
+
+§33.6 has been the largest open problem in the economy since it was found, and
+every section since has restated it without fixing it. It is fixed here, by a
+mechanism the player suggested, and the route to it discarded two plausible ideas
+that measurement showed were wrong.
+
+### 47.1 The bug, stated precisely
+
+`updateAutomation` runs a fixed loop: find the nearest cell at or above the
+harvest threshold, travel to it, dwell for `machWork()` seconds, cut a swathe.
+
+    income = (cells per stop × value per cell) / (travel time + dwell time)
+
+**Nothing on the denominator depends on the crop.** Travel is a distance problem
+and dwell is a constant, so income is decided entirely by value-per-cell — and
+value is derived as `0.15 × growT × …`, which is **linear in growth time**. The
+slow half of every rhythm pair therefore wins under automation, always.
+
+Measured at four machines, with the silo drained so its cap could not mask it:
+
+    Everglades   Bamboo 110s 1043/s   Rainreed 260s 1935/s    slow by 1.86x
+    Svalbard     Rimegrass    964/s   Stormgrass    1814/s    slow by 1.88x
+    Chernobyl    Caesia       968/s   Ashgrass      2350/s    slow by 2.43x
+    Tiangong     Stalwart    1202/s   Halflight     2114/s    slow by 1.76x
+
+The smoking gun was the cut RATE: on the Everglades the machine made 56.0 cuts/s
+on Bamboo and 56.4 on Rainreed — **identical** — while earning 1.86x more from
+one of them. Only the value per cut had changed.
+
+**Why hand play was never affected.** For a hand, growth time cancels: a 110s
+crop is lapped 2.7x more often than a 300s one, so both earn the same per second,
+which is exactly §32.2's guarantee. The player's cycle IS the regrowth cycle. A
+machine's is not — it is bounded by travel and dwell, so on a 10,050-cell field
+there is always something ripe within a few rings and it never waits on grass.
+
+### 47.2 Two fixes that measurement rejected
+
+**"Machines cut only fully grown grass" alone made it WORSE.** The theory is
+sound — a field of N cells with growth time T ripens N/T cells per second, each
+worth k·T, so its value output is k·N, independent of T. But the cancellation
+only happens if the machine is REGROWTH-limited, and at four machines it is not:
+restricting which cells qualify does not slow a travel-limited machine at all, it
+only raises the value of each cut, which helps the slow crop more.
+
+    threshold 0.7 → 1.0    Everglades 1.86x → 2.27x    Chernobyl 2.43x → 2.83x
+
+It does converge if you buy enough machines — 4 → 2.24x, 8 → 1.53x, 16 → 1.30x —
+but "correct once you own sixteen machines" is not a fix, and the slot ladder
+caps at four per plot anyway.
+
+**A time-based recharge fixes nothing.** Work W seconds, rest R, and you have a
+duty cycle `W/(W+R)` — a flat multiplier applied equally to both halves of every
+pair. It makes machines worse without touching the slope. The same is true of a
+recharge every N cells, since `N × value` is proportional to growth time again.
+
+### 47.3 The battery, and the one detail it turns on
+
+A battery drains PER UNIT OF GRASS CUT, not per second. Heavy grass empties it
+sooner and therefore buys fewer cells per charge, which is the cancellation:
+
+    drain  = drainBase + drainWork × (value cut)
+    income → cap / (drainWork × (travel + recharge))
+
+The ceiling is finite and does not care how valuable the crop is. Note where
+`cap` sits: **in the numerator**, so a bigger battery raises the ceiling by
+amortising the dock trip over more cutting, and never removes it. Unlike the
+threshold route this does not depend on machine count at all.
+
+It is also physically honest — a deck in heavy growth draws far more current than
+one trundling over stubble — which matters, because a bound the player can feel
+the reason for is one they will not resent.
+
+### 47.4 Docks take field, so automation is a trade
+
+A machine's dock occupies ground that grows nothing. Choosing automation now
+costs you growing area, which is the first real price automation has ever paid
+beyond coins, and it is what §5's design guard has wanted since it was written:
+*"the target feeling is I let the machines handle the far fields so I can tend
+the good grass myself."*
+
+It does NOT fix §33.6 — it is a flat tax scaling with machine count exactly as
+machine income does, so it moves the level and not the slope. It earns its place
+on its own merits, and it gives plot layout meaning again after §38 made every
+plot the same size.
+
+**§4.9's rule bounds it**: no purchase may ever be a mistake, so a dock must
+always displace less value than its machine produces. At `dockR: 2` a dock is 25
+cells against a 10,050-cell plot, which is felt without ever being regrettable.
+
+### 47.5 The upgrade rule that keeps the fix alive
+
+Every obvious machine upgrade erodes the mechanism that does the fixing, and
+solar is the dangerous one — if panels fully offset drain there is no cycle left
+and the endgame reverts to exactly the behaviour being removed, in the one place
+it matters most.
+
+    Bigger Battery   cap ↑     raises the ceiling      fine, still finite
+    efficiency       k ↓       raises the ceiling      fine while k is floored
+    Solar Deck       R → 0     REMOVES the ceiling     not fine
+
+**So solar offsets `drainBase` only, never `drainWork`.** A panel is a trickle:
+it covers driving and idling but cannot keep a cutting deck fed in heavy growth.
+That is true, it leaves the term doing all the work untouched, and it has a
+pleasant side effect — because solar only pays where the base term dominates, it
+helps CHEAP fast crops most, which is the correction the machine economy wants.
+
+The general rule, worth keeping for anything added later: **an upgrade may raise
+the ceiling, never remove it.**
+
+### 47.6 Measured after
+
+Four machines, threshold 1.0, battery and docks in:
+
+    Everglades   1.86x → 1.12x      Chernobyl    2.43x → 1.68x
+    Svalbard     1.88x → 1.65x      Tiangong     1.76x → 1.36x
+
+And the mechanism is visible in the cut counts, which is the part that matters:
+**Ashgrass takes 14.2 cuts/s against Caesia's 39.8** — a 2.8x gap tracking their
+2.5x growth-time ratio almost exactly. The battery is buying fewer cells for the
+heavier crop, as designed.
+
+### 47.7 The residual is a DIFFERENT bug: machines prime for free
+
+Discounting each primed species by the window uplift a machine collects without
+earning it:
+
+    Everglades   fast wins 1.45x        Chernobyl    slow 1.07x
+    Svalbard     slow 1.25x             Tiangong     slow 1.05x
+
+So once the prime is removed the pairs sit within **1.05–1.25x** and growth time
+is genuinely neutral. What is left is that **a machine is always present**, so it
+banks the ×2.2 automatically — without the "be there at the right moment" cost
+that §36 says the multiplier exists to reward. A prime is a presence mechanic and
+a machine's presence is free.
+
+Gating the prime on `byHand` is the obvious fix; `harvest()` already receives that
+flag, though it would need threading into `maturity()`. Not done here — it is a
+separate bug and deserves its own measurement.
+
+### 47.8 The harvest threshold slider is gone
+
+It was never a real choice. Under a travel-bounded machine "low for volume"
+simply meant harvesting the same cells for less, so high always won and the dial
+was solved on sight — §15.4 called it load-bearing, and it was, but only because
+the machine model beneath it was wrong. `CFG.threshold` is fixed at 1.0.
+
+This is also what makes the battery legible: what varies between crops now is how
+MANY cuts a charge buys, not what each one was worth.
+
+### 47.9 Still open
+
+1. **Machine and land pricing are now mis-calibrated.** Machine income roughly
+   halved — Everglades Bamboo 1043 → 565/s — and `MACHINE_BASE`, `MACHINE_GROWTH`
+   and the land ladder were all solved in §33.4 and §38.2 against the old
+   throughput. They need re-deriving. This is the largest follow-on.
+2. **§47.7's free prime**, above.
+3. `drainWork` is 0.020 and untuned; raising it flattens the pairs further at the
+   cost of machine income. The two knobs interact with (1).
+4. **The shop reads "0 cells of ground" and machine slots as undefined** in the
+   browser. Pre-existing, unrelated to this work, and display-only — the core is
+   correct at 10,050 cells headlessly. It is a canvas-sizing race: field dims are
+   computed from a canvas that has not laid out when the shop first reads them.
+5. Battery state is not in the save schema. Machines re-charge from full on load,
+   and docks are re-stamped from the machine list rather than stored.
+6. **Nothing here has been playtested; it is measured.**

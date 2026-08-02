@@ -2,12 +2,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Slider } from '@/components/ui/slider'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 import { UPGRADES, SPECIES, RARITIES, AXES, discoverable } from '@/game/config'
 import { fmt } from '@/lib/fmt'
-import { Coins, Tractor, Flower2 } from 'lucide-react'
+import { Coins, Flower2 } from 'lucide-react'
 
 const dur = (s) => (s >= 60 ? `${Math.round(s / 60)}m` : `${Math.round(s)}s`)
 const coin = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
@@ -211,19 +210,6 @@ export function Shop({ open, onOpenChange, snap, actions }) {
                   onBuy={actions.buyMachine} />
                 {ups('D')}
               </div>
-              <Card className="mt-3 gap-0 p-3">
-                <div className="mb-1 flex items-center gap-2 text-sm font-semibold"><Tractor className="size-3.5" /> Harvest threshold</div>
-                <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-                  How far grown grass must be before a machine will cut it. Low means volume; high means every cut is worth more.
-                </p>
-                <div className="flex items-center gap-3">
-                  <span className="w-14 shrink-0 text-[11px] text-muted-foreground">volume</span>
-                  <Slider className="flex-1" min={0.05} max={1} step={0.05}
-                    value={[snap.threshold]} onValueChange={([v]) => actions.setThreshold(v)} />
-                  <span className="w-14 shrink-0 text-right text-[11px] text-muted-foreground">value</span>
-                  <Badge variant="secondary" className="w-12 justify-center text-[11px]">{Math.round(snap.threshold * 100)}%</Badge>
-                </div>
-              </Card>
             </TabsContent>
           </ScrollArea>
         </Tabs>

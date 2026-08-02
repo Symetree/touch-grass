@@ -165,7 +165,7 @@ export default function App() {
     buyTrunk: wrap(act.buyTrunk), buyNode: wrap(act.buyNode), buyCrown: wrap(act.buyCrown),
     buySpecies: wrap(act.buySpecies), buyMachine: wrap(act.buyMachine),
     buyCounter: wrap(act.buyCounter),
-    setCfg: wrap(act.setCfg), setThreshold: wrap(act.setThreshold),
+    setCfg: wrap(act.setCfg),
   }
   const cursor = snap?.mode === 'sow' ? 'cursor-cell' : 'cursor-crosshair'
 

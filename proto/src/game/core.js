@@ -5,7 +5,7 @@ import {
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
   RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED, WINDY_SEED, WINDY_TOLERATED,
   LOWG_VALUE, LOWG_GROWTH, LOWG_TOLERATED, OFF_PHASE, PHASE_NORM,
-  landCost, MACHINE_BASE, MACHINE_GROWTH,
+  landCost, MACHINE_BASE, MACHINE_GROWTH, BATTERY,
 } from './config.js'
 import {
   TRUNK, BRANCHES, CROWNS, MASTERY, trunkCost, branchCost, crownCost,
@@ -32,7 +32,6 @@ export function freshState() {
       silos: {},
       mastery: {},         // speciesKey -> { trunk:{}, branch, nodes:{}, crown }
       armed: SP.fescue,
-      threshold: CFG.threshold,
       spent: 0,            // coins spent on seed this stroke, for the HUD
     },
     meta: {
@@ -87,6 +86,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const machWork  = () => CFG.machineWork / (1 + lv('wheels') * 0.34)
   const machDeck  = () => CFG.machineDeck * (1 + lv('wheels') * 0.06)
   const siloCap   = () => CFG.siloCap * (1 + lv('silo') * 0.6)
+  const battCap   = () => BATTERY.cap * (1 + lv('battery') * 0.30)
+  // Solar covers driving and idling. It never touches `drainWork` — see the
+  // note in config.js; an upgrade that offset the cutting term would hand back
+  // §33.6 in the endgame, which is the one place it must not come back.
+  const battBase  = () => BATTERY.drainBase * Math.max(0, 1 - lv('solar') * 0.11)
   const upCost    = u  => Math.floor(u.base * Math.pow(u.growth, lv(u.id)))
   const machineCost = () => Math.floor(MACHINE_BASE * Math.pow(MACHINE_GROWTH, S.run.machines.length))
   // ── how much land pays (§33.4, §38)
@@ -326,7 +330,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   function makeField(idx) {
     const { w, h } = plotCells(idx)
     const n = w * h
-    const f = { idx, w, h, tier: new Uint8Array(n), cutAt: new Float64Array(n) }
+    // `dock` marks ground given over to machine docking. It grows nothing —
+    // choosing automation costs you field, which is what makes it a trade
+    // rather than a pure addition (§5's design guard, §47).
+    const f = { idx, w, h, tier: new Uint8Array(n), cutAt: new Float64Array(n), dock: new Uint8Array(n) }
     const t0 = Date.now()
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const nz = vnoise(x*0.055, (idx*h + y)*0.055)*0.6 + vnoise(x*0.14, (idx*h + y)*0.14)*0.4
@@ -553,6 +560,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
   function sow(f, i, ti) {
     if (ti <= 0 || !S.meta.unlocked[ti]) return false
+    if (f.dock[i]) return false                                   // docking ground grows nothing
     if (f.tier[i] === ti) return false                            // already this
     const cells = masteryMods(ti).sowCells
     if (!(f._sowCredit > 0)) {
@@ -603,7 +611,25 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   // ── machines: cut only. The ground replants itself. (§17.3)
-  const machineWants = (f, i, t) => f.tier[i] !== 0 && maturityFrac(f, i, t) >= (S.run.threshold ?? CFG.threshold)
+  const machineWants = (f, i, t) =>
+    !f.dock[i] && f.tier[i] !== 0 && maturityFrac(f, i, t) >= CFG.threshold
+
+  // A dock is placed once, when the machine is bought, and the ground under it
+  // stops growing. Spread them out so a plot does not end up with one dead
+  // patch, and keep them off the edge so a machine is never cornered.
+  function placeDock(f, n) {
+    const r = BATTERY.dockR
+    const cols = Math.ceil(Math.sqrt(n + 1))
+    const gx = Math.round(f.w * ((n % cols) + 1) / (cols + 1))
+    const gy = Math.round(f.h * (Math.floor(n / cols) + 1) / (cols + 1))
+    for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
+      const cx = gx + ox, cy = gy + oy
+      if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
+      const i = cy * f.w + cx
+      f.dock[i] = 1; f.tier[i] = 0
+    }
+    return { x: gx, y: gy }
+  }
   // Nearest ripe cell, found by EXPANDING RINGS from the machine rather than by
   // scanning the whole field. The old version was O(cells) per retarget and ran
   // several times a second per machine; once §33.1 grew plots to ~85,000 cells
@@ -647,12 +673,33 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       const claimed = new Set()
       for (const m of list) if (m.target >= 0) claimed.add(m.target)
       for (const m of list) {
+        m.charge ??= battCap()
+        if (!m.dock) m.dock = placeDock(f, list.indexOf(m))
+        // ── docked and charging: nothing else happens until it is full
+        if (m.charging) {
+          m.charge = Math.min(battCap(), m.charge + BATTERY.recharge * dt)
+          if (m.charge >= battCap() - 1e-6) m.charging = false
+          else continue
+        }
+        // ── flat, out of charge: head for the dock rather than for grass
+        if (m.charge <= 0) {
+          if (m.target >= 0) { claimed.delete(m.target); m.target = -1; m.work = 0 }
+          const dx = m.dock.x - m.x, dy = m.dock.y - m.y
+          const dist = Math.hypot(dx, dy)
+          if (dist > 0.05) {
+            const step = speed * dt
+            if (dist <= step) { m.x = m.dock.x; m.y = m.dock.y } else { m.x += dx/dist*step; m.y += dy/dist*step }
+          } else m.charging = true
+          continue
+        }
         if (m.target >= 0 && !machineWants(f, m.target, now)) { claimed.delete(m.target); m.target = -1; m.work = 0 }
         if (m.target < 0) { retarget(f, m, claimed, now); m.work = 0 }
         if (m.target < 0) continue
         const tx = m.target % f.w, ty = (m.target / f.w) | 0
         const dx = tx - m.x, dy = ty - m.y
         const dist = Math.hypot(dx, dy)
+        // Driving and idling burn the base rate, which solar can cover entirely.
+        m.charge -= battBase() * dt
         if (dist > 0.05) {
           const step = speed * dt
           if (dist <= step) { m.x = tx; m.y = ty } else { m.x += dx/dist*step; m.y += dy/dist*step }
@@ -665,13 +712,19 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         if (banked < cap) {
           const r = machDeck(), rC = Math.ceil(r)
           const tx = m.target % f.w, ty = (m.target / f.w) | 0
+          let took = 0
           for (let oy = -rC; oy <= rC; oy++) for (let ox = -rC; ox <= rC; ox++) {
             if (ox * ox + oy * oy > r * r) continue
             const cx = tx + ox, cy = ty + oy
             if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
             if (banked >= cap) break
-            banked += harvest(f, cy * f.w + cx, now, false, 0, 0)
+            const got = harvest(f, cy * f.w + cx, now, false, 0, 0)
+            banked += got; took += got
           }
+          // THE TERM THAT BOUNDS MACHINE INCOME (§47). Charge spent scales with
+          // what was actually cut, so heavy grass empties the battery sooner and
+          // buys fewer cells per charge. Solar never offsets this.
+          m.charge -= took * BATTERY.drainWork
         }
         claimed.delete(m.target)
         m.target = -1
@@ -798,7 +851,6 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       }
     },
     pauseAllHere(p) { for (const m of S.run.machines) if (m.f === S.run.view) m.paused = p },
-    setThreshold(v) { S.run.threshold = Math.max(0.05, Math.min(1, v)) },
     armSeed(i) { if (i > 0 && S.meta.unlocked[i]) S.run.armed = i },
     armSeedNth(n) {
       const list = SPECIES.map((_, i) => i).filter(i => i > 0 && S.meta.unlocked[i])
@@ -845,7 +897,6 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       S.run.ownedCount ??= 1; S.run.view ??= 0; S.run.spent ??= 0
       S.run.machines ??= []; S.run.mastery ??= {}
       S.meta.speciesHarvests ??= {}
-      S.run.threshold ??= CFG.threshold
           S.meta.unlocked ??= startingSpecies(); S.meta.biomeHarvests ??= {}
       for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','dawnHarvests','primeHarvests'])
         S.meta[k] ??= 0
@@ -860,6 +911,19 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
           for (let j = 0; j < c.c.length; j++) f.cutAt[j] = d.savedAt + c.c[j] * 1000
         }
         fields[i] = f
+      }
+      // Docked ground is not in the save — it is derived from where the
+      // machines are, so re-stamp it rather than storing a second copy that
+      // could drift out of step with the machine list. (§47)
+      for (const m of S.run.machines) {
+        if (!m.dock || !ownsField(m.f)) continue
+        const f = getField(m.f), r = BATTERY.dockR
+        for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
+          const cx = m.dock.x + ox, cy = m.dock.y + oy
+          if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
+          const j = cy * f.w + cx
+          f.dock[j] = 1; f.tier[j] = 0
+        }
       }
       return applyOffline(Date.now() - (d.savedAt || Date.now()))
     } catch (e) {
@@ -952,7 +1016,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       primeLabel: sp.prime ? PRIMES[sp.prime].label : null,
       seedChance: Math.min(1, Math.pow(maturityFrac(f, i, now), CFG.seedExp)
         * sp.seedYield * v.seed * (sp.prime ? OFF_PRIME_SEED + (1 - OFF_PRIME_SEED) * power : 1)),
-      machineWants: ti !== 0 && maturityFrac(f, i, now) >= (S.run.threshold ?? CFG.threshold),
+      machineWants: ti !== 0 && maturityFrac(f, i, now) >= CFG.threshold,
       sowable: ti !== S.run.armed,
       armedFit: fit(f.idx, S.run.armed),
       armedName: armedSp.name,
@@ -1002,7 +1066,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       coins: S.run.coins, seeds: [...S.run.seeds], armed: S.run.armed, spent: S.run.spent,
       up: { ...S.run.up }, ownedCount: S.run.ownedCount, view: idx, maxPlots: PLOTS.length,
       unlocked: [...S.meta.unlocked], discovery: SPECIES.map((_, i) => discoveryProgress(i)),
-      mode, turn, threshold: S.run.threshold ?? CFG.threshold,
+      mode, turn,
       plot: { key: p.key, name: p.name, country: p.country, blurb: p.blurb }, climate,
       cond: c,
       machines: S.run.machines.map((m, i) => ({ i, f: m.f, paused: m.paused })),

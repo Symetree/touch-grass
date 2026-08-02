@@ -108,4 +108,14 @@ export const UPGRADES = [
 // the slots a full map opens up could never have been filled. A gentler ladder
 // makes filling a plot a real project rather than an impossible one: all 49
 // cost ~27M together, against ~24 minutes of endgame income.
-export const MACHINE_BASE = 12000, MACHINE_GROWTH = 1.12
+// Re-solved in §48 after the battery (§47) roughly halved machine throughput:
+// endgame fell from 13,380/s to 4,630/s while the price ladder stood still, so
+// all 32 machines had drifted to 13.2 minutes of endgame income against the
+// 24-minute target this line was set to in §33.4. 22,000 restores it exactly
+// (24.1 min) and still leaves the first machine at 0.9 min of opening income,
+// inside §4.8's 45–90s pacing band.
+//
+// GROWTH STAYS AT 1.12. §33.4 chose it deliberately — at the old 1.22 the last
+// machine cost 960M and the slots a full map opens could never be filled — and
+// nothing about the battery changes that reasoning. The base is the right dial.
+export const MACHINE_BASE = 22000, MACHINE_GROWTH = 1.12

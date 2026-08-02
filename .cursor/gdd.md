@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§47** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§48** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -3688,23 +3688,48 @@ And the mechanism is visible in the cut counts, which is the part that matters:
 2.5x growth-time ratio almost exactly. The battery is buying fewer cells for the
 heavier crop, as designed.
 
-### 47.7 The residual is a DIFFERENT bug: machines prime for free
+### 47.7 Machines do NOT prime for free — this section was wrong
 
-Discounting each primed species by the window uplift a machine collects without
-earning it:
+**Corrected.** The first version of this section claimed the residual spread was
+machines banking prime windows without paying the presence cost, and proposed
+gating the prime on `byHand`. That was a measurement error, and the proposed fix
+would have introduced a real bug.
 
-    Everglades   fast wins 1.45x        Chernobyl    slow 1.07x
-    Svalbard     slow 1.25x             Tiangong     slow 1.05x
+The error: the residual was computed by DIVIDING each primed species' income by
+`1 + (PRIME_PAY−1) × open`, which removes the uplift **without restoring the
+discount that pays for it**. §36.2 divides a primed species' base value by exactly
+what its window averages at home, so that division modelled a species carrying the
+discount and never collecting — strictly worse than either real option, and not a
+comparison that means anything.
 
-So once the prime is removed the pairs sit within **1.05–1.25x** and growth time
-is genuinely neutral. What is left is that **a machine is always present**, so it
-banks the ×2.2 automatically — without the "be there at the right moment" cost
-that §36 says the multiplier exists to reward. A prime is a presence mechanic and
-a machine's presence is free.
+The correct control is to remove the window AND hand back the discount. Measured
+that way, at four machines:
 
-Gating the prime on `byHand` is the obvious fix; `harvest()` already receives that
-flag, though it would need threading into `maturity()`. Not done here — it is a
-separate bug and deserves its own measurement.
+    Rainreed   @Everglades  window 55%    with prime 664/s   without 813/s   0.82x
+    Ashgrass   @Chernobyl   window 45%    with prime 1009/s  without 1033/s  0.98x
+    Halflight  @Tiangong    window 24%    with prime  869/s  without  895/s  0.97x
+    Sandthorn  @Sinai       window 72%    with prime  695/s  without  672/s  1.03x
+
+**The discount and the uplift cancel**, which is exactly what §36.2 was built to
+do — it simply never occurred to that section that the entity collecting the
+window might be a machine. A machine that is always present collects at rate
+`open`, and `open` at home is what the value was divided by. Nothing is free.
+
+**So a partial prime for machines would be a bug, not a fix.** It would apply the
+discount without the compensation, making a primed species earn *less* than the
+going rate under automation purely for having a window — which is §35.1's
+"holding a preference is a pure penalty" failure returning by a new route.
+
+**A pleasant emergent finding.** Rainreed at 0.82x is the interesting row: the
+battery ANTI-CORRELATES with the prime. A window is when grass is worth most, and
+`drainWork` scales with value cut, so a machine drains its charge fastest exactly
+when each cut is worth most and gets fewer of them. Machines are therefore already
+slightly worse on primed crops than on plain ones, through a mechanism the player
+can see and reason about, with no special rule written for it.
+
+What the residual pair spread actually is remains undiagnosed. `drainWork` at
+0.020 is the first lever to try, and Chernobyl's is partly Caesia's deliberate
+`pay: 0.55`.
 
 ### 47.8 The harvest threshold slider is gone
 
@@ -3722,7 +3747,8 @@ MANY cuts a charge buys, not what each one was worth.
    halved — Everglades Bamboo 1043 → 565/s — and `MACHINE_BASE`, `MACHINE_GROWTH`
    and the land ladder were all solved in §33.4 and §38.2 against the old
    throughput. They need re-deriving. This is the largest follow-on.
-2. **§47.7's free prime**, above.
+2. **The residual pair spread is undiagnosed** now that §47.7's explanation has
+   been withdrawn. It is not primes.
 3. `drainWork` is 0.020 and untuned; raising it flattens the pairs further at the
    cost of machine income. The two knobs interact with (1).
 4. **The shop reads "0 cells of ground" and machine slots as undefined** in the
@@ -3732,3 +3758,93 @@ MANY cuts a charge buys, not what each one was worth.
 5. Battery state is not in the save schema. Machines re-charge from full on load,
    and docks are re-stamped from the machine list rather than stored.
 6. **Nothing here has been playtested; it is measured.**
+
+---
+
+## §48 — Machine pricing re-solved after the battery
+
+§47 roughly halved machine throughput, and the price ladders did not move with it.
+This is the follow-on §47.9 recorded, done rather than deferred.
+
+### 48.1 What had drifted
+
+    endgame machine income      13,380/s  →  4,424/s      (§38.3 → now)
+    all 32 machines, unchanged      3.66M  =  13.2 min of endgame income
+    §33.4's stated target                     24 min
+
+So machines had quietly become the *cheap* half of the game — the sink meant to
+absorb the endgame was costing half what it was set to cost.
+
+### 48.2 The base moves, the growth does not
+
+    MACHINE_BASE    12,000  →  22,000
+    MACHINE_GROWTH  1.12    →  1.12   (unchanged)
+
+§33.4 chose 1.12 deliberately: at the old 1.22 the last machine cost 960M and the
+slots a full map opens could never be filled. Nothing about the battery touches
+that reasoning, so the base is the right dial and the curve keeps its shape.
+
+Checked at both ends, which is the point of changing the base rather than the
+curve:
+
+    first machine   22,000  =  0.9 min of OPENING income (Backyard, Fescue, no
+                    upgrades, 408/s by hand) — inside §4.8's 45–90s pacing band
+    all 32          6.71M   =  25.3 min of endgame income, against a target of 24
+
+### 48.3 Land needed no change, and that is worth stating
+
+    all 7 land purchases   0.80M   =  11% of total spend
+    §38.2's intent                    12%
+
+Land is the MINORITY sink by design (§33.4) — it raises a ceiling that machines
+then cost real money to fill, and pricing it as the main purchase would
+double-charge for the same income. Halving machine throughput did not disturb
+that ratio, because land was never priced against throughput in the first place.
+Paybacks now run **74–312s** against §38.3's 15–257s, longer purely because the
+income they are measured against fell.
+
+### 48.4 Pillar 1 holds comfortably
+
+    Backyard    hand 696/s   vs 4 machines 278/s     2.9x
+    Everglades  hand 1988/s  vs 4 machines 567/s     3.5x
+    Chernobyl   hand 1782/s  vs 4 machines 879/s     2.0x
+    Tiangong    hand 2968/s  vs 4 machines 865/s     3.4x
+
+"The hand beats the machine" is the first design pillar and the battery has if
+anything strengthened it — 2.0–3.5x, against §14's measured 4.6x at base gear and
+§5's target of roughly 2.5x. Machines buy freedom from obligation, not throughput.
+
+### 48.5 Read the payback numbers the right way
+
+    first machine   312s on the Backyard
+    last machine    3,226s on Tiangong
+
+Fifty-four minutes looks alarming and is the wrong lens. The 32nd machine costs
+704k against an endgame income of 4,424/s — **159 seconds of total income**.
+Per-machine payback grows with the price ladder by construction; what matters for
+an endgame purchase is what fraction of your income it represents, and that is
+under three minutes.
+
+### 48.6 On the precision of all of this
+
+These figures carry roughly **10–20% run-to-run noise**, because each measurement
+seeds the field with random cut times and machines wander. Backyard read 242/s and
+278/s on two runs of the same configuration. Treat every number in §47 and §48 as
+good to one significant figure and no better; the RATIOS are far steadier than the
+absolutes, which is why the pair comparisons are trustworthy and the per-plot
+totals should not be quoted to the coin.
+
+### 48.7 Still open
+
+1. **The residual rhythm-pair spread** (1.12–1.68x) is undiagnosed since §47.7's
+   explanation was withdrawn. `drainWork` is the first lever; note that raising it
+   lowers machine income and would pull §48.2 out of true again, so the two have
+   to be solved together.
+2. **Battery state is not in the save schema.** Machines recharge from full on
+   load; docks are re-stamped from the machine list.
+3. **The shop's "0 cells of ground" display bug** (§47.9) is unrelated and still
+   there.
+4. Hand income was measured with a synthetic serpentine sweep at 18 cells/s. It is
+   the first hand measurement since §28, and it is a model of a player rather than
+   a player.
+5. **Nothing playtested; measured.**

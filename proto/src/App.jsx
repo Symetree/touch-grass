@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { createGame } from '@/game/core'
 import { SPECIES, CFG, PLOTS } from '@/game/config'
 import { draw } from '@/game/render'
+import { GrassCanvas } from '@/components/GrassCanvas'
 import { Hud } from '@/components/Hud'
 import { Shop } from '@/components/Shop'
 import { Research } from '@/components/Research'
@@ -14,10 +15,20 @@ import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
 import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
 
+// Step 0 scaffolding only: `?scene` layers the new Three.js grass scene
+// (src/three/) above the 2D canvas so it can be tested independently of the
+// game it will eventually replace (step 1). The 2D game keeps stepping
+// underneath either way. `?dev` gates the ported TOD/weather switches and
+// perf panels inside the scene itself.
+const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+const SCENE_MODE = params?.has('scene') ?? false
+const SCENE_DEV_MODE = params?.has('dev') ?? false
+
 export default function App() {
   const canvasRef = useRef(null)
   const gameRef = useRef(null)
   const inspectRef = useRef(null)
+  const grassCanvasRef = useRef(null)
   const [snap, setSnap] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
   const [researchOpen, setResearchOpen] = useState(false)
@@ -49,6 +60,7 @@ export default function App() {
       G.step(dt)
       const ctx = canvasRef.current?.getContext('2d')
       if (ctx) draw(ctx, G)
+      grassCanvasRef.current?.tick()
 
       const el = inspectRef.current
       if (el) {
@@ -173,6 +185,8 @@ export default function App() {
     <TooltipProvider delayDuration={200}>
       <div className="relative h-screen w-screen overflow-hidden bg-[#080b08]">
         <canvas ref={canvasRef} className={cursor} onPointerDown={onPointerDown} onPointerMove={onPointerMove} />
+
+        {SCENE_MODE && <GrassCanvas ref={grassCanvasRef} devMode={SCENE_DEV_MODE} />}
 
         {snap && (
           <>

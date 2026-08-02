@@ -1,0 +1,284 @@
+import * as THREE from 'three'
+import {
+  createRenderer, updateRendererSize, createCamera, createGround,
+} from './scene.js'
+import {
+  computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
+} from './grass.js'
+import { createTrailMowRTs, createTrailMowSystem } from './trail.js'
+import { createGustState } from './gust.js'
+import { createWeatherSystem } from './weather.js'
+import { createRainSystem } from './rain.js'
+import { createFireflySystem } from './fireflies.js'
+import { createClipsSystem } from './clips.js'
+import { createInputSystem } from './input.js'
+import { createAudioSystem } from './audio.js'
+import { createCustomCursor } from './cursor.js'
+import { createUISystem } from './ui.js'
+import { createDevPanels } from './devPanels.js'
+import { createLoadingOverlay } from './loadingOverlay.js'
+
+/**
+ * Composition root — builds every module in the same dependency order
+ * index.html's top-to-bottom script did, and wires cross-module callbacks
+ * (onCut, onAmbienceForTOD, onTODChanged, ...) instead of relying on shared
+ * global scope. See the Step 0 report for the module boundary notes.
+ */
+export function createScene(canvas, opts = {}) {
+  const devMode = opts.devMode ?? (
+    typeof window !== 'undefined' && window.location.search.includes('dev')
+  )
+
+  const scene = new THREE.Scene()
+  const renderer = createRenderer(canvas)
+  updateRendererSize(renderer)
+  const { camera, lookAt } = createCamera()
+
+  const fieldBounds = computeFieldBounds()
+  const xHalfAtZ = createXHalfAtZ(fieldBounds)
+
+  const { ground, groundMaterial } = createGround(fieldBounds)
+  scene.add(ground)
+
+  const { trailPair, mowPair } = createTrailMowRTs()
+
+  const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = createGrassMaterials({
+    camera, fieldBounds,
+    trailTexture: trailPair[0].texture,
+    mowTexture: mowPair[0].texture,
+  })
+
+  const audioSystem = createAudioSystem()
+
+  // Forward references resolved lazily inside closures below — clips.js
+  // needs trail.js's brush size, trail.js's onCut needs clips.js + audio.js,
+  // and weather.js's callbacks need ui.js, which itself needs weather.js.
+  let clipsSystem
+  function onCut(worldX, worldZ) {
+    clipsSystem.spawnClips(worldX, worldZ, 1.0)
+    audioSystem.fireCutSnip()
+  }
+
+  const trailSystem = createTrailMowSystem({
+    renderer, grassMaterial, fieldBounds, onCut, trailPair, mowPair,
+  })
+
+  clipsSystem = createClipsSystem({
+    scene, camera, grassMaterial, fieldBounds,
+    getBrushSizeWorld: () => trailSystem.trailMaterial.uniforms.uBrushSize.value,
+  })
+
+  const grassSystem = createGrassSystem({
+    scene, fieldBounds, xHalfAtZ,
+    materials: { grassMaterial, grassMaterialFar, grassMaterialVeryFar },
+  })
+
+  const fireflySystem = createFireflySystem({ scene, camera, fieldBounds })
+
+  const rainSystem = createRainSystem({
+    scene, fieldBounds, rainCount: RAIN_COUNT,
+    onRebound: (rx, rz, vx, vy, vz) => clipsSystem.spawnRainDrop(rx, rz, vx, vy, vz),
+  })
+
+  const uiRef = {}
+  const weatherSystem = createWeatherSystem({
+    grassMaterial, groundMaterial,
+    rainMat: rainSystem.rainMat, clipMat: clipsSystem.clipMat,
+    renderer,
+    fireflyMaterial: fireflySystem.fireflyMaterial,
+    fireflyGlowMat: fireflySystem.fireflyGlowMat,
+    setRainInScene: rainSystem.setRainInScene,
+    onAmbienceForTOD: (isNight) => audioSystem.onAmbienceForTOD(isNight),
+    onTODChanged: () => uiRef.current.updateBtnTOD(),
+    onWeatherChanged: (isRain) => {
+      uiRef.current.updateBtnWeather()
+      audioSystem.onWeatherChanged(isRain)
+    },
+  })
+
+  audioSystem.setIsNightGetter(() => weatherSystem.isNight)
+  audioSystem.setIsRainGetter(() => weatherSystem.isRain)
+
+  const inputSystem = createInputSystem({
+    canvas, camera, fieldBounds,
+    trailMaterial: trailSystem.trailMaterial,
+    grassMaterial,
+    tryInitAudio: audioSystem.tryInitAudio,
+  })
+  inputSystem.attach()
+
+  const uiSystem = createUISystem({ devMode, weather: weatherSystem })
+  uiRef.current = uiSystem
+
+  // Ported but intentionally never mounted — see cursor.js's header comment.
+  const customCursor = createCustomCursor({
+    getCursorTrailUV: () => inputSystem.state.cursorTrailUV,
+    getIsMouseDown: () => inputSystem.state.isMouseDown,
+    getIsTouchMowing: () => inputSystem.state.isTouchMowing,
+  })
+
+  const gustState = createGustState(fieldBounds)
+
+  const devPanels = createDevPanels({
+    devMode, renderer, camera, lookAt,
+    grassSystem, fireflySystem,
+    populateGrassInstances: grassSystem.populateGrassInstances,
+  })
+
+  const loadingOverlay = createLoadingOverlay({
+    // index.html's hideLoadingScreen() also reveals #custom-cursor here;
+    // skipped since cursor.js is unmounted (see above).
+    onSceneReady: () => {},
+  })
+
+  uiSystem.updateBtnTOD()
+  weatherSystem.applyWeather()
+
+  if (devMode) {
+    devPanels.logPerfDiagnostics('init', scene)
+    console.log('shadowMap:', renderer.shadowMap.enabled)
+  }
+  console.log(
+    `Touch Grass WebGL — ${grassSystem.grassNear.count + grassSystem.grassFar.count + grassSystem.grassVeryFar.count} instanced blades`
+  )
+
+  const clock = new THREE.Clock()
+  function onVisibilityChange() {
+    if (!document.hidden) clock.getDelta()
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange)
+
+  let frameReadyMarked = false
+
+  function tick() {
+    devPanels.tickFrameTiming()
+
+    if (!loadingOverlay.sceneReady) {
+      const preRender = devMode ? performance.now() : 0
+      renderer.render(scene, camera)
+      devPanels.finishPerfDiag(preRender, preRender)
+      if (!frameReadyMarked) {
+        frameReadyMarked = true
+        loadingOverlay.markFrameReady()
+      }
+      return
+    }
+
+    const frameStart = devMode ? performance.now() : 0
+    const delta = clock.getDelta()
+    const safeDelta = Math.min(delta, 0.05)
+    const elapsed = clock.elapsedTime
+
+    gustState.updateGust(safeDelta)
+
+    grassMaterial.uniforms.uGustBlend.value = 0
+    grassMaterial.uniforms.uGustStrength.value = 0
+    grassMaterial.uniforms.uTime.value = elapsed
+    grassMaterial.uniforms.uGustFrontX.value = gustState.gust.frontX
+
+    gustState.updateGustUniformState(safeDelta)
+    grassMaterial.uniforms.uGustWidth.value = gustState.uniformState.currentWidth
+    grassMaterial.uniforms.uGustDirX.value = gustState.uniformState.currentDirX
+    grassMaterial.uniforms.uGustDirZ.value = gustState.uniformState.currentDirZ
+
+    // Rain suppression: ambient sway and trail strength scale with rainT
+    const rainSuppression = 1.0 - weatherSystem.rainT * 0.85
+    grassMaterial.uniforms.uAmbientDirX.value = 0.92 * rainSuppression
+    grassMaterial.uniforms.uAmbientDirZ.value = 0.38 * rainSuppression
+    grassMaterial.uniforms.uTrailStrengthX.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
+    grassMaterial.uniforms.uTrailStrengthZ.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
+
+    weatherSystem.updateTOD(safeDelta)
+    weatherSystem.updateRainTransition(() => audioSystem.onRainTransitionEnd())
+    weatherSystem.updateFireflyFade(safeDelta)
+
+    inputSystem.updateCursorDirection()
+    // updateCustomCursorScale() skipped every frame — cursor.js unmounted.
+
+    const cursorOnField =
+      inputSystem.state.cursorTrailUV.x >= 0 && inputSystem.state.cursorTrailUV.x <= 1 &&
+      inputSystem.state.cursorTrailUV.y >= 0 && inputSystem.state.cursorTrailUV.y <= 1
+
+    trailSystem.updateIdleSkipTracking(cursorOnField)
+    trailSystem.updateTrail()
+    trailSystem.updateMow(safeDelta, inputSystem.state)
+
+    audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed)
+    audioSystem.updateAudioFromTrail(inputSystem.state, {
+      rainT: weatherSystem.rainT,
+      mowCellCut: trailSystem.mowCellCut,
+    })
+
+    fireflySystem.updateFireflies(
+      safeDelta,
+      elapsed,
+      gustState.uniformState.springPos,
+      gustState.uniformState.currentDirX,
+      gustState.uniformState.currentDirZ,
+      inputSystem.state.cursorWorldX,
+      inputSystem.state.cursorWorldZ,
+      audioSystem.smoothVelocity,
+      cursorOnField,
+      weatherSystem.rainT,
+      weatherSystem.isNight,
+      weatherSystem.fireflyFadeTRef
+    )
+
+    clipsSystem.updateClips(safeDelta)
+
+    fireflySystem.updateFireflyGlowInstances(safeDelta, weatherSystem.fireflyFadeT, weatherSystem.isNight)
+
+    if (weatherSystem.rainT > 0) rainSystem.updateRain(safeDelta, weatherSystem.rainT)
+
+    audioSystem.updateRainMusicGain(weatherSystem.rainT, weatherSystem.rainTransitioning)
+
+    grassSystem.grassNear.updateMatrixWorld()
+    grassSystem.grassFar.updateMatrixWorld()
+    grassSystem.grassVeryFar.updateMatrixWorld()
+    camera.updateMatrixWorld()
+    grassMaterial.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
+    grassMaterial.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse).multiply(grassSystem.grassNear.matrixWorld)
+    clipsSystem.clipMat.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
+    clipsSystem.clipMat.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
+    fireflySystem.fireflyGlowMat.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
+    fireflySystem.fireflyGlowMat.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
+
+    const preRender = devMode ? performance.now() : 0
+    devPanels.beginGpuQuery()
+    renderer.render(scene, camera)
+    devPanels.endGpuQuery()
+    devPanels.finishPerfDiag(preRender, frameStart)
+  }
+
+  function resize() {
+    updateRendererSize(renderer)
+  }
+
+  function dispose() {
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    inputSystem.dispose()
+    uiSystem.dispose()
+    customCursor.dispose()
+    devPanels.dispose()
+    loadingOverlay.dispose()
+    audioSystem.dispose()
+    trailSystem.dispose()
+    rainSystem.dispose()
+    fireflySystem.dispose()
+    clipsSystem.dispose()
+    grassSystem.dispose()
+    scene.remove(ground)
+    ground.geometry.dispose()
+    groundMaterial.dispose()
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
+
+  return {
+    tick,
+    resize,
+    dispose,
+    uniforms: grassMaterial.uniforms,
+    api: { weather: weatherSystem, audio: audioSystem, input: inputSystem },
+  }
+}

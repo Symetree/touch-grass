@@ -1,0 +1,257 @@
+import * as THREE from 'three'
+
+export const CLIP_COUNT = 1200
+
+/**
+ * Cut-grass clip pool + rain-rebound drops. `getBrushSizeWorld()` reads
+ * trailMaterial's uBrushSize so this module doesn't need a direct import of
+ * trail.js. `grassMaterial` is only used to alias uBaseColor/uMidColor/
+ * uTipPale/uTipBright/uAOMin onto clipMat — the exact same uniform *objects*
+ * (not copies), matching index.html so weather changes stay in sync for free.
+ */
+export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, getBrushSizeWorld }) {
+  const { fieldMinX, fieldMaxX } = fieldBounds
+
+  const clipBladeGeo = new THREE.PlaneGeometry(1, 1, 1, 3)
+  clipBladeGeo.translate(0, 0.5, 0)
+
+  const clipMat = new THREE.ShaderMaterial({
+    uniforms: {
+      projectionMatrix: { value: camera.projectionMatrix },
+      modelViewMatrix:  { value: new THREE.Matrix4() },
+      uBaseColor:      grassMaterial.uniforms.uBaseColor,
+      uMidColor:       grassMaterial.uniforms.uMidColor,
+      uTipPale:        grassMaterial.uniforms.uTipPale,
+      uTipBright:      grassMaterial.uniforms.uTipBright,
+      uAOMin:          grassMaterial.uniforms.uAOMin,
+      uRainDropColor:  { value: new THREE.Vector3(0.72, 0.78, 0.72) },
+    },
+    vertexShader: /* glsl */`
+      attribute float aClipHeight;
+      attribute float aClipWidth;
+      attribute float aClipLean;
+      attribute float aClipAlpha;
+      attribute float aClipIsRain;
+      varying vec2  vUv;
+      varying float vAlpha;
+      varying float vIsRain;
+      void main() {
+        vUv     = uv;
+        vAlpha  = aClipAlpha;
+        vIsRain = aClipIsRain;
+        vec3 pos = position;
+        pos.x *= aClipWidth;
+        pos.y *= aClipHeight;
+        pos.x += sin(aClipLean * uv.y * 0.4) * aClipHeight * 0.25;
+        pos.x += sin(aClipLean * pow(uv.y, 0.7)) * aClipHeight * 0.65;
+        gl_Position = projectionMatrix * modelViewMatrix
+                    * instanceMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform vec3  uBaseColor;
+      uniform vec3  uMidColor;
+      uniform vec3  uTipPale;
+      uniform vec3  uTipBright;
+      uniform float uAOMin;
+      uniform vec3  uRainDropColor;
+      varying vec2  vUv;
+      varying float vAlpha;
+      varying float vIsRain;
+      void main() {
+        vec3 col;
+        if (vIsRain > 0.5) {
+          col = uRainDropColor;
+        } else {
+          col = uBaseColor;
+          col = mix(col, uMidColor,  smoothstep(0.35, 0.50, vUv.y));
+          col = mix(col, uTipPale,   smoothstep(0.70, 0.85, vUv.y));
+          col = mix(col, uTipBright, smoothstep(0.85, 1.00, vUv.y));
+          float ao = smoothstep(0.0, 0.25, vUv.y);
+          col *= (uAOMin + (1.0 - uAOMin) * ao);
+        }
+        if (vAlpha < 0.01) discard;
+        gl_FragColor = vec4(col, vAlpha);
+      }
+    `,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  })
+
+  const clipPoolMax = CLIP_COUNT
+
+  const clipHeightArr = new Float32Array(CLIP_COUNT)
+  const clipWidthArr  = new Float32Array(CLIP_COUNT)
+  const clipLeanArr   = new Float32Array(CLIP_COUNT)
+  const clipAlphaArr  = new Float32Array(CLIP_COUNT)
+  const clipIsRainArr = new Float32Array(CLIP_COUNT)
+
+  clipBladeGeo.setAttribute('aClipHeight',
+    new THREE.InstancedBufferAttribute(clipHeightArr, 1).setUsage(THREE.DynamicDrawUsage))
+  clipBladeGeo.setAttribute('aClipWidth',
+    new THREE.InstancedBufferAttribute(clipWidthArr,  1).setUsage(THREE.DynamicDrawUsage))
+  clipBladeGeo.setAttribute('aClipLean',
+    new THREE.InstancedBufferAttribute(clipLeanArr,   1).setUsage(THREE.DynamicDrawUsage))
+  clipBladeGeo.setAttribute('aClipAlpha',
+    new THREE.InstancedBufferAttribute(clipAlphaArr,  1).setUsage(THREE.DynamicDrawUsage))
+  clipBladeGeo.setAttribute('aClipIsRain',
+    new THREE.InstancedBufferAttribute(clipIsRainArr, 1).setUsage(THREE.DynamicDrawUsage))
+
+  const clipMesh = new THREE.InstancedMesh(clipBladeGeo, clipMat, CLIP_COUNT)
+  clipMesh.frustumCulled = false
+  clipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  scene.add(clipMesh)
+
+  const _cd = new THREE.Object3D()
+
+  const clips = Array.from({ length: CLIP_COUNT }, () => ({
+    active: false,
+    x: 0, y: 0, z: 0,
+    velX: 0, velY: 0, velZ: 0,
+    rotY: 0, rotVelY: 0,
+    tiltX: 0, tiltZ: 0,
+    age: 0, maxAge: 0,
+    height: 0, width: 0, lean: 0,
+    isRain: false,
+  }))
+  let clipIdx = 0
+  const activeClips = []
+
+  function _deactivateClip(i) {
+    const c = clips[i]
+    if (!c.active) return
+    c.active = false
+    clipAlphaArr[i] = 0
+    const ai = activeClips.indexOf(i)
+    if (ai >= 0) activeClips.splice(ai, 1)
+  }
+
+  function spawnClips(wx, wz, fraction) {
+    const brushRadius = getBrushSizeWorld() * (fieldMaxX - fieldMinX)
+    const count = Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
+
+    for (let i = 0; i < count; i++) {
+      const idx = clipIdx % clipPoolMax
+      const c = clips[idx]
+      const wasActive = c.active
+      clipIdx++
+
+      const angle = Math.random() * Math.PI * 2
+      const r     = Math.random() * brushRadius
+
+      c.active  = true
+      c.isRain  = false
+      if (!wasActive) activeClips.push(idx)
+      c.x       = wx + Math.cos(angle) * r
+      c.z       = wz + Math.sin(angle) * r
+      const origH = 0.4 + Math.random() * 0.8
+      c.height  = origH * 0.5
+      c.y       = origH * 0.5
+      c.width   = 0.022 + Math.random() * 0.022
+      c.lean    = (Math.random() - 0.5) * 0.5
+
+      c.velX    = (Math.random() - 0.5) * 2.5
+      c.velY    = 0.8 + Math.random() * 1.5
+      c.velZ    = (Math.random() - 0.5) * 2.5
+
+      c.tiltX   = (Math.random() - 0.5) * 1.2
+      c.tiltZ   = (Math.random() - 0.5) * 1.2
+      c.rotY    = Math.random() * Math.PI * 2
+      c.rotVelY = (Math.random() - 0.5) * 6
+
+      c.age     = 0
+      c.maxAge  = 0.6 + Math.random() * 0.6
+    }
+  }
+
+  function spawnRainDrop(rx, rz, vx, vy, vz) {
+    const idx = clipIdx % clipPoolMax
+    const c   = clips[idx]
+    const wasActive = c.active
+    clipIdx++
+
+    c.active  = true
+    c.isRain  = true
+    if (!wasActive) activeClips.push(idx)
+
+    // Spawn at canopy height so drops aren't hidden below grass blades
+    c.x = rx; c.y = 0.4 + Math.random() * 0.5; c.z = rz
+    c.velX = vx; c.velY = vy; c.velZ = vz
+    c.rotY    = Math.random() * Math.PI * 2
+    c.rotVelY = (Math.random() - 0.5) * 4
+    // Random tilt so planes aren't edge-on to the downward camera
+    c.tiltX   = (Math.random() - 0.5) * 1.2
+    c.tiltZ   = (Math.random() - 0.5) * 1.2
+    c.age     = 0
+    c.maxAge  = 0.12 + Math.random() * 0.10
+    // Large enough to be visible from camera at Y=18
+    c.height  = 0.07 + Math.random() * 0.05
+    c.width   = 0.05 + Math.random() * 0.04
+    c.lean    = 0
+  }
+
+  function updateClips(delta) {
+    if (activeClips.length === 0) return
+
+    for (let ai = activeClips.length - 1; ai >= 0; ai--) {
+      const i = activeClips[ai]
+      const c = clips[i]
+
+      c.age += delta
+      if (c.age >= c.maxAge || c.y < 0) {
+        c.active = false
+        clipAlphaArr[i] = 0
+        activeClips.splice(ai, 1)
+        continue
+      }
+
+      c.velY  -= 5.5 * delta
+      c.x     += c.velX  * delta
+      c.y     += c.velY  * delta
+      c.z     += c.velZ  * delta
+      c.rotY  += c.rotVelY * delta
+      c.velX  *= 0.98
+      c.velZ  *= 0.98
+
+      const lifeT = c.age / c.maxAge
+      clipAlphaArr[i] = lifeT < 0.3
+        ? 1.0
+        : Math.max(0, 1.0 - (lifeT - 0.3) / 0.7)
+
+      clipHeightArr[i] = c.height
+      clipWidthArr[i]  = c.width
+      clipLeanArr[i]   = c.lean
+      clipIsRainArr[i] = c.isRain ? 1.0 : 0.0
+
+      _cd.position.set(c.x, Math.max(0, c.y), c.z)
+      _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
+      _cd.scale.setScalar(1)
+      _cd.updateMatrix()
+      clipMesh.setMatrixAt(i, _cd.matrix)
+    }
+
+    if (activeClips.length > 0) {
+      clipMesh.instanceMatrix.needsUpdate = true
+      clipBladeGeo.attributes.aClipHeight.needsUpdate  = true
+      clipBladeGeo.attributes.aClipWidth.needsUpdate   = true
+      clipBladeGeo.attributes.aClipLean.needsUpdate    = true
+      clipBladeGeo.attributes.aClipAlpha.needsUpdate   = true
+      clipBladeGeo.attributes.aClipIsRain.needsUpdate  = true
+    }
+  }
+
+  function dispose() {
+    scene.remove(clipMesh)
+    clipBladeGeo.dispose()
+    clipMat.dispose()
+  }
+
+  return {
+    clipMat,
+    spawnClips,
+    spawnRainDrop,
+    updateClips,
+    dispose,
+  }
+}

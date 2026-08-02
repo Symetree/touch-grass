@@ -1,0 +1,355 @@
+import * as THREE from 'three'
+import { grassVertexShader } from './shaders/grass.vert.js'
+import { grassFragmentShader } from './shaders/grass.frag.js'
+import {
+  CAM_INTRO_END_Y, CAM_INTRO_END_Z, CAM_LOOK_Y, CAM_LOOK_Z,
+  CAM_INTRO_END_FOV, FIELD_REFERENCE_ASPECT,
+} from './scene.js'
+
+// Blade counts, segment counts and every geometry constant below move across
+// unchanged from index.html. NEAR_COUNT/FAR_COUNT/VERY_FAR_COUNT are
+// 50,000/80,000/55,000 in the source file — this does not match the
+// documentation in .cursor/context.md (145,000/100,000/50,000, "295k blades")
+// or the console.log label further down. Code wins; the mismatch is flagged
+// in the report, not fixed here.
+export const NEAR_COUNT = 50000
+export const NEAR_SEGS = 3
+export const FAR_COUNT = 80000
+export const VERY_FAR_COUNT = 55000
+export const RAIN_COUNT = 50000
+// BLADE_COUNT intentionally omits VERY_FAR_COUNT, matching the original —
+// it's only used below to size a placement-column helper that's itself dead
+// code (see _grassPlacementCols/_grassSlotW).
+export const BLADE_COUNT = NEAR_COUNT + FAR_COUNT
+
+// Field bounds are computed once from the locked camera frustum raycast to
+// Y=0, using a 16:9 reference aspect, then expanded 6% on all sides.
+export function computeFieldBounds() {
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  const boundsRaycaster = new THREE.Raycaster()
+
+  function frustumGroundRect(camY, camZ, fov) {
+    const boundsCam = new THREE.PerspectiveCamera(
+      fov, FIELD_REFERENCE_ASPECT, 0.1, 200
+    )
+    boundsCam.position.set(0, camY, camZ)
+    boundsCam.lookAt(0, CAM_LOOK_Y, CAM_LOOK_Z)
+    boundsCam.updateProjectionMatrix()
+    boundsCam.updateMatrixWorld(true)
+
+    const hits = []
+    for (let xi = -1; xi <= 1; xi++) {
+      for (let yi = -1; yi <= 1; yi++) {
+        boundsRaycaster.setFromCamera(new THREE.Vector2(xi, yi), boundsCam)
+        if (boundsRaycaster.ray.direction.y >= -0.001) continue
+        const pt = new THREE.Vector3()
+        if (!boundsRaycaster.ray.intersectPlane(plane, pt)) continue
+        hits.push(pt)
+      }
+    }
+
+    const xs = hits.map(p => p.x)
+    const zs = hits.map(p => p.z)
+    return {
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minZ: Math.min(...zs),
+      maxZ: Math.max(...zs),
+    }
+  }
+
+  const locked = frustumGroundRect(CAM_INTRO_END_Y, CAM_INTRO_END_Z, CAM_INTRO_END_FOV)
+  const visW = locked.maxX - locked.minX
+  const visD = locked.maxZ - locked.minZ
+  const fieldMinX = locked.minX - visW * 0.06
+  const fieldMaxX = locked.maxX + visW * 0.06
+  const fieldMinZ = locked.minZ - visD * 0.06
+  const fieldMaxZ = locked.maxZ + visD * 0.06
+
+  console.log(
+    'Field bounds (fixed, aspect', FIELD_REFERENCE_ASPECT.toFixed(3) + '):',
+    fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ
+  )
+
+  return { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ }
+}
+
+// xHalfAtZ(worldZ) — near/far X half-width lerp used to keep the field's
+// silhouette matching the locked frustum at every depth.
+// grassXHalfFar = half the full field width (from the Y=0 bounds raycast).
+// grassXHalfNear = half the X-intercept spread of the frustum corners against
+// the fieldMaxZ plane (the edge of the field closest to the camera).
+export function createXHalfAtZ(fieldBounds) {
+  const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
+
+  const grassXHalfFar = (fieldMaxX - fieldMinX) / 2
+
+  let grassXHalfNear
+  {
+    const boundsRaycaster = new THREE.Raycaster()
+    const boundsCam = new THREE.PerspectiveCamera(
+      CAM_INTRO_END_FOV, FIELD_REFERENCE_ASPECT, 0.1, 200
+    )
+    boundsCam.position.set(0, CAM_INTRO_END_Y, CAM_INTRO_END_Z)
+    boundsCam.lookAt(0, CAM_LOOK_Y, CAM_LOOK_Z)
+    boundsCam.updateProjectionMatrix()
+    boundsCam.updateMatrixWorld(true)
+    const xs = []
+    for (let xi = -1; xi <= 1; xi++) {
+      for (let yi = -1; yi <= 1; yi++) {
+        boundsRaycaster.setFromCamera(new THREE.Vector2(xi, yi), boundsCam)
+        const dir = boundsRaycaster.ray.direction
+        const orig = boundsRaycaster.ray.origin
+        if (Math.abs(dir.z) < 0.001) continue
+        const t = (fieldMaxZ - orig.z) / dir.z
+        if (t <= 0) continue
+        xs.push(orig.x + t * dir.x)
+      }
+    }
+    grassXHalfNear = (Math.max(...xs) - Math.min(...xs)) / 2
+  }
+
+  console.log('xHalfAtZ near edge (fieldMaxZ):', xHalfAtZ(fieldMaxZ))
+  console.log('xHalfAtZ far edge (fieldMinZ):', xHalfAtZ(fieldMinZ))
+
+  function xHalfAtZ(worldZ) {
+    const depthT = (worldZ - fieldMinZ) / (fieldMaxZ - fieldMinZ)
+    const baseHalf = grassXHalfFar + (grassXHalfNear - grassXHalfFar) * depthT
+    const margin = 2.5 + (1.5 - 2.5) * depthT
+    return baseHalf + margin
+  }
+
+  return xHalfAtZ
+}
+
+export function buildGrassGeometry(segments) {
+  const geo = new THREE.PlaneGeometry(1, 1, 1, segments)
+  geo.translate(0, 0.5, 0)
+  return geo
+}
+
+export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ) {
+  const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
+  const geo = mesh.geometry
+  const aHeight = new Float32Array(count)
+  const aWidth  = new Float32Array(count)
+  const aLean   = new Float32Array(count)
+  const aRandom = new Float32Array(count)
+  geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(aHeight, 1))
+  geo.setAttribute('aWidth',  new THREE.InstancedBufferAttribute(aWidth, 1))
+  geo.setAttribute('aLean',   new THREE.InstancedBufferAttribute(aLean, 1))
+  geo.setAttribute('aRandom', new THREE.InstancedBufferAttribute(aRandom, 1))
+
+  const fieldCenterX = (fieldMinX + fieldMaxX) / 2
+  const dummy = new THREE.Object3D()
+
+  for (let n = 0; n < count; n++) {
+    const zT  = tier === 'near'
+      ? 0.28 + Math.pow(Math.random(), 0.22) * 0.72
+      : tier === 'far'
+      ? Math.pow(Math.random(), 1.4) * 0.95
+      : Math.pow(Math.random(), 1.8) * 0.98
+    const z   = fieldMinZ + zT * (fieldMaxZ - fieldMinZ)
+    const xHalf = xHalfAtZ(z)
+    const x = fieldCenterX + (Math.random() * 2 - 1) * xHalf
+    const depthT  = (z - fieldMinZ) / (fieldMaxZ - fieldMinZ)
+    const height  = 0.4 + Math.random() * 0.8
+    const lean    = -0.25 + Math.random() * 0.7
+    const random  = Math.random()
+    const widthBase = 0.018 + Math.random() * 0.017
+    const width   = widthBase * (0.8 + depthT * 0.3)
+    aHeight[n] = height
+    aLean[n]   = lean
+    aRandom[n] = random
+    aWidth[n]  = width
+    dummy.position.set(x, 0, z)
+    dummy.rotation.set(0, 0, 0)
+    dummy.updateMatrix()
+    mesh.setMatrixAt(n, dummy.matrix)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+}
+
+export function createGrassMaterials({ camera, fieldBounds, trailTexture, mowTexture }) {
+  const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
+
+  const grassMaterial = new THREE.ShaderMaterial({
+    vertexShader: grassVertexShader,
+    fragmentShader: grassFragmentShader,
+    // Landmine: this is FrontSide in the working file today, for all three
+    // tiers, even though .cursor/context.md and .cursor/design.md document
+    // grassNear as DoubleSide ("Not applied — reverted to DoubleSide").
+    // Whatever the file does wins: preserved as FrontSide, unresolved.
+    side: THREE.FrontSide,
+    uniforms: {
+      projectionMatrix: { value: camera.projectionMatrix },
+      modelViewMatrix:  { value: new THREE.Matrix4() },
+      uTime:            { value: 0 },
+      uGustFrontX:      { value: 0 },
+      uGustStrength:    { value: 0 },
+      uGustWidth:       { value: 50 },
+      uGustBlend:       { value: 0.0 },
+      uGustDirX:        { value: 1 },
+      uGustDirZ:        { value: 0 },
+      uAmbientStrength: { value: 0.18 },
+      uAmbientDirX:     { value: 0.92 },
+      uAmbientDirZ:     { value: 0.38 },
+      uTrail:           { value: trailTexture },
+      uMowMap:          { value: mowTexture },
+      uCutHeight:       { value: 0.5 },
+      uCursorSpeed:     { value: 0 },
+      uTrailStrengthX:  { value: 0.8 },
+      uTrailStrengthZ:  { value: 0.8 },
+      uFieldMinX:       { value: fieldMinX },
+      uFieldMinZ:       { value: fieldMinZ },
+      uFieldInvW:       { value: 1.0 / (fieldMaxX - fieldMinX) },
+      uFieldInvD:       { value: 1.0 / (fieldMaxZ - fieldMinZ) },
+      uFieldMaxZ:       { value: fieldMaxZ },
+      uBaseColor:       { value: new THREE.Vector3(58 / 255, 100 / 255, 40 / 255) },
+      uMidColor:        { value: new THREE.Vector3(78 / 255, 130 / 255, 48 / 255) },
+      uTipPale:         { value: new THREE.Vector3(168 / 255, 216 / 255, 96 / 255) },
+      uTipBright:       { value: new THREE.Vector3(194 / 255, 232 / 255, 112 / 255) },
+      uSpecColor:       { value: new THREE.Vector3(0.9, 1.0, 0.7) },
+      uSunDir:          { value: new THREE.Vector2(0.8, 0.6) },
+      uLightMin:        { value: 0.62 },
+      uAOMin:           { value: 0.32 },
+      uBentBase:        { value: new THREE.Color(32 / 255, 62 / 255, 18 / 255) },
+      uBentMid:         { value: new THREE.Color(42 / 255, 78 / 255, 25 / 255) },
+      uBentTipLo:       { value: new THREE.Color(65 / 255, 118 / 255, 40 / 255) },
+      uBentTipHi:       { value: new THREE.Color(90 / 255, 152 / 255, 58 / 255) },
+      uHazeColor:       { value: new THREE.Vector3(0.13, 0.22, 0.09) },
+      uHazeDensity:     { value: 0.0 },
+      uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },
+      uRainFogStrength: { value: 0.0 },
+      uPerfMode:        { value: 0.0 },
+      uMowActive:       { value: 0.0 },
+      uTrailActive:     { value: 0.0 },
+    },
+  })
+  // Matches index.html's one-time normalize right after uFieldMinX/etc are
+  // set (order doesn't matter here since we set field values at construction
+  // above) — DAY_SNAPSHOT (weather.js) captures this normalized value.
+  grassMaterial.uniforms.uSunDir.value.normalize()
+
+  const grassMaterialFar = grassMaterial.clone()
+  grassMaterialFar.side = THREE.FrontSide
+  grassMaterialFar.uniforms = grassMaterial.uniforms
+
+  const grassMaterialVeryFar = grassMaterial.clone()
+  grassMaterialVeryFar.side = THREE.FrontSide
+  grassMaterialVeryFar.uniforms = grassMaterial.uniforms
+
+  return { grassMaterial, grassMaterialFar, grassMaterialVeryFar }
+}
+
+export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
+  const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = materials
+
+  function buildGrassNearMesh(count, segments) {
+    const mesh = new THREE.InstancedMesh(buildGrassGeometry(segments), grassMaterial, count)
+    mesh.frustumCulled = false
+    populateGrassMesh(mesh, count, 'near', fieldBounds, xHalfAtZ)
+    return mesh
+  }
+
+  function buildGrassFarMesh(count) {
+    const mesh = new THREE.InstancedMesh(buildGrassGeometry(2), grassMaterialFar, count)
+    mesh.frustumCulled = false
+    populateGrassMesh(mesh, count, 'far', fieldBounds, xHalfAtZ)
+    return mesh
+  }
+
+  function buildGrassVeryFarMesh(count) {
+    const mesh = new THREE.InstancedMesh(buildGrassGeometry(1), grassMaterialVeryFar, count)
+    mesh.frustumCulled = false
+    populateGrassMesh(mesh, count, 'veryFar', fieldBounds, xHalfAtZ)
+    return mesh
+  }
+
+  function applyGrassBoundingSphere(mesh, sphere) {
+    if (sphere) {
+      mesh.geometry.boundingSphere = sphere.clone()
+      mesh.frustumCulled = true
+    }
+  }
+
+  let grassFieldSphere
+
+  function setGrassBoundingSpheres(near, far, veryFar) {
+    const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
+    const cx = (fieldMinX + fieldMaxX) * 0.5
+    const cz = (fieldMinZ + fieldMaxZ) * 0.5
+    const rx = (fieldMaxX - fieldMinX) * 0.5
+    const rz = (fieldMaxZ - fieldMinZ) * 0.5
+    const maxH = 1.2 // tallest blade
+    const sphere = new THREE.Sphere(
+      new THREE.Vector3(cx, maxH * 0.5, cz),
+      Math.sqrt(rx * rx + rz * rz + maxH * maxH)
+    )
+    grassFieldSphere = sphere.clone()
+    for (const m of [near, far, veryFar]) {
+      m.geometry.boundingSphere = sphere.clone()
+      m.frustumCulled = true
+    }
+  }
+
+  function repopulateGrassTier(mesh, count, tier, buildFn) {
+    if (count > mesh.instanceMatrix.count) {
+      if (mesh.parent) mesh.parent.remove(mesh)
+      mesh.geometry.dispose()
+      mesh = buildFn(count)
+      applyGrassBoundingSphere(mesh, grassFieldSphere)
+      scene.add(mesh)
+      return mesh
+    }
+    populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ)
+    mesh.count = count
+    return mesh
+  }
+
+  let grassNear    = buildGrassNearMesh(NEAR_COUNT, NEAR_SEGS)
+  let grassFar     = buildGrassFarMesh(FAR_COUNT)
+  let grassVeryFar = buildGrassVeryFarMesh(VERY_FAR_COUNT)
+
+  setGrassBoundingSpheres(grassNear, grassFar, grassVeryFar)
+
+  scene.add(grassNear)
+  scene.add(grassFar)
+  scene.add(grassVeryFar)
+
+  // _grassPlacementCols/_grassSlotW from index.html are computed and never
+  // read anywhere in the original file — dead code, intentionally not ported.
+
+  function populateGrassInstances(nearCount, farCount, vfarCount) {
+    nearCount = nearCount ?? NEAR_COUNT
+    farCount  = farCount  ?? FAR_COUNT
+    vfarCount = vfarCount ?? VERY_FAR_COUNT
+
+    grassNear = repopulateGrassTier(
+      grassNear, nearCount, 'near', (c) => buildGrassNearMesh(c, NEAR_SEGS)
+    )
+    grassFar = repopulateGrassTier(
+      grassFar, farCount, 'far', (c) => buildGrassFarMesh(c)
+    )
+    grassVeryFar = repopulateGrassTier(
+      grassVeryFar, vfarCount, 'veryFar', (c) => buildGrassVeryFarMesh(c)
+    )
+    return { grassNear, grassFar, grassVeryFar }
+  }
+
+  return {
+    get grassNear() { return grassNear },
+    get grassFar() { return grassFar },
+    get grassVeryFar() { return grassVeryFar },
+    populateGrassInstances,
+    dispose() {
+      for (const m of [grassNear, grassFar, grassVeryFar]) {
+        if (m.parent) m.parent.remove(m)
+        m.geometry.dispose()
+      }
+      grassMaterial.dispose()
+      grassMaterialFar.dispose()
+      grassMaterialVeryFar.dispose()
+    },
+  }
+}

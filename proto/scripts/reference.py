@@ -39,7 +39,8 @@ const rank = (ti, pi) => SPECIES
   .map((s, i) => ({ k: s.key, r: rate(i, pi) }))
   .filter(x => x.k !== 'wild').sort((a, b) => b.r - a.r)
   .findIndex(x => x.k === SPECIES[ti].key) + 1
-const M = await import('./src/game/plots.js')
+const PL = await import('./src/game/plots.js')
+const M = PL
 const A = await import('./src/game/species.js')
 console.log(JSON.stringify({
   primePay: PRIME_PAY,
@@ -72,8 +73,12 @@ console.log(JSON.stringify({
   })),
   plots: PLOTS.map((p, pi) => ({
     key: p.key, name: p.name, country: p.country || '', climate: p.climate,
-    cells: p.w * p.h, slots: g.machineSlots ? g.machineSlots(pi) : null,
-    cost: p.cost ?? null, cycleSec: p.cycleSec, daylight: p.daylight,
+    // dimensions live on the FIELD, not the plot — p.w/p.h are undefined and
+    // silently produced a blank Area column from §45.7 until now.
+    cells: g.getField(pi).w * g.getField(pi).h, slots: g.machineSlots(pi),
+    // `p.cost` does not exist — land price is a FUNCTION of how many plots you
+    // own, and reading the missing field made every row say 'yours already'.
+    cost: pi === 0 ? 0 : PL.landCost(pi), cycleSec: p.cycleSec, daylight: p.daylight,
     tempCycles: !!p.tempCycles,
     wet: p.wet, storm: p.storm, blurb: p.blurb || '',
     best: SPECIES.map((s, i) => ({ n: s.name, r: rate(i, pi) }))
@@ -83,12 +88,28 @@ console.log(JSON.stringify({
 }))
 """
 
+
+# A generated artefact that reads a field which does not exist fails SILENTLY:
+# JSON turns `undefined` into null, and null renders as a blank cell or falls
+# through to a default. Three columns shipped wrong that way before anyone
+# looked. Fail loudly instead.
+def _nonull(rows, label, skip=()):
+    for r in rows:
+        for k, v in r.items():
+            if v is None and k not in skip:
+                raise SystemExit(f"{label}: '{k}' is null for {r.get('name', r.get('key'))} "
+                                 f"— reading a field that does not exist?")
+
 data = json.loads(
     subprocess.run(
         ["node", "--input-type=module", "-e", DUMP],
         cwd=PROTO, capture_output=True, text=True, check=True,
     ).stdout
 )
+
+
+_nonull(data["species"], "species", skip=('homeOpen','growsBy','home'))
+_nonull(data["plots"], "plots", skip=('homeOpen','growsBy','home'))
 
 # ── the two condition vocabularies ───────────────────────────────────────────
 # Climate is what a species PREFERS and a plot HAS. The signed pairs read as two

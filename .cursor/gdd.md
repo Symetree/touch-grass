@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -3793,8 +3793,14 @@ curve:
 
 ### 48.3 Land needed no change, and that is worth stating
 
-    all 7 land purchases   0.80M   =  11% of total spend
+    all 7 land purchases   0.55M   =   8% of total spend
     §38.2's intent                    12%
+
+**Corrected in §54.2.** This section first published 0.80M and 11%, computed with
+an off-by-one: the shop charges `landCost(ownedCount)`, so plot *i* costs
+`landCost(i)`, and the measurement used `landCost(i+1)` — one plot ahead the whole
+way. The real total is 554,508. Land is therefore an even smaller minority sink
+than intended, which is a live question rather than a settled one.
 
 Land is the MINORITY sink by design (§33.4) — it raises a ceiling that machines
 then cost real money to fill, and pricing it as the main purchase would
@@ -4353,3 +4359,62 @@ render layer.
    species from another in the world.
 3. The Steam overlay problem has no answer yet beyond "build it in-game."
 4. **Nothing playtested.**
+
+---
+
+## §54 — Two documents, and three silent bugs in the generator
+
+### 54.1 The log keeps the reasoning; a spec keeps the state
+
+This document is 4,300 lines across fifty-three sections, and most of it describes
+states that no longer exist. That is a hazard to read as a specification — §4.5
+still describes a four-tier seed ladder that died in §16 — and it is about to
+matter more, because agents are being pointed at this repository.
+
+The wrong fix is to rewrite it clean. **The failures are the most valuable content
+here**, and a finalized spec is exactly what drops them: §32.2's record that rarity
+had been a hidden income ladder is what stopped a Legendary buff; §35.1's "having a
+preference was a pure penalty" is what identified a partial machine prime as a bug
+rather than a fix; §43.2 records two wrong attempts at low gravity before the third
+worked. A clean document says what the game is and cannot say *we tried that.*
+
+So: two files, and this one does not change.
+
+    gdd.md    the decision log. Append-only, never edited. Consult before
+              changing anything, because most ideas have been tried.
+    spec.md   what the game IS, present tense. ~350 lines. Generated.
+
+**The spec is generated from the code** — `python3 proto/scripts/spec.py` — with
+prose in `spec.template.md` and every table and constant read live. That is the
+direct fix for the failure §30 had to exist to clean up: a hand-maintained
+document drifts, and this one cannot.
+
+### 54.2 The workbook generator had been wrong in three places
+
+Writing the second generator exposed faults in the first, all shipped in §45.7 and
+all silent since:
+
+- **Area was blank on every plot.** It read `p.w * p.h`, but plot dimensions live
+  on the FIELD, not the plot object. `undefined` → `null` → an empty cell.
+- **Land cost read "yours already" for all eight plots.** It read `p.cost`, which
+  does not exist — the price is a *function* of how many plots you own.
+- **Land totals were one plot ahead.** The shop charges `landCost(ownedCount)`, so
+  plot *i* costs `landCost(i)`; both the workbook and §48.3 used `landCost(i+1)`.
+  §48.3's "0.80M, 11% of spend" is corrected to **0.55M, 8%** above.
+
+One root cause behind all three, and it is worth stating as a rule: **reading a
+field that does not exist fails silently in a generated artefact.** JSON turns
+`undefined` into `null`, and `null` renders as a blank cell or falls through to a
+default. Nothing throws. Nothing looks wrong. This is the same shape as §49.2's
+swapped `fit` arguments, which also returned a plausible number rather than an
+error.
+
+Both generators now **assert that no dumped field is null** and name the offending
+key, so the next one fails loudly on the first run instead of shipping.
+
+### 54.3 What this leaves open
+
+- Land at 8% of total spend is below §33.4's "minority sink" intent and has not
+  been re-solved against the corrected figure.
+- Nothing else in §48 was recomputed; the machine side used measured income, not
+  `landCost`, so it stands.

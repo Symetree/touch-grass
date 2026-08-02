@@ -463,7 +463,7 @@ export const SPECIES = [
 // So value is now a function, and there is no way to hand a species a bigger
 // number. Every species earns the SAME coins per second at full growth. What
 // rarity buys instead is a WINDOW or a SEED HABIT — capability, not magnitude.
-const BASE_RATE = 0.15        // coins/sec at full growth, before plot and upgrades
+export const BASE_RATE = 0.15        // coins/sec at full growth, before plot and upgrades
 // What this species' prime is worth ON AVERAGE at home — the divisor that keeps
 // a primed species on the flat rate there. Openness is read off the real plot,
 // so it tracks automatically when a plot's weather or day length is retuned.
@@ -509,7 +509,7 @@ const shapeComp = (shape) => 1 + 0.15 * (shape - 1)
 // specific its demands are, whatever bracket it sits in. Ryegrass wants nothing
 // and travels anywhere; Aftergrass names five conditions and is dreadful
 // wherever they are not all met.
-const HARDINESS_BY_FLAGS = [0.35, 0.60, 0.90, 1.10, 1.25, 1.40]
+export const HARDINESS_BY_FLAGS = [0.35, 0.60, 0.90, 1.10, 1.25, 1.40]
 
 // FUSSINESS FOLLOWS PREFERENCES, NOT MARKS (§45.2). The count used to read every
 // key in `climate`, which quietly charged the QUALITY tolerances — `fert: -1`,
@@ -520,7 +520,7 @@ const HARDINESS_BY_FLAGS = [0.35, 0.60, 0.90, 1.10, 1.25, 1.40]
 // every conditioned plot, where Fescue — which names nothing at all — reads
 // 0.912. They were strictly fussier than plain grass in exchange for a mark that
 // pays on exactly one plot, which is the whole of why a Legendary felt weak.
-const PREFERENCE_AXES = ['temp', 'water', 'rad']
+export const PREFERENCE_AXES = ['temp', 'water', 'rad']
 
 // SEED PRICE TRACKS RARITY, NOT GROWTH TIME (§45.2). It used to be `value / 16`,
 // and `value` is derived from `growT` — so the slow crops, which are the endgame
@@ -528,7 +528,7 @@ const PREFERENCE_AXES = ['temp', 'water', 'rad']
 // convert the same field, both Epic, both on Chernobyl, differing only in lap.
 // A conversion is a ONE-TIME capital cost (§17.2), so it should price the
 // progression step it represents and nothing else.
-const SEED_COST_BY_RARITY = [0.35, 0.70, 1.10, 1.50]
+export const SEED_COST_BY_RARITY = [0.35, 0.70, 1.10, 1.50]
 
 for (const s of SPECIES) {
   const flags = PREFERENCE_AXES.filter((k) => s.climate?.[k]).length

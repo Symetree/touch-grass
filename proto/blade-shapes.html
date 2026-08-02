@@ -1,0 +1,298 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Touch Grass — species blades</title>
+<style>
+  :root { --line:#232a20; --ink:#e8efe2; --dim:#8b968a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#080b08; color:var(--ink);
+         font:14px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif; transition:background .5s; }
+  header { padding:20px 26px 14px; border-bottom:1px solid var(--line); position:sticky; top:0;
+           background:inherit; z-index:5; backdrop-filter:blur(8px); }
+  h1 { margin:0 0 3px; font-size:17px; font-weight:600; letter-spacing:-.01em; }
+  .sub { color:var(--dim); font-size:12.5px; max-width:80ch; }
+  .bar { display:flex; gap:18px; margin-top:12px; flex-wrap:wrap; align-items:center; }
+  .seg { display:flex; gap:4px; }
+  .seg button { background:#161b14; color:var(--dim); border:1px solid var(--line);
+    border-radius:6px; padding:5px 11px; font:inherit; font-size:12px; cursor:pointer; }
+  .seg button[aria-pressed="true"] { background:#2a3422; color:var(--ink); border-color:#42513a; }
+  .hint { font-size:11.5px; color:var(--dim); }
+  h2 { margin:24px 26px 0; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr));
+          gap:12px; padding:12px 26px 0; }
+  .card { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#0d110c;
+          transition:background .5s,border-color .3s; }
+  .card:hover { border-color:#3d4b34; }
+  svg { display:block; width:100%; height:168px; cursor:crosshair; }
+  .cap { padding:8px 11px 10px; border-top:1px solid var(--line); }
+  .nm { display:flex; align-items:baseline; gap:6px; font-size:13px; font-weight:600; }
+  .dot { width:7px; height:7px; border-radius:50%; flex:0 0 auto; align-self:center; }
+  .real { color:#9fb392; font-size:11px; font-style:italic; }
+  .trait { color:var(--dim); font-size:11px; margin-top:2px; }
+  footer { padding:26px; color:var(--dim); font-size:12px; max-width:86ch; }
+  code { background:#161b14; padding:1px 4px; border-radius:3px; font-size:11.5px; }
+</style>
+
+<header>
+  <h1>Species blades — shape, colour, and the real plant</h1>
+  <div class="sub">Same colour model as <code>index.html</code>: a four-stop gradient up the blade
+    (<code>base → mid → tipPale → tipBright</code>), a specular glint on the top 15%, ambient
+    occlusion at the root, and a separate <b>bent</b> palette that shows when the cursor pushes it.
+    <b>Move the cursor across a clump</b> — the blades part the way they do in the build.</div>
+  <div class="bar">
+    <div class="seg" id="wx">
+      <button data-w="day" aria-pressed="true">Sunny day</button>
+      <button data-w="night" aria-pressed="false">Night</button>
+      <button data-w="rain" aria-pressed="false">Rain</button>
+    </div>
+    <div class="hint">Palettes are lerped from the build's own <code>SUNNY_DAY</code> / <code>SUNNY_NIGHT</code> / <code>RAIN_DAY</code> snapshots.</div>
+  </div>
+</header>
+<div id="out"></div>
+<footer id="foot"></footer>
+
+<script>
+// ── SPECIES ──────────────────────────────────────────────────────────────────
+// col : the DAY four-stop gradient, base → mid → tipPale → tipBright.
+//       Sampled from the real plant, not from the rarity colour.
+// real: the actual species it is drawn from.  trait: the feature that identifies it.
+const S = [
+{k:'wild',r:0,n:'Wild',real:'Poa annua — annual meadow grass',trait:'Yellow-green, limp, never quite upright.',
+ h:.34,w:3.2,taper:.12,curve:.55,droop:.55,head:'none',c:10,
+ col:['#3d4f22','#55692c','#8a9c48','#a6b45c']},
+{k:'fescue',r:0,n:'Fescue',real:'Festuca rubra — red fescue',trait:'Leaves inrolled to needles. The finest blade here.',
+ h:.48,w:2.0,taper:.10,curve:.28,droop:.15,head:'none',c:13,
+ col:['#3a6428','#4e8230','#a8d860','#c2e870']},
+{k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne — perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
+ h:.62,w:4.4,taper:.60,curve:.14,droop:.05,head:'none',c:7,rib:1,gloss:1.6,
+ col:['#274d1c','#356a24','#6aa838','#8cc44e']},
+{k:'clover',r:0,n:'Clover',real:'Trifolium repens — white clover',trait:'Trefoil, each leaflet with a pale crescent.',
+ h:.42,w:2.2,taper:.85,curve:.10,droop:0,head:'trefoil',c:5,
+ col:['#2e5a24','#3d7030','#5f9a44','#74ae54']},
+
+{k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum — bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
+ h:.72,w:3.4,taper:.35,curve:.10,droop:.06,head:'ear',c:6,
+ col:['#6b6a24','#8f8630','#d8c264','#eedd8a']},
+{k:'moonfescue',r:1,n:'Moonfescue',real:'Festuca glauca — blue fescue',trait:'Waxy bloom on the leaf reads silver-blue.',
+ h:.74,w:1.9,taper:.06,curve:.42,droop:.35,head:'none',c:15,
+ col:['#3c5566','#4f7285','#9dc0cf','#c2dbe6']},
+{k:'barley',r:1,n:'Barley',real:'Hordeum vulgare — six-row barley',trait:'Awns as long as the ear itself. Unmistakable.',
+ h:.66,w:3.0,taper:.35,curve:.16,droop:.22,head:'awn',c:6,
+ col:['#78701f','#9c9130','#dfc95e','#f2e394']},
+{k:'duskbloom',r:1,n:'Duskbloom',real:'Triodia — spinifex hummock grass',trait:'Not leaves — spines, held stiff off the stem.',
+ h:.58,w:3.4,taper:.06,curve:.08,droop:0,head:'thorn',c:6,
+ col:['#4a4526','#635b30','#9c8b4a','#b8a25e']},
+{k:'bamboo',r:1,n:'Bamboo',real:'Phyllostachys — running bamboo',trait:'Jointed culm, sheath scars at every node.',
+ h:.96,w:8.0,taper:.88,curve:.05,droop:0,head:'culm',c:4,rib:.5,
+ col:['#5a7226','#79952f','#a8c254','#c0d66c']},
+{k:'dawnbrome',r:1,n:'Dawnbrome',real:'Bromus — nodding brome',trait:'Open panicle that hangs over as it fills.',
+ h:.68,w:2.4,taper:.20,curve:.30,droop:.55,head:'panicle',c:7,
+ col:['#4d5730','#66703c','#9c8f70','#bda78c']},
+{k:'snowbend',r:1,n:'Snowbend',real:'Alopecurus — arctic foxtail under snow',trait:'Pressed flat by drift all winter; stands in a thaw.',
+ h:.60,w:3.0,taper:.25,curve:1.15,droop:.95,head:'none',c:9,
+ col:['#586a52','#71856a','#adbfa6','#cddac6']},
+
+{k:'rainreed',r:2,n:'Rainreed',real:'Phragmites australis — common reed',trait:'Glaucous leaf, big purple-brown feather.',
+ h:.86,w:5.2,taper:.55,curve:.16,droop:.10,head:'plume',c:5,
+ col:['#38542e','#4c6f3c','#84a06a','#a8bd8c'],headCol:'#8c6f86'},
+{k:'sandthorn',r:2,n:'Sandthorn',real:'Ephedra — desert jointfir',trait:'No leaf at all. Green stems and spines.',
+ h:.48,w:1.9,taper:.02,curve:.06,droop:0,head:'thorn',c:8,
+ col:['#5c5a2c','#767038','#a89a52','#c4b268']},
+{k:'caesia',r:2,n:'Caesia',real:'Caesia — pale grass-lily',trait:'Caesius: the blue-grey of the whole plant.',
+ h:.56,w:2.0,taper:.10,curve:.36,droop:.25,head:'tuft',c:15,
+ col:['#4a5a54','#5e716a','#93a89e','#b4c6bc'],headCol:'#c9b8d2'},
+{k:'stormgrass',r:2,n:'Stormgrass',real:'Ammophila — marram in a gale',trait:'Whippy and dark; lies down and comes back.',
+ h:.92,w:3.0,taper:.14,curve:.80,droop:.45,head:'none',c:10,
+ col:['#26402f','#33553e','#5c8168','#7ba084']},
+{k:'ashgrass',r:2,n:'Ashgrass',real:'Calamagrostis — reed-grass, exclusion zone',trait:'Almost black at the root, ash-violet at the tip.',
+ h:.98,w:4.2,taper:.22,curve:.55,droop:.30,head:'none',c:7,
+ col:['#241f2c','#332b3e','#6d5c7a','#8f7c9c']},
+
+{k:'stalwart',r:3,n:'Stalwart',real:"USU-Apogee — dwarf wheat, flown on Mir",trait:'Bred short and thick so it cannot lodge.',
+ h:.44,w:6.4,taper:.78,curve:.04,droop:0,head:'ear',c:6,rib:1.2,
+ col:['#6f6c2e','#948e3c','#d6c674','#f0e29c']},
+{k:'halflight',r:3,n:'Halflight',real:'no counterpart — grown only in orbit',trait:'Lit from within at the tip; dark below.',
+ h:.88,w:2.8,taper:.18,curve:.34,droop:.20,head:'tuft',c:11,glow:1,
+ col:['#2b2a48','#3b3a63','#8f86c4','#cfc6f0'],headCol:'#e8dfff'},
+];
+const RAR = ['Common','Rare','Epic','Legendary'], RCSS = ['#5fbf6a','#4d94e8','#a874e0','#e8b23c'];
+
+// ── weather, derived from the build's own snapshot numbers ───────────────────
+// SUNNY_DAY base rgb(58,100,40) → SUNNY_NIGHT rgb(22,38,58): hue swings to ~210,
+// saturation drops to ~.75 and lightness to ~.62. RAIN_DAY is the same hue at
+// ~.72 lightness with a little saturation pulled out. Both read off index.html.
+const WX = {
+  day:   { hue:null, sat:1,   lit:1,    bg:'#080b08', card:'#0d110c', spec:.40, amb:1,   pull:0  },
+  night: { hue:212,  sat:.40, lit:.56,  bg:'#03050c', card:'#070a12', spec:.16, amb:.55, pull:.55 },
+  rain:  { hue:null, sat:.70, lit:.70,  bg:'#0a1109', card:'#0e140d', spec:.22, amb:.8,  pull:0  },
+};
+let wx = 'day';
+
+const hex2hsl = (h) => {
+  const n = parseInt(h.slice(1), 16), r = (n>>16)/255, g = ((n>>8)&255)/255, b = (n&255)/255;
+  const mx = Math.max(r,g,b), mn = Math.min(r,g,b), l = (mx+mn)/2, d = mx-mn;
+  if (!d) return [0,0,l];
+  const s = l > .5 ? d/(2-mx-mn) : d/(mx+mn);
+  const hh = mx===r ? ((g-b)/d + (g<b?6:0)) : mx===g ? ((b-r)/d + 2) : ((r-g)/d + 4);
+  return [hh*60, s, l];
+};
+function shade(hex) {
+  const w = WX[wx]; let [h,s,l] = hex2hsl(hex);
+  if (w.hue !== null) h = h + (((w.hue - h + 540) % 360) - 180) * w.pull;
+  return `hsl(${h.toFixed(0)} ${(s*w.sat*100).toFixed(0)}% ${(l*w.lit*100).toFixed(0)}%)`;
+}
+// The BENT palette: the build swaps to a paler, cooler set where the cursor pushes.
+function bentOf(hex) { const [h,s,l] = hex2hsl(hex);
+  const w = WX[wx]; let hh = h + 14;
+  if (w.hue !== null) hh = hh + (((w.hue - hh + 540) % 360) - 180) * w.pull;
+  return `hsl(${hh.toFixed(0)} ${(s*w.sat*.72*100).toFixed(0)}% ${(Math.min(.93,l*1.45)*w.lit*100).toFixed(0)}%)`;
+}
+
+// ── blade path ───────────────────────────────────────────────────────────────
+function blade(sp, x0, baseY, H, j, bend) {
+  const N = 18, L = [], R = [];
+  const h = H * sp.h * (0.82 + j.s * 0.36);
+  const curve = sp.curve * j.dir * (0.7 + j.c * 0.6) + bend;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const bx = curve * Math.pow(t, 1.45) * h * 0.55;
+    const sag = sp.droop * Math.pow(Math.max(0, t - .35) / .65, 2.2) * h * 0.30;
+    const hw = (sp.w/2) * (1 - (1 - sp.taper) * Math.pow(t, .75)) * (.8 + j.w * .4);
+    const x = x0 + bx, y = baseY - h*t + sag;
+    L.push([x-hw, y]); R.push([x+hw, y]);
+  }
+  const pts = L.concat(R.slice().reverse());
+  return { d:'M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')+'Z',
+           tip:[x0 + curve*h*.55, baseY - h + sp.droop*h*.30], h,
+           spine:'M'+L.map((p,i)=>((p[0]+R[i][0])/2).toFixed(1)+' '+p[1].toFixed(1)).join('L') };
+}
+
+function head(sp, tip, h, fill, tipFill) {
+  const [x,y] = tip, g = [], w = sp.w, F = sp.headCol ? shade(sp.headCol) : tipFill;
+  const P = s => g.push(s);
+  if (sp.head === 'ear' || sp.head === 'awn') {
+    const n = sp.head === 'awn' ? 5 : 7;
+    if (sp.head === 'awn') for (let i = -3; i <= 3; i++)   // awns first, behind the ear
+      P(`<line x1="${x.toFixed(1)}" y1="${(y+h*.02).toFixed(1)}" x2="${(x+i*w*1.15).toFixed(1)}" y2="${(y-h*.42-Math.abs(i)*h*.012).toFixed(1)}" stroke="${F}" stroke-width=".85" opacity=".75"/>`);
+    for (let i = 0; i < n; i++) { const yy = y + i*h*.042;   // spikelets, two ranks
+      P(`<ellipse cx="${(x+(i%2?1:-1)*w*.34).toFixed(1)}" cy="${yy.toFixed(1)}" rx="${(w*.46).toFixed(1)}" ry="${(h*.036).toFixed(1)}" fill="${F}"/>`); }
+  } else if (sp.head === 'plume') {
+    for (let i = 0; i < 26; i++) { const a = (i/25-.5)*1.6, len = h*.22*(1-Math.abs(i/25-.5)*.85);
+      P(`<line x1="${x.toFixed(1)}" y1="${(y+h*.05).toFixed(1)}" x2="${(x+Math.sin(a)*len*1.6).toFixed(1)}" y2="${(y-Math.cos(a)*len).toFixed(1)}" stroke="${F}" stroke-width="1.15" opacity=".8"/>`); }
+  } else if (sp.head === 'panicle') {
+    for (let i = 0; i < 7; i++) { const a = (i/6-.5)*2.1, len = h*.18;
+      const ex = x+Math.sin(a)*len*1.35, ey = y+h*.04+Math.abs(Math.cos(a))*len*.55;
+      P(`<path d="M${x.toFixed(1)} ${y.toFixed(1)}Q${(x+Math.sin(a)*len).toFixed(1)} ${(y-len*.3).toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="${F}" stroke-width=".9"/>`);
+      P(`<ellipse cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" rx="1.6" ry="2.9" fill="${F}"/>`); }
+  } else if (sp.head === 'trefoil') {
+    const R = w*2.2;
+    // anchored ON the stem tip — the leaflets sit at y, they do not float above it
+    for (const a of [-2.2,0,2.2]) { const cx = x+Math.sin(a)*R*.85, cy = y-Math.cos(a)*R*.62;
+      P(`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${R.toFixed(1)}" ry="${(R*.82).toFixed(1)}" fill="${F}"/>`);
+      // the pale crescent watermark — the thing that says clover at a glance
+      P(`<path d="M${(cx-R*.55).toFixed(1)} ${(cy-R*.08).toFixed(1)}A${(R*.6).toFixed(1)} ${(R*.5).toFixed(1)} 0 0 0 ${(cx+R*.55).toFixed(1)} ${(cy-R*.08).toFixed(1)}" fill="none" stroke="${tipFill}" stroke-width="1.5" opacity=".55"/>`); }
+  } else if (sp.head === 'thorn') {
+    for (let i = 1; i <= 5; i++) { const t = i/6, yy = y+h*t*.85, s = (i%2?1:-1);
+      P(`<path d="M${x.toFixed(1)} ${(yy+h*.05).toFixed(1)}L${(x+s*w*2.3).toFixed(1)} ${(yy-h*.06).toFixed(1)}L${x.toFixed(1)} ${(yy-h*.02).toFixed(1)}Z" fill="${F}"/>`); }
+  } else if (sp.head === 'culm') {
+    for (let i = 1; i <= 4; i++) { const yy = y+h*i*.2;   // node scars
+      P(`<line x1="${(x-w*.62).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${(x+w*.62).toFixed(1)}" y2="${yy.toFixed(1)}" stroke="rgba(0,0,0,.5)" stroke-width="1.6"/>`);
+      P(`<path d="M${(x+w*.5).toFixed(1)} ${yy.toFixed(1)}q${(w*1.6).toFixed(1)} ${(-h*.03).toFixed(1)} ${(w*2.4).toFixed(1)} ${(h*.06).toFixed(1)}" fill="none" stroke="${F}" stroke-width="1.8" opacity=".9"/>`); }
+  } else if (sp.head === 'tuft') {
+    for (let i = 0; i < 10; i++) { const a = (i/9-.5)*2.0;
+      P(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x+Math.sin(a)*h*.14).toFixed(1)}" y2="${(y-Math.cos(a)*h*.14).toFixed(1)}" stroke="${F}" stroke-width=".85" opacity=".9"/>`); }
+  }
+  return g.join('');
+}
+
+const rnd = (seed) => { let s = seed; return () => (s = (s*16807) % 2147483647) / 2147483647; };
+const jitters = {};
+function clump(sp, mx) {
+  const W = 200, H = 164, baseY = H - 6, w = WX[wx];
+  if (!jitters[sp.k]) { const R = rnd(sp.k.split('').reduce((a,c)=>a+c.charCodeAt(0),7)*97);
+    jitters[sp.k] = Array.from({length:sp.c}, () => ({s:R(),w:R(),c:R(),dir:R()<.5?-1:1,x:R()}));
+    jitters[sp.k].sort((a,b)=>a.s-b.s); }
+  const [c0,c1,c2,c3] = sp.col.map(shade);
+  const b3 = bentOf(sp.col[3]), b0 = bentOf(sp.col[0]);
+  const gid = 'g'+sp.k, bid = 'b'+sp.k;
+  const defs = `<defs>
+    <linearGradient id="${gid}" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="${c0}"/><stop offset=".42" stop-color="${c1}"/>
+      <stop offset=".78" stop-color="${c2}"/><stop offset="1" stop-color="${c3}"/></linearGradient>
+    <linearGradient id="${bid}" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="${b0}"/><stop offset="1" stop-color="${b3}"/></linearGradient>
+    <linearGradient id="ao${sp.k}" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="${(0.68*w.amb).toFixed(2)}"/>
+      <stop offset=".28" stop-color="#000" stop-opacity="0"/></linearGradient>
+  </defs>`;
+  const out = [];
+  for (const j of jitters[sp.k]) {
+    const x0 = W/2 + (j.x-.5)*(sp.w*2.4+40);
+    // cursor push: nearby blades lean away, exactly as the trail does in the build
+    let push = 0, lit = 0;
+    if (mx !== null) { const d = (x0 - mx) / 46; push = Math.sign(d||1) * Math.exp(-d*d) * 1.5;
+                       lit = Math.exp(-d*d); }
+    const b = blade(sp, x0, baseY, H*.74, j, push);   // .74 keeps h=1.0 inside the frame WITH its head
+    out.push(`<path d="${b.d}" fill="url(#${gid})"/>`);
+    if (lit > .02) out.push(`<path d="${b.d}" fill="url(#${bid})" opacity="${(lit*.85).toFixed(2)}"/>`);
+    out.push(`<path d="${b.d}" fill="url(#ao${sp.k})"/>`);
+    if (sp.rib) out.push(`<path d="${b.spine}" fill="none" stroke="rgba(0,0,0,.30)" stroke-width="${sp.rib}"/>`);
+    if (sp.head !== 'none') out.push(head(sp, b.tip, b.h, c0, c3));
+    // specular: the build lights only the top 15% of the blade
+    out.push(`<path d="${b.spine}" fill="none" stroke="${c3}" stroke-width="${(sp.w*.34).toFixed(1)}"
+      stroke-linecap="round" opacity="${(w.spec*(sp.gloss||1)*(sp.glow?1.7:1)).toFixed(2)}"
+      stroke-dasharray="${(b.h*.15).toFixed(0)} 999" stroke-dashoffset="0"/>`);
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax meet" data-k="${sp.k}">${defs}${out.join('')}</svg>`;
+}
+
+const hover = {};
+function render() {
+  const w = WX[wx];
+  document.body.style.background = w.bg;
+  let html = '';
+  for (let r = 0; r < 4; r++) {
+    html += `<h2>${RAR[r]}</h2><div class="grid">` + S.filter(s=>s.r===r).map(sp => `
+      <div class="card" style="background:${w.card}">
+        ${clump(sp, hover[sp.k] ?? null)}
+        <div class="cap">
+          <div class="nm"><span class="dot" style="background:${RCSS[sp.r]}"></span>${sp.n}</div>
+          <div class="real">${sp.real}</div>
+          <div class="trait">${sp.trait}</div>
+        </div></div>`).join('') + '</div>';
+  }
+  document.getElementById('out').innerHTML = html;
+  document.querySelectorAll('svg').forEach(svg => {
+    const k = svg.dataset.k;
+    svg.onpointermove = (e) => { const r = svg.getBoundingClientRect();
+      hover[k] = (e.clientX - r.left) / r.width * 200; redraw(k); };
+    svg.onpointerleave = () => { delete hover[k]; redraw(k); };
+  });
+}
+function redraw(k) {                       // repaint one card, not the whole page
+  const sp = S.find(s => s.k === k);
+  const svg = document.querySelector(`svg[data-k="${k}"]`);
+  if (svg) svg.outerHTML = clump(sp, hover[k] ?? null);
+  const fresh = document.querySelector(`svg[data-k="${k}"]`);
+  if (fresh) { fresh.onpointermove = (e) => { const r = fresh.getBoundingClientRect();
+      hover[k] = (e.clientX - r.left) / r.width * 200; redraw(k); };
+    fresh.onpointerleave = () => { delete hover[k]; redraw(k); }; }
+}
+document.querySelectorAll('#wx button').forEach(b => b.onclick = () => {
+  wx = b.dataset.w;
+  document.querySelectorAll('#wx button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render();
+});
+document.getElementById('foot').innerHTML =
+  `<b>Where this differs from the build.</b> <code>index.html</code> shapes one species: a
+   constant-width ribbon (<code>pos.x *= aWidth</code> does not vary along the blade) with an
+   S-curve from two sine terms. There is no taper and no seed head anywhere in the shader.
+   Of the four channels §4.5 named — height, width, curvature, seed head — only three exist and
+   one cannot vary along its length. <b>Taper and seed heads are the two additions this needs</b>,
+   and both are geometry rather than tuning.<br><br>
+   <b>On colour.</b> §16.2 says the field encodes ripeness and nothing else, because "the ground
+   is a place, not a data channel." These palettes are drawn from each real plant, so they read
+   as one field rather than a chart — Fescue and Ryegrass differ the way two real grasses differ,
+   not the way two UI colours do. The one that breaks the rule on purpose is Halflight, which has
+   no real counterpart to draw from.`;
+render();
+</script>

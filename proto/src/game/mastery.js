@@ -97,7 +97,7 @@ export const MASTERY = {
 
 // ─── What it costs ───────────────────────────────────────────────────────────
 // Seed, of that species, scaled by its rarity so a Legendary tree is a project.
-const RARITY_SCALE = [1, 2.2, 4.5, 9]
+export const RARITY_SCALE = [1, 2.2, 4.5, 9]
 export const trunkCost  = (sp, level) => Math.round(1800 * RARITY_SCALE[sp.rarity] * Math.pow(1.75, level))
 export const branchCost = (sp, depth) => Math.round(6000 * RARITY_SCALE[sp.rarity] * Math.pow(2.4, depth))
 export const crownCost  = (sp) => Math.round(90000 * RARITY_SCALE[sp.rarity])

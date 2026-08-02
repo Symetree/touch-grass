@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4217,3 +4217,139 @@ cheaper to reach, so the crop you had to earn leads its own plot.
 4. **Nothing playtested.** Five sessions of mechanical change now rest entirely
    on measurement, and §12's top risk is still that the economy destroys the
    toy's intrinsic appeal — which no amount of this arithmetic can answer.
+
+---
+
+## §53 — The engine question, and what the field is allowed to show
+
+Three decisions taken together, because the first one frees the other two: the
+renderer in `index.html` is the thing being kept, so what it can and cannot say
+becomes the constraint everything else is designed against.
+
+### 53.1 Web, wrapped in Tauri. Not Unity.
+
+§1 is the argument: **"that toy is the product."** The blade shader, the gust and
+ambient wind, the trail render target and the four palettes are tuned, and a
+Unity rewrite means re-authoring every one of them and betting on landing the
+same feel. That is the largest risk available and it buys very little.
+
+Technically it is not close. 295k blades is **three instanced draw calls**;
+WebGL2 does that comfortably. Tauri over Electron because it uses the OS webview
+— roughly 600KB against Electron's 120MB — and it leaves a Rust side where
+`steamworks-rs` handles achievements and cloud saves.
+
+**The performance risk people reach for Unity to solve is not engine-shaped.**
+§8 already named it: a game left open for hours has a different budget from a toy
+opened for three minutes. Unity would not fix thermals. The fix is companion
+mode's 15–25k blades, a 30fps cap and an explicit low-power path when unfocused,
+and that decision is identical in either engine.
+
+Three costs, accepted rather than dismissed:
+
+- **The Steam overlay is unreliable over a webview.** Shift-Tab may not
+  composite. Anything the overlay would normally do needs an in-game equivalent.
+- **Linux WebKitGTK is the flakiest of the three platform webviews.** Windows
+  (WebView2) and macOS (WKWebView) are fine.
+- **Console is off the table** without a rewrite. Decided now rather than later.
+
+### 53.2 Blade height IS value. Nothing is compressed.
+
+Today every blade springs back on the same clock — `uDecayDelta = safeDelta /
+20.0`, half height for ten seconds and full over the next ten. Species growth
+times run **25s (Wild) to 380s (Ashgrass)**, so the slowest crop in the game is
+nineteen times the springback.
+
+Four ways to reconcile that were on the table; the one taken is the literal one.
+**Height tracks value exactly.** No compression curve, no fixed springback, no
+two-stage fudge.
+
+**It tracks VALUE, not elapsed time**, which matters more than it sounds. Value
+accrues as `(elapsed/growT)^shape`, so:
+
+    Ryegrass   shape 1.0    climbs at a steady rate
+    Ashgrass   shape 2.2    stays low a long while, then surges late
+    Duskbloom  shape 2.6    hugs the ground, then shoots up near ripeness
+
+**`shape` stops being an invisible number.** Duskbloom's whole character is that a
+young one is worthless — *"opens as the light goes, and not before"* — and now
+you watch it happen. That is §4.4's coupling rule delivering something the
+compressed alternatives could not.
+
+It also makes §27's rhythm pairs physical. Plant Ashgrass and the plot is
+genuinely bare for six minutes; you cannot lap it, so you leave and come back.
+The pair stops being a coins-per-second argument and becomes a thing you look at.
+
+**The cost, stated plainly:** the twenty-second tactile springback survives only
+for the fast species. On the late plots, cutting leaves bare ground for minutes.
+That is the price of §4.4's coupling being real rather than nominal, and it is
+the one decision in this section that **cannot be judged from a spreadsheet.**
+
+This finishes off §4.2's two-stage growth, which §21 had already superseded, and
+it deletes the shader's self-computed regrowth: the core owns maturity now.
+
+### 53.3 Ripeness only — species leaves the field entirely
+
+§16.2 held that the field encodes ripeness and nothing else, and kept species in
+two places: the UI, and an **on-demand sow-mode overlay**. That overlay is now
+deleted as well. The field shows ripeness in every mode, with no exception.
+
+**`mapHue` is dead.** Eighteen entries with exactly one consumer — the sow tint in
+`render.js` — and that renderer is being deleted anyway.
+
+**The consequence is the whole point, and it is large: SILHOUETTE IS NOW THE ONLY
+SPECIES CHANNEL IN THE WORLD.** §16.3 said near-field blades "*additionally*
+carry silhouette." It is no longer additional; it is the entirety. If two species
+share a silhouette, nothing whatsoever distinguishes them once they are in the
+ground.
+
+So **taper and seed heads stop being polish.** §4.5 named four channels — height,
+width, curvature, seed head — and the build has three, one of which (`pos.x *=
+aWidth`) cannot vary along the blade. The two missing ones are now load-bearing.
+`proto/blade-shapes.html` stops being an exploration and becomes the spec.
+
+Colour still separates species in the **UI** — seed cards, the hover panel, the
+rarity dot. It simply never touches grass.
+
+### 53.4 The merge is smaller than it looks
+
+Measured rather than assumed: **`render.js` consumes exactly nine things from the
+core** — `W`, `H`, `cellPx`, `brushR`, `getField`, `maturityFrac`, `conditions`,
+`plotOf`, `ownsField` — and `App.jsx` is `G.step(dt)` then `draw(ctx, G)` in one
+rAF loop. The claim that the core is renderer-agnostic turns out to be true. The
+merge is **swapping one function behind a nine-method interface.**
+
+**The bridge is one 134×75 `DataTexture`, written per frame:**
+
+    R = maturity, value-weighted (frac^shape)   drives blade height
+    B = dock / blocked                          docked ground grows nothing (§47)
+
+40KB an upload, ~2.4MB/s at 60fps. §53.3 removed the need for a species channel.
+
+    DELETE   the mow ping-pong RT and `uDecayDelta` — the core owns regrowth
+    KEEP     the trail RT untouched — cursor push is pure render, and it is
+             precisely the feel being protected
+
+Order, by risk rather than by appeal:
+
+    0  Vite-ify. Three becomes a dependency, the 142KB file becomes modules,
+       the scene mounts as a React component. No behaviour change.
+    1  One plot, one species, core drives the grass. THE load-bearing step.
+    2  Split sim from render — wall-clock tick, rAF for drawing (§30.5).
+    3  Silhouette: aSpecies, taper, seed heads.
+    4  Eight plots: per-plot bounds, the cube transition, per-plot clocks.
+    5  Point the existing HUD and Shop at it. They already read `snapshot()`.
+
+**`core.js` stays the authority.** Its value is that it runs headlessly under Node
+and can be measured — that is how §33.5's performance bugs, §45.2's swapped fit
+arguments and §47's two arithmetic errors were all caught. If the renderer needs
+something the core does not expose, add a method; game state never moves into the
+render layer.
+
+### 53.5 Still open
+
+1. **§53.2 is unplayed**, and it is the decision here that most needs to be felt
+   rather than measured.
+2. **Taper and seed heads are unbuilt** and are now the only thing separating one
+   species from another in the world.
+3. The Steam overlay problem has no answer yet beyond "build it in-game."
+4. **Nothing playtested.**

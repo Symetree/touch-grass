@@ -1,4 +1,9 @@
-// Verbatim port of index.html's grass fragment shader (uniforms, varyings, comments unchanged).
+// Grass fragment shader.
+//
+// LOCK: the uniform palette (uBaseColor… / bent / weather snapshots) IS the
+// Fescue baseline look. Geometry is the shared ribbon. Do not retune those
+// uniforms to "improve" grass — change only per-species tints below.
+// Wild (species index 0) is a brownish-olive colour shift; shape unchanged.
 export const grassFragmentShader = /* glsl */`
 uniform float uTime;
 uniform vec3 uBaseColor;
@@ -28,6 +33,14 @@ varying float vCursorBend;
 varying float vMow;
 varying float vBladeHeight;
 varying vec3 vWorldPos;
+varying float vSpecies;
+
+// Relative brownish shift — multiplies whatever weather/TOD already lerped
+// onto the Fescue baseline, so night/rain still read correctly on Wild.
+// Kept close to Fescue so adjacent patches do not jar.
+vec3 wildOlive(vec3 c) {
+  return clamp(c * vec3(1.14, 0.88, 0.55) + vec3(0.028, 0.012, -0.01), 0.0, 1.0);
+}
 
 void main() {
   float randVar = (vRandom - 0.5) * 2.0 * (10.0 / 255.0);
@@ -36,6 +49,22 @@ void main() {
   vec3 midColor  = uMidColor;
   vec3 tipPale = uTipPale;
   vec3 tipBright = uTipBright;
+  vec3 bentBase = uBentBase;
+  vec3 bentMid = uBentMid;
+  vec3 bentTipLo = uBentTipLo;
+  vec3 bentTipHi = uBentTipHi;
+
+  // Species 0 = Wild — colour only. All others keep the Fescue baseline.
+  if (vSpecies < 0.5) {
+    baseColor = wildOlive(baseColor);
+    midColor = wildOlive(midColor);
+    tipPale = wildOlive(tipPale);
+    tipBright = wildOlive(tipBright);
+    bentBase = wildOlive(bentBase);
+    bentMid = wildOlive(bentMid);
+    bentTipLo = wildOlive(bentTipLo);
+    bentTipHi = wildOlive(bentTipHi);
+  }
 
   float cursorBendAmt = pow(clamp(vCursorBend, 0.0, 1.0), 1.4);
   vec3 tipColor = mix(tipPale, tipBright, smoothstep(0.70, 1.0, vUv.y));
@@ -44,10 +73,10 @@ void main() {
   col = mix(col, midColor, smoothstep(0.35, 0.50, vUv.y));
   col = mix(col, tipColor, smoothstep(0.70, 0.85, vUv.y));
 
-  vec3 bentCol = uBentBase;
-  bentCol = mix(bentCol, uBentMid, smoothstep(0.35, 0.50, vUv.y));
-  bentCol = mix(bentCol, uBentTipLo, smoothstep(0.70, 0.85, vUv.y));
-  bentCol = mix(bentCol, uBentTipHi, smoothstep(0.85, 1.00, vUv.y));
+  vec3 bentCol = bentBase;
+  bentCol = mix(bentCol, bentMid, smoothstep(0.35, 0.50, vUv.y));
+  bentCol = mix(bentCol, bentTipLo, smoothstep(0.70, 0.85, vUv.y));
+  bentCol = mix(bentCol, bentTipHi, smoothstep(0.85, 1.00, vUv.y));
 
   float bentBlend = cursorBendAmt * (1.0 - uPerfMode);
   col = mix(col, bentCol, bentBlend);

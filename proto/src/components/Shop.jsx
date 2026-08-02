@@ -64,9 +64,8 @@ export function Shop({ open, onOpenChange, snap, actions }) {
           <DialogDescription>Press E or Esc to close.</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="plot" className="mt-2">
+        <Tabs defaultValue="seed" className="mt-2">
           <TabsList>
-            <TabsTrigger value="plot">This plot</TabsTrigger>
             <TabsTrigger value="seed">Seed</TabsTrigger>
             <TabsTrigger value="hands">Hands</TabsTrigger>
             <TabsTrigger value="grass">Grass</TabsTrigger>
@@ -74,58 +73,6 @@ export function Shop({ open, onOpenChange, snap, actions }) {
           </TabsList>
 
           <ScrollArea className="h-[54vh] pr-3">
-            {/* ── the plot itself: what the ground is like, and what is next */}
-            <TabsContent value="plot" className="mt-3">
-              <div className="mb-3">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-sm font-semibold">{snap.plot.name}</span>
-                  {snap.plot.country && (
-                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground">{snap.plot.country}</span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs italic text-muted-foreground">{snap.plot.blurb}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {fmt(snap.cells)} cells of ground · a {Math.round(snap.cond.daylight * 100)}% daylight cycle.
-                </p>
-              </div>
-              {snap.climate.length === 0 && (
-                <p className="text-xs text-muted-foreground">Temperate in every respect. Anything will do well enough here.</p>
-              )}
-              {snap.climate.length > 0 && (
-                <p className="-mt-1 text-[11px] text-muted-foreground">
-                  This is simply what the ground is like, and it will not change. Bring grass that suits it.
-                </p>
-              )}
-              <div className={grid}>
-                {snap.climate.map((c) => (
-                  <Card key={c.key} className="gap-0 p-3">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold">{c.name}</span>
-                      <span className="text-[10px] text-lime-300/80">{c.label}</span>
-                    </div>
-                    {/* signed meter: −1 … 0 … +1, temperate marked */}
-                    <div className="relative mb-1 h-1.5 rounded-sm bg-muted/40">
-                      <div className="absolute inset-y-0 left-1/2 w-px bg-foreground/40" />
-                      <div className="absolute inset-y-0 rounded-sm bg-lime-300/70"
-                        style={{ left: `${50 + Math.min(0, c.now) * 50}%`, width: `${Math.abs(c.now) * 50}%` }} />
-                    </div>
-                    <p className="flex justify-between text-[10px] text-muted-foreground">
-                      <span>{c.neg}</span><span>{c.pos}</span>
-                    </p>
-                  </Card>
-                ))}
-              </div>
-              {snap.nextPlot && (
-                <Card className="mt-3 gap-0 p-3">
-                  <div className="mb-1 text-sm font-semibold">Next: {snap.nextPlot.name}</div>
-                  <p className="mb-2 text-xs italic text-muted-foreground">{snap.nextPlot.blurb}</p>
-                  <div className="text-xs text-amber-300">
-                    <Coins className="mr-1 inline size-3" />{fmt(snap.costs.land)} — scroll down and click to buy
-                  </div>
-                </Card>
-              )}
-            </TabsContent>
-
             <TabsContent value="seed" className="mt-3">
               <p className="mb-3 text-xs text-muted-foreground">
                 Two steps, not one. A species has to be <b className="text-foreground/80">acquired</b> first —

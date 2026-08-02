@@ -3,35 +3,33 @@ import { createScene } from '@/three'
 import '@/three/toy.css'
 
 /**
- * Mounts the Three.js grass scene created by src/three/index.js. Owns the
- * canvas element and the scene's lifecycle (create on mount, resize on
- * window resize, dispose on unmount) but does not drive its own render
- * loop — the parent (App.jsx) calls the exposed `tick()` once per rAF frame,
- * the same way it already calls the 2D renderer's `draw(ctx, G)`.
- *
- * Step 0 only: the scene renders standalone and does not yet read game
- * state. See src/three/index.js for the composition root.
+ * Mounts the Three.js grass scene. Owns the canvas lifecycle; the parent
+ * calls `tick(G)` once per rAF with the shared game engine. `className`
+ * carries mode cursors (cut/sow). `onBuyField` fires when the player clicks
+ * an unclaimed plot.
  */
-export const GrassCanvas = forwardRef(function GrassCanvas({ devMode = false }, ref) {
+export const GrassCanvas = forwardRef(function GrassCanvas(
+  { devMode = false, className = '', onBuyField },
+  ref,
+) {
   const containerRef = useRef(null)
   const sceneRef = useRef(null)
+  const onBuyFieldRef = useRef(onBuyField)
+  onBuyFieldRef.current = onBuyField
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    // The <canvas> is created imperatively here rather than rendered by
-    // React so that StrictMode's dev-only mount -> cleanup -> mount cycle
-    // never hands two scenes the same canvas element. dispose() below calls
-    // renderer.forceContextLoss(); if a second scene's renderer had already
-    // grabbed the same (still-valid) context via canvas.getContext(), that
-    // call would pull the context out from under it instead of the stale
-    // renderer it's meant to tear down. A fresh canvas per mount means each
-    // scene owns its own context and cleanup can never race a later mount.
+    // Fresh canvas per mount — StrictMode remount must not share a WebGL
+    // context that dispose() force-loses.
     const canvas = document.createElement('canvas')
     container.appendChild(canvas)
 
-    const scene = createScene(canvas, { devMode })
+    const scene = createScene(canvas, {
+      devMode,
+      onBuyField: () => onBuyFieldRef.current?.(),
+    })
     sceneRef.current = scene
 
     const onResize = () => scene.resize()
@@ -47,8 +45,13 @@ export const GrassCanvas = forwardRef(function GrassCanvas({ devMode = false }, 
   }, [])
 
   useImperativeHandle(ref, () => ({
-    tick: () => sceneRef.current?.tick(),
+    tick: (game) => sceneRef.current?.tick(game),
   }), [])
 
-  return <div ref={containerRef} className="grass-canvas-root" />
+  return (
+    <div
+      ref={containerRef}
+      className={['grass-canvas-root', className].filter(Boolean).join(' ')}
+    />
+  )
 })

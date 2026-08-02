@@ -4,10 +4,14 @@ import * as THREE from 'three'
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
  * triggering, and the cursor-direction smoothing that feeds trail/grass
  * uniforms. `state` is the single shared mutable object other modules read
- * (trail.js's updateMow, audio.js's updateAudioFromTrail, ui/devPanels).
+ * (field.js's applyPointerBrush, audio.js's updateAudioFromTrail, ui/devPanels).
  * `tryInitAudio` is injected so this module never imports audio.js.
+ * `onBuyField` / `getGame` wire economy actions without importing core.js.
  */
-export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, grassMaterial, tryInitAudio }) {
+export function createInputSystem({
+  canvas, camera, fieldBounds, trailMaterial, grassMaterial, tryInitAudio,
+  getGame, onBuyField,
+}) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
 
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
@@ -40,6 +44,18 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
   let prevCursorWorldZ = -50
   let smoothDirX = 0
   let smoothDirZ = 0
+
+  function syncGamePointer(clientX, clientY) {
+    const G = getGame?.()
+    if (!G) return
+    G.mouse.x = clientX
+    G.mouse.y = clientY
+    const onGrass =
+      state.cursorTrailUV.x >= 0 && state.cursorTrailUV.x <= 1 &&
+      state.cursorTrailUV.y >= 0 && state.cursorTrailUV.y <= 1
+    if (onGrass) G.setHoverUV(state.cursorTrailUV.x, state.cursorTrailUV.y)
+    else G.setHoverUV(null, null)
+  }
 
   function updateCursorDirection() {
     const onGrass =
@@ -77,6 +93,7 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
     state.cursorWorldZ = -50
     prevCursorWorldX = 0
     prevCursorWorldZ = -50
+    getGame?.()?.setHoverUV(null, null)
   }
 
   function updateMouseFromEvent(clientX, clientY) {
@@ -94,6 +111,7 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
       state.cursorTrailUV.y = (hitPoint.z - fieldMinZ) / (fieldMaxZ - fieldMinZ)
       trailMaterial.uniforms.uMouse.value.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
     }
+    syncGamePointer(clientX, clientY)
   }
 
   function seedPointerVelocity() {
@@ -134,6 +152,8 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
       const t = e.touches[0]
       seedPointerVelocity(t.clientX, t.clientY)
       updateMouseFromEvent(t.clientX, t.clientY)
+      const G = getGame?.()
+      if (G && !G.ownsField(G.S.run.view)) onBuyField?.()
     } else if (e.touches.length === 2) {
       state.isTouchMowing = false
       const t0 = e.touches[0]
@@ -144,6 +164,7 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
       seedPointerVelocity(midX, midY)
       updateMouseFromEvent(midX, midY)
       state.prevMowUV.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
+      beginStroke()
     }
   }
 
@@ -175,6 +196,7 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
       state.isTouchMowing = false
       touch0HasPrev = false
       touch1HasPrev = false
+      endStroke()
       clearCursorTrail()
     } else if (e.touches.length === 1) {
       state.isTouchMowing = false
@@ -191,23 +213,45 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
     }
   }
 
+  function beginStroke() {
+    const G = getGame?.()
+    if (!G) return
+    if (!G.ownsField(G.S.run.view)) {
+      onBuyField?.()
+      return
+    }
+    G.actions.clearSpent()
+    G.setBrushing(true)
+  }
+
+  function endStroke() {
+    state.isMouseDown = false
+    getGame?.()?.setBrushing(false)
+  }
+
   function onMouseMove(e) {
     updateMouseFromEvent(e.clientX, e.clientY)
   }
   function onMouseDown(e) {
     tryInitAudio()
     updateMouseFromEvent(e.clientX, e.clientY)
+    const G = getGame?.()
+    if (G && !G.ownsField(G.S.run.view)) {
+      onBuyField?.()
+      return
+    }
     state.isMouseDown = true
     state.prevMowUV.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
+    beginStroke()
   }
   function onMouseUp() {
-    state.isMouseDown = false
+    endStroke()
   }
   function onClick() {
     tryInitAudio()
   }
   function onMouseLeave() {
-    state.isMouseDown = false
+    endStroke()
     clearCursorTrail()
   }
 
@@ -245,3 +289,4 @@ export function createInputSystem({ canvas, camera, fieldBounds, trailMaterial, 
     clearCursorTrail,
   }
 }
+

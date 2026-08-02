@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { createGame } from '@/game/core'
 import { SPECIES, CFG, PLOTS } from '@/game/config'
-import { draw } from '@/game/render'
 import { GrassCanvas } from '@/components/GrassCanvas'
 import { Hud } from '@/components/Hud'
 import { Shop } from '@/components/Shop'
@@ -15,17 +14,12 @@ import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
 import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
 
-// Step 0 scaffolding only: `?scene` layers the new Three.js grass scene
-// (src/three/) above the 2D canvas so it can be tested independently of the
-// game it will eventually replace (step 1). The 2D game keeps stepping
-// underneath either way. `?dev` gates the ported TOD/weather switches and
-// perf panels inside the scene itself.
+// Three.js grass is the default field view. `?dev` still gates TOD/weather
+// and perf panels inside the scene.
 const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-const SCENE_MODE = params?.has('scene') ?? false
 const SCENE_DEV_MODE = params?.has('dev') ?? false
 
 export default function App() {
-  const canvasRef = useRef(null)
   const gameRef = useRef(null)
   const inspectRef = useRef(null)
   const grassCanvasRef = useRef(null)
@@ -38,10 +32,25 @@ export default function App() {
     if (gameRef.current) setSnap(gameRef.current.snapshot())
   }, [])
 
+  const onBuyField = useCallback(() => {
+    const G = gameRef.current
+    if (!G) return false
+    if (G.actions.buyField()) {
+      toast(`${PLOTS[G.S.run.view].name} is yours.`, { description: PLOTS[G.S.run.view].blurb })
+      sync()
+      return true
+    }
+    toast('Not enough coins')
+    sync()
+    return false
+  }, [sync])
+
   useEffect(() => {
     const G = createGame({ storage: window.localStorage, width: innerWidth, height: innerHeight })
     gameRef.current = G
     window.__G = G
+    // Field brush is owned by the 3D UV path — never set mouse.down for cuts.
+    G.setUVBrush(true)
     const away = G.load()
     G.resize(innerWidth, innerHeight)
     setSnap(G.snapshot())
@@ -53,30 +62,20 @@ export default function App() {
       toast('Drag to cut grass', { description: 'Brighter grass is worth more. Press Tab to sow, E for the shop.' })
     }
 
-    let raf, lastT = performance.now(), acc = 0
-    const loop = (t) => {
-      const dt = Math.min((t - lastT) / 1000, 0.1)
-      lastT = t
+    // Step 2: sim on wall-clock so companion mode keeps running in a hidden tab
+    // (§14 / §30.5). rAF is render + UI only.
+    const SIM_MS = 40
+    let lastSim = Date.now()
+    const simIv = setInterval(() => {
+      const now = Date.now()
+      const dt = Math.min((now - lastSim) / 1000, 0.1)
+      lastSim = now
       G.step(dt)
-      const ctx = canvasRef.current?.getContext('2d')
-      if (ctx) draw(ctx, G)
-      grassCanvasRef.current?.tick()
-
-      const el = inspectRef.current
-      if (el) {
-        const w = 214, h = 190, pad = 18
-        const x = G.mouse.x + pad + w > innerWidth ? G.mouse.x - w - pad : G.mouse.x + pad
-        const y = G.mouse.y + pad + h > innerHeight ? G.mouse.y - h - pad : G.mouse.y + pad
-        el.style.transform = `translate3d(${Math.max(4, x)}px, ${Math.max(4, y)}px, 0)`
-        el.style.opacity = G.mouse.down || G.turn > 0 ? '0' : '1'
-      }
 
       for (const i of G.checkDiscoveries()) {
         const sp = SPECIES[i]
         toast(`Found — ${sp.name}`, { description: sp.role, duration: 9000 })
       }
-
-      // Teach sowing before the player wonders why every patch is Fescue
       if (!G.S.meta.taughtSow && G.S.meta.totalCut > 320) {
         G.S.meta.taughtSow = true
         toast('Cutting keeps the plant', {
@@ -86,25 +85,74 @@ export default function App() {
           duration: 10000,
         })
       }
+    }, SIM_MS)
 
-      acc += dt
-      if (acc > 0.1) { acc = 0; setSnap(G.snapshot()) }
+    let raf, snapAcc = 0, lastDraw = performance.now()
+    let onResizeMotes = null
+    const motesCanvas = document.createElement('canvas')
+    motesCanvas.className = 'pointer-events-none absolute inset-0 z-30'
+    motesCanvas.style.width = '100%'
+    motesCanvas.style.height = '100%'
+    const motesHost = document.getElementById('motes-host')
+    const mctx = motesCanvas.getContext('2d')
+    if (motesHost) {
+      motesHost.appendChild(motesCanvas)
+      onResizeMotes = () => {
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        motesCanvas.width = Math.floor(innerWidth * dpr)
+        motesCanvas.height = Math.floor(innerHeight * dpr)
+        mctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      }
+      onResizeMotes()
+      addEventListener('resize', onResizeMotes)
+    }
+
+    const loop = (t) => {
       raf = requestAnimationFrame(loop)
+      if (document.hidden) return
+
+      const dt = Math.min((t - lastDraw) / 1000, 0.1)
+      lastDraw = t
+      grassCanvasRef.current?.tick(G)
+
+      // Coin motes — screen-space fly toward the coin counter (same as render.js)
+      if (motesHost && mctx) {
+        mctx.clearRect(0, 0, innerWidth, innerHeight)
+        for (const m of G.motes) {
+          const mt = m.t / m.dur, e = mt * mt
+          const x = m.sx + (60 - m.sx) * e + Math.sin(mt * 3.1) * m.wob * (1 - mt)
+          const y = m.sy + (44 - m.sy) * e - Math.sin(mt * Math.PI) * 40
+          mctx.fillStyle = `rgba(242,217,139,${1 - mt})`
+          mctx.beginPath(); mctx.arc(x, y, 2.4, 0, Math.PI * 2); mctx.fill()
+        }
+      }
+
+      const el = inspectRef.current
+      if (el) {
+        const w = 214, h = 190, pad = 18
+        const x = G.mouse.x + pad + w > innerWidth ? G.mouse.x - w - pad : G.mouse.x + pad
+        const y = G.mouse.y + pad + h > innerHeight ? G.mouse.y - h - pad : G.mouse.y + pad
+        el.style.transform = `translate3d(${Math.max(4, x)}px, ${Math.max(4, y)}px, 0)`
+        el.style.opacity = G.isBrushing() || G.turn > 0 ? '0' : '1'
+      }
+
+      snapAcc += dt
+      if (snapAcc > 0.1) { snapAcc = 0; setSnap(G.snapshot()) }
     }
     raf = requestAnimationFrame(loop)
 
     const saveIv = setInterval(() => G.save(), 5000)
-    const onResize = () => {
-      const c = canvasRef.current
-      if (c) { c.width = innerWidth; c.height = innerHeight }
-      G.resize(innerWidth, innerHeight)
-    }
+    const onResize = () => G.resize(innerWidth, innerHeight)
     onResize()
     addEventListener('resize', onResize)
     addEventListener('beforeunload', G.save)
     return () => {
-      cancelAnimationFrame(raf); clearInterval(saveIv)
+      cancelAnimationFrame(raf)
+      clearInterval(simIv)
+      clearInterval(saveIv)
       removeEventListener('resize', onResize); removeEventListener('beforeunload', G.save)
+      if (onResizeMotes) removeEventListener('resize', onResizeMotes)
+      motesCanvas.remove()
       G.save()
     }
   }, [])
@@ -132,9 +180,6 @@ export default function App() {
     const onWheel = (e) => {
       const G = gameRef.current
       if (!G || shopOpen || researchOpen || Math.abs(e.deltaY) < 8) return
-      // A wheel over a scrollable panel belongs to that panel. Without this the
-      // seed list and the field both move at once, which reads as the ground
-      // sliding out from under you while you are reading.
       if (e.target instanceof Element && e.target.closest('[data-slot=scroll-area-viewport]')) return
       if (performance.now() < lock) return
       lock = performance.now() + CFG.scrollSec * 1000 * 0.9
@@ -144,31 +189,6 @@ export default function App() {
     addEventListener('wheel', onWheel, { passive: true })
     return () => removeEventListener('wheel', onWheel)
   }, [shopOpen, researchOpen, sync])
-
-  const onPointerDown = useCallback((e) => {
-    const G = gameRef.current
-    if (!G) return
-    if (!G.ownsField(G.S.run.view)) {
-      if (G.actions.buyField()) toast(`${PLOTS[G.S.run.view].name} is yours.`, { description: PLOTS[G.S.run.view].blurb })
-      else toast('Not enough coins')
-      sync(); return
-    }
-    G.actions.clearSpent()
-    G.mouse.down = true
-    G.mouse.px = G.mouse.x = e.clientX
-    G.mouse.py = G.mouse.y = e.clientY
-  }, [sync])
-
-  const onPointerMove = useCallback((e) => {
-    const G = gameRef.current
-    if (G) { G.mouse.x = e.clientX; G.mouse.y = e.clientY }
-  }, [])
-
-  useEffect(() => {
-    const up = () => { if (gameRef.current) gameRef.current.mouse.down = false }
-    addEventListener('pointerup', up)
-    return () => removeEventListener('pointerup', up)
-  }, [])
 
   const act = gameRef.current?.actions
   const wrap = (fn) => (...a) => { const r = fn?.(...a); sync(); return r }
@@ -184,9 +204,13 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="relative h-screen w-screen overflow-hidden bg-[#080b08]">
-        <canvas ref={canvasRef} className={cursor} onPointerDown={onPointerDown} onPointerMove={onPointerMove} />
-
-        {SCENE_MODE && <GrassCanvas ref={grassCanvasRef} devMode={SCENE_DEV_MODE} />}
+        <GrassCanvas
+          ref={grassCanvasRef}
+          devMode={SCENE_DEV_MODE}
+          className={cursor}
+          onBuyField={onBuyField}
+        />
+        <div id="motes-host" className="pointer-events-none absolute inset-0 z-30" />
 
         {snap && (
           <>
@@ -216,14 +240,36 @@ export default function App() {
               </Button>
             </div>
 
-            <div className="pointer-events-none absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-full border border-border/50 bg-card/70 px-2 py-2.5 backdrop-blur-md">
-              <ChevronUp className={`size-3.5 ${snap.view > 0 ? 'opacity-60' : 'opacity-15'}`} />
+            <div className="absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-full border border-border/50 bg-card/70 px-2 py-2.5 backdrop-blur-md">
+              <button
+                type="button"
+                className={`p-0.5 ${snap.view > 0 ? 'opacity-60 hover:opacity-100' : 'opacity-15'}`}
+                disabled={snap.view <= 0}
+                onClick={() => { act.gotoField(snap.view - 1); sync() }}
+                aria-label="Previous plot"
+              >
+                <ChevronUp className="size-3.5" />
+              </button>
               {Array.from({ length: Math.min(snap.ownedCount + 1, snap.maxPlots) }, (_, i) => (
-                <span key={i} className={['size-2 rounded-full border',
-                  i === snap.view ? 'border-lime-200 bg-lime-200' : '',
-                  i < snap.ownedCount ? 'border-white/45' : 'border-dashed border-white/25'].join(' ')} />
+                <button
+                  key={i}
+                  type="button"
+                  className={['size-2 rounded-full border',
+                    i === snap.view ? 'border-lime-200 bg-lime-200' : '',
+                    i < snap.ownedCount ? 'border-white/45' : 'border-dashed border-white/25'].join(' ')}
+                  onClick={() => { act.gotoField(i); sync() }}
+                  aria-label={`Plot ${i + 1}`}
+                />
               ))}
-              <ChevronDown className={`size-3.5 ${snap.view < snap.ownedCount && snap.view < snap.maxPlots - 1 ? 'opacity-60' : 'opacity-15'}`} />
+              <button
+                type="button"
+                className={`p-0.5 ${snap.view < snap.ownedCount && snap.view < snap.maxPlots - 1 ? 'opacity-60 hover:opacity-100' : 'opacity-15'}`}
+                disabled={!(snap.view < snap.ownedCount && snap.view < snap.maxPlots - 1)}
+                onClick={() => { act.gotoField(snap.view + 1); sync() }}
+                aria-label="Next plot"
+              >
+                <ChevronDown className="size-3.5" />
+              </button>
               <span className="mt-1 text-[10px] opacity-60">{snap.view + 1}/{snap.maxPlots}</span>
             </div>
 

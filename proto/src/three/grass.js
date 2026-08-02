@@ -170,7 +170,7 @@ export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ) {
   mesh.instanceMatrix.needsUpdate = true
 }
 
-export function createGrassMaterials({ camera, fieldBounds, trailTexture, mowTexture }) {
+export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldTexture }) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
 
   const grassMaterial = new THREE.ShaderMaterial({
@@ -195,7 +195,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, mowTex
       uAmbientDirX:     { value: 0.92 },
       uAmbientDirZ:     { value: 0.38 },
       uTrail:           { value: trailTexture },
-      uMowMap:          { value: mowTexture },
+      uField:           { value: fieldTexture },
       uCutHeight:       { value: 0.5 },
       uCursorSpeed:     { value: 0 },
       uTrailStrengthX:  { value: 0.8 },
@@ -222,7 +222,6 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, mowTex
       uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },
       uRainFogStrength: { value: 0.0 },
       uPerfMode:        { value: 0.0 },
-      uMowActive:       { value: 0.0 },
       uTrailActive:     { value: 0.0 },
     },
   })

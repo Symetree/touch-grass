@@ -5,7 +5,8 @@ import {
 import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
 } from './grass.js'
-import { createTrailMowRTs, createTrailMowSystem } from './trail.js'
+import { createTrailRTs, createTrailSystem } from './trail.js'
+import { createFieldTexture, createFieldSystem } from './field.js'
 import { createGustState } from './gust.js'
 import { createWeatherSystem } from './weather.js'
 import { createRainSystem } from './rain.js'
@@ -17,6 +18,7 @@ import { createCustomCursor } from './cursor.js'
 import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
+import { createMachineMarkers } from './machines.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -28,6 +30,7 @@ export function createScene(canvas, opts = {}) {
   const devMode = opts.devMode ?? (
     typeof window !== 'undefined' && window.location.search.includes('dev')
   )
+  const onBuyField = opts.onBuyField ?? (() => {})
 
   const scene = new THREE.Scene()
   const renderer = createRenderer(canvas)
@@ -40,18 +43,19 @@ export function createScene(canvas, opts = {}) {
   const { ground, groundMaterial } = createGround(fieldBounds)
   scene.add(ground)
 
-  const { trailPair, mowPair } = createTrailMowRTs()
+  const trailPair = createTrailRTs()
+  const fieldTexture = createFieldTexture()
 
   const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = createGrassMaterials({
     camera, fieldBounds,
     trailTexture: trailPair[0].texture,
-    mowTexture: mowPair[0].texture,
+    fieldTexture,
   })
 
   const audioSystem = createAudioSystem()
 
   // Forward references resolved lazily inside closures below — clips.js
-  // needs trail.js's brush size, trail.js's onCut needs clips.js + audio.js,
+  // needs trail.js's brush size, field.js's onCut needs clips.js + audio.js,
   // and weather.js's callbacks need ui.js, which itself needs weather.js.
   let clipsSystem
   function onCut(worldX, worldZ) {
@@ -59,9 +63,15 @@ export function createScene(canvas, opts = {}) {
     audioSystem.fireCutSnip()
   }
 
-  const trailSystem = createTrailMowSystem({
-    renderer, grassMaterial, fieldBounds, onCut, trailPair, mowPair,
+  const trailSystem = createTrailSystem({
+    renderer, grassMaterial, fieldBounds, trailPair,
   })
+
+  const fieldSystem = createFieldSystem({
+    grassMaterial, fieldBounds, texture: fieldTexture,
+  })
+
+  const machineMarkers = createMachineMarkers({ scene, fieldBounds })
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
@@ -72,6 +82,9 @@ export function createScene(canvas, opts = {}) {
     scene, fieldBounds, xHalfAtZ,
     materials: { grassMaterial, grassMaterialFar, grassMaterialVeryFar },
   })
+
+  // Latest game ref — GrassCanvas mounts before App's createGame effect.
+  let gameRef = null
 
   const fireflySystem = createFireflySystem({ scene, camera, fieldBounds })
 
@@ -104,6 +117,8 @@ export function createScene(canvas, opts = {}) {
     trailMaterial: trailSystem.trailMaterial,
     grassMaterial,
     tryInitAudio: audioSystem.tryInitAudio,
+    getGame: () => gameRef,
+    onBuyField,
   })
   inputSystem.attach()
 
@@ -150,7 +165,11 @@ export function createScene(canvas, opts = {}) {
 
   let frameReadyMarked = false
 
-  function tick() {
+  // `game` is the createGame() engine App.jsx already drives — passed in
+  // fresh every frame rather than at construction, since GrassCanvas mounts
+  // (and creates this scene) before App.jsx's own effect has created it.
+  function tick(game) {
+    gameRef = game || null
     devPanels.tickFrameTiming()
 
     if (!loadingOverlay.sceneReady) {
@@ -188,6 +207,15 @@ export function createScene(canvas, opts = {}) {
     grassMaterial.uniforms.uTrailStrengthX.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
     grassMaterial.uniforms.uTrailStrengthZ.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
 
+    // Plot clock owns sky — sync before TOD/rain lerps so the same frame
+    // can start a transition and advance it.
+    if (game) {
+      weatherSystem.syncFromPlot(
+        game.conditions(game.S.run.view),
+        game.S.run.view,
+      )
+    }
+
     weatherSystem.updateTOD(safeDelta)
     weatherSystem.updateRainTransition(() => audioSystem.onRainTransitionEnd())
     weatherSystem.updateFireflyFade(safeDelta)
@@ -201,12 +229,21 @@ export function createScene(canvas, opts = {}) {
 
     trailSystem.updateIdleSkipTracking(cursorOnField)
     trailSystem.updateTrail()
-    trailSystem.updateMow(safeDelta, inputSystem.state)
+
+    if (game) {
+      const { viewChanged } = fieldSystem.update(game, safeDelta)
+      if (viewChanged) {
+        trailSystem.clearResidual()
+        inputSystem.state.prevMowUV.set(-10, -10)
+      }
+      fieldSystem.applyPointerBrush(game, inputSystem.state, onCut)
+      machineMarkers.update(game)
+    }
 
     audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed)
     audioSystem.updateAudioFromTrail(inputSystem.state, {
       rainT: weatherSystem.rainT,
-      mowCellCut: trailSystem.mowCellCut,
+      mowCellCut: (wx, wz) => (game ? fieldSystem.mowCellCut(game, wx, wz) : false),
     })
 
     fireflySystem.updateFireflies(
@@ -263,6 +300,8 @@ export function createScene(canvas, opts = {}) {
     loadingOverlay.dispose()
     audioSystem.dispose()
     trailSystem.dispose()
+    fieldSystem.dispose()
+    machineMarkers.dispose()
     rainSystem.dispose()
     fireflySystem.dispose()
     clipsSystem.dispose()

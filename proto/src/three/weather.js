@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { fireflyConfig } from './fireflies.js'
 
 export const SUNNY_DAY = {
+  // Fescue baseline palette — LOCKED. Do not retune to restyle grass.
+  // Per-species colour (Wild olive) is a fragment tint on top of this.
   sky:        new THREE.Color(0x0d1a09),
   groundNear: new THREE.Color().setRGB(0.039, 0.078, 0.024),
   groundFar:  new THREE.Color().setRGB(0.082, 0.149, 0.055),
@@ -359,6 +361,36 @@ export function createWeatherSystem({
     fireflyGlowMat.uniforms.uVisible.value = fireflyFadeTRef.value
   }
 
+  // Drive 3D sky from the plot clock. `?dev` manual toggles stick until the
+  // plot's day/weather string (or the active view) changes.
+  let lastPlotDay = null
+  let lastPlotWeather = null
+  let lastPlotView = null
+
+  function syncFromPlot(cond, view = null) {
+    if (!cond) return
+    const wantNight = !cond.isDay
+    const wantRain = cond.weather === 'rain' || cond.weather === 'storm'
+    const viewChanged = view != null && view !== lastPlotView
+    if (viewChanged) lastPlotView = view
+
+    const dayChanged = lastPlotDay === null || viewChanged || lastPlotDay !== cond.isDay
+    const wxChanged = lastPlotWeather === null || viewChanged || lastPlotWeather !== cond.weather
+    lastPlotDay = cond.isDay
+    lastPlotWeather = cond.weather
+
+    if (dayChanged && wantNight !== isNight && !todTransitioning) {
+      isNight = wantNight
+      applyTOD()
+    }
+    if (wxChanged && wantRain !== isRain && !rainTransitioning) {
+      isRain = wantRain
+      rainTransitioning = true
+      rainTransStart = performance.now()
+      onWeatherChanged(isRain)
+    }
+  }
+
   return {
     get isNight() { return isNight },
     get isRain() { return isRain },
@@ -372,6 +404,7 @@ export function createWeatherSystem({
     toggleWeather,
     toggleTOD,
     applyTOD,
+    syncFromPlot,
     updateTOD,
     updateRainTransition,
     updateFireflyFade,

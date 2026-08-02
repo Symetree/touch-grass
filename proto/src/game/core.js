@@ -597,27 +597,69 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     return { f, i: ly * f.w + lx }
   }
 
-  function applyBrush() {
-    if (!mouse.down || turn > 0) return
-    const ax = mouse.px, ay = mouse.py, bx = mouse.x, by = mouse.y
-    mouse.px = bx; mouse.py = by
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx-ax, by-ay) / (CFG.cellPx*0.5)))
+  // Shared cell-space brush walker. Steps a drag from (ax,ay) to (bx,by) in
+  // `unit`-sized increments, stamping a circular radius-r brush at each step;
+  // `resolve(cx, cy)` maps one candidate point to a {f, i} cell hit (or null)
+  // — screen pixels via cellAtScreen() for applyBrush(), plain cell-index math
+  // for applyBrushUV(). Both callers route every candidate cell through here,
+  // so the walk, the radius circle, the per-stroke de-dup, and the cut/sow
+  // dispatch live in exactly one place.
+  function brushStamp(ax, ay, bx, by, unit, resolve) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx-ax, by-ay) / (unit*0.5)))
     const r = brushR(), rC = Math.ceil(r)
     const seen = new Set()
     for (let s = 0; s <= steps; s++) {
       const t = s/steps, px = ax + (bx-ax)*t, py = ay + (by-ay)*t
       for (let oy = -rC; oy <= rC; oy++) for (let ox = -rC; ox <= rC; ox++) {
         if (ox*ox + oy*oy > r*r) continue
-        const cx = px + ox*CFG.cellPx, cy = py + oy*CFG.cellPx
-        const hit = cellAtScreen(cx, cy)
+        const cx = px + ox*unit, cy = py + oy*unit
+        const hit = resolve(cx, cy)
         if (!hit) continue
         const key = hit.f.idx + '_' + hit.i
         if (seen.has(key)) continue
         seen.add(key)
-        if (mode === 'cut') harvest(hit.f, hit.i, now, true, cx, cy)
+        if (mode === 'cut') harvest(hit.f, hit.i, now, true,
+          uvBrush ? mouse.x : cx, uvBrush ? mouse.y : cy)
         else                sow(hit.f, hit.i, S.run.armed)
       }
     }
+  }
+
+  // When true, field strokes come from applyBrushUV (3D scene) — never from
+  // mouse.down / applyBrush(). Prevents double harvest if both paths fire.
+  let uvBrush = false
+  let brushing = false
+  let hoverUV = null // { u, v } from the 3D cursor, or null
+  function setUVBrush(on) { uvBrush = !!on }
+  function setBrushing(on) { brushing = !!on }
+  function isBrushing() { return brushing || mouse.down }
+  function setHoverUV(u, v) {
+    if (u == null || v == null || u < 0 || u > 1 || v < 0 || v > 1) hoverUV = null
+    else hoverUV = { u, v }
+  }
+
+  function applyBrush() {
+    if (uvBrush || !mouse.down || turn > 0) return
+    const ax = mouse.px, ay = mouse.py, bx = mouse.x, by = mouse.y
+    mouse.px = bx; mouse.py = by
+    brushStamp(ax, ay, bx, by, CFG.cellPx, cellAtScreen)
+  }
+
+  // 0..1 field-UV coordinates for the currently viewed plot (S.run.view) —
+  // the entry point the 3D scene uses instead of screen pixels, since there
+  // is no screen<->cell mapping to reuse there. Interpolates the drag the
+  // same way applyBrush() does, just in cell space (unit=1) rather than
+  // pixel space (unit=CFG.cellPx). Scope: one plot, no per-plot bounds or
+  // plot switching — that is step 4.
+  function applyBrushUV(u0, v0, u1, v1) {
+    if (!ownsField(S.run.view) || turn > 0) return
+    const f = getField(S.run.view)
+    const cellAt = (cx, cy) => {
+      const lx = Math.floor(cx), ly = Math.floor(cy)
+      if (lx < 0 || ly < 0 || lx >= f.w || ly >= f.h) return null
+      return { f, i: ly * f.w + lx }
+    }
+    brushStamp(u0 * f.w, v0 * f.h, u1 * f.w, v1 * f.h, 1, cellAt)
   }
 
   // ── machines: cut only. The ground replants itself. (§17.3)
@@ -1000,8 +1042,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     }
   }
 
-  function inspect() {
-    const hit = turn > 0 ? null : cellAtScreen(mouse.x, mouse.y)
+  function inspectHit(hit) {
     if (!hit) return null
     const { f, i } = hit
     const ti = f.tier[i]
@@ -1031,6 +1072,20 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       armedFit: fit(f.idx, S.run.armed),
       armedName: armedSp.name,
     }
+  }
+
+  function cellAtUV(u, v) {
+    if (!ownsField(S.run.view)) return null
+    const f = getField(S.run.view)
+    const lx = Math.floor(u * f.w), ly = Math.floor(v * f.h)
+    if (lx < 0 || ly < 0 || lx >= f.w || ly >= f.h) return null
+    return { f, i: ly * f.w + lx }
+  }
+
+  function inspect() {
+    if (turn > 0) return null
+    if (hoverUV) return inspectHit(cellAtUV(hoverUV.u, hoverUV.v))
+    return inspectHit(cellAtScreen(mouse.x, mouse.y))
   }
 
   function stats() {
@@ -1071,6 +1126,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       return { key: k, name: ax.name, now: at,
         label: at < 0 ? ax.neg : ax.pos, neg: ax.neg, pos: ax.pos }
     }).filter(Boolean)
+    const st = stats()
 
     return {
       coins: S.run.coins, seeds: [...S.run.seeds], armed: S.run.armed, spent: S.run.spent,
@@ -1111,8 +1167,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
           freed,
         }
       }).filter(Boolean),
-      rates, stats: stats(), hover: inspect(), meta: { ...S.meta },
+      rates, stats: st, hover: inspect(), meta: { ...S.meta },
       nextPlot: S.run.ownedCount < PLOTS.length ? PLOTS[S.run.ownedCount] : null,
+      // Shop reads cells/slots at top level
+      cells: st.cells, slots: st.slots, slotsUsed: st.slotsUsed,
     }
   }
 
@@ -1127,11 +1185,12 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     getField, makeField, computeFieldDims, plotOf, plotPhase, plotWeather, conditions,
     axisPos, fit, plotMods, primeWorth, isPrimed, masteryMods, harvestsOf, speciesValues, isPriming, primePower, primeMult,
     maturity, maturityFrac, machineWants, phaseElapsed,
-    harvest, sow, ensureSeed, applyBrush, updateAutomation, collectVisibleSilos,
+    harvest, sow, ensureSeed, applyBrush, applyBrushUV, updateAutomation, collectVisibleSilos,
     lv, brushR, machSpeed, machWork, machDeck, siloCap, machineCost, upCost, ownsField,
     machineSlots, machinesOn,
     growthMul, valueMul, shapeOf, handMul,
     actions, save, load, applyOffline, resize, step, snapshot, stats, inspect,
+    setUVBrush, setBrushing, isBrushing, setHoverUV,
     checkDiscoveries, discoveryProgress,
     W: () => W, H: () => H,
   }

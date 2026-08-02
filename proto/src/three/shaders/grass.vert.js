@@ -1,4 +1,5 @@
-// Verbatim port of index.html's grass vertex shader (uniforms, attributes, comments unchanged).
+// Verbatim port of index.html's grass vertex shader, plus vSpecies for Wild tint.
+// Shape stays the locked Fescue ribbon for every species.
 export const grassVertexShader = /* glsl */`
 uniform float uTime;
 uniform float uGustFrontX;
@@ -18,10 +19,9 @@ uniform float uFieldMinX;
 uniform float uFieldMinZ;
 uniform float uFieldInvW;
 uniform float uFieldInvD;
-uniform sampler2D uMowMap;
+uniform sampler2D uField;
 uniform float uCutHeight;
 uniform float uHazeDensity;
-uniform float uMowActive;
 uniform float uTrailActive;
 
 attribute float aHeight;
@@ -36,6 +36,7 @@ varying float vCursorBend;
 varying float vMow;
 varying float vBladeHeight;
 varying vec3 vWorldPos;
+varying float vSpecies;
 
 void main() {
   vUv = uv;
@@ -56,26 +57,23 @@ void main() {
     (instanceX - uFieldMinX) * uFieldInvW,
     (instanceZ - uFieldMinZ) * uFieldInvD
   );
-  float mowIntensity = uMowActive > 0.5 ? texture2D(uMowMap, fieldUV).r : 0.0;
-  // Cut phase (0.5-1.0): stays at 50% height.
-  // Regrowth phase (0.0-0.5): linearly returns to full height.
-  float effectiveHeightScale;
-  if (mowIntensity > 0.5) {
-    effectiveHeightScale = 0.5;
-  } else {
-    effectiveHeightScale = 1.0 - mowIntensity;
-  }
+  // core.js owns regrowth: R is maturityFrac(f, i, now) (0..1, per-species
+  // growth rate already folded in), B is the dock flag — docked ground
+  // grows nothing regardless of what R says (§47).
+  // G is species index — colour tint only; shape is the Fescue baseline for all.
+  vec4 fieldSample = texture2D(uField, fieldUV);
+  float maturity = fieldSample.r * (1.0 - fieldSample.b);
+  vSpecies = floor(fieldSample.g * 255.0 + 0.5);
+  float effectiveHeightScale = maturity;
 
-  if (mowIntensity > 0.01) {
-    pos.y = min(pos.y, aHeight * effectiveHeightScale);
-  }
+  pos.y = min(pos.y, aHeight * effectiveHeightScale);
   float effectiveScale = effectiveHeightScale;
-  vMow = mowIntensity;
+  vMow = 1.0 - maturity;
   vBladeHeight = aHeight;
 
   vec3 transformed = pos;
 
-  float windUvY = mowIntensity > 0.01 ? min(uv.y, effectiveHeightScale) : uv.y;
+  float windUvY = min(uv.y, effectiveHeightScale);
   float windStrength = pow(windUvY, 2.0);
 
   vec4 trailSample = uTrailActive > 0.5 ? texture2D(uTrail, fieldUV) : vec4(0.0);

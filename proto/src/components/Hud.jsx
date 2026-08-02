@@ -10,30 +10,77 @@ import { Coins, Scissors, Sprout, Tractor, Pause, Play, Magnet,
 const PANEL = 'border-border/60 bg-card/90 backdrop-blur-md shadow-lg'
 const MODE_META = { cut: { icon: Scissors, label: 'Cut' }, sow: { icon: Sprout, label: 'Sow' } }
 
+// ISO / regional codes for flag-icons (https://flagicons.lipis.dev/)
+const FLAG_BY_PLOT = {
+  backyard: 'gb-eng',
+  normandy: 'fr',
+  everglades: 'us',
+  nullarbor: 'au',
+  svalbard: 'no',
+  sinai: 'eg',
+  chernobyl: 'ua',
+  orbit: 'cn',
+}
+
+function PlotFlag({ plotKey, country, className = '' }) {
+  const code = FLAG_BY_PLOT[plotKey]
+  if (!code) return null
+  return (
+    <span
+      className={`fi fi-${code} inline-block shrink-0 rounded-[2px] shadow-sm ${className}`}
+      title={country || undefined}
+      role="img"
+      aria-label={country || code}
+    />
+  )
+}
+
 // Each plot runs its own clock, so the sky here is a real piece of information
 // rather than decoration — it tells you which species are priming. (§19.4)
 function SkyChip({ cond, plot }) {
   const { isDay, isDusk, isDawn, weather } = cond
   // Falling water is SNOW on cold ground (§51), and a sealed station has no
   // weather at all — so it reports only whether the sun is on it.
-  const cold = (plot.climate?.temp ?? 0) < 0
+  const cold = !!cond.coldness
   const wet = weather === 'rain' || weather === 'storm'
-  const Icon = isDusk ? Sunset : isDawn ? Sunrise
-    : weather === 'storm' ? (cold ? Snowflake : CloudLightning)
-    : weather === 'rain' ? (cold ? Snowflake : CloudRain)
-    : isDay ? Sun : Moon
-  const label = isDusk ? 'Dusk' : isDawn ? 'Dawn'
-    : weather === 'storm' ? (cold ? 'Blizzard' : 'Storm')
-    : weather === 'rain' ? (cold ? 'Snow' : 'Rain')
-    : isDay ? 'Day' : 'Night'
-  const tone = isDusk || isDawn ? 'text-orange-300'
-    : wet ? 'text-sky-300' : isDay ? 'text-amber-200' : 'text-indigo-300'
+
+  const tod = isDusk ? 'Dusk' : isDawn ? 'Dawn' : isDay ? 'Day' : 'Night'
+  const TodIcon = isDusk ? Sunset : isDawn ? Sunrise : isDay ? Sun : Moon
+  const todTone = isDusk || isDawn ? 'text-orange-300'
+    : isDay ? 'text-amber-200' : 'text-indigo-300'
+
+  let wx = null
+  let WxIcon = null
+  let wxTone = 'text-muted-foreground'
+  if (weather !== 'none') {
+    if (weather === 'storm') {
+      wx = cold ? 'Blizzard' : 'Storm'
+      WxIcon = cold ? Snowflake : CloudLightning
+      wxTone = 'text-sky-300'
+    } else if (weather === 'rain') {
+      wx = cold ? 'Snow' : 'Rain'
+      WxIcon = cold ? Snowflake : CloudRain
+      wxTone = 'text-sky-300'
+    } else {
+      wx = 'Clear'
+      WxIcon = null
+      wxTone = 'text-muted-foreground'
+    }
+  }
+
   return (
     <div className="flex items-center gap-1.5">
-      <Icon className={`size-3.5 ${tone}`} />
-      <span className={`text-[11px] ${tone}`}>{label}</span>
+      <TodIcon className={`size-3.5 ${todTone}`} />
+      <span className={`text-[11px] ${todTone}`}>{tod}</span>
+      {wx && (
+        <>
+          <span className="text-[11px] text-muted-foreground/50">|</span>
+          {WxIcon && <WxIcon className={`size-3.5 ${wxTone}`} />}
+          <span className={`text-[11px] ${wet ? wxTone : 'text-muted-foreground'}`}>{wx}</span>
+        </>
+      )}
       <span className="text-[11px] text-muted-foreground">· {plot.name}</span>
-      {plot.country && <span className="text-[10px] text-muted-foreground/60">{plot.country}</span>}
+      <PlotFlag plotKey={plot.key} country={plot.country} className="text-[0.85em]" />
     </div>
   )
 }

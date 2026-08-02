@@ -92,7 +92,7 @@ export const MASTERY = {
   ashgrass:   { branches: ['standing', 'hardy'],   crown: 'endless' },
   halflight:  { branches: ['hardy', 'standing'],   crown: 'native' },
   dawnbrome:  { branches: ['quickhand', 'standing'], crown: 'windfall' },
-  rimegrass:  { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
+  snowbend:   { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
 }
 
 // ─── What it costs ───────────────────────────────────────────────────────────

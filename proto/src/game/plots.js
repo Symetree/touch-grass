@@ -265,11 +265,33 @@ export const PLOTS = [
     // flag is read ONLY by `conditions()`, which already recomputes every tick,
     // so it reaches the prime atoms and nothing else.
     tempCycles: true,
+    // NO SKY AT ALL (§51). `wet: 0` used to be the way to say this, but a plot
+    // with no rain still counted as CLEAR — which made `clear` a permanently
+    // open window up here, the same inert-atom fault §45.3 found on Reveille.
+    // A sealed station has no weather to be clear OF, so weather atoms simply
+    // cannot fire: not clear, not rain, not storm.
+    airless: true,
     blurb: 'A laboratory three hundred and ninety kilometres up, sixteen sunrises a day. Every root sits in engineered solution — the richest ground you will ever farm. The sunlit face bakes and the shadowed one freezes, ninety minutes apart, and nothing up here is allowed to mind.',
   },
 ]
 
 export const PLOT_BY_KEY = Object.fromEntries(PLOTS.map((p, i) => [p.key, i]))
+
+// WATER FALLING ONTO COLD GROUND IS SNOW (§51). The simulation has one wet axis
+// and one storm axis, which is right — snow and rain are the same event to the
+// grass, and splitting them would double the weather system to say one thing.
+// What differs is what you SEE, so the difference lives here, in the name.
+//
+// Svalbard is cold and half of it is weather; calling that "rain" was the last
+// place the plots said something the fiction did not. Stormgrass's own role text
+// has called it a blizzard since §34.2 while the HUD said Storm.
+export const weatherName = (p, w) => {
+  if (!p || p.airless) return 'none'
+  const cold = (p.climate?.temp ?? 0) < 0
+  if (w === 'storm') return cold ? 'blizzard' : 'storm'
+  if (w === 'rain')  return cold ? 'snow' : 'rain'
+  return w
+}
 // Land is the MINORITY sink — it raises a ceiling that machines then cost real
 // money to fill, so pricing it as the main purchase would double-charge for the
 // same income.

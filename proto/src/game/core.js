@@ -117,6 +117,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
   function plotWeather(idx, t = now) {
     const p = plotOf(idx)
+    // 'none' rather than 'clear' where there is no sky (§51) — a sealed station
+    // has no weather to be clear OF, and calling it clear handed every
+    // `clear`-priming species a permanently open window up there.
+    if (p.airless) return 'none'
     if (p.wet <= 0) return 'clear'
     const spell = Math.floor(t / 1000 / CFG.weatherSec)
     const r = vhash(idx * 7919 + 13, spell)
@@ -407,11 +411,17 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     // Ground atoms are fixed for this plot, so they carry through unchanged; only
     // the clock and weather get swung to their best case. (§34.3)
     const g = conditions(idx)
+    // Only weathers this plot can actually produce (§51). An airless plot makes
+    // none of them, so a weather-primed species must read a ceiling of 1 there
+    // rather than being promised a window that can never open.
+    const p = plotOf(idx)
+    const skies = p.airless ? ['none']
+      : p.wet <= 0 ? ['clear']
+      : ['clear', 'rain', ...(p.storm > 0 ? ['storm'] : [])]
     const best = [
-      { isDay: true,  weather: 'clear' }, { isDay: false, weather: 'clear' },
-      { isDay: true,  weather: 'storm' }, { isDay: false, weather: 'storm' },
-      { isDay: false, weather: 'rain'  },
-      { isDay: true,  weather: 'clear', isDusk: true }, { isDay: true, weather: 'clear', isDawn: true },
+      ...skies.flatMap((w) => [{ isDay: true, weather: w }, { isDay: false, weather: w }]),
+      ...skies.flatMap((w) => [{ isDay: true, weather: w, isDusk: true },
+                               { isDay: true, weather: w, isDawn: true }]),
     ].reduce((mx, c) => Math.max(mx, PRIMES[b].test({ ...g, ...c })), 0)
     return 1 + (primeWorth(ti, idx) - 1) * Math.max(0, Math.min(1, best))
   }

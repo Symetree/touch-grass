@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§48** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -3848,3 +3848,372 @@ totals should not be quoted to the coin.
    the first hand measurement since §28, and it is a model of a player rather than
    a player.
 5. **Nothing playtested; measured.**
+
+---
+
+## §49 — Blackfrost, and a measurement bug in the workbook
+
+### 49.1 Rimegrass becomes Blackfrost, and drops the wet
+
+    Rimegrass  →  Blackfrost
+    climate    cold + wet  →  cold
+
+Rime is frozen fog — it *needs* moisture in the air — so the name stopped being
+true the moment the wet came off. A **black frost** is the opposite and the exact
+term for it: a freeze hard enough to kill without leaving any visible ice, because
+there was no humidity to deposit. The name now states the climate.
+
+Measured, the trade is §32.4's specialist-to-traveller move:
+
+    cold + wet   hardy 0.90   fit  0.61 0.61 0.49 0.42 1.00 0.32 0.61 0.61
+    cold only    hardy 0.60   fit  0.78 0.78 0.62 0.52 0.88 0.62 0.78 0.78
+
+It gives up the perfect fit at home — 1.00 → **0.88**, leaving Stormgrass as the
+only species matching Svalbard whole, which is what §34.2 wanted for it — and
+gains everywhere else, 0.61 → **0.78** on neutral ground. It also stops carrying
+Stormgrass's exact climate vector, which was the one duplicate §32.3's "at most
+two per climate" rule was straining to permit.
+
+### 49.2 A wrong argument order had corrupted the workbook's fit matrix
+
+`fit(idx, ti)` takes **plot first, species second**. The workbook generator called
+it `g.fit(ti, pi)` — backwards — and the failure was silent rather than loud,
+because a swapped call still returns a plausible number: `plotOf()` clamps the
+out-of-range plot index to the last plot, and the species index is then read off
+the column. The result was a matrix where **Fescue, which names no climate at
+all, read identically to Stormgrass, which names two.**
+
+Every fit figure in the *What grows where* sheet was wrong from the moment that
+sheet was generated in §45.7. Fixed and regenerated; every specialist now reads
+1.00 on its own plot, as it should:
+
+    Stormgrass   1.00 Svalbard   ·  0.32 Sinai
+    Sandthorn    1.00 Sinai      ·  0.32 Svalbard
+    Ashgrass     1.00 Chernobyl  ·  0.78 elsewhere
+
+**The lesson is about the failure mode, not the typo.** `fit` takes two integers
+in the same range, so no type error is possible and no assertion would have caught
+it — only comparing a species that should differ against one that should not. The
+generator now carries a comment saying which way round it goes.
+
+### 49.3 Growth phase is not calibrated the way windows are, and it is a real gap
+
+Found while comparing Blackfrost against Stormgrass. Lapping each at its own
+effective ready time — the fair test, and the one §32.2's equal-rate guarantee
+actually assumes:
+
+    Blackfrost   lap 129s   1,802/s
+    Stormgrass   lap 262s   3,301/s      1.83x
+
+They were built as a rhythm pair and they are not equal. The largest single cause
+is the growth phase. **Svalbard runs 25% daylight**, so a day-grower banks 0.855
+and a night-grower 1.145 — a **1.34x swing** before anything else is counted — and
+nothing in the value derivation compensates for it.
+
+This is a structural gap, not a Blackfrost problem. §36.2 divides a primed
+species' value by its home window (`homeAverage`) precisely so a window is neutral
+at home and a location effect away from it. **There is no equivalent for
+`growsBy`.** §35.1's `PHASE_NORM` makes a phase preference neutral at daylight
+0.5, which is a *global* normalisation — so on any plot away from an even day, a
+phase preference is an uncompensated penalty or bonus. Svalbard at 0.25 and the
+Sinai at 0.72 are the extremes, and every phased species on them is mispriced.
+
+The principled fix is to give the phase the same treatment the window already
+gets: divide value by the phase multiplier **at that species' home plot**. Then a
+phase preference is neutral at home and a location effect away from it, which is
+exactly what §36.1 decided for windows. Not done here — it touches eleven species
+and the whole roster needs re-measuring after.
+
+### 49.4 A caution about the hand measurements in §48
+
+§48.4's pillar-1 figures used a synthetic sweep at a fixed 18 cells/s that cuts
+whatever is under the brush regardless of ripeness. That is **§33.6's mechanism
+applied to the hand**: at a fixed sweep rate the crop worth more per cut wins,
+which flatters slow crops. Blackfrost and Stormgrass read 1.92x apart under it and
+1.83x apart when each is lapped at its own pace — close here, but the two are not
+the same measurement and the first one is not a player.
+
+The hand:machine ratios in §48.4 are therefore an upper bound on the machine side
+of the comparison rather than a neutral reading. Pillar 1 holds either way — the
+margin is 2.0–3.5x — but a proper hand model laps at the crop's ready time.
+
+### 49.5 Still open
+
+1. **§49.3's phase calibration** is now the most valuable unfixed thing in the
+   economy, ahead of the residual pair spread, because it mis-prices eleven
+   species rather than four.
+2. The residual rhythm-pair spread from §47.7 and §48.7.
+3. Battery state is still outside the save schema.
+4. **Nothing playtested.** Four sessions of mechanical change now rest on
+   measurement alone, and §12's top risk is still "economy destroys the toy's
+   intrinsic appeal."
+
+---
+
+## §50 — The growth phase gets calibrated, like the window already was
+
+### 50.1 The gap §49.3 found
+
+§36.2 divides a primed species' value by what its window averages **at home**, so a
+window is neutral where the species belongs and a location effect everywhere else.
+`growsBy` had no equivalent. §35.1's `PHASE_NORM` normalises globally at daylight
+0.5 — but no plot has to be at 0.5, so on Svalbard (0.25) and in the Sinai (0.72) a
+phase preference was a flat, uncompensated penalty or bonus that the species never
+chose.
+
+    homePhase(sp) = daylight × rDay + (1 − daylight) × rNight,  at its HOME plot
+    value = BASE_RATE × growT × shapeComp × pay / (homeAverage × homePhase)
+
+`WINDOW_HOME` became **`HOME`** to carry it, because Stalwart and Blackfrost hold a
+growth phase but no window and a window-only map could not price them.
+
+### 50.2 What it moved
+
+    Blackfrost  day    Svalbard 25%    17.49 → 20.46   ×1.170
+    Stormgrass  night  Svalbard 25%    36.27 → 31.68   ×0.873
+    Barley      day    Sinai    72%    14.70 → 13.03   ×0.886
+    Sandthorn   day    Sinai    72%    14.93 → 13.24   ×0.887
+    Ashgrass    night  Chernobyl 55%   43.68 → 44.98   ×1.030
+    Sunwheat    day    Normandy  55%    8.40 →  8.16   ×0.971
+    Stalwart    day    Tiangong  50%   18.00 → 18.00   ×1.000
+    Halflight   night  Tiangong  50%   34.57 → 34.57   ×1.000
+
+**Tiangong is the proof.** It runs exactly 50% daylight — the point `PHASE_NORM`
+already normalised — so both its crops move by exactly ×1.000. A calibration that
+changed them would have been wrong.
+
+The direction is right everywhere else too: day-growers on dark plots were being
+underpaid and rise, night-growers on dark plots were being overpaid and fall, and
+the Sinai's 72% daylight had been quietly subsidising both its day-growers.
+
+Every plot's authored specialist still tops it.
+
+### 50.3 It was the whole of the Svalbard pair's problem
+
+§49.3 measured Stormgrass beating its partner **1.83×** on the plot they share,
+when they were built as an equal-rate rhythm pair. With the phase calibrated and
+the partner's original `cold + wet` climate:
+
+    Stormgrass / partner at home   =   1.00x
+
+Exactly equal. The phase was the entire fault, and §45.6's Rimegrass was never
+mis-designed — it was mis-priced by a system that had no opinion about growth
+phase away from an even day.
+
+### 50.4 Removing the wet costs more than it buys — recorded, not reverted
+
+Blackfrost was asked for as `cold` alone (§49.1). Measured under the new
+calibration, against keeping `cold + wet`:
+
+    cold only    ranks [9 9 13 16 2 12 11 9]    1.62x behind Stormgrass at home
+    cold + wet   ranks [13 13 13 16 2 16 13 13] 1.00x — an exact pair
+
+The single flag costs it three ways at once on Svalbard: fit 1.00 → 0.88, growth
+misfit ×0.844, and the thriving premium 1.55 → 1.13. What it buys is #13 → #9 on
+four plots, which is not viability — neither figure is inside §32.7's 1.0–2.3x
+band, so it does not become a real option anywhere it was not already one.
+
+**The traveller reasoning does not apply here**, and that is the thing worth
+knowing: §32.4's travellers work because one flag is a subset of SEVERAL plots.
+`cold` is a subset of exactly one, since Svalbard is the only cold ground in the
+game. A one-flag cold species is not a traveller, it is a specialist with a
+weaker claim on its own plot.
+
+**The wet was restored on that reading**, and the crop was rebuilt around a real
+distinction rather than a different lap. Its name moved three times getting
+there, which is worth recording as a lesson about naming from mechanics:
+
+    Rimegrass  →  Blackfrost  →  Hoarfrost  →  Cottongrass
+    (rime needs   (no moisture, (needs humid   (a real Arctic plant, and
+     moisture)     wrong once    air — but      the frost register was
+                   wet returned)  three frost    the thing that was wrong)
+                                  names running)
+
+`Hoar` is also a homophone for a slur, which is not something to ship in a name
+players say out loud. Worth checking for; it was nearly missed.
+
+### 50.5 The pair splits on WEATHER, which no other pair does
+
+Restoring the climate left the two crops matching on everything but growth time,
+and the objection that this is not enough to tell them apart was correct. It was
+worse than it looked in two ways.
+
+**The species had no identity at all.** It was the only non-Common in the game
+with entirely default stats — shape 1.4, seedYield 1.0, `pay` 1, no window —
+where every other species carries one distinguishing property (Ryegrass shape
+1.0, Clover seed 1.7, Bamboo shape 1.8, Caesia pay 0.55).
+
+**And the PAIR duplicated another pair.** Fast / no-window against slow /
+windowed is exactly Tiangong's shape, and exactly the Everglades'. Giving the
+fast half shape 1.0 would have made it *more* like Tiangong's, not less — and
+would have made three shape-1.0 species where the axis only supports two.
+
+So the split moved to an axis no pair uses. **Cottongrass primes on `clear`;
+Stormgrass primes on the blizzard.** Svalbard is 50% clear and 35% storm, so:
+
+    Cottongrass  110s   window 50%   clear skies              rate 0.246
+    Stormgrass   300s   window 26%   a storm, dark, cold      rate 0.246
+
+Exactly 1.00x apart, both at fit 1.00. **The two crops are never both worth
+taking, and a visit is always worth something to one of them** — which is a
+better answer to "why two crops here" than any lap-time difference could be. It
+is also the only pair in the game whose members want opposite weather; Sinai has
+two primed members but both want day and heat.
+
+Plain `clear` was the last unused weather condition, and its width is the
+character: a wide window collected calmly against a narrow one you have to chase.
+
+**Cottongrass is a real plant** — *Eriophorum*, the white-headed sedge that is
+the characteristic sight of Arctic wetland, and which needs cold standing water
+exactly as the plot supplies it. After three invented frost names, the real one
+was sitting there.
+
+### 50.6 Still open
+
+1. The residual rhythm-pair spread under machines (§47.7, §48.7).
+2. Battery state is outside the save schema.
+3. `shape` is still largely a mechanical remap (§30.5) — 15 of 18 species sit at
+   1.4 because that is where the old two-stage value landed. Only Ryegrass,
+   Stalwart and Bamboo use it as character.
+4. **Nothing playtested.**
+
+---
+
+## §51 — Snow, and a plot with no sky
+
+### 51.1 Falling water on cold ground is snow
+
+The simulation has one wet axis and one storm axis, which is correct — snow and
+rain are the same event to the grass, and splitting them would double the weather
+system to say one thing. What differs is what you SEE, so the difference lives in
+the NAME: `weatherName(plot, weather)` returns snow and blizzard on cold ground.
+
+Svalbard is half weather and a third blizzard, and calling that "rain" was the
+last place a plot said something the fiction did not — Stormgrass's own role text
+has called it a blizzard since §34.2 while the HUD said Storm. The field draws it
+differently too: rain is streaks, snow is flecks that fall slowly and wander.
+
+### 51.2 A sealed station has no weather to be clear OF
+
+`wet: 0` was the way to say "no weather", and it was wrong in a way that mattered:
+a plot with no rain still counted as **clear**, so `clear` was a permanently open
+window in orbit. That is exactly §45.3's inert-atom fault arriving by the opposite
+route — and it had just become live, because §50.5 gave Snowbend a `clear` prime.
+
+`airless: true` on Tiangong. `plotWeather` returns `'none'`, and all three weather
+atoms return 0 open and 0 test there. Snowbend's Tiangong window went **100% → 0%**.
+
+Two smaller faults fell out of it:
+
+- **`rain` tested `weather !== 'clear'`**, so on an airless plot it would have read
+  TRUE. Now it names the two weathers it means.
+- **`primeCeiling` enumerated `clear` as always achievable**, so the UI promised a
+  ×2.2 on Tiangong that could never open. It now enumerates only the weathers the
+  plot can actually produce.
+
+---
+
+## §52 — Svalbard and Sinai, and what a partial match costs
+
+Two plots had the same structural fault, found by asking whether a pair was
+balanced and then asking the same question one plot over.
+
+### 52.1 The fault: a partial match standing on a specialist's plot
+
+A species that names only SOME of its home plot's conditions is penalised three
+ways at once — fit, the growth misfit, and the lost thriving premium. On a plot
+that has an authored specialist matching it whole, the partial-match partner
+cannot get near it. This is not a tuning problem; it is what the fit system is
+for. It only reads as a fault when the two are meant to be a RHYTHM PAIR.
+
+### 52.2 Stormgrass stops preferring cold, and becomes the storm chaser
+
+**Nothing prefers to be cold** — the same test §34.1 used on fertility and §43.1
+on thin air. Stormgrass wants the WEATHER; the cold was a circumstance of the one
+place that supplied it.
+
+Dropping `temp: -1` alone made it worse, not better: 1.00x → **1.67x**, third on
+its own plot. Its *window* still required cold ground, so it fit wet plots
+generally but could only ever be PAID on Svalbard.
+
+    prime  coldNightStorm  →  nightStorm
+    window Svalbard only   →  2–26% on seven plots
+
+That is the real traveller: a storm after dark, wherever one falls.
+
+**A `tolerates` field was built and then reverted.** It let a species take no
+misfit on a preference axis it neither wants nor minds, and it measured perfectly
+— 1.00x, and better than reverting, because Stormgrass reached #3 on the
+Everglades instead of #16. It was withdrawn because it is a NEW MECHANISM
+invented for one species, and because the claim that tolerance already existed
+was wrong: `fert`/`wind`/`grav` are simply excluded from the preference loop and
+read `climate` as a tolerance marker. There is no such field, and adding one to
+fix a single crop is not worth a new concept in the data model. Recorded because
+the measurement was good and the idea may be right later.
+
+**`pay: 1.4` instead — the first pay ABOVE the line in the game.** §32.2's rule
+holds: a licence to sit off the line must be bought back somewhere visible. What
+buys it is that **Stormgrass has no perfect home** — its best fit anywhere is
+0.88, where every other plot's specialist reads 1.00. It is paid for owning
+nothing. At 1.0 it never exceeded 60% of the best crop on any plot, outside
+§32.7's viability band.
+
+Svalbard lands at **1.19x**, Snowbend #1, Stormgrass a strong #2 at 84%.
+
+**Cost worth recording:** this retires §42.3's "rarest shape" — a wide clock
+window available in exactly one place, superb at home and inert when carried.
+Stormgrass was its only example and the archetype now has no member.
+`coldNightStorm` and `coldNight` are both defined and unused if it is wanted back.
+
+### 52.3 Sinai had the same fault, and the cause was not the one it looked like
+
+Barley sat at 49% of Sandthorn, and the obvious reading was the fit gap — Barley
+names only `arid` where Sandthorn names all three. But giving Barley the heat
+only reached 1.47x, which said fit was not the main term.
+
+It was the **barren tolerance**. Sinai is hot, arid AND barren:
+
+    Barley     {water:-1}                  value ×0.656   growth ×0.927
+    Sandthorn  {temp:1, water:-1, fert:-1} value ×1.395   growth ×1.000
+
+Sandthorn carries `fert: -1` and takes −10% ready; Barley had no fert mark and
+took the full −45%. That alone was most of the 2.06x.
+
+**Barley gains `fert: -1`.** It is free — since §45.2 only the preference axes
+count toward hardiness, so it stays at 0.60 and remains the unfussy Rare you can
+simply buy — and it is true, barley being the classic thin-soil grain grown on
+marginal ground precisely because it copes. **Sinai lands at 1.26x**, Sandthorn
+still #1.
+
+Giving it the heat as well reaches 0.90x, which OVERSHOOTS: Barley would take #1
+from the plot's authored specialist, and its hardiness would rise to 0.90 and
+make the buyable Rare a pinned specialist. Rejected.
+
+**Left unfixed, deliberately:** Barley's `warmDawn` window requires hot ground, so
+it can only earn on the three hot plots, while its climate still says it wants
+temperate. That contradiction is the price of keeping it accessible.
+
+### 52.4 Where the roster stands
+
+    Everglades 1.06x   Svalbard 1.19x   Sinai 1.26x   Tiangong 1.06x
+    Chernobyl  2.02x  ← Caesia is `pay: 0.55` BY DESIGN; it earns in seed, and
+                        this metric measures coins only (§35.5)
+
+    every plot's authored specialist is #1
+    every species reaches at least 49% of its best plot's leader — inside
+      §32.7's 1.0–2.3x band, and the 49% is Caesia's deliberate coin discount
+
+**A pair should not always be 1.00x.** Svalbard and Sinai settle above it on
+purpose: in both, the specialist is a 200-harvest discovery and the partner is
+cheaper to reach, so the crop you had to earn leads its own plot.
+
+### 52.5 Still open
+
+1. **The machine-side spread** (§47.7, §48.7) is separate and still undiagnosed.
+2. This metric measures perfect hand-cutting and cannot see the machine job
+   (Ryegrass, Stalwart) or the seed job (Caesia, Clover). Three species read
+   worse than they play, by construction.
+3. §42.3's rarest window shape has no member (§52.2).
+4. **Nothing playtested.** Five sessions of mechanical change now rest entirely
+   on measurement, and §12's top risk is still that the economy destroys the
+   toy's intrinsic appeal — which no amount of this arithmetic can answer.

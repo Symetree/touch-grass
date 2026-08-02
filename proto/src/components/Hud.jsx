@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { SeedPicker } from '@/components/SeedPicker'
 import { fmt } from '@/lib/fmt'
 import { Coins, Scissors, Sprout, Tractor, Pause, Play, Magnet,
-         Sun, Moon, CloudRain, CloudLightning, Sunrise, Sunset } from 'lucide-react'
+         Sun, Moon, CloudRain, CloudLightning, Snowflake, Sunrise, Sunset } from 'lucide-react'
 
 const PANEL = 'border-border/60 bg-card/90 backdrop-blur-md shadow-lg'
 const MODE_META = { cut: { icon: Scissors, label: 'Cut' }, sow: { icon: Sprout, label: 'Sow' } }
@@ -14,14 +14,20 @@ const MODE_META = { cut: { icon: Scissors, label: 'Cut' }, sow: { icon: Sprout, 
 // rather than decoration — it tells you which species are priming. (§19.4)
 function SkyChip({ cond, plot }) {
   const { isDay, isDusk, isDawn, weather } = cond
+  // Falling water is SNOW on cold ground (§51), and a sealed station has no
+  // weather at all — so it reports only whether the sun is on it.
+  const cold = (plot.climate?.temp ?? 0) < 0
+  const wet = weather === 'rain' || weather === 'storm'
   const Icon = isDusk ? Sunset : isDawn ? Sunrise
-    : weather === 'storm' ? CloudLightning : weather === 'rain' ? CloudRain
+    : weather === 'storm' ? (cold ? Snowflake : CloudLightning)
+    : weather === 'rain' ? (cold ? Snowflake : CloudRain)
     : isDay ? Sun : Moon
   const label = isDusk ? 'Dusk' : isDawn ? 'Dawn'
-    : weather === 'storm' ? 'Storm' : weather === 'rain' ? 'Rain'
+    : weather === 'storm' ? (cold ? 'Blizzard' : 'Storm')
+    : weather === 'rain' ? (cold ? 'Snow' : 'Rain')
     : isDay ? 'Day' : 'Night'
   const tone = isDusk || isDawn ? 'text-orange-300'
-    : weather !== 'clear' ? 'text-sky-300' : isDay ? 'text-amber-200' : 'text-indigo-300'
+    : wet ? 'text-sky-300' : isDay ? 'text-amber-200' : 'text-indigo-300'
   return (
     <div className="flex items-center gap-1.5">
       <Icon className={`size-3.5 ${tone}`} />

@@ -26,7 +26,7 @@ OUT = ROOT / "touch_grass_reference.xlsx"
 # ── pull everything out of the core in one go ────────────────────────────────
 DUMP = r"""
 import { createGame } from './src/game/core.js'
-import { SPECIES, PRIMES, PRIME_PAY, WINDOW_HOME } from './src/game/species.js'
+import { SPECIES, PRIMES, PRIME_PAY, HOME } from './src/game/species.js'
 import { PLOTS } from './src/game/plots.js'
 import { CFG } from './src/game/config.js'
 const g = createGame(), tw = CFG.twilight
@@ -59,11 +59,15 @@ console.log(JSON.stringify({
     atoms: s.prime ? PRIMES[s.prime].atoms : [],
     any: s.prime ? !!PRIMES[s.prime].any : false,
     label: s.prime ? PRIMES[s.prime].label : '',
-    home: WINDOW_HOME[s.key] || null,
-    homeOpen: s.prime && WINDOW_HOME[s.key]
-      ? PRIMES[s.prime].open(PLOTS.find(p => p.key === WINDOW_HOME[s.key]), tw) : null,
+    home: HOME[s.key] || null,
+    homeOpen: s.prime && HOME[s.key]
+      ? PRIMES[s.prime].open(PLOTS.find(p => p.key === HOME[s.key]), tw) : null,
     role: s.role || '', source: s.source,
-    fit: PLOTS.map((p, pi) => g.fit(ti, pi)),
+    // fit(plotIdx, speciesIdx) — NOT the other way round. Getting this
+    // backwards silently produced a matrix where Fescue and Stormgrass read
+    // identically, because the swapped args clamp to one plot and index the
+    // species by column instead.
+    fit: PLOTS.map((p, pi) => g.fit(pi, ti)),
     rank: PLOTS.map((p, pi) => rank(ti, pi)),
   })),
   plots: PLOTS.map((p, pi) => ({

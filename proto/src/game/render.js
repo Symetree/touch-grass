@@ -90,20 +90,39 @@ function paintField(G, f, ctx, y, h) {
   return { ox, oy, drawW, drawH: drawH0 * scale }
 }
 
-function drawWeather(ctx, G, idx, y, h, weather) {
-  if (weather === 'clear') return
+// Rain draws as streaks; SNOW draws as drifting flecks, because on cold ground
+// the same wet axis is snow (§51). An airless plot draws nothing at all.
+function drawWeather(ctx, G, idx, y, h, weather, cold) {
+  if (weather === 'clear' || weather === 'none') return
   const W = G.W()
-  const n = weather === 'storm' ? 220 : 110
+  const heavy = weather === 'storm'
+  const n = heavy ? 220 : 110
   const t = G.now / 1000
-  ctx.strokeStyle = weather === 'storm' ? 'rgba(190,215,255,0.30)' : 'rgba(180,205,235,0.20)'
+
+  if (cold) {
+    // Flakes fall slowly and wander sideways — a blizzard drives them harder.
+    ctx.fillStyle = heavy ? 'rgba(228,240,255,0.55)' : 'rgba(228,240,255,0.38)'
+    const speed = heavy ? 190 : 90
+    const drift = heavy ? 46 : 16
+    for (let i = 0; i < n; i++) {
+      const seed = (i * 9301 + idx * 49297) % 233280
+      const f = seed / 233280
+      const yy = y + ((seed * 0.37 + t * speed) % h)
+      const x = (f * W + Math.sin(t * 0.7 + f * 31) * drift + W) % W
+      ctx.fillRect(x, yy, heavy ? 2.2 : 1.8, heavy ? 2.2 : 1.8)
+    }
+    return
+  }
+
+  ctx.strokeStyle = heavy ? 'rgba(190,215,255,0.30)' : 'rgba(180,205,235,0.20)'
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let i = 0; i < n; i++) {
     const seed = (i * 9301 + idx * 49297) % 233280
     const x = (seed / 233280) * W
-    const speed = weather === 'storm' ? 900 : 620
+    const speed = heavy ? 900 : 620
     const yy = y + ((seed * 0.37 + t * speed) % h)
-    const len = weather === 'storm' ? 22 : 14
+    const len = heavy ? 22 : 14
     ctx.moveTo(x, yy); ctx.lineTo(x + 3, yy + len)
   }
   ctx.stroke()
@@ -160,7 +179,7 @@ function drawFace(G, ctx, idx, y, h) {
 
   const wash = skyWash(c)
   if (wash) { ctx.fillStyle = wash.css; ctx.fillRect(0, y, G.W(), h) }
-  drawWeather(ctx, G, idx, y, h, c.weather)
+  drawWeather(ctx, G, idx, y, h, c.weather, (G.plotOf(idx).climate?.temp ?? 0) < 0)
 
   ctx.restore()
 }

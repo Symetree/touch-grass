@@ -82,15 +82,17 @@ export const MASTERY = {
   sunwheat:   { branches: ['standing', 'quickhand'], crown: 'windfall' },
   moonfescue: { branches: ['quickhand', 'standing'], crown: 'windfall' },
   rainreed:   { branches: ['standing', 'seedsmith'], crown: 'native' },
-  duskthorn:  { branches: ['standing', 'quickhand'], crown: 'windfall' },
+  duskbloom:  { branches: ['standing', 'quickhand'], crown: 'windfall' },
   barley:     { branches: ['standing', 'hardy'],   crown: 'native' },
   stormgrass: { branches: ['standing', 'quickhand'], crown: 'windfall' },
-  dustbloom:  { branches: ['standing', 'seedsmith'], crown: 'windfall' },
+  sandthorn:  { branches: ['standing', 'seedsmith'], crown: 'windfall' },
   bamboo:     { branches: ['standing', 'hardy'],   crown: 'endless' },
-  cleargrass: { branches: ['seedsmith', 'standing'], crown: 'universal' },
-  ironroot:   { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
+  caesia:     { branches: ['seedsmith', 'standing'], crown: 'universal' },
+  stalwart:   { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
   ashgrass:   { branches: ['standing', 'hardy'],   crown: 'endless' },
-  nullgrass:  { branches: ['hardy', 'standing'],   crown: 'native' },
+  halflight:  { branches: ['hardy', 'standing'],   crown: 'native' },
+  dawnbrome:  { branches: ['quickhand', 'standing'], crown: 'windfall' },
+  rimegrass:  { branches: ['quickhand', 'hardy'],  crown: 'steadfast' },
 }
 
 // ─── What it costs ───────────────────────────────────────────────────────────

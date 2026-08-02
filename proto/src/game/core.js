@@ -39,7 +39,7 @@ export function freshState() {
       unlocked: startingSpecies(),
       totalCut: 0, totalCoins: 0, totalSeed: 0, playtime: 0,
       firstRun: true, taughtSow: false,
-      ripeHarvests: 0, perfectHarvests: 0, nightHarvests: 0, stormHarvests: 0,
+      ripeHarvests: 0, perfectHarvests: 0, nightHarvests: 0, stormHarvests: 0, dawnHarvests: 0,
       primeHarvests: 0, biomeHarvests: {}, speciesHarvests: {},
     },
     savedAt: Date.now(),
@@ -133,8 +133,14 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // Flags now, so these are simply on or off (§29). The severity ramp of
       // §21.1 existed because counters could leave a half-cold plot; nothing
       // moves a climate any more, so there is no half to fade through.
-      coldness:  axisPos(idx, 'temp')  < 0 ? 1 : 0,
-      warmth:    axisPos(idx, 'temp')  > 0 ? 1 : 0,
+      // Tiangong's temperature MOVES with its own light (§46) — the sunlit face
+      // bakes and the shadowed one freezes, ninety minutes apart. This is the
+      // only place a plot's warmth is not a constant, and it is confined to
+      // `conditions()` on purpose: the prime atoms read it, `fit` and
+      // `plotMods` never do, so the two lab crops are not stranded at home and
+      // §33.5's per-cell memo stays valid.
+      coldness:  p.tempCycles ? (isDay ? 0 : 1) : (axisPos(idx, 'temp') < 0 ? 1 : 0),
+      warmth:    p.tempCycles ? (isDay ? 1 : 0) : (axisPos(idx, 'temp') > 0 ? 1 : 0),
       rads:      axisPos(idx, 'rad')   > 0 ? 1 : 0,
       daylight: p.daylight,
     }
@@ -520,6 +526,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       if (frac >= 0.995) S.meta.perfectHarvests++
       if (!c.isDay) S.meta.nightHarvests++
       if (c.weather === 'storm') S.meta.stormHarvests++
+      if (c.isDawn) S.meta.dawnHarvests++
       if (priming) S.meta.primeHarvests++
       S.meta.biomeHarvests[f.idx] = (S.meta.biomeHarvests[f.idx] || 0) + 1
       S.meta.speciesHarvests[ti] = (S.meta.speciesHarvests[ti] || 0) + 1
@@ -840,7 +847,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       S.meta.speciesHarvests ??= {}
       S.run.threshold ??= CFG.threshold
           S.meta.unlocked ??= startingSpecies(); S.meta.biomeHarvests ??= {}
-      for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','primeHarvests'])
+      for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','dawnHarvests','primeHarvests'])
         S.meta[k] ??= 0
       if (S.run.seeds.length !== SPECIES.length) {
         const o = S.run.seeds; S.run.seeds = SPECIES.map((_, i) => o[i] || 0)

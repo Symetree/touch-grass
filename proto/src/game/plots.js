@@ -214,7 +214,7 @@ export const PLOTS = [
     cycleSec: 1440, daylight: 0.65, wet: 0.15, storm: 0.05,
     // Needs one real PREFERENCE, or nothing can belong here: fert and wind are
     // both qualities now (§34.1, §35.2), so without this the Nullarbor had no
-    // climate at all and Duskthorn — its own specialist — was left with no
+    // climate at all and Duskbloom — its own specialist — was left with no
     // marks and therefore no penalty anywhere, topping the Backyard. (§35.4)
     climate: { temp: 1, fert: -1, wind: 1 },
     blurb: 'Latin for no trees, and it means it. Limestone to the horizon, barely a finger of soil over the rock, and nothing anywhere to break the wind.',
@@ -249,7 +249,23 @@ export const PLOTS = [
     key: 'orbit', name: 'Tiangong', country: 'China · 400 km up', cells: 1.0,
     cycleSec: 180, daylight: 0.50, wet: 0, storm: 0,
     climate: { fert: 1, grav: -1 },
-    blurb: 'A laboratory three hundred and ninety kilometres up, sixteen sunrises a day. Every root sits in engineered solution — the richest ground you will ever farm — and there is no ceiling at all.',
+    // THE ONLY PLOT WHOSE TEMPERATURE MOVES (§46). In low orbit the sunlit face
+    // runs to about +120°C and the shadowed one to −100°C, and Tiangong crosses
+    // that line every ninety minutes. It is the one true thermal fact about the
+    // place — "space is cold" is not; vacuum has no temperature, and a station's
+    // real problem is SHEDDING heat, which is what the radiator panels are for.
+    // A farm module is the one place you would let it swing, because active
+    // control is a power cost and passive is free.
+    //
+    // It is deliberately NOT a `climate.temp` flag. That would make the plot's
+    // temperature live in `axisPos`, which `fit` and `plotMods` read per cell
+    // behind §33.5's memo — so it would strand Stalwart and Halflight at home
+    // (they name only `grav`, exactly as Ashgrass and Caesia name only `rad`),
+    // and it would invalidate the cache that stopped the browser stalling. This
+    // flag is read ONLY by `conditions()`, which already recomputes every tick,
+    // so it reaches the prime atoms and nothing else.
+    tempCycles: true,
+    blurb: 'A laboratory three hundred and ninety kilometres up, sixteen sunrises a day. Every root sits in engineered solution — the richest ground you will ever farm. The sunlit face bakes and the shadowed one freezes, ninety minutes apart, and nothing up here is allowed to mind.',
   },
 ]
 

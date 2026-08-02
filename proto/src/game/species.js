@@ -1,6 +1,6 @@
 import { PLOTS, PLOT_BY_KEY } from './plots.js'
 // ─── The roster ──────────────────────────────────────────────────────────────
-// SIXTEEN species across four rarity brackets. It was twenty-seven, and twenty
+// EIGHTEEN species across four rarity brackets. It was twenty-seven, and twenty
 // of those wanted LITERALLY the same ground as something else — fifteen distinct
 // climate vectors between them. Within each of those groups the only difference
 // was the number, so the lower-rarity member existed purely to be obsoleted.
@@ -92,11 +92,14 @@ export const RARITIES = [
 //
 // Two kinds of atom, and the difference matters for pricing:
 //   CLOCK and WEATHER atoms turn on and off as a plot runs.
-//   GROUND atoms (cold, heat, blazing, dim, still, windy, irradiated) read the
-//   plot's fixed climate, so they are 1 or 0 for the whole life of that plot.
+//   GROUND atoms (cold, heat, rads) read the plot's fixed climate, so they are
+//   1 or 0 for the whole life of that plot. (`blazing`, `dim` and `still` were
+//   deleted with the light and wind axes in §35; only these three remain.)
 // A ground atom therefore does not narrow the window on the plot that has it —
 // it decides WHICH plots the species can prime on at all. Somewhere it does not
 // hold, the species simply never primes and pays the plain rate forever.
+// THE ONE EXCEPTION is a plot whose temperature cycles (§46): there `heat` and
+// `cold` do narrow the window, because they follow that plot's own light.
 //
 // `open` multiplies, which assumes the atoms are independent. Clock and weather
 // are driven by separate generators so that holds; ground atoms are constants.
@@ -108,9 +111,15 @@ const ATOM = {
   clear:  { label: 'clear skies', open: (p) => 1 - p.wet,            test: (c) => (c.weather === 'clear' ? 1 : 0) },
   rain:   { label: 'rain',        open: (p) => p.wet,                test: (c) => (c.weather !== 'clear' ? 1 : 0) },
   storm:  { label: 'a storm',     open: (p) => p.storm,              test: (c) => (c.weather === 'storm' ? 1 : 0) },
-  // ground atoms — constants per plot
-  cold:   { label: 'cold ground', open: (p) => (p.climate?.temp < 0 ? 1 : 0),  test: (c) => c.coldness },
-  heat:   { label: 'warm ground', open: (p) => (p.climate?.temp > 0 ? 1 : 0),  test: (c) => c.warmth },
+  // Ground atoms — constants per plot, EXCEPT on a plot whose temperature
+  // cycles (§46). There `heat` and `cold` stop being ground atoms and behave
+  // like clock atoms, open for exactly the share of the cycle their phase runs.
+  // Tiangong is the only such plot, and it is why `warmDawn` finally means
+  // something in orbit and why `coldNight` is no longer an orphan.
+  cold:   { label: 'cold ground', test: (c) => c.coldness,
+            open: (p) => (p.tempCycles ? 1 - p.daylight : p.climate?.temp < 0 ? 1 : 0) },
+  heat:   { label: 'warm ground', test: (c) => c.warmth,
+            open: (p) => (p.tempCycles ? p.daylight : p.climate?.temp > 0 ? 1 : 0) },
   rads:   { label: 'radiation',   open: (p) => (p.climate?.rad > 0 ? 1 : 0),   test: (c) => c.rads },
 }
 
@@ -127,15 +136,31 @@ const ATOM = {
 //     its 25% day being the same fact as its 75% night.)
 //
 //   WEATHER  narrows it further, works wherever that weather falls
-//     clear  45–100%    rain   0–59%      storm 0–39%
+//     clear  45–100%    rain   0–55%      storm 0–35%
+//     (§42.3 wrote 0–59% and 0–39% here by hand; read off the plots they are
+//      0–55% and 0–35%. The workbook's "How it works" sheet computes these.)
 //
 //   GROUND  does NOT narrow anything — it decides WHICH PLOTS can prime at all
 //     heat   Everglades · Nullarbor · Sinai
 //     cold   Svalbard only
 //     rads   Chernobyl only
 //
-// IMPOSSIBLE: day+night · dusk+dawn · clear+rain · clear+storm · cold+heat
+// IMPOSSIBLE *AS AN AND*: day+night · dusk+dawn · clear+rain · clear+storm ·
+//             cold+heat
 // REDUNDANT:  rain+storm — `rain` tests weather !== clear, so storm implies it
+//
+// THE ONE OR (§45.4). `either()` composes the same atoms with ANY instead of
+// ALL, which turns two of the impossible ANDs into the most useful shape in the
+// palette: `dusk or dawn` is 23% on EVERY plot, because both twilights turn
+// wherever you plant it. That is the only way the system can express REACH —
+// a window that survives being carried — as opposed to the ground atoms, which
+// express the exact opposite. Halflight holds it and nothing else should without
+// a reason, since an OR is the one composition that gets WIDER as you travel.
+//
+// AN ATOM THAT IS >90% OPEN AT HOME IS NOT A CONDITION, IT IS DECORATION.
+// `clear` was on four species and did real work on one: 78% for Sunwheat on
+// Normandy, but 94% for Sandthorn in the Sinai and a flat 100% for Halflight on
+// Tiangong, which has no weather at all. Both were stripped in §45.3.
 //
 // THE ONE THING TO KNOW WHEN CHOOSING. A species is priced against its home
 // window (§36.2), so width is not power — it is CHARACTER. A wide window means
@@ -151,12 +176,53 @@ const sentence = (parts) =>
   parts.length === 1 ? parts[0]
     : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1]
 
+// `open` multiplies, which is only valid while the atoms are INDEPENDENT. On a
+// plot whose temperature follows its own light (§46) they stop being: `heat` is
+// `day` and `cold` is `night`, the same fact stated twice. Collapse them before
+// multiplying or `day + heat` prices at 0.25 where it truly opens 0.50 — and a
+// collapsed pair that lands on both day and night is a contradiction worth zero,
+// which `test` already returns but the product never would.
+const effectiveAtoms = (keys, p) => {
+  if (!p?.tempCycles) return keys
+  const same = { heat: 'day', cold: 'night' }
+  const out = [...new Set(keys.map((k) => same[k] ?? k))]
+  return out.includes('day') && out.includes('night') ? null : out
+}
+const openOf = (keys, p, tw) => {
+  const eff = effectiveAtoms(keys, p)
+  return eff ? eff.reduce((a, k) => a * ATOM[k].open(p, tw), 1) : 0
+}
+
 const condition = (...keys) => ({
   atoms: keys,
   label: sentence(keys.map((k) => ATOM[k].label)),
-  open: (p, tw) => keys.reduce((a, k) => a * ATOM[k].open(p, tw), 1),
+  open: (p, tw) => openOf(keys, p, tw),
   // ALL of them, so the weakest atom governs.
   test: (c) => keys.reduce((a, k) => Math.min(a, ATOM[k].test(c)), 1),
+})
+
+// ANY of them, not all (§45.4). The only OR in the system, and it exists so a
+// species can hold a window that TRAVELS: `dusk or dawn` is 23% on every plot in
+// the game rather than 12% on one, because both twilights turn regardless of
+// where you carry it. That is reach expressed as a capability instead of as a
+// bigger number, which is the only thing §32.2 lets rarity buy.
+// CONSTRAINT: the atoms must be MUTUALLY EXCLUSIVE, so that `open` is their sum.
+// `dusk` and `dawn` sit at opposite ends of the cycle and can never both hold,
+// which makes 12% + 12% = 24% exact. Do not reach for `either` with atoms that
+// can overlap — `day` and `dusk` do, since dusk straddles the boundary — because
+// summing would then double-count the overlap. The independent-union form
+// (1 − ∏(1−p)) is what you would want there, and it is wrong here: it returns
+// 22.6% for the twilights, underpricing the window and quietly making the one
+// species that holds it stronger than the going rate.
+const either = (...keys) => ({
+  atoms: keys,
+  any: true,
+  label: keys.map((k) => ATOM[k].label).join(' or '),
+  open: (p, tw) => {
+    const eff = effectiveAtoms(keys, p) ?? keys   // an OR of day and night is 1, not 0
+    return Math.min(1, eff.reduce((a, k) => a + ATOM[k].open(p, tw), 0))
+  },
+  test: (c) => keys.reduce((a, k) => Math.max(a, ATOM[k].test(c)), 0),
 })
 
 export const PRIMES = {
@@ -167,11 +233,12 @@ export const PRIMES = {
   warmRain:   condition('rain', 'heat'),
   nightStorm: condition('storm', 'night'),
   clearDusk:  condition('dusk', 'clear'),
-  clearDawn:  condition('dawn', 'clear'),
-  hotClearDay:condition('day', 'clear', 'heat'),
+  dawn:       condition('dawn'),
+  hotDay:     condition('day', 'heat'),
   warmDawn:   condition('dawn', 'heat'),
   coldNightStorm: condition('storm', 'night', 'cold'),
   radNight:   condition('night', 'rads'),
+  twilight:   either('dawn', 'dusk'),
 }
 
 // ─── A prime pays the SAME per cut, everywhere (§36.1) ───────────────────────
@@ -195,8 +262,8 @@ export const PRIME_PAY = 2.2
 // which is the shape we actually want.
 export const WINDOW_HOME = {
   sunwheat: 'normandy', moonfescue: 'backyard', rainreed: 'everglades',
-  duskthorn: 'nullarbor', dustbloom: 'sinai', stormgrass: 'svalbard', barley: 'sinai',
-  ashgrass: 'chernobyl', nullgrass: 'orbit',
+  duskbloom: 'nullarbor', sandthorn: 'sinai', stormgrass: 'svalbard', barley: 'sinai',
+  ashgrass: 'chernobyl', halflight: 'orbit', dawnbrome: 'backyard',
 }
 
 // Grass out of its prime still sets *some* seed — just far less. A hard zero
@@ -210,7 +277,7 @@ export const SPECIES = [
   {
     key: 'wild', name: 'Wild', rarity: 0, mapHue: 68, blurb: 'Whatever creeps back on its own.',
     growT: 25, shape: 1.4, seedYield: 1, prime: null, pay: 0.13,
-    climate: {}, hardiness: 0.15, source: 'start',
+    climate: {}, hardiness: 0.15, seedCost: 0.1, source: 'start',
     role: 'A trickle, not a living. There so you can never be stuck.',
   },
   {
@@ -276,11 +343,11 @@ export const SPECIES = [
     role: 'Cold, snow-fed and dark — it takes all three of Svalbard\u2019s marks, which nothing else does. Its condition is the narrowest in the game: a blizzard, after dark. Enormous when it lands, ordinary grass if you ignore the weather.',
   },
   {
-    key: 'duskthorn', name: 'Duskthorn', rarity: 1, mapHue: 20, blurb: 'Worth nothing until the light goes.',
+    key: 'duskbloom', name: 'Duskbloom', rarity: 1, mapHue: 20, blurb: 'Opens as the light goes, and not before.',
     growT: 100, shape: 2.6, seedYield: 0.9, prime: 'clearDusk',
     climate: { temp: 1, fert: -1, wind: 1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 3, need: 200, hint: 'Harvest 200 patches on the Nullarbor.' } },
-    role: 'Wants the heat and tolerates both the thin soil and the wind, which is the Nullarbor entire. Shape 2.6 means young Duskthorn is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
+    role: 'Wants the heat and tolerates both the thin soil and the wind, which is the Nullarbor entire. Shape 2.6 means a young Duskbloom is worth almost nothing — the most demanding grass to cut well, and the largest window premium in return.',
   },
   {
     key: 'barley', name: 'Barley', rarity: 1, mapHue: 44, blurb: 'Ripens all at once, or not at all.',
@@ -289,14 +356,14 @@ export const SPECIES = [
     role: 'Cut at first light, the way grain is in hot country — while the dew still holds the ear together and before the day cracks it open. A hard curve on top: it holds its value back until nearly grown. The short lap in the Sinai, and the one Rare you can simply buy.',
   },
   {
-    key: 'dustbloom', name: 'Dustbloom', rarity: 2, mapHue: 36, blurb: 'Flowers once the dust settles.',
-    growT: 175, shape: 1.4, seedYield: 0.8, prime: 'hotClearDay',
+    key: 'sandthorn', name: 'Sandthorn', rarity: 2, mapHue: 36, blurb: 'Spines instead of leaves, and it keeps what it drinks.',
+    growT: 175, shape: 1.4, seedYield: 0.8, prime: 'hotDay',
     climate: { temp: 1, water: -1, fert: -1 }, growsBy: 'day',
     source: { discover: { stat: 'biomeHarvests', biome: 5, need: 200, hint: 'Harvest 200 patches in the Sinai.' } },
-    role: 'Matches the Sinai on all four flags — the long lap there, against Barley the short one. It rains six days in a hundred, so its clear-day window is almost always open and its premium modest.',
+    role: 'Matches the Sinai on all four flags — the long lap there, against Barley the short one. Thorns are the honest desert adaptation: spines lose far less water than leaves. Its `clear` atom was dropped in §45.3 — the Sinai rains six days in a hundred, so it narrowed a 72% window to 68% and named a condition that was not really one.',
   },
   {
-    key: 'cleargrass', name: 'Cleargrass', rarity: 2, mapHue: 132, blurb: 'Breeds true, given good ground and still air.',
+    key: 'caesia', name: 'Caesia', rarity: 2, mapHue: 132, blurb: 'Comes up grey, and breeds true where nothing else will.',
     growT: 150, shape: 1.4, seedYield: 4.2, prime: null, pay: 0.55,
     climate: { rad: 1 },
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 200, hint: 'Harvest 200 patches in Chernobyl.' } },
@@ -307,20 +374,46 @@ export const SPECIES = [
     growT: 380, shape: 2.2, seedYield: 0.6, prime: 'radNight',
     climate: { rad: 1 }, growsBy: 'night',
     source: { discover: { stat: 'biomeHarvests', biome: 6, need: 350, hint: 'Harvest 350 patches in Chernobyl.' } },
-    role: 'The long lap in Chernobyl, against Cleargrass the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
+    role: 'The long lap in Chernobyl, against Caesia the fast one. Six minutes and a hard curve for the single largest patch value on Earth.',
   },
   {
-    key: 'ironroot', name: 'Ironroot', rarity: 2, mapHue: 172, blurb: 'Roots in nothing at all.',
-    growT: 120, shape: 1.0, seedYield: 0.8, prime: null,
+    key: 'stalwart', name: 'Stalwart', rarity: 3, mapHue: 172, blurb: 'Bakes, freezes, and does not mind either.',
+    growT: 120, shape: 1.0, seedYield: 1.0, prime: null,
     climate: { grav: -1 }, growsBy: 'day',
-    source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches in low orbit.' } },
-    role: 'Matches low orbit on all four flags, and shape 1.0 means a machine loses nothing to it. The short lap in orbit, and the best crop in the game to leave running.',
+    source: { discover: { stat: 'biomeHarvests', biome: 7, need: 200, hint: 'Harvest 200 patches on Tiangong.' } },
+    role: 'The SPECIALIST half of the Legendary pair — unbeatable on Tiangong and ordinary anywhere else. Shape 1.0 means it is worth the same rate whenever it is cut, so a machine loses nothing to it, and it holds no window at all. On the one plot whose temperature swings from bake to freeze every ninety minutes (§46), having no opinion about the cycle IS the trick: it is the crop bred to ignore where in the orbit you happen to be.',
   },
   {
-    key: 'nullgrass', name: 'Nullgrass', rarity: 3, mapHue: 264, blurb: 'Grows without reference to the ground.',
-    growT: 280, shape: 1.4, seedYield: 0.7, prime: 'clearDawn',
-    climate: { grav: -1 }, growsBy: 'day', source: { buy: 120000 },
-    role: 'The long lap in orbit, and the only crop that primes on SUNRISE. Sixteen of them a day up there, so its window opens every ninety seconds and closes twenty later — a Legendary whose trick is frequency rather than size. Nothing else in the game reads dawn.',
+    key: 'halflight', name: 'Halflight', rarity: 3, mapHue: 264, blurb: 'Wants the moment the light turns, either way it is going.',
+    growT: 280, shape: 1.4, seedYield: 1.0, prime: 'twilight',
+    climate: { grav: -1 }, growsBy: 'night', source: { buy: 120000 },
+    role: 'The TRAVELLER half of the Legendary pair, and the only crop whose trick survives being carried. `dusk or dawn` is the one OR-condition in the game: 23% open on every plot rather than 12% on one, because both twilights turn wherever you plant it. In orbit those are the moments the hull crosses between +120 and −100, thirty-two times a day — frequency rather than size, as §42.2 always claimed. Grows by night against Stalwart’s day, so the pair splits the cycle between them.',
+  },
+
+  // ── The dawn pair, added in §45. Dawn was read by two species and named by
+  //    none, while day, night and dusk each had one. It is a 12% window against
+  //    day/night's 25–75%, so it can never be a gentle teacher — it is the
+  //    Backyard's DEMANDING crop instead, and it hands plot 1 a late-game job
+  //    back after §38 equalised the plot sizes and took its old one away.
+  {
+    key: 'dawnbrome', name: 'Dawnbrome', rarity: 1, mapHue: 340, blurb: 'Up with the first light, gone by the second.',
+    growT: 95, shape: 1.4, seedYield: 1, prime: 'dawn',
+    climate: {},
+    source: { discover: { stat: 'dawnHarvests', need: 200, hint: 'Harvest 200 patches at first light.' } },
+    role: 'The Backyard’s hard crop. Fescue has no window, Moonfescue has a wide one that teaches the mechanic, and Dawnbrome has a 12% one that tests whether you learned it — on the shortest cycle in the game, so its window comes round more often than any other dawn on Earth. It is also the crop that makes Barley and Halflight legible later.',
+  },
+
+  // ── Svalbard's short lap. §41.2 cut Mars and took Pioneer and Aftergrass with
+  //    it, leaving `cold` with ONE plot and ONE species — the thinnest axis in
+  //    the game and the only plot whose rhythm pair was a traveller passing
+  //    through rather than a native. This is the Bamboo to Stormgrass's
+  //    Rainreed, and it restores the shape every other paired plot has.
+  {
+    key: 'rimegrass', name: 'Rimegrass', rarity: 1, mapHue: 240, blurb: 'Frozen fog, standing up.',
+    growT: 110, shape: 1.4, seedYield: 1, prime: null,
+    climate: { temp: -1, water: 1 }, growsBy: 'day',
+    source: { discover: { stat: 'biomeHarvests', biome: 4, need: 220, hint: 'Harvest 220 patches on Svalbard.' } },
+    role: 'The SHORT lap on Svalbard, against Stormgrass the long one. Grows by day where Stormgrass grows by night, which on a 25%-daylight plot is a real cost it pays for the speed. No window, so it pays the same whenever you come — the reliable half of a pair whose other half waits all week for one bad night.',
   },
 ]
 
@@ -363,15 +456,34 @@ const shapeComp = (shape) => 1 + 0.15 * (shape - 1)
 // wherever they are not all met.
 const HARDINESS_BY_FLAGS = [0.35, 0.60, 0.90, 1.10, 1.25, 1.40]
 
+// FUSSINESS FOLLOWS PREFERENCES, NOT MARKS (§45.2). The count used to read every
+// key in `climate`, which quietly charged the QUALITY tolerances — `fert: -1`,
+// `wind: 1`, `grav: -1` — as though they were demands. They are not: §34.1
+// defines a tolerance as costing nothing and earning nothing on ground that
+// lacks the condition, so holding one cannot make a species fussier. Stalwart and
+// Halflight were paying 0.60 for a single tolerance and landing at fit 0.779 on
+// every conditioned plot, where Fescue — which names nothing at all — reads
+// 0.912. They were strictly fussier than plain grass in exchange for a mark that
+// pays on exactly one plot, which is the whole of why a Legendary felt weak.
+const PREFERENCE_AXES = ['temp', 'water', 'rad']
+
+// SEED PRICE TRACKS RARITY, NOT GROWTH TIME (§45.2). It used to be `value / 16`,
+// and `value` is derived from `growT` — so the slow crops, which are the endgame
+// crops, were charged a second time for being slow. Ashgrass cost 3.3x Caesia to
+// convert the same field, both Epic, both on Chernobyl, differing only in lap.
+// A conversion is a ONE-TIME capital cost (§17.2), so it should price the
+// progression step it represents and nothing else.
+const SEED_COST_BY_RARITY = [0.35, 0.70, 1.10, 1.50]
+
 for (const s of SPECIES) {
-  const flags = Object.values(s.climate).filter(Boolean).length
+  const flags = PREFERENCE_AXES.filter((k) => s.climate?.[k]).length
   s.hardiness ??= HARDINESS_BY_FLAGS[Math.min(flags, HARDINESS_BY_FLAGS.length - 1)]
   // `pay` is the ONLY licence to sit off the line, and it must be bought back
-  // somewhere visible — Cleargrass pays 0.55 and returns it four times over in
+  // somewhere visible — Caesia pays 0.55 and returns it four times over in
   // seed; Wild pays 0.13 because it is a fallback, not a crop.
   s.value = +(BASE_RATE * s.growT * shapeComp(s.shape) * (s.pay ?? 1) /
               homeAverage(s)).toFixed(2)
-  s.seedCost = +Math.max(0.1, s.value / 16).toFixed(2)
+  s.seedCost ??= SEED_COST_BY_RARITY[s.rarity]
 }
 
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))

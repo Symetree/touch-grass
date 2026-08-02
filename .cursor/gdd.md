@@ -17,7 +17,9 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§46** (the roster and economy as they actually stand) → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+
+**The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
 **Built and verified:** §17 (cutting keeps the plant), §18 (nine plots), §19 (per-plot clocks, primes), §21 (climate axes, one growth stage, per-plot prime pricing), §24 (kit and altering removed — a plot is a fixed place).
 
@@ -3210,3 +3212,354 @@ The lab crops still do not leak: Ironroot ranks **#6** on both the Backyard and
 Normandy despite holding no preference at all, for the reason recorded in §43.4 —
 a preference-less species still takes an offset on every axis the PLOT names, and
 its fit only reaches 1.00 where the plot names nothing.
+
+---
+
+## §45 — Names that explain themselves, and a Legendary worth unlocking
+
+Started as a naming pass and turned into an economy fix, because the question
+"why does the Legendary feel weak?" had an answer in the derivation code rather
+than in the balance numbers.
+
+### 45.1 Five renames
+
+    Cleargrass  →  Caesia       Duskthorn   →  Duskbloom
+    Ironroot    →  Apogee       Dustbloom   →  Sandthorn
+    Nullgrass   →  Reveille
+
+**Caesia** revives one of the seven names cut in §32.3, for a redundancy that no
+longer exists. *Caesius* is Latin for blue-grey, which is the colour, and the
+species' old role in that draft was healing ground — which is what Chernobyl's
+seed engine actually does. Its blurb also claimed "still air", a reference to
+the `sheltered` flag deleted in §35.2.
+
+**Apogee** and **Reveille** were orphans of §44.1. Both were named when Tiangong
+was `barren` and the fiction was "nothing to root in" — *"Roots in nothing at
+all"*, *"Grows without reference to the ground"* — and §44.1 made that plot the
+richest medium in the game. `Iron` and `Null` both named a hostility that had
+been deleted underneath them. USU-Apogee is the real dwarf wheat bred for
+spaceflight and flown on Mir; Reveille is the dawn call, which is the trick.
+Tiangong is the one plot that is a facility rather than a landscape (§41.1), so
+it gets the two names that sound like facility vocabulary instead of weather.
+
+**Duskbloom and Sandthorn swapped suffixes and then one prefix.** The swap alone
+was the improvement: dusk-blooming is a real botanical habit, so *Duskbloom*
+explains its PRIME, and thorns are the real arid adaptation, so *Sandthorn*
+explains its CLIMATE. Each name now does a different job. `Dust → Sand` then
+killed the one-letter collision that survived the swap untouched, and the Sinai
+blurb already opened "Sand, scoured rock."
+
+### 45.2 The Legendary was not underpowered — it was taxed twice
+
+Measured before changing anything: Reveille ran **96–97% of the best crop** on
+the Backyard and Normandy and 100% on Tiangong. It was never weak on rate.
+§32.2 makes every species the same coins/sec deliberately, so rate was never
+where the complaint lived. Two derivation bugs were.
+
+**Fussiness was counting tolerances as demands.** `hardiness` read every key in
+`climate`, including the QUALITY marks — `fert: -1`, `wind: 1`, `grav: -1`. But
+§34.1 defines a tolerance as costing nothing and earning nothing on ground that
+lacks the condition, so holding one cannot make a species fussier. Apogee and
+Reveille paid 0.60 for a single tolerance and landed at fit **0.779** on every
+conditioned plot, where Fescue — which names nothing at all — reads **0.912**.
+They were strictly fussier than plain grass in exchange for a mark that pays on
+one plot. Hardiness now counts only the three preference axes, which drops both
+to 0.35 and fixes Clover by the same stroke.
+
+**Seed price was charging the endgame crops for being slow.** `seedCost` was
+`value / 16`, and `value` is derived from `growT` — so the slow crops, which are
+the late crops, paid a second time for their lap. Ashgrass cost **3.3×** Caesia
+to convert the same field, both Epic, both on Chernobyl, differing only in
+growth time. Reveille cost 6.9× Fescue to plant the same ground while shedding
+30% less seed, for identical income — strictly dominated. A conversion is a
+one-time capital cost (§17.2), so it now prices the progression step and nothing
+else: **0.35 · 0.70 · 1.10 · 1.50 by rarity.** Both Legendaries also move to
+seedYield 1.0, which removes a penalty rather than adding a bonus.
+
+Together these are why a Legendary arrived able to plant 2% of one field and
+then performed like a Common. Neither is a buff; both are corrections.
+
+### 45.3 Two atoms were decoration
+
+An atom that is >90% open at home is not a condition. `clear` was on four
+species and did real work on one — 78% for Sunwheat on Normandy, but 94% for
+Sandthorn in the Sinai and a flat **100%** for Reveille on Tiangong, which has no
+weather at all. Reveille's `clear` narrowed literally nothing; it only meant
+something on plots Reveille is contained away from. Both stripped.
+`hotClearDay → hotDay`, and `clearDawn` is gone entirely (see below).
+
+### 45.4 The one OR, and what it buys
+
+`condition()` ANDs its atoms, so `dusk+dawn` was listed as IMPOSSIBLE. `either()`
+composes the same atoms with ANY, which turns it into the most useful shape in
+the palette: **`dusk or dawn` is 23% open on every plot in the game**, because
+both twilights turn wherever you carry it.
+
+That is the answer to "make the Legendary more viable elsewhere" that does not
+re-open §32.2. It was asked for as extra climate preferences — `cold`, `wet` —
+and that would have done the opposite: by §32.4 a species naming more conditions
+gets NARROWER, matching the plots that have them and taking a misfit on every
+plot that does not. Giving Reveille `cold` would have helped it on Svalbard and
+hurt it on the other seven **including Tiangong**, which is warm — worse on the
+plot it is gated behind. Naming nothing is exactly what lets a traveller travel.
+
+So the two Legendaries are now §32.4's split one tier up: **Apogee the
+specialist**, unbeatable at home and ordinary away, and **Reveille the
+traveller**, the only crop whose trick survives being carried. An OR is the only
+composition that gets wider as you move, and nothing else should hold one
+without a reason.
+
+**The low-gravity split was proposed and rejected.** Apogee taking the time and
+Reveille the height reads well and measures badly: Apogee 0.2495 → 0.2025 and
+Reveille 0.2645 → 0.1653, undoing §44's whole fix for flavour. The two are
+already differentiated by shape 1.0 against the OR-window.
+
+### 45.5 Dawnbrome — dawn had two readers and no name
+
+Day, night and dusk each had a species named for them; dawn was read by Barley
+and Reveille and named by neither. Plain `dawn` was unused.
+
+It cannot be a gentle teacher. Twilight is **12% of the cycle** against day and
+night's 25–75%, so a dawn window lands next to Duskbloom's 10.2%, not next to
+Sunwheat's 43%. That makes it the Backyard's DEMANDING crop instead — and the
+Backyard has the shortest cycle in the game at 960s, so it is the most frequent
+dawn on Earth. Plot 1 now teaches the whole mechanic by itself:
+
+    Fescue      no window     just cut it
+    Moonfescue  45% window    teaches that windows exist
+    Dawnbrome   12% window    tests whether you learned it
+
+It also hands the Backyard a late-game job back, which §38.4 recorded losing when
+equal plot sizes retired §19.4's "small yard sells the journey."
+
+**Shipped at shape 1.4, not the 2.0 first written.** At 2.0 it took #1 on both
+starting plots — §32.1's bug returning by a new route — because `shapeComp`
+rewards a hard curve on top of the narrow window's own reward, stacking two
+demands where Moonfescue has one. At 1.4 the two Backyard windows differ only in
+width, which is the honest reading of §42.3's "width is character."
+
+### 45.6 Rimegrass — cold had one plot and one species
+
+§41.2 cut Mars and took Pioneer and Aftergrass with it, both `cold`-preferring.
+That left the thinnest axis in the game:
+
+    heat  3 plots / 4 species      arid  1 / 2      cold  1 / 1
+    wet   2 plots / 3 species      rad   1 / 2
+
+Svalbard was the only plot whose rhythm pair was a traveller passing through —
+Stormgrass at 300s partnered by Moonfescue, which names nothing. Rimegrass is
+the short lap at 110s, `cold + wet`, growing by day where Stormgrass grows by
+night, which on a 25%-daylight plot is a real cost paid for the speed. It
+restores the Bamboo/Rainreed shape every other paired plot has, and takes the
+roster to **18** — exactly §35.5's ceiling.
+
+### 45.7 The workbook speaks in atoms
+
+The reference workbook carried prime conditions as the player-facing prose —
+"first light and warm ground" — because it read each atom's `label`. The
+structured `atoms` array was on the data the whole time. Prose cannot be sorted,
+filtered, or scanned for which species share an atom, which meant §42.2's "no two
+species share a condition" was unverifiable by eye in the one artefact built for
+checking things like that. Climate already had one column per condition; primes
+now do too, ground atoms labelled "gnd" to distinguish `heat`-the-atom from
+Heat-the-preference.
+
+It was also maintained **by hand**, which is why it drifted. It is now generated:
+
+    python3 proto/scripts/reference.py
+
+Numbers come from the core, so the workbook cannot disagree with the game.
+
+### 45.8 Measured after
+
+    every plot        its authored specialist is #1
+    Backyard          Sunwheat · Fescue · Moonfescue   within 1.8% across five
+    Svalbard          Rimegrass 0.246 · Stormgrass 0.246 — an exact pair
+    Tiangong          Reveille 0.264 · Apogee 0.249
+    Reveille          #4 on both starting plots at parity, #1 at home — it travels
+    Apogee            #7 early, #2 home — it does not
+    Dawnbrome         never #1 anywhere; tied inside the Backyard cluster
+    atom usage        clear 4 → 2 · dusk 1 → 2 · dawn 2 → 3, all ten in use
+
+The hardiness change was checked for drift specifically: Duskbloom drops 0.9 →
+0.6 and still tops only the Nullarbor, travelling among the hot plots as a heat
+species should.
+
+### 45.9 Corrections to earlier sections
+
+- **§34.3** — "a two-atom condition is automatically rarer and automatically pays
+  more" was true when written and false since §36.1 flattened `PRIME_PAY`. Width
+  is frequency now, not rate.
+- **§42.2** — "Nothing else in the game reads dawn" was already false when
+  written; Barley reads dawn in the same section.
+- **§42.2** — Reveille's window "opens every ninety seconds" on a 180s cycle.
+  One dawn per cycle: ~22s every 180s.
+- **§43.4** — "that is the only thing keeping them home" overstates it. Measured,
+  the lab crops sit within 3–7% of optimal on the two plots that name no
+  conditions. What keeps them home is the UNLOCK GATE, not the climate system.
+
+### 45.10 Still open
+
+1. **§33.6 stands and is still the largest problem in the economy** — machines
+   reward per-cut value, which is just growth time, so they prefer the slow half
+   of every rhythm pair and plot income tracks the local crop's lap rather than
+   progression.
+2. **§30.5's ending still has no mechanism.**
+3. Mastery branch and crown assignments were extended to the two new species but
+   still have not been revisited against the flat-rate economy (§32.8).
+4. The ranking metric measures perfect hand-cutting and omits the growth phase
+   (§35.1 applies it in maturity timing, not in `speciesValues`), so it is worth
+   ±3% on the early plots — enough to shuffle the Backyard cluster, not enough to
+   move any specialist.
+5. **Nothing here has been playtested; it is measured.**
+
+---
+
+## §46 — Orbit gets a weather, and the summit gets its names
+
+### 46.1 Where this started
+
+Asked whether Tiangong or Chernobyl should be cold, since `cold` had one plot to
+`heat`'s three. **Both were wrong, and the measurement on Chernobyl was brutal:**
+adding `temp: -1` there drops EVERY species on the plot to fit 0.61 — including
+Ashgrass and Caesia, its own authored specialists, which name only `rad` and so
+suddenly want temperate ground on an axis the plot has an opinion about. Its best
+rate falls **0.370 → 0.222**, from the best plot in the game to mid-table.
+
+That is §35.4's warning running backwards. §35.4 recorded that every axis
+CONVERTED from preference to quality removes a place something could belong;
+every axis ADDED to a plot strands whoever already lived there. It also cost
+Stormgrass its uniqueness — it would gain a 4.5% window at Chernobyl, degrading
+§42.3's "superb at home and completely inert the moment it is carried anywhere
+else," which that section names as the archetype worth protecting.
+
+Tiangong was wrong for a different reason: **"space is cold" is not true.** Vacuum
+has no temperature, because there is no medium to conduct heat into. A crewed
+station's real thermal problem is SHEDDING heat — bodies, electronics and
+unfiltered sunlight all dump it with nowhere to go but radiation, which is what
+the ammonia radiator panels are for. Interiors are held near 22°C on purpose. And
+it would contradict §44.1, which made the plot rich precisely because it is
+engineered: a laboratory that cannot hold its own temperature is not one.
+
+The correct observation underneath the question was already fixed. After
+Rimegrass (§45.6) the three single-plot axes sit at exact parity — `arid`, `rad`
+and `cold` each have one plot and two species.
+
+### 46.2 The true thermal fact about orbit is that it SWINGS
+
+In low orbit the sunlit face runs to about **+120°C and the shadowed one to
+−100°C**, and Tiangong crosses that line every ninety minutes. That is the one
+genuinely distinctive thermal fact about the place, and the game was not using
+it. A farm module is also the one place you would let it swing, since active
+thermal control is a power cost and passive is free.
+
+So Tiangong's temperature now follows its own light — **the first and only
+non-constant climate in the game.**
+
+### 46.3 It touches the prime layer and nothing else
+
+This is the whole of why it is cheap, and getting it wrong was the risk:
+
+    conditions()      warmth / coldness       ← recomputed every tick already
+    ─────────────────────────────────────────
+    axisPos → fit, plotMods                   ← memoised per cell (§33.5)
+
+`tempCycles` is read **only** by `conditions()`. Putting it in `climate.temp`
+instead would have done exactly what the Chernobyl experiment did — stranded
+Stalwart and Halflight at home, since they name only `grav` just as Ashgrass and
+Caesia name only `rad` — and it would have invalidated the epoch cache that
+§33.5 introduced to stop the browser stalling at 85k cells.
+
+The consequence is that on a cycling plot `heat` and `cold` **stop being ground
+atoms and behave like clock atoms**, open for exactly the share of the cycle
+their phase runs. Tiangong never counts as hot or cold ground for fit; it simply
+has warm windows and cold ones.
+
+Two live consumers, so this is not §43.1's dead axis:
+
+- **Barley's `warmDawn` opens 6% in orbit**, where it was flatly impossible
+  before. Dawn straddles the boundary, so only its sunlit half qualifies. Barley
+  still ranks #10 there against #3 at home — a real niche, not a relocation.
+- **`coldNight` stops being an orphan.** It was one of three defined-but-unused
+  compositions found in §45's audit.
+
+**Stormgrass is untouched**, which was the thing to protect: `coldNightStorm`
+needs a storm and Tiangong has `storm: 0`, so it remains exactly as inert there
+as everywhere that is not Svalbard.
+
+### 46.4 Two arithmetic bugs the cycle exposed
+
+Both were introduced by the features that exposed them, and both were caught by
+sampling `open()` against `test()` over a full cycle rather than by reasoning.
+
+**`open` multiplies, which assumes the atoms are independent — and on a cycling
+plot they are not.** `heat` IS `day` there, the same fact stated twice, so
+`day + heat` priced at 0.5 × 0.5 = **25% where it truly opens 50%**. Fixed by
+collapsing `heat → day` and `cold → night` before multiplying, and returning zero
+if the collapse lands on both day and night, which is a contradiction the product
+would never have produced.
+
+**§45.4's OR used the independent-union form**, `1 − ∏(1−p)`, giving 22.6% for
+`dusk or dawn`. But the twilights are **mutually exclusive** — they sit at
+opposite ends of the cycle and can never both hold — so the union is their sum,
+**24.0%**. The old formula underpriced Halflight's home window and quietly made
+it stronger than the going rate. `either` now sums, and carries a constraint
+comment: its atoms must be disjoint. `day` and `dusk` are not, since dusk
+straddles the boundary.
+
+All ten primed species now price within 0.1% of simulation on their home plots.
+
+### 46.5 Stalwart and Halflight
+
+Apogee and Reveille were both wrong, and Reveille was wrong in a way §45 created.
+
+**"Reveille" is the morning call**, and §45.4 had just given it *dusk or dawn* —
+so the name went half-wrong the moment the OR shipped. **"Apogee"** named the far
+point of an orbit, which has nothing to do with the crop being even-tempered, and
+its USU-Apogee reference was invisible to anyone actually playing. Penumbra was
+considered and rejected for the right reason: accurate, but not a word you can
+say or spell on first hearing.
+
+    Apogee    →  Stalwart     dependable, unwavering — which is shape 1.0
+    Reveille  →  Halflight    the plain-English penumbra, and it covers BOTH ends
+
+Neither takes a grass word. That is deliberate: the Legendaries are the one place
+a register break reads as the summit rather than as inconsistency, and **Wild**
+already sets the precedent for an adjective standing alone as a name.
+
+Stalwart's blurb is now the joke the plot makes possible — *"Bakes, freezes, and
+does not mind either."* On the one plot whose temperature swings, holding no
+window at all IS the trick.
+
+**Halflight also flips to `growsBy: 'night'`.** Both lab crops were day-growers,
+which made Tiangong the only plot whose pair shared a growth phase — a redundancy
+missed in §45. On a 50%-daylight plot the phase penalty is symmetric, so neither
+is disadvantaged, and the pair now splits the cycle: one farms the sunlit half of
+every orbit, one the shadowed half.
+
+### 46.6 Measured after
+
+    every plot        its authored specialist is still #1
+    Tiangong          Halflight 0.264 · Stalwart 0.249  — unchanged
+    Stalwart          ranks [7 7 9 9 7 10 9 2]   the specialist
+    Halflight         ranks [4 4 6 6 5 7 5 1]    the traveller
+    home windows      all ten within 0.1% of simulation
+
+Halflight's rate is **identical** despite its window widening from 22.6% to 24.0%,
+because §36.2 calibrates value against the home window — a wider window means
+proportionally less per cut. That is the pricing system absorbing a correction
+exactly as designed, and it is the clearest evidence so far that §36.1's flat
+`PRIME_PAY` was the right call.
+
+### 46.7 Still open
+
+1. **§33.6 remains the largest problem in the economy** — machines reward per-cut
+   value, so plot income tracks the local crop's lap rather than progression.
+2. **§30.5's ending still has no mechanism.**
+3. `either` is safe only for disjoint atoms and the guard is a comment, not code.
+   A second OR written against overlapping atoms would overprice silently.
+4. **The thermal cycle has no UI.** The HUD already shows Day/Night, so the
+   information is present but the *link* is not stated anywhere — which is
+   exactly the §37 mistake `growsBy` made. A line on the Tiangong plot card, or
+   a warm/cold tint on the phase indicator, would close it cheaply.
+5. **Nothing here has been playtested; it is measured.**

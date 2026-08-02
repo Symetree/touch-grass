@@ -4418,3 +4418,66 @@ key, so the next one fails loudly on the first run instead of shipping.
   been re-solved against the corrected figure.
 - Nothing else in §48 was recomputed; the machine side used measured income, not
   `landCost`, so it stands.
+
+---
+
+## §55 — Three things the renderer has been doing that the documents do not say
+
+Found by Cursor while planning the step-0 split, and verified here. All three are
+cases of the documents describing a build that no longer exists — the same failure
+§30 had to clean up on the economy side, now on the render side.
+
+### 55.1 There are 185,000 blades, not 295,000
+
+    code           NEAR 50,000 · FAR 80,000 · VERY_FAR 55,000  =  185,000
+    context.md     NEAR 145,000 · FAR 100,000 · VERY_FAR 50,000 =  295,000
+
+Every tier is wrong and the total is **37% lower** than every document claims. The
+figure "295,000 blades" appears in §1 — in the sentence that says *the toy is the
+product* — and in §8, §11 and §12.
+
+**It changes a published budget.** §8 sets companion mode at "15–25k blades,
+roughly 5–8% of fidelity mode." Against 185,000 that is **8–13%**, so the low-power
+target is nearly twice as demanding a cut as it was written to be. §12's thermal
+risk is likewise calibrated against a number 60% too high.
+
+Also worth knowing for anyone sizing buffers: **`BLADE_COUNT = NEAR_COUNT +
+FAR_COUNT`** and silently excludes the very-far tier, so it is 130,000, not the
+total.
+
+### 55.2 The gust system is entirely switched off
+
+`updateGust()`'s body is commented out in full, and every frame does:
+
+    grassMaterial.uniforms.uGustBlend.value = 0;
+    grassMaterial.uniforms.uGustStrength.value = 0;
+
+So **the wind today is ambient sway only.** There are no travelling gust fronts,
+no spring overshoot, no gust audio — the whole CPU state machine is dead code that
+still reads as live in the source.
+
+Nothing records this. §6.3 describes Barley's plot as "strong wind" and calls it
+"closest to the existing blade geometry and **gust system**," which reads as a
+system that runs. It does not.
+
+Not a bug to fix in the merge — it moves across inert and verbatim — but it means
+**"same wind as today" is a much lower bar than it sounds**, and reviving the
+gusts is a real piece of work someone will eventually think is already done.
+
+### 55.3 `grassNear` is culling with the setting that was reverted for artefacts
+
+`context.md` line 237: *"**Not applied (visual regression):** `grassNear`
+`FrontSide` culling — reverted to `DoubleSide`."* Its own table lists `grassNear`
+as `DoubleSide`.
+
+The code has `side: THREE.FrontSide` on all three tiers, and it is **committed, not
+a working-tree change** — §11's housekeeping note calling it uncommitted is stale
+too, and the step-0 brief repeated that error.
+
+So either the revert never landed or it was re-applied later without updating the
+note. Either way the near tier is currently rendering with a setting documented as
+causing **visible culling artefacts**, and nobody has looked at it recently. That
+is a possible live visual bug rather than a bookkeeping mismatch.
+
+Left alone in the merge — whatever the file does, moves — but it wants eyes before
+the renderer is called finished.

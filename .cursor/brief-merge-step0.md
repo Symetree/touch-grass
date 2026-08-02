@@ -161,10 +161,11 @@ proves the new path works.
 
 ## Known landmines
 
-- There is an uncommitted `grassMaterial.side` change from `DoubleSide` to
-  `FrontSide` in the working tree. `.cursor/context.md` records that this was
-  reverted once for causing visible culling artefacts. **Preserve whatever the file
-  currently does** — do not resolve it either way in this step.
+- `grassMaterial.side` is `FrontSide` on all three tiers and is **committed, not a
+  working-tree change** — an earlier version of this brief said otherwise and was
+  wrong. `.cursor/context.md` still lists `grassNear` as `DoubleSide` and records
+  the `FrontSide` change as reverted for visible culling artefacts. **Preserve
+  whatever the file does** — see §55.3.
 - `fieldMinX/MaxX/MinZ/MaxZ` are computed once at init and feed the grass, trail and
   mow UVs via `uFieldMinX/Z` and `uFieldInvW/D`. They stay global for now. Making
   them per-plot is step 4.

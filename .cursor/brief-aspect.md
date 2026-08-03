@@ -44,8 +44,12 @@ So:
 
 ```
 camera.fov     stays 35, at every aspect, always
-camera.aspect  follows the window, clamped to [4/3, 21/9]
-renderer       sized to the window exactly. No overscan, no crop.
+camera.aspect  clamp(window aspect, 16/9, 21/9)
+renderer       sized to the LETTERBOXED area, not the window. No overscan, no crop.
+
+               ≥ 21:9   camera at 21:9, pillarbox the sides
+               16:9–21:9 camera follows the window exactly, fills it
+               < 16:9   camera stays at 16:9, bars top and bottom
 ```
 
 - **Wider than 21:9** — clamp the camera to 21:9 and pillarbox the remainder. 32:9
@@ -177,9 +181,10 @@ Irrelevant for Steam, wrong for any web build, and cheap to add now.
 1. **Nothing crops at any aspect.** Resize from 1:1 through 32:9 and confirm the
    horizon and the near-field grass stay in frame throughout. The bottom edge of
    the composition is the thing being protected.
-2. **Blade angular size is constant** relative to window height across 4:3 → 21:9.
-   Screenshot at three aspects and compare a near blade's pixel height as a
-   fraction of window height.
+2. **Blade angular size is constant relative to the RENDERED frame**, at every
+   aspect. Screenshot at 4:3, 16:9 and 21:9 and compare a near blade's pixel height
+   as a fraction of the rendered area's height — not the window's, since below 16:9
+   the rendered area is smaller than the window by the height of the bars.
 3. **Density is constant.** The field must not thin out on ultrawide, and blades
    must not vanish from the middle — that is the sort being wrong.
 4. **No hitch while dragging a window resize.** If there is one, something is

@@ -48,3 +48,39 @@ void main() {
   gl_FragColor = vec4(newColor, 1.0);
 }
 `;
+
+export const mowFragShader = /* glsl */`
+uniform sampler2D uPrevMow;
+uniform vec2 uMouse;
+uniform vec2 uMousePrev;
+uniform float uBrushSize;
+uniform float uCutMode;
+uniform float uDecayOnly;
+uniform float uDecayDelta;
+uniform float uFieldAspect;
+varying vec2 vUv;
+void main() {
+  float prev = texture2D(uPrevMow, vUv).r;
+  if (uDecayOnly > 0.5) {
+    float faded = max(0.0, prev - uDecayDelta);
+    gl_FragColor = vec4(faded, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec2 pa = vUv - uMousePrev;
+  pa.x *= uFieldAspect;
+  vec2 ba = uMouse - uMousePrev;
+  ba.x *= uFieldAspect;
+  float baLen2 = dot(ba, ba);
+  float dist;
+  if (baLen2 < 0.00001) {
+    dist = length(pa);
+  } else {
+    float h = clamp(dot(pa, ba) / baLen2, 0.0, 1.0);
+    dist = length(pa - ba * h);
+  }
+  float brush = uCutMode > 0.5
+    ? step(dist, uBrushSize * 0.6)
+    : 0.0;
+  gl_FragColor = vec4(max(prev, brush), 0.0, 0.0, 1.0);
+}
+`;

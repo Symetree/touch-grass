@@ -6,6 +6,7 @@ import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
 } from './grass.js'
 import { createTrailRTs, createTrailSystem } from './trail.js'
+import { createMowRTs, createMowSystem } from './mow.js'
 import { createFieldTexture, createFieldSystem } from './field.js'
 import { createGustState } from './gust.js'
 import { createWeatherSystem } from './weather.js'
@@ -20,6 +21,7 @@ import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
+import { CFG } from '../game/config.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -45,6 +47,7 @@ export function createScene(canvas, opts = {}) {
   scene.add(ground)
 
   const trailPair = createTrailRTs()
+  const mowPair = createMowRTs()
   const fieldTexture = createFieldTexture()
 
   const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = createGrassMaterials({
@@ -55,6 +58,9 @@ export function createScene(canvas, opts = {}) {
 
   const audioSystem = createAudioSystem()
 
+  // Latest game ref — GrassCanvas mounts before App's createGame effect.
+  let gameRef = null
+
   // Forward references resolved lazily inside closures below — clips.js
   // needs trail.js's brush size, field.js's onCut needs clips.js + audio.js,
   // and weather.js's callbacks need ui.js, which itself needs weather.js.
@@ -64,8 +70,20 @@ export function createScene(canvas, opts = {}) {
     audioSystem.fireCutSnip()
   }
 
+  // Trail/mow UV brush — original index.html size (0.007), scaled by Wider Swath.
+  function brushSizeUV() {
+    const G = gameRef
+    if (!G) return 0.007
+    return 0.007 * (G.brushR() / CFG.brushRadius)
+  }
+
   const trailSystem = createTrailSystem({
     renderer, grassMaterial, fieldBounds, trailPair,
+  })
+
+  const mowSystem = createMowSystem({
+    renderer, grassMaterial, fieldBounds, mowPair,
+    getBrushSizeUV: brushSizeUV,
   })
 
   const fieldSystem = createFieldSystem({
@@ -76,16 +94,13 @@ export function createScene(canvas, opts = {}) {
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
-    getBrushSizeWorld: () => trailSystem.trailMaterial.uniforms.uBrushSize.value,
+    getBrushSizeWorld: () => brushSizeUV(),
   })
 
   const grassSystem = createGrassSystem({
     scene, fieldBounds, xHalfAtZ,
     materials: { grassMaterial, grassMaterialFar, grassMaterialVeryFar },
   })
-
-  // Latest game ref — GrassCanvas mounts before App's createGame effect.
-  let gameRef = null
 
   const fireflySystem = createFireflySystem({ scene, camera, fieldBounds })
 
@@ -233,11 +248,32 @@ export function createScene(canvas, opts = {}) {
     trailSystem.updateIdleSkipTracking(cursorOnField)
     trailSystem.updateTrail()
 
+    // Keep trail + mow brush radius locked to game swath.
+    const uvBrush = brushSizeUV()
+    trailSystem.trailMaterial.uniforms.uBrushSize.value = uvBrush
+
+    const cutting = inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing
+    mowSystem.updateMow(safeDelta, inputSystem.state, cutting && (!game || game.mode === 'cut'))
+
     if (game) {
       const { viewChanged } = fieldSystem.update(game, safeDelta)
       if (viewChanged) {
         trailSystem.clearResidual()
+        mowSystem.clearResidual()
         inputSystem.state.prevMowUV.set(-10, -10)
+      }
+      // Machine deck cuts → continuous mow scars on the viewed plot.
+      // stampAt's rendered radius is brushUV * 0.6 (mowFragShader), so divide
+      // by 0.6 here — otherwise the visible scar is smaller than the cells
+      // actually harvested and the true (larger) cut area's blocky per-cell
+      // edges poke out past the smooth circle once it fades.
+      for (const s of game.takeMowStamps()) {
+        if (s.view !== game.S.run.view) continue
+        const f = game.getField(s.view)
+        const u = s.cx / f.w
+        const v = s.cy / f.h
+        const brushUV = Math.max(0.004, (s.rCells / 0.6) / Math.max(1, f.h))
+        mowSystem.stampAt(u, v, brushUV)
       }
       fieldSystem.applyPointerBrush(game, inputSystem.state, onCut)
       machineMarkers.update(game)
@@ -306,6 +342,7 @@ export function createScene(canvas, opts = {}) {
     loadingOverlay.dispose()
     audioSystem.dispose()
     trailSystem.dispose()
+    mowSystem.dispose()
     fieldSystem.dispose()
     machineMarkers.dispose()
     rainSystem.dispose()

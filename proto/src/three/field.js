@@ -52,6 +52,14 @@ export function createFieldTexture() {
 // on FX only; every cell in the drag is still cut in core.js regardless.
 const MAX_CUT_FX_PER_FRAME = 3
 
+// areaCutStamp always resets cutAt for the cell under the cursor so a small
+// brush never misses a cell centre (see core.js). That means a held-still
+// click reruns the same cell's cutAt every frame, and a naive before/after
+// diff would treat that as "freshly cut" and fire the snip sound every frame
+// even with zero movement. index.html gated this with a 3s "recently cut"
+// per-cell timer before allowing clip/audio FX again — same fix here.
+const FX_COOLDOWN_MS = 3000
+
 // Stands in for the old CPU mow-grid's 10s "recently cut" timer, which
 // audio.js's updateAudioFromTrail used to pick an "over cut" (already-short
 // grass) audio timbre. Real maturity at the cursor's cell is a more direct
@@ -174,9 +182,18 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
     G.applyBrushUV(prevMowUV.x, prevMowUV.y, cursorTrailUV.x, cursorTrailUV.y)
     prevMowUV.set(cursorTrailUV.x, cursorTrailUV.y)
     if (!cuttingMode) return
+    // Immediate field refill so maturity drops this frame — otherwise the 12Hz
+    // bridge can leave R=1 until the scar fades and height snaps to full.
+    accum = FILL_INTERVAL
+    if (!f._fxAt || f._fxAt.length !== f.cutAt.length) {
+      f._fxAt = new Float64Array(f.cutAt.length).fill(-Infinity)
+    }
+    const fxAt = f._fxAt, now = G.now
     let fired = 0
     for (let i = 0; i < before.length && fired < MAX_CUT_FX_PER_FRAME; i++) {
       if (f.cutAt[i] === before[i]) continue
+      if (now - fxAt[i] < FX_COOLDOWN_MS) continue
+      fxAt[i] = now
       const { worldX, worldZ } = cellCenterWorld(f, i)
       onCut(worldX, worldZ)
       fired++

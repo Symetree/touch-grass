@@ -20,9 +20,11 @@ uniform float uFieldMinZ;
 uniform float uFieldInvW;
 uniform float uFieldInvD;
 uniform sampler2D uField;
+uniform sampler2D uMowMap;
 uniform float uCutHeight;
 uniform float uHazeDensity;
 uniform float uTrailActive;
+uniform float uMowActive;
 
 attribute float aHeight;
 attribute float aWidth;
@@ -61,19 +63,27 @@ void main() {
   // growth rate already folded in), B is the dock flag — docked ground
   // grows nothing regardless of what R says (§47).
   // G is species index — colour tint only; shape is the Fescue baseline for all.
+  // Continuous mow scar (uMowMap) drives cut height so strokes match the trail
+  // brush; when the scar fades, maturity takes over for regrowth.
   vec4 fieldSample = texture2D(uField, fieldUV);
   float maturity = fieldSample.r * (1.0 - fieldSample.b);
   vSpecies = floor(fieldSample.g * 255.0 + 0.5);
-  float effectiveHeightScale = maturity;
+  float mowIntensity = uMowActive > 0.5 ? texture2D(uMowMap, fieldUV).r : 0.0;
+  // Scar only shortens; regrowth is maturity (cutAt → growT). mix keeps a
+  // visible stub while hot even if the field tex has not refreshed yet.
+  float cutH = uCutHeight;
+  float effectiveHeightScale = mowIntensity > 0.01
+    ? mix(maturity, cutH, mowIntensity)
+    : maturity;
 
   pos.y = min(pos.y, aHeight * effectiveHeightScale);
   float effectiveScale = effectiveHeightScale;
-  vMow = 1.0 - maturity;
+  vMow = max(1.0 - maturity, mowIntensity);
   vBladeHeight = aHeight;
 
   vec3 transformed = pos;
 
-  float windUvY = min(uv.y, effectiveHeightScale);
+  float windUvY = mowIntensity > 0.01 ? min(uv.y, effectiveHeightScale) : uv.y;
   float windStrength = pow(windUvY, 2.0);
 
   vec4 trailSample = uTrailActive > 0.5 ? texture2D(uTrail, fieldUV) : vec4(0.0);

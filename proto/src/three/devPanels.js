@@ -105,30 +105,47 @@ export function createDevPanels({
     console.log('shadowMap:', renderer.shadowMap.enabled)
   }
 
-  // ── Camera dev panel ───────────────────────────────────────────────────────
+  // ── Camera dev panel (collapsible) ─────────────────────────────────────────
   const camPanel = document.createElement('div')
   camPanel.id = 'cam-dev-panel'
   camPanel.style.display = 'block'
   camPanel.innerHTML = `
-    <div class="cam-dev-title">Camera (dev)</div>
-    <div class="dev-row"><label>FOV</label>
-      <input type="range" id="cam-fov" min="10" max="90" step="0.5">
-      <input type="number" id="cam-fov-n" min="10" max="90" step="0.5"></div>
-    <div class="dev-row"><label>Cam Y</label>
-      <input type="range" id="cam-y" min="1" max="60" step="0.5">
-      <input type="number" id="cam-y-n" min="1" max="60" step="0.5"></div>
-    <div class="dev-row"><label>Cam Z</label>
-      <input type="range" id="cam-z" min="-20" max="30" step="0.5">
-      <input type="number" id="cam-z-n" min="-20" max="30" step="0.5"></div>
-    <div class="dev-row"><label>At Y</label>
-      <input type="range" id="cam-lay" min="-10" max="20" step="0.5">
-      <input type="number" id="cam-lay-n" min="-10" max="20" step="0.5"></div>
-    <div class="dev-row"><label>At Z</label>
-      <input type="range" id="cam-laz" min="-80" max="0" step="0.5">
-      <input type="number" id="cam-laz-n" min="-80" max="0" step="0.5"></div>
-    <div id="cam-log">—</div>
+    <button type="button" class="cam-dev-toggle" aria-expanded="true">
+      <span class="cam-dev-title">Camera (dev)</span>
+      <span class="cam-dev-chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="cam-dev-body">
+      <div class="dev-row"><label>FOV</label>
+        <input type="range" id="cam-fov" min="10" max="90" step="0.5">
+        <input type="number" id="cam-fov-n" min="10" max="90" step="0.5"></div>
+      <div class="dev-row"><label>Cam Y</label>
+        <input type="range" id="cam-y" min="1" max="60" step="0.5">
+        <input type="number" id="cam-y-n" min="1" max="60" step="0.5"></div>
+      <div class="dev-row"><label>Cam Z</label>
+        <input type="range" id="cam-z" min="-20" max="30" step="0.5">
+        <input type="number" id="cam-z-n" min="-20" max="30" step="0.5"></div>
+      <div class="dev-row"><label>At Y</label>
+        <input type="range" id="cam-lay" min="-10" max="20" step="0.5">
+        <input type="number" id="cam-lay-n" min="-10" max="20" step="0.5"></div>
+      <div class="dev-row"><label>At Z</label>
+        <input type="range" id="cam-laz" min="-80" max="0" step="0.5">
+        <input type="number" id="cam-laz-n" min="-80" max="0" step="0.5"></div>
+      <div id="cam-log">—</div>
+    </div>
   `
   root.appendChild(camPanel)
+
+  let camOpen = true
+  const camToggle = camPanel.querySelector('.cam-dev-toggle')
+  const camBody = camPanel.querySelector('.cam-dev-body')
+  const camChev = camPanel.querySelector('.cam-dev-chev')
+  camToggle.addEventListener('click', () => {
+    camOpen = !camOpen
+    camBody.hidden = !camOpen
+    camToggle.setAttribute('aria-expanded', camOpen ? 'true' : 'false')
+    camChev.textContent = camOpen ? '▾' : '▴'
+    camPanel.classList.toggle('collapsed', !camOpen)
+  })
 
   const camControls = [
     { slider: 'cam-fov', num: 'cam-fov-n', get: () => camera.fov, set: v => { camera.fov = v; camera.updateProjectionMatrix() } },

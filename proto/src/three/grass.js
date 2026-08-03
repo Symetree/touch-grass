@@ -196,7 +196,8 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uAmbientDirZ:     { value: 0.38 },
       uTrail:           { value: trailTexture },
       uField:           { value: fieldTexture },
-      uCutHeight:       { value: 0.5 },
+      uMowMap:          { value: trailTexture },
+      uCutHeight:       { value: 0.20 },
       uCursorSpeed:     { value: 0 },
       uTrailStrengthX:  { value: 0.8 },
       uTrailStrengthZ:  { value: 0.8 },
@@ -223,6 +224,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uRainFogStrength: { value: 0.0 },
       uPerfMode:        { value: 0.0 },
       uTrailActive:     { value: 0.0 },
+      uMowActive:       { value: 0.0 },
     },
   })
   // Matches index.html's one-time normalize right after uFieldMinX/etc are

@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4481,3 +4481,83 @@ is a possible live visual bug rather than a bookkeeping mismatch.
 
 Left alone in the merge — whatever the file does, moves — but it wants eyes before
 the renderer is called finished.
+
+---
+
+## §56 — Two aspect ratios, and the window is locked
+
+### 56.1 The policy
+
+    window          locked to 16:9 where the OS allows it
+    render          always 16:9. Never more, never less.
+    safe area       the central 16:10 — composition AND gameplay bounds live here
+
+    16:9 surface    exact fill                              no bands
+    16:10 surface   scale to height, crop 10% of width      no bands
+    anything else   16:9 centred, sky-coloured surround     bands
+
+**Both supported aspects fill the screen completely**, which was the requirement.
+The 10% cropped at 16:10 is bleed at the sides that nothing depends on.
+
+### 56.2 Why two, and why these two
+
+Steam hardware survey, July 2026, primary display by aspect:
+
+    16:9   81.34%        21:9 ultrawide    3.83%       3:2       0.82%
+    16:10   9.80%        Other (unlisted)  3.03%       portrait  0.55%
+    ─────────────        32:9              0.42%       5:4 / 4:3 0.20%
+    91.14%
+
+**91% of displays on two aspects that sit 11% apart**, so the entire problem is one
+axis and ten percent of it. Ultrawide is under 4%. **4:3 is 0.2%** — an earlier
+draft of the resize brief built a whole fallback branch for it, which was
+engineering for a rounding error.
+
+The industry pattern this follows is **safe area + bleed**: author for the narrowest
+supported aspect, let wider ones show bleed, and never reduce the safe area. It is
+what mobile converged on, where aspect variety is far worse than on desktop.
+
+### 56.3 What was rejected, and why it is worth recording
+
+**Render-more (Hor+)** — extending the horizontal FOV at wider aspects so nothing is
+ever cropped. Proposed twice and rejected twice. It would have meant widening the
+grass trapezoid, sorting 243k instances by lateral position and culling by count,
+and it makes what a player *sees* depend on their monitor. Against 3.8% of displays
+that is a large amount of machinery for a small audience.
+
+**Cover-crop everywhere** — what ships today. Costs a 21:9 monitor **24%
+vertically**, and what it takes is the near-field grass the camera pose exists to
+show. Cropping is right inside the supported band, where it costs 10% of bleed, and
+wrong outside it, where it costs composition.
+
+**Widening the FOV at narrow aspects** to keep the field width in frame. Zooms out —
+more sky and foreground than intended, *and* the grass still shrinks. Letterboxing
+costs the same size reduction with the framing intact.
+
+The general shape: **scaling changes how big the picture is, never how much picture
+there is.** At any aspect there are exactly three moves — crop, bar, or render more
+— and render more is only available going wider.
+
+### 56.4 The economy is untouched
+
+The cell grid stays **134 × 75** and maps to the 16:10 safe area rather than to the
+full frame. Cells become ~11% narrower in world space, the count stays 10,050, and
+nothing in §33 or §38 reopens. **Aspect changes what you see, never what you own** —
+the moment playfield size depends on a monitor, ultrawide is an economic advantage.
+
+The rule that follows: **gameplay bounds live strictly inside the safe area.** At
+ultrawide, Stardew Valley players report the farmer walking "around in the black
+part of the screen blindly," which is what happens when the crop and the gameplay
+bounds disagree.
+
+### 56.5 Still open
+
+1. **Window locking is not in Tauri.** Issue #5332 has been open since 2022 with no
+   PRs, so it needs ~60 lines of platform Rust against the native handles —
+   `NSWindow.setContentAspectRatio`, `WM_SIZING`, `gtk_window_set_geometry_hints`.
+   Fullscreen and tiling window managers ignore the lock regardless, which is why
+   the fallback exists.
+2. **The DPR cap of 1.0** means the game never renders above CSS resolution and will
+   read as blurry on retina. Left at 1.0 with a measurement task attached rather
+   than guessed at.
+3. Nothing here is built or measured.

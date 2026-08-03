@@ -1,7 +1,12 @@
 # Cursor brief — aspect ratio and resize
 
-Self-contained. Can run in parallel with the merge steps; it touches
-`proto/src/three/scene.js` and `grass.js` and nothing in `proto/src/game/`.
+Self-contained. Touches `proto/src/three/scene.js`, the Tauri shell, and nothing in
+`proto/src/game/`.
+
+> **This supersedes an earlier version of this brief** that proposed widening the
+> grass trapezoid, sorting the instance buffer and culling by count to render more
+> field at wider aspects. **Do not do any of that.** If you find it in git history,
+> it is dead. The grass placement does not change at all in this task.
 
 ---
 
@@ -15,140 +20,106 @@ canvas CSS                  absolute, centred, translate(-50%, -50%)
 body                        overflow: hidden      ← this is what crops
 ```
 
-An oversized 16:9 canvas centred under `overflow: hidden`. Not letterboxing —
-**cover-crop**, and content is silently lost:
+An oversized 16:9 canvas centred under `overflow: hidden`. Content is silently lost:
 
-| window | canvas | lost |
-|---|---|---|
-| 21:9 ultrawide 2560×1097 | 2560×1440 | **24% vertically** |
-| 16:10 Steam Deck 1280×800 | 1423×800 | 10% horizontally |
-| 4:3 1024×768 | 1366×768 | 25% horizontally |
-| narrow resize 1000×1000 | 1778×1000 | 44% horizontally |
+| window | lost |
+|---|---|
+| 21:9 ultrawide 2560×1097 | **24% vertically** |
+| 16:10 Steam Deck 1280×800 | 10% horizontally |
+| 4:3 1024×768 | 25% horizontally |
+| narrow resize 1000×1000 | 44% horizontally |
 
-The ultrawide case is the serious one. The bottom of frame is the near-field grass
-that the whole camera pose exists to show, and a 21:9 monitor — the nicest display
-a player is likely to own — currently gets the worst version of the composition.
+The ultrawide case is the serious one: the bottom of frame is the near-field grass
+the whole camera pose exists to show.
 
 ---
 
-## The rule
-
-**Vertical framing is fixed. Horizontal extends.**
-
-The composition is a field receding to a horizon: near grass at the bottom, horizon
-near the top. **Vertical is where the depth cue lives**, so cropping either end
-destroys the frame. Horizontal is only *how much field is beside you*, which is
-safe to vary.
-
-So:
+## The policy
 
 ```
-camera.fov     stays 35, at every aspect, always
-camera.aspect  clamp(window aspect, 16/9, 21/9)
-renderer       sized to the LETTERBOXED area, not the window. No overscan, no crop.
-
-               ≥ 21:9   camera at 21:9, pillarbox the sides
-               16:9–21:9 camera follows the window exactly, fills it
-               < 16:9   camera stays at 16:9, bars top and bottom
+window          locked to 16:9 where the OS allows it
+render          always 16:9. Never more, never less.
+safe area       the central 16:10 — composition AND gameplay bounds live here
+────────────────────────────────────────────────────────────────────────────
+16:9 surface    exact fill                                  no bands
+16:10 surface   scale to height, crop 10% of width          no bands
+anything else   16:9 centred, empty space around it         bands
 ```
 
-- **Wider than 21:9** — clamp the camera to 21:9 and pillarbox the remainder. 32:9
-  exists but is rare, and supporting it doubles the instance budget for a fraction
-  of a percent of displays.
-- **Narrower than 16:9 — LETTERBOX. Bars top and bottom, never a crop, never a
-  zoom-out.** There is nothing more to render horizontally below the reference
-  aspect: the field's own width is the limit, so the only choices are bars or
-  losing content. Bars win because **every cell must be reachable** — cropping 10%
-  off a Steam Deck's width puts part of the player's own plot off-screen and
-  uncuttable, and you cannot have unreachable ground.
+**Both supported aspects fill the screen completely.** The 10% cropped at 16:10 is
+bleed at the sides that nothing depends on.
 
-  Do **not** widen the FOV to recover field width at narrow aspects. That zooms
-  out: more sky and more foreground than the composition intends, *and* the grass
-  still shrinks. Letterboxing costs the same size reduction with the framing
-  perfectly intact.
+### Why only these two
 
-Also set a minimum window size and, if Tauri exposes it, a minimum aspect — clamp
-the pathological case rather than engineering for 1:1.
+Steam hardware survey, July 2026 — primary display by aspect:
 
-### Why these three and no others
+    16:9   81.34%        21:9 ultrawide    3.83%       3:2       0.82%
+    16:10   9.80%        Other (unlisted)  3.03%       portrait  0.55%
+    ─────────────        32:9              0.42%       5:4 / 4:3 0.20%
+    91.14%
 
-Scaling changes how big the picture is, never how much picture there is. At any
-aspect there are exactly three moves — crop, bar, or render more — and *render
-more* is only available going wider:
-
-    aspect        scale+crop      letterbox      render more
-    4:3           loses 25%       bars 25%       impossible
-    16:10 Deck    loses 10%       bars 10%       impossible
-    21:9          loses 24%       bars 24%       +31% blades
-    32:9          loses 50%       bars 50%       +31% (capped at 21:9)
-
-Cover-crop — what ships today — is the reason a 21:9 monitor loses a quarter of
-the frame. It is the one option that is never right here, because what it discards
-is always the composition.
-
-**The reference aspect stays 16/9**, and the reason is the economy rather than the
-render: the core's cell grid is 134 × 75 = 1.787, which *is* 16:9. A 16:10
-reference would remove the Steam Deck's bars, but it would want the grid reshaped
-to match, and that reaches into plot sizing for a cosmetic gain.
+16:9 and 16:10 are **11% apart**, so the whole problem is one axis and ten percent.
+Ultrawide is under 4% and 4:3 is a rounding error at 0.2% — do not build a branch
+for it.
 
 ---
 
-## The complication: the grass is a trapezoid
+## Locking the window
 
-`xHalfAtZ(worldZ)` lerps the field half-width from `_grassXHalfFar` at the back to
-`_grassXHalfNear` at the front, plus a margin lerping 2.5 → 1.5. **Grass is placed
-to exactly fill the 16:9 frustum's footprint on the ground.**
+**Tauri cannot do this in config.** [Issue #5332](https://github.com/tauri-apps/tauri/issues/5332)
+requesting `preserveAspectRatio` has been open since October 2022 with no PRs.
 
-So widening the horizontal FOV does not reveal more field — **it reveals the edge of
-where grass was placed.** There is nothing out there.
+Do it from the Rust side using the native handles Tauri exposes. All three
+platforms support it natively, and natively means the window *resists* as it is
+dragged rather than snapping back afterwards:
 
-Repopulating ~185,000 instances on every `resize` event would hitch badly while a
-window is being dragged. Do not do that.
+```
+macOS      window.ns_window()    → NSWindow.setContentAspectRatio
+Windows    window.hwnd()         → handle WM_SIZING
+Linux      window.gtk_window()   → gtk_window_set_geometry_hints, GDK_HINT_ASPECT
+```
 
-### Populate for the widest aspect once, then cull by count
+**Do not use a JS resize handler that corrects the size after the fact.** That is
+the janky version — the window judders while being dragged.
 
-1. **Build the trapezoid for 21:9** at startup — `xHalfAtZ` scaled by
-   `(21/9) / (16/9) = 1.3125`. That is ~243,000 instances against today's 185,000,
-   so +31% memory and +31% draw at the widest aspect and zero cost at 16:9.
+Two things locking does not solve, which is why the fallback below still exists:
 
-2. **Sort the instance buffer by normalised lateral position**, ascending:
-
-   ```
-   u = |x| / xHalfAtZ(z)        0 at the centre line, 1 at the trapezoid edge
-   ```
-
-   Centre blades first, outermost last. **This sort is the whole trick** — today
-   instances are placed in random order, so lowering `.count` would delete blades
-   from the middle of the field rather than from the edges.
-
-3. **On resize, set `mesh.count` per tier and nothing else:**
-
-   ```
-   count = floor(N * aspectNow / aspectWidest)
-   ```
-
-   `x` is uniform in `[-xHalf, xHalf]`, so `u` is uniform in `[0, 1]` and this is
-   exact. No repopulate, no reallocation, no hitch — one integer per tier.
-
-Do the sort once at populate time. `InstancedMesh.count` is free to change.
+- **Fullscreen gives you the monitor's aspect** regardless of the window lock.
+- **Tiling window managers ignore aspect hints.** i3 and sway assign sizes and the
+  app cannot refuse.
 
 ---
 
-## Gameplay bounds do not move
+## The fallback: centre and leave empty space
 
-**`FIELD_REFERENCE_ASPECT` stays 16/9 and keeps defining the playable field.** The
-extra grass revealed at wider aspects is **scenery outside the plot** — it renders,
-it waves, it is never cuttable and never part of the 134 × 75 cell grid.
+Anything outside `[16:10, 16:9]` — ultrawide fullscreen, 3:2, a tiling WM — renders
+the 16:9 frame centred with empty space around it. **Never crop to fit.** Cropping
+a 21:9 surface costs 24% vertically, and what it takes is always the composition.
 
-This matters more than it looks. Every plot is exactly 10,050 cells so that land
-buys income linearly, and the moment the playfield's size depends on the player's
-monitor, ultrawide becomes an economic advantage. Keep the two decoupled: **aspect
-changes what you see, never what you own.**
+**Fill that space with the plot's sky colour, not black.** Each weather snapshot
+already carries a `sky` value and `applyWeather` already lerps between them, so the
+surround shifts with day, night and rain for free. That is the difference between
+framing that reads as deliberate and bars that read as a limitation.
 
-⚠️ It follows that dragging outside the plot does nothing. **Do not try to solve
-that here** — how the plot's edge reads (a fence, a mown line, wilder grass beyond)
-belongs with the per-plot surround work. Just make sure the boundary is *derived
-from* `FIELD_REFERENCE_ASPECT` rather than from the window, so it stays put.
+---
+
+## The safe area, and why the economy is untouched
+
+**The central 16:10 of the 16:9 render is the safe area.** Both the composition and
+the gameplay bounds live inside it. Nothing the player must see or reach may sit in
+the outer 5% either side.
+
+That rule is not theoretical. At ultrawide, Stardew Valley players
+[report](https://forums.stardewvalley.net/threads/help-bug-unviewable-area-in-ultrawide.1324/)
+that *"the farmer can walk around in the black part of the screen blindly."* That is
+exactly what happens when the crop and the gameplay bounds disagree.
+
+**Keep the cell grid at 134 × 75 and map it to the 16:10 safe area** instead of to
+the full frame. Cells become ~11% narrower in world space, the count stays 10,050,
+and the economy is completely untouched — no plot resizing, no land-cost re-solve.
+
+**The grass placement does not change.** `xHalfAtZ` and the trapezoid stay exactly
+as they are; they are already built for 16:9, which is what is always rendered.
 
 ---
 
@@ -162,43 +133,39 @@ Capped at **1.0**, so the game never renders above CSS resolution and every reti
 or 4K display gets an upscale. Defensible for 185k blades; it will read as *blurry*
 in a Steam review.
 
-**Do not change the default in this task.** Make the cap a parameter on
-`createScene`, keep it at 1.0, and **report measured frame time at 1.0 / 1.5 / 2.0**
-at both 16:9 and 21:9 using the existing `?dev` perf panel. That turns an open
-question into a number someone can decide on. A quality setting comes later.
+**Do not change the default here.** Make the cap a parameter on `createScene`, keep
+it at 1.0, and **report measured frame time at 1.0 / 1.5 / 2.0** using the `?dev`
+perf panel. That turns an open question into a number someone can decide on.
 
 ---
 
 ## Also
 
-There is only a `resize` listener — no `orientationchange`, no `visualViewport`.
-Irrelevant for Steam, wrong for any web build, and cheap to add now.
+Only a `resize` listener exists — no `orientationchange`, no `visualViewport`.
+Cheap to add, and wrong to omit for any web build.
 
 ---
 
 ## Verification
 
-1. **Nothing crops at any aspect.** Resize from 1:1 through 32:9 and confirm the
-   horizon and the near-field grass stay in frame throughout. The bottom edge of
-   the composition is the thing being protected.
-2. **Blade angular size is constant relative to the RENDERED frame**, at every
-   aspect. Screenshot at 4:3, 16:9 and 21:9 and compare a near blade's pixel height
-   as a fraction of the rendered area's height — not the window's, since below 16:9
-   the rendered area is smaller than the window by the height of the bars.
-3. **Density is constant.** The field must not thin out on ultrawide, and blades
-   must not vanish from the middle — that is the sort being wrong.
-4. **No hitch while dragging a window resize.** If there is one, something is
-   repopulating that should be counting.
-5. **Gameplay is aspect-independent.** Cut the same patch at 4:3 and at 21:9 and
-   confirm identical coins and identical cells affected.
-6. `npm run lint` unchanged at 6. Core still imports headless.
+1. **No bands at 16:9 or 16:10.** Both fill the surface completely. This is the
+   headline requirement.
+2. **Nothing in the safe area is ever cropped.** At 16:10, confirm the full gameplay
+   field and the horizon are visible and that only bleed is lost.
+3. **Every cell is reachable at both aspects.** Cut the four corners of the field at
+   16:9 and at 16:10 — same cells, same coins.
+4. **The window resists resizing smoothly**, without judder or snap-back, on
+   whichever platforms you can test.
+5. **Ultrawide fullscreen centres with a sky-coloured surround**, and the surround
+   changes with day / night / rain.
+6. `npm run lint` unchanged at 6. Production build clean. Core still imports headless
+   under plain Node.
 
 ---
 
 ## Report back
 
-- Measured frame time at DPR 1.0 / 1.5 / 2.0, at 16:9 and 21:9.
-- Actual instance counts before and after, per tier.
-- The vertical FOV you end up at for 4:3 and anything narrower.
-- Anything that assumed 16:9 that this did not catch — there may be more of it in
-  the trail and mow UV mapping than the two constants named here.
+- Measured frame time at DPR 1.0 / 1.5 / 2.0.
+- Which platforms you could actually test the window lock on.
+- Anything that assumed 16:9 that this did not catch — there may be more of it in the
+  trail and mow UV mapping than the constants named here.

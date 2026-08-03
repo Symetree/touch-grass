@@ -114,10 +114,15 @@ That rule is not theoretical. At ultrawide, Stardew Valley players
 that *"the farmer can walk around in the black part of the screen blindly."* That is
 exactly what happens when the crop and the gameplay bounds disagree.
 
-### Fix the cell grid at 134 × 75 — it is window-derived today
+### The cell grid — see `brief-grid.md`, and land that first
 
-An earlier version of this brief said "**keep** the cell grid at 134 × 75", as if that
-were the status quo. **It is not.** The grid is derived from the live window:
+> **Prerequisite.** An earlier version of this brief said "**keep** the cell grid at
+> 134 × 75", as if that were the status quo. It is not — the grid is derived from the
+> live window, and pinning it is now its own task in
+> [`brief-grid.md`](brief-grid.md). **Do that one first.** This section is kept as
+> background for why; the instructions live there.
+
+The grid is derived from the live window:
 
 ```js
 fieldW = Math.ceil(W / CFG.cellPx)     // CFG.cellPx = 12
@@ -150,10 +155,11 @@ against. `machDeck = 0.007 × 0.6 × fieldH` compounds it: 0.32 cells/harvest at
 the overlapping top-left rectangle. Measured: plant all 10,050 cells at 1600×900, resize
 to 1280×800, resize back — 7,169 planted, 2,881 gone and not recoverable.
 
-**Fix `fieldW = 134`, `fieldH = 75` as constants.** `cellPx` becomes a pure render scale
-(safe-area width ÷ 134), not the thing that decides how many cells exist. The count is
-then 10,050 on every machine, the economy matches what §38 and §48 were solved against,
-and `resize` stops mutating the save.
+**The fix is `brief-grid.md`** — pin `fieldW`/`fieldH`, demote `cellPx` to a derived
+render scale. Once that has landed, the grid is a fixed 134 × 75 and this brief's only
+remaining job is to **map it to the 16:10 safe area** rather than to the full frame.
+Cells become ~10% narrower in world space; the count stays 10,050 and no economy value
+moves.
 
 **The grass placement does not change.** `xHalfAtZ` and the trapezoid stay exactly
 as they are; they are already built for 16:9, which is what is always rendered.

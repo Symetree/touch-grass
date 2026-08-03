@@ -111,11 +111,18 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
 
   // ── plot clocks and weather, DERIVED from wall time — no stored state, so
   //    they work offline for free and survive save/load trivially (§19.4)
+  // Dev overrides (?dev panel) freeze phase/weather per plot; not saved.
+  const forceClock = {} // idx -> { phase?: number, weather?: string }
+
   function plotPhase(idx, t = now) {
+    const forced = forceClock[idx]
+    if (forced && typeof forced.phase === 'number') return forced.phase
     const p = plotOf(idx)
     return ((t / 1000) % p.cycleSec) / p.cycleSec
   }
   function plotWeather(idx, t = now) {
+    const forced = forceClock[idx]
+    if (forced && forced.weather != null) return forced.weather
     const p = plotOf(idx)
     // 'none' rather than 'clear' where there is no sky (§51) — a sealed station
     // has no weather to be clear OF, and calling it clear handed every
@@ -535,7 +542,16 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const coins = val * (byHand ? handMul() : 1)
     if (byHand) {
       S.run.coins += coins; S.meta.totalCoins += coins
-      if (CFG.motesOn && Math.random() < 0.18) motes.push({ sx, sy, t: 0, dur: 0.6, wob: (Math.random()-0.5)*90 })
+      if (CFG.motesOn && Math.random() < 0.18) {
+        motes.push({
+          sx, sy,
+          born: performance.now(),
+          dur: 0.95,
+          popX: (Math.random() - 0.5) * 32,
+          popY: -16 - Math.random() * 18,
+          wob: (Math.random() - 0.5) * 28,
+        })
+      }
     }
     if (ti > 0) {
       const c = conditions(f.idx, t)
@@ -923,8 +939,30 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       S = freshState(); fields = {}; bumpMods()
       computeFieldDims(); getField(0)
       camY = 0; turn = 0; motes.length = 0; mouse.down = false; mode = 'cut'
+      for (const k of Object.keys(forceClock)) delete forceClock[k]
     },
     setCfg(k, v) { CFG[k] = v; if (k === 'cellPx') resize(W, H) },
+    // ── ?dev cheats — not persisted
+    forcePhase(phase) {
+      const i = S.run.view
+      const f = (forceClock[i] ||= {})
+      if (phase == null || Number.isNaN(phase)) delete f.phase
+      else f.phase = Math.max(0, Math.min(0.999999, +phase))
+      if (f.phase == null && f.weather == null) delete forceClock[i]
+    },
+    forceWeather(weather) {
+      const i = S.run.view
+      const f = (forceClock[i] ||= {})
+      if (weather == null || weather === 'auto') delete f.weather
+      else f.weather = weather
+      if (f.phase == null && f.weather == null) delete forceClock[i]
+    },
+    clearForceClock() { delete forceClock[S.run.view] },
+    addCoins(n) {
+      const amt = Math.max(0, Math.floor(+n || 0))
+      S.run.coins += amt
+      S.meta.totalCoins += amt
+    },
   }
 
   // ── save / load
@@ -1037,8 +1075,54 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     if (turn > 0) turn = Math.max(0, turn - dt / CFG.scrollSec)
     applyBrush(); updateAutomation(dt); collectVisibleSilos()
     for (let i = motes.length - 1; i >= 0; i--) {
-      motes[i].t += dt
-      if (motes[i].t >= motes[i].dur) motes.splice(i, 1)
+      if ((performance.now() - motes[i].born) / 1000 >= motes[i].dur) motes.splice(i, 1)
+    }
+  }
+
+  // Screen-space coin mote — pop from the cut, hold, then ease up to the HUD.
+  // Driven by wall-clock (born) so rAF draw stays smooth; sim only culls.
+  function moteFrame(m, nowMs = performance.now()) {
+    const mt = Math.min(1, Math.max(0, (nowMs - m.born) / 1000 / m.dur))
+    const POP_END = 0.16
+    const HOLD_END = 0.38
+    const tx = 60, ty = 44
+    const ox = m.sx + (m.popX || 0)
+    const oy = m.sy + (m.popY || 0)
+
+    if (mt < POP_END) {
+      // Ease-out with a touch of overshoot — reads as kicked out of the grass
+      const u = mt / POP_END
+      const e = 1 - Math.pow(1 - u, 3)
+      const over = 1 + 0.18 * Math.sin(u * Math.PI)
+      return {
+        x: m.sx + (ox - m.sx) * e * over,
+        y: m.sy + (oy - m.sy) * e * over,
+        a: 0.35 + 0.65 * e,
+        r: 1.8 + 1.6 * e,
+      }
+    }
+    if (mt < HOLD_END) {
+      const u = (mt - POP_END) / (HOLD_END - POP_END)
+      // Soft settle while held
+      return {
+        x: ox + Math.sin(u * Math.PI * 2) * (m.wob || 0) * 0.04,
+        y: oy + Math.sin(u * Math.PI) * 2.2,
+        a: 1,
+        r: 3.3,
+      }
+    }
+    // Smooth ease-in-out fly to the coin chip (no stutter from sim dt)
+    const u = (mt - HOLD_END) / (1 - HOLD_END)
+    const e = u < 0.5
+      ? 4 * u * u * u
+      : 1 - Math.pow(-2 * u + 2, 3) / 2
+    const lift = Math.sin(u * Math.PI) * 28
+    const wob = Math.sin(u * 2.4) * (m.wob || 0) * (1 - e)
+    return {
+      x: ox + (tx - ox) * e + wob,
+      y: oy + (ty - oy) * e - lift,
+      a: 1 - e * 0.88,
+      r: 3.3 * (1 - e * 0.45),
     }
   }
 
@@ -1171,6 +1255,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       nextPlot: S.run.ownedCount < PLOTS.length ? PLOTS[S.run.ownedCount] : null,
       // Shop reads cells/slots at top level
       cells: st.cells, slots: st.slots, slotsUsed: st.slotsUsed,
+      force: forceClock[idx] ? { phase: forceClock[idx].phase ?? null, weather: forceClock[idx].weather ?? null } : null,
     }
   }
 
@@ -1189,7 +1274,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     lv, brushR, machSpeed, machWork, machDeck, siloCap, machineCost, upCost, ownsField,
     machineSlots, machinesOn,
     growthMul, valueMul, shapeOf, handMul,
-    actions, save, load, applyOffline, resize, step, snapshot, stats, inspect,
+    actions, save, load, applyOffline, resize, step, snapshot, stats, inspect, moteFrame,
     setUVBrush, setBrushing, isBrushing, setHoverUV,
     checkDiscoveries, discoveryProgress,
     W: () => W, H: () => H,

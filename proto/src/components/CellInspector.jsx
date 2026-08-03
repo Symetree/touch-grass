@@ -2,7 +2,7 @@ import { forwardRef } from 'react'
 import { Card } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { RARITIES } from '@/game/config'
-import { Coins, Tractor, Flower2, Ban, Sun, Moon } from 'lucide-react'
+import { Coins, Flower2, Ban, Sun, Moon } from 'lucide-react'
 
 const secs = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.ceil(s)}s`)
 
@@ -58,21 +58,13 @@ export const CellInspector = forwardRef(function CellInspector({ hover, mode }, 
             </>
           )}
 
-          {hover.tier > 0 && (
-            <>
-              <Separator />
-              <div className="px-3 py-1.5 text-[10px] italic leading-snug text-muted-foreground">{hover.blurb}</div>
-            </>
-          )}
-
-          {(mode === 'sow' || (hover.machineWants && mode === 'cut')) && (
+          {mode === 'sow' && (
             <>
               <Separator />
               <div className="flex items-start gap-1.5 px-3 py-1.5 text-[10px] leading-snug text-muted-foreground">
-                {mode === 'cut' && hover.machineWants && (<><Tractor className="mt-px size-3 shrink-0" /> Machines will take this one.</>)}
-                {mode === 'sow' && hover.armedFit <= 0.2 && (<><Ban className="mt-px size-3 shrink-0" /> {hover.armedName} would barely grow in this climate.</>)}
-                {mode === 'sow' && hover.armedFit > 0.2 && !hover.sowable && `Already ${hover.name}.`}
-                {mode === 'sow' && hover.sowable && `Replace with ${hover.armedName}.`}
+                {hover.armedFit <= 0.2 && (<><Ban className="mt-px size-3 shrink-0" /> {hover.armedName} would barely grow in this climate.</>)}
+                {hover.armedFit > 0.2 && !hover.sowable && `Already ${hover.name}.`}
+                {hover.sowable && `Replace with ${hover.armedName}.`}
               </div>
             </>
           )}

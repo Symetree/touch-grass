@@ -10,6 +10,7 @@ import { createFieldTexture, createFieldSystem } from './field.js'
 import { createGustState } from './gust.js'
 import { createWeatherSystem } from './weather.js'
 import { createRainSystem } from './rain.js'
+import { createSnowSystem } from './snow.js'
 import { createFireflySystem } from './fireflies.js'
 import { createClipsSystem } from './clips.js'
 import { createInputSystem } from './input.js'
@@ -93,14 +94,19 @@ export function createScene(canvas, opts = {}) {
     onRebound: (rx, rz, vx, vy, vz) => clipsSystem.spawnRainDrop(rx, rz, vx, vy, vz),
   })
 
+  const snowSystem = createSnowSystem({ scene, fieldBounds })
+
   const uiRef = {}
   const weatherSystem = createWeatherSystem({
     grassMaterial, groundMaterial,
     rainMat: rainSystem.rainMat, clipMat: clipsSystem.clipMat,
+    snowMat: snowSystem.snowMat,
+    setRainInScene: rainSystem.setRainInScene,
+    setSnowInScene: snowSystem.setSnowInScene,
+    setBlizzard: snowSystem.setBlizzard,
     renderer,
     fireflyMaterial: fireflySystem.fireflyMaterial,
     fireflyGlowMat: fireflySystem.fireflyGlowMat,
-    setRainInScene: rainSystem.setRainInScene,
     onAmbienceForTOD: (isNight) => audioSystem.onAmbienceForTOD(isNight),
     onTODChanged: () => uiRef.current.updateBtnTOD(),
     onWeatherChanged: (isRain) => {
@@ -136,8 +142,7 @@ export function createScene(canvas, opts = {}) {
 
   const devPanels = createDevPanels({
     devMode, renderer, camera, lookAt,
-    grassSystem, fireflySystem,
-    populateGrassInstances: grassSystem.populateGrassInstances,
+    grassSystem,
   })
 
   const loadingOverlay = createLoadingOverlay({
@@ -210,13 +215,11 @@ export function createScene(canvas, opts = {}) {
     // Plot clock owns sky — sync before TOD/rain lerps so the same frame
     // can start a transition and advance it.
     if (game) {
-      weatherSystem.syncFromPlot(
-        game.conditions(game.S.run.view),
-        game.S.run.view,
-      )
+      weatherSystem.syncFromPlot(game.conditions(game.S.run.view))
     }
 
     weatherSystem.updateTOD(safeDelta)
+    weatherSystem.updateTwilight(safeDelta)
     weatherSystem.updateRainTransition(() => audioSystem.onRainTransitionEnd())
     weatherSystem.updateFireflyFade(safeDelta)
 
@@ -265,7 +268,10 @@ export function createScene(canvas, opts = {}) {
 
     fireflySystem.updateFireflyGlowInstances(safeDelta, weatherSystem.fireflyFadeT, weatherSystem.isNight)
 
-    if (weatherSystem.rainT > 0) rainSystem.updateRain(safeDelta, weatherSystem.rainT)
+    if (weatherSystem.rainT > 0) {
+      if (weatherSystem.isSnow) snowSystem.updateSnow(safeDelta, weatherSystem.rainT)
+      else rainSystem.updateRain(safeDelta, weatherSystem.rainT, weatherSystem.isStorm)
+    }
 
     audioSystem.updateRainMusicGain(weatherSystem.rainT, weatherSystem.rainTransitioning)
 
@@ -303,6 +309,7 @@ export function createScene(canvas, opts = {}) {
     fieldSystem.dispose()
     machineMarkers.dispose()
     rainSystem.dispose()
+    snowSystem.dispose()
     fireflySystem.dispose()
     clipsSystem.dispose()
     grassSystem.dispose()

@@ -218,10 +218,9 @@ export function draw(ctx, G) {
   ctx.lineWidth = 1
 
   for (const m of G.motes) {
-    const t = m.t / m.dur, e = t * t
-    const x = m.sx + (60 - m.sx) * e + Math.sin(t * 3.1) * m.wob * (1 - t)
-    const y = m.sy + (44 - m.sy) * e - Math.sin(t * Math.PI) * 40
-    ctx.fillStyle = `rgba(242,217,139,${1 - t})`
-    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill()
+    const { x, y, a, r } = G.moteFrame(m)
+    if (a <= 0.02) continue
+    ctx.fillStyle = `rgba(242,217,139,${a})`
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
   }
 }

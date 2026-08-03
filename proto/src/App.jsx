@@ -13,6 +13,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
 import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
+import { DevCheats } from '@/components/DevCheats'
 
 // Three.js grass is the default field view. `?dev` still gates TOD/weather
 // and perf panels inside the scene.
@@ -115,15 +116,15 @@ export default function App() {
       lastDraw = t
       grassCanvasRef.current?.tick(G)
 
-      // Coin motes — screen-space fly toward the coin counter (same as render.js)
+      // Coin motes — wall-clock pop → hold → fly to the coin chip
       if (motesHost && mctx) {
         mctx.clearRect(0, 0, innerWidth, innerHeight)
+        const nowMs = performance.now()
         for (const m of G.motes) {
-          const mt = m.t / m.dur, e = mt * mt
-          const x = m.sx + (60 - m.sx) * e + Math.sin(mt * 3.1) * m.wob * (1 - mt)
-          const y = m.sy + (44 - m.sy) * e - Math.sin(mt * Math.PI) * 40
-          mctx.fillStyle = `rgba(242,217,139,${1 - mt})`
-          mctx.beginPath(); mctx.arc(x, y, 2.4, 0, Math.PI * 2); mctx.fill()
+          const { x, y, a, r } = G.moteFrame(m, nowMs)
+          if (a <= 0.02) continue
+          mctx.fillStyle = `rgba(242,217,139,${a})`
+          mctx.beginPath(); mctx.arc(x, y, r, 0, Math.PI * 2); mctx.fill()
         }
       }
 
@@ -198,6 +199,10 @@ export default function App() {
     buySpecies: wrap(act.buySpecies), buyMachine: wrap(act.buyMachine),
     buyCounter: wrap(act.buyCounter),
     setCfg: wrap(act.setCfg),
+    forcePhase: wrap(act.forcePhase),
+    forceWeather: wrap(act.forceWeather),
+    clearForceClock: wrap(act.clearForceClock),
+    addCoins: wrap(act.addCoins),
   }
   const cursor = snap?.mode === 'sow' ? 'cursor-cell' : 'cursor-crosshair'
 
@@ -292,6 +297,7 @@ export default function App() {
             <CellInspector ref={inspectRef} hover={snap.hover} mode={snap.mode} />
             <Shop open={shopOpen} onOpenChange={setShopOpen} snap={snap} actions={actions} />
             <Research open={researchOpen} onOpenChange={setResearchOpen} snap={snap} actions={actions} />
+            {SCENE_DEV_MODE && <DevCheats snap={snap} actions={actions} />}
           </>
         )}
         <Toaster position="top-center" />

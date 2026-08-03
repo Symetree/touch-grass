@@ -151,6 +151,7 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
   }
 
   const activeRainPool = buildRainPool(rainCount)
+  let stormMode = false
 
   function setRainInScene(inScene) {
     const m = activeRainPool.mesh
@@ -163,12 +164,32 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
     }
   }
 
-  function updateRain(delta, rainT) {
+  function setStorm(on) {
+    const next = !!on
+    if (next && !stormMode) {
+      // Pack streaks through the column so storm reads dense immediately
+      const pool = activeRainPool
+      const fieldW = fieldMaxX - fieldMinX
+      const fieldD = fieldMaxZ - fieldMinZ
+      for (let i = 0; i < pool.count; i++) {
+        const base = i * 3
+        pool.posArr[base]     = fieldMinX + Math.random() * fieldW
+        pool.posArr[base + 1] = -1.0 + Math.random() * 32.0
+        pool.posArr[base + 2] = fieldMinZ + Math.random() * fieldD
+      }
+      pool.posBuf.needsUpdate = true
+    }
+    stormMode = next
+  }
+
+  function updateRain(delta, rainT, storm = false) {
     if (rainT === 0.0) return
+    if (storm !== stormMode) setStorm(storm)
 
     const pool = activeRainPool
     const { posArr, speedArr, posBuf, count } = pool
-    const dy = 16.0 * delta
+    // Storm: faster fall + mid-column respawn → more streaks on screen
+    const dy = (stormMode ? 22.0 : 16.0) * delta
     const fieldW = fieldMaxX - fieldMinX
     const fieldD = fieldMaxZ - fieldMinZ
     const invFieldD = 1.0 / fieldD
@@ -182,7 +203,9 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
         const newZ = fieldMinZ + Math.random() * fieldD
         const newDepthT = Math.min(1, Math.max(0, (newZ - fieldMinZ) * invFieldD))
         posArr[base]     = fieldMinX + Math.random() * fieldW
-        posArr[base + 1] = 28.0 + Math.random() * 6.0
+        posArr[base + 1] = stormMode
+          ? (4.0 + Math.random() * 28.0)
+          : (28.0 + Math.random() * 6.0)
         posArr[base + 2] = newZ
         speedArr[i] *= (0.6 + newDepthT * 0.9) / (0.6 + oldDepthT * 0.9)
       }
@@ -191,7 +214,8 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
     posBuf.needsUpdate = true
 
     // Rebound splashes — tiny drops popping off the canopy surface
-    const spawnCount = Math.floor(rainT * (20 + Math.random() * 20))
+    const splashMul = stormMode ? 1.75 : 1.0
+    const spawnCount = Math.floor(rainT * (20 + Math.random() * 20) * splashMul)
     for (let s = 0; s < spawnCount; s++) {
       onRebound(
         fieldMinX + Math.random() * fieldW,
@@ -209,5 +233,5 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
     rainMat.dispose()
   }
 
-  return { rainMat, setRainInScene, updateRain, dispose }
+  return { rainMat, setRainInScene, setStorm, updateRain, dispose }
 }

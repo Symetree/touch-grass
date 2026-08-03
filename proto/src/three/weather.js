@@ -31,6 +31,53 @@ export const SUNNY_NIGHT = {
   lightMin:   0.35,
   aoMin:      0.08,
   sunDir:     new THREE.Vector2(0.3, 0.15),
+  bentBase:   new THREE.Color(12/255,  24/255,  46/255),
+  bentMid:    new THREE.Color(18/255,  38/255,  68/255),
+  bentTipLo:  new THREE.Color(32/255,  62/255, 108/255),
+  bentTipHi:  new THREE.Color(45/255,  80/255, 132/255),
+}
+
+// Dawn bridge — cooler than dusk, but one continuous blade ramp
+// (cool olive → dusty sage → soft cool rose), same structure as dusk's
+// olive → amber → peach. Tips stay in the stem's family so they don't
+// read as a separate lilac paint.
+export const SUNNY_DAWN = {
+  sky:        new THREE.Color().setRGB(0.10, 0.08, 0.14),
+  groundNear: new THREE.Color().setRGB(0.045, 0.04, 0.055),
+  groundFar:  new THREE.Color().setRGB(0.18, 0.12, 0.22),
+  hazeColor:  new THREE.Vector3(0.32, 0.24, 0.30),
+  baseColor:  new THREE.Color().setRGB(52/255, 72/255, 48/255),
+  midColor:   new THREE.Color().setRGB(102/255, 108/255, 90/255),
+  tipPale:    new THREE.Color().setRGB(142/255, 132/255, 122/255),
+  tipBright:  new THREE.Color().setRGB(158/255, 145/255, 136/255),
+  specColor:  new THREE.Vector3(0.62, 0.60, 0.58),
+  lightMin:   0.46,
+  aoMin:      0.18,
+  sunDir:     new THREE.Vector2(0.85, 0.28),
+  bentBase:   new THREE.Color(34/255, 42/255, 36/255),
+  bentMid:    new THREE.Color(78/255, 82/255, 72/255),
+  bentTipLo:  new THREE.Color(125/255, 115/255, 108/255),
+  bentTipHi:  new THREE.Color(145/255, 132/255, 125/255),
+}
+
+// Dusk bridge — warm golden-pink.
+export const SUNNY_DUSK = {
+  sky:        new THREE.Color().setRGB(0.16, 0.07, 0.09),
+  groundNear: new THREE.Color().setRGB(0.07, 0.035, 0.03),
+  groundFar:  new THREE.Color().setRGB(0.30, 0.12, 0.10),
+  hazeColor:  new THREE.Vector3(0.55, 0.28, 0.22),
+  baseColor:  new THREE.Color().setRGB(78/255, 82/255, 38/255),
+  midColor:   new THREE.Color().setRGB(145/255, 95/255, 58/255),
+  tipPale:    new THREE.Color().setRGB(232/255, 155/255, 125/255),
+  tipBright:  new THREE.Color().setRGB(255/255, 175/255, 155/255),
+  specColor:  new THREE.Vector3(1.0, 0.72, 0.52),
+  lightMin:   0.50,
+  aoMin:      0.20,
+  sunDir:     new THREE.Vector2(0.92, 0.22),
+  bentBase:   new THREE.Color(48/255, 36/255, 22/255),
+  bentMid:    new THREE.Color(110/255, 70/255, 42/255),
+  bentTipLo:  new THREE.Color(200/255, 120/255, 90/255),
+  bentTipHi:  new THREE.Color(255/255, 160/255, 130/255),
 }
 
 export const RAIN_DAY = {
@@ -65,21 +112,67 @@ export const RAIN_NIGHT = {
   streakColor: new THREE.Vector3(0.18, 0.24, 0.32),
 }
 
+export const RAIN_DAWN = {
+  sky:        new THREE.Color().setRGB(0.08, 0.08, 0.11),
+  groundNear: new THREE.Color().setRGB(0.05, 0.05, 0.06),
+  groundFar:  new THREE.Color().setRGB(0.12, 0.11, 0.15),
+  hazeColor:  new THREE.Vector3(0.22, 0.18, 0.24),
+  baseColor:  new THREE.Color().setRGB(40/255, 54/255, 42/255),
+  midColor:   new THREE.Color().setRGB(72/255, 78/255, 68/255),
+  tipPale:    new THREE.Color().setRGB(105/255, 100/255, 96/255),
+  tipBright:  new THREE.Color().setRGB(118/255, 110/255, 106/255),
+  specColor:  new THREE.Vector3(0.42, 0.42, 0.44),
+  lightMin:   0.34,
+  aoMin:      0.13,
+  sunDir:     new THREE.Vector2(0.55, 0.22),
+  bentBase:   new THREE.Color(28/255, 32/255, 30/255),
+  bentMid:    new THREE.Color(55/255, 58/255, 52/255),
+  bentTipLo:  new THREE.Color(88/255, 82/255, 80/255),
+  bentTipHi:  new THREE.Color(102/255, 94/255, 92/255),
+  streakColor: new THREE.Vector3(0.38, 0.34, 0.40),
+}
+
+export const RAIN_DUSK = {
+  sky:        new THREE.Color().setRGB(0.10, 0.08, 0.09),
+  groundNear: new THREE.Color().setRGB(0.06, 0.045, 0.04),
+  groundFar:  new THREE.Color().setRGB(0.16, 0.11, 0.10),
+  hazeColor:  new THREE.Vector3(0.28, 0.18, 0.16),
+  baseColor:  new THREE.Color().setRGB(52/255, 58/255, 36/255),
+  midColor:   new THREE.Color().setRGB(95/255, 72/255, 52/255),
+  tipPale:    new THREE.Color().setRGB(160/255, 120/255, 105/255),
+  tipBright:  new THREE.Color().setRGB(185/255, 135/255, 120/255),
+  specColor:  new THREE.Vector3(0.65, 0.50, 0.42),
+  lightMin:   0.36,
+  aoMin:      0.14,
+  sunDir:     new THREE.Vector2(0.6, 0.2),
+  bentBase:   new THREE.Color(36/255, 30/255, 24/255),
+  bentMid:    new THREE.Color(80/255, 55/255, 42/255),
+  bentTipLo:  new THREE.Color(140/255, 95/255, 80/255),
+  bentTipHi:  new THREE.Color(170/255, 115/255, 100/255),
+  streakColor: new THREE.Vector3(0.45, 0.32, 0.30),
+}
+
 SUNNY_DAY.sunDir.normalize()
 SUNNY_NIGHT.sunDir.normalize()
+SUNNY_DAWN.sunDir.normalize()
+SUNNY_DUSK.sunDir.normalize()
 RAIN_DAY.sunDir.normalize()
 RAIN_NIGHT.sunDir.normalize()
+RAIN_DAWN.sunDir.normalize()
+RAIN_DUSK.sunDir.normalize()
 
 /**
- * TOD + weather state machine — palettes, applyWeather (2D bilinear lerp
- * across the four snapshots above), applyTOD/toggleTOD, toggleWeather.
- * Audio and DOM side effects are injected as callbacks so this module never
- * imports audio.js or ui.js directly.
+ * TOD + weather state machine — palettes, applyWeather (day↔night bilinear,
+ * then dawn/dusk pull toward their own twilight hues), applyTOD/toggleTOD,
+ * toggleWeather. Day and night hues stay locked; cooler dawn and warmer dusk
+ * fill the gaps. Audio and DOM side effects are injected as callbacks so this
+ * module never imports audio.js or ui.js directly.
  */
 export function createWeatherSystem({
-  grassMaterial, groundMaterial, rainMat, clipMat,
+  grassMaterial, groundMaterial, rainMat, clipMat, snowMat,
   renderer, fireflyMaterial, fireflyGlowMat,
-  setRainInScene, onAmbienceForTOD, onTODChanged, onWeatherChanged,
+  setRainInScene, setSnowInScene, setBlizzard,
+  onAmbienceForTOD, onTODChanged, onWeatherChanged,
 }) {
   const DAY_SNAPSHOT = {
     base:      grassMaterial.uniforms.uBaseColor.value.clone(),
@@ -102,8 +195,16 @@ export function createWeatherSystem({
 
   let isNight = false
   let todT = 0.0
+  let dawnT = 0.0
+  let duskT = 0.0
+  let dawnTarget = 0.0
+  let duskTarget = 0.0
+  const TWILIGHT_EASE = 1.2
 
   let isRain            = false
+  let isSnow            = false // cold rain
+  let isBlizzard        = false // cold storm
+  let isStorm           = false // warm storm (denser rain streaks)
   let rainT             = 0.0
   let rainTransitioning = false
   let rainTransStart    = 0
@@ -147,12 +248,53 @@ export function createWeatherSystem({
   const _wSunny = new THREE.Color()
   const _wRain  = new THREE.Color()
   const _wFinal = new THREE.Color()
+  const _wTw    = new THREE.Color()
   const _wVecSunny = new THREE.Vector3()
   const _wVecRain  = new THREE.Vector3()
+  const _wVecTw    = new THREE.Vector3()
   const _wSunSunny = new THREE.Vector2()
   const _wSunRain  = new THREE.Vector2()
+  const _wSunTw    = new THREE.Vector2()
   const _rainFogDay   = new THREE.Vector3(0.38, 0.42, 0.34)
   const _rainFogNight = new THREE.Vector3(0.28, 0.32, 0.42)
+  const _rainFogDawn  = new THREE.Vector3(0.34, 0.28, 0.38)
+  const _rainFogDusk  = new THREE.Vector3(0.42, 0.30, 0.26)
+  const _blizzardWhite = new THREE.Vector3(0.97, 0.98, 1.0)
+
+  // Pull toward cooler dawn and/or warmer dusk (rain-aware).
+  function mixBridgeColor(c, sunnyDawn, rainDawn, sunnyDusk, rainDusk) {
+    if (dawnT > 0) {
+      _wTw.lerpColors(sunnyDawn, rainDawn, rainT)
+      c.lerp(_wTw, dawnT)
+    }
+    if (duskT > 0) {
+      _wTw.lerpColors(sunnyDusk, rainDusk, rainT)
+      c.lerp(_wTw, duskT)
+    }
+  }
+
+  function mixBridgeVec(v, sunnyDawn, rainDawn, sunnyDusk, rainDusk) {
+    if (dawnT > 0) {
+      _wVecTw.lerpVectors(sunnyDawn, rainDawn, rainT)
+      v.lerp(_wVecTw, dawnT)
+    }
+    if (duskT > 0) {
+      _wVecTw.lerpVectors(sunnyDusk, rainDusk, rainT)
+      v.lerp(_wVecTw, duskT)
+    }
+  }
+
+  function mixBridgeScalar(v, sunnyDawn, rainDawn, sunnyDusk, rainDusk) {
+    if (dawnT > 0) {
+      const d = sunnyDawn + (rainDawn - sunnyDawn) * rainT
+      v = v + (d - v) * dawnT
+    }
+    if (duskT > 0) {
+      const d = sunnyDusk + (rainDusk - sunnyDusk) * rainT
+      v = v + (d - v) * duskT
+    }
+    return v
+  }
 
   function applyWeather() {
     const t = todT
@@ -162,55 +304,96 @@ export function createWeatherSystem({
     _wSunny.lerpColors(SUNNY_DAY.sky, SUNNY_NIGHT.sky, t)
     _wRain.lerpColors(RAIN_DAY.sky, RAIN_NIGHT.sky, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(_wFinal, SUNNY_DAWN.sky, RAIN_DAWN.sky, SUNNY_DUSK.sky, RAIN_DUSK.sky)
     renderer.setClearColor(_wFinal)
 
     _wSunny.lerpColors(SUNNY_DAY.groundNear, SUNNY_NIGHT.groundNear, t)
     _wRain.lerpColors(RAIN_DAY.groundNear, RAIN_NIGHT.groundNear, t)
     groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(groundMaterial.uniforms.uGroundNear.value,
+      SUNNY_DAWN.groundNear, RAIN_DAWN.groundNear, SUNNY_DUSK.groundNear, RAIN_DUSK.groundNear)
 
     _wSunny.lerpColors(SUNNY_DAY.groundFar, SUNNY_NIGHT.groundFar, t)
     _wRain.lerpColors(RAIN_DAY.groundFar, RAIN_NIGHT.groundFar, t)
     groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(groundMaterial.uniforms.uGroundFar.value,
+      SUNNY_DAWN.groundFar, RAIN_DAWN.groundFar, SUNNY_DUSK.groundFar, RAIN_DUSK.groundFar)
 
     _wVecSunny.lerpVectors(SUNNY_DAY.hazeColor, SUNNY_NIGHT.hazeColor, t)
     _wVecRain.lerpVectors(RAIN_DAY.hazeColor, RAIN_NIGHT.hazeColor, t)
     u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+    mixBridgeVec(u.uHazeColor.value,
+      SUNNY_DAWN.hazeColor, RAIN_DAWN.hazeColor, SUNNY_DUSK.hazeColor, RAIN_DUSK.hazeColor)
 
     _wSunny.lerpColors(SUNNY_DAY.baseColor, SUNNY_NIGHT.baseColor, t)
     _wRain.lerpColors(RAIN_DAY.baseColor, RAIN_NIGHT.baseColor, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(_wFinal, SUNNY_DAWN.baseColor, RAIN_DAWN.baseColor, SUNNY_DUSK.baseColor, RAIN_DUSK.baseColor)
     u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
 
     _wSunny.lerpColors(SUNNY_DAY.midColor, SUNNY_NIGHT.midColor, t)
     _wRain.lerpColors(RAIN_DAY.midColor, RAIN_NIGHT.midColor, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(_wFinal, SUNNY_DAWN.midColor, RAIN_DAWN.midColor, SUNNY_DUSK.midColor, RAIN_DUSK.midColor)
     u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
 
     _wSunny.lerpColors(SUNNY_DAY.tipPale, SUNNY_NIGHT.tipPale, t)
     _wRain.lerpColors(RAIN_DAY.tipPale, RAIN_NIGHT.tipPale, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(_wFinal, SUNNY_DAWN.tipPale, RAIN_DAWN.tipPale, SUNNY_DUSK.tipPale, RAIN_DUSK.tipPale)
     u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
 
     _wSunny.lerpColors(SUNNY_DAY.tipBright, SUNNY_NIGHT.tipBright, t)
     _wRain.lerpColors(RAIN_DAY.tipBright, RAIN_NIGHT.tipBright, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
+    mixBridgeColor(_wFinal, SUNNY_DAWN.tipBright, RAIN_DAWN.tipBright, SUNNY_DUSK.tipBright, RAIN_DUSK.tipBright)
     u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
 
     _wVecSunny.lerpVectors(SUNNY_DAY.specColor, SUNNY_NIGHT.specColor, t)
     _wVecRain.lerpVectors(RAIN_DAY.specColor, RAIN_NIGHT.specColor, t)
     u.uSpecColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+    mixBridgeVec(u.uSpecColor.value,
+      SUNNY_DAWN.specColor, RAIN_DAWN.specColor, SUNNY_DUSK.specColor, RAIN_DUSK.specColor)
+
+    // Bent follows the same day↔night→bridge path (clips share these).
+    u.uBentBase.value.lerpColors(DAY_SNAPSHOT.bentBase, SUNNY_NIGHT.bentBase, t)
+    mixBridgeColor(u.uBentBase.value,
+      SUNNY_DAWN.bentBase, RAIN_DAWN.bentBase, SUNNY_DUSK.bentBase, RAIN_DUSK.bentBase)
+    u.uBentMid.value.lerpColors(DAY_SNAPSHOT.bentMid, SUNNY_NIGHT.bentMid, t)
+    mixBridgeColor(u.uBentMid.value,
+      SUNNY_DAWN.bentMid, RAIN_DAWN.bentMid, SUNNY_DUSK.bentMid, RAIN_DUSK.bentMid)
+    u.uBentTipLo.value.lerpColors(DAY_SNAPSHOT.bentTipLo, SUNNY_NIGHT.bentTipLo, t)
+    mixBridgeColor(u.uBentTipLo.value,
+      SUNNY_DAWN.bentTipLo, RAIN_DAWN.bentTipLo, SUNNY_DUSK.bentTipLo, RAIN_DUSK.bentTipLo)
+    u.uBentTipHi.value.lerpColors(DAY_SNAPSHOT.bentTipHi, SUNNY_NIGHT.bentTipHi, t)
+    mixBridgeColor(u.uBentTipHi.value,
+      SUNNY_DAWN.bentTipHi, RAIN_DAWN.bentTipHi, SUNNY_DUSK.bentTipHi, RAIN_DUSK.bentTipHi)
 
     const sunnyLight = SUNNY_DAY.lightMin + (SUNNY_NIGHT.lightMin - SUNNY_DAY.lightMin) * t
     const rainLight  = RAIN_DAY.lightMin  + (RAIN_NIGHT.lightMin  - RAIN_DAY.lightMin)  * t
-    u.uLightMin.value = sunnyLight + (rainLight - sunnyLight) * r
+    u.uLightMin.value = mixBridgeScalar(
+      sunnyLight + (rainLight - sunnyLight) * r,
+      SUNNY_DAWN.lightMin, RAIN_DAWN.lightMin, SUNNY_DUSK.lightMin, RAIN_DUSK.lightMin,
+    )
 
     const sunnyAO = SUNNY_DAY.aoMin + (SUNNY_NIGHT.aoMin - SUNNY_DAY.aoMin) * t
     const rainAO  = RAIN_DAY.aoMin  + (RAIN_NIGHT.aoMin  - RAIN_DAY.aoMin)  * t
-    u.uAOMin.value = sunnyAO + (rainAO - sunnyAO) * r
+    u.uAOMin.value = mixBridgeScalar(
+      sunnyAO + (rainAO - sunnyAO) * r,
+      SUNNY_DAWN.aoMin, RAIN_DAWN.aoMin, SUNNY_DUSK.aoMin, RAIN_DUSK.aoMin,
+    )
 
     _wSunSunny.lerpVectors(SUNNY_DAY.sunDir, SUNNY_NIGHT.sunDir, t)
     _wSunRain.lerpVectors(RAIN_DAY.sunDir, RAIN_NIGHT.sunDir, t)
     u.uSunDir.value.lerpVectors(_wSunSunny, _wSunRain, r)
+    if (dawnT > 0) {
+      _wSunTw.lerpVectors(SUNNY_DAWN.sunDir, RAIN_DAWN.sunDir, r)
+      u.uSunDir.value.lerp(_wSunTw, dawnT)
+    }
+    if (duskT > 0) {
+      _wSunTw.lerpVectors(SUNNY_DUSK.sunDir, RAIN_DUSK.sunDir, r)
+      u.uSunDir.value.lerp(_wSunTw, duskT)
+    }
     u.uSunDir.value.normalize()
 
     u.uHazeDensity.value = r
@@ -219,23 +402,55 @@ export function createWeatherSystem({
     _wVecSunny.lerpVectors(SUNNY_DAY.hazeColor, SUNNY_NIGHT.hazeColor, t)
     _wVecRain.lerpVectors(_rainFogDay, _rainFogNight, t)
     u.uRainFogColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
-    groundMaterial.uniforms.uRainFogColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+    if (dawnT > 0) u.uRainFogColor.value.lerp(_rainFogDawn, dawnT)
+    if (duskT > 0) u.uRainFogColor.value.lerp(_rainFogDusk, duskT)
+    groundMaterial.uniforms.uRainFogColor.value.copy(u.uRainFogColor.value)
     const rainFogStr = (0.35 + (0.65 - 0.72) * t) * r
     u.uRainFogStrength.value = rainFogStr
     groundMaterial.uniforms.uRainFogStrength.value = rainFogStr
 
     _wSunny.lerpColors(SUNNY_DAY.sky, SUNNY_NIGHT.sky, t)
+    // Warm-plot rain streaks — original path, never touched by snow
     _wVecRain.lerpVectors(RAIN_DAY.streakColor, RAIN_NIGHT.streakColor, t)
     _wVecSunny.set(_wSunny.r, _wSunny.g, _wSunny.b)
     rainMat.uniforms.uRainColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
-    rainMat.uniforms.uRainT.value = r
-    if (r > 0) setRainInScene(true)
-    else setRainInScene(false)
+    mixBridgeVec(rainMat.uniforms.uRainColor.value,
+      SUNNY_DAWN.hazeColor, RAIN_DAWN.streakColor, SUNNY_DUSK.hazeColor, RAIN_DUSK.streakColor)
+    rainMat.uniforms.uRainT.value = isSnow ? 0 : r
+
+    if (snowMat) {
+      _wVecSunny.set(0.92, 0.95, 0.99)
+      _wVecRain.set(0.62, 0.70, 0.88)
+      snowMat.uniforms.uSnowColor.value.lerpVectors(_wVecSunny, _wVecRain, t)
+      if (isBlizzard) snowMat.uniforms.uSnowColor.value.lerp(_blizzardWhite, 0.35)
+      snowMat.uniforms.uSnowT.value = isSnow ? r : 0
+    }
+    if (typeof setBlizzard === 'function') setBlizzard(isBlizzard && isSnow && r > 0)
+
+    // Mutually exclusive: rain OR snow in the scene
+    if (r > 0 && isSnow) {
+      setRainInScene(false)
+      if (typeof setSnowInScene === 'function') setSnowInScene(true)
+    } else if (r > 0) {
+      if (typeof setSnowInScene === 'function') setSnowInScene(false)
+      setRainInScene(true)
+    } else {
+      setRainInScene(false)
+      if (typeof setSnowInScene === 'function') setSnowInScene(false)
+    }
 
     // Raindrop rebound color: day-rain = light grey-white, night-rain = dim blue-silver
     _wVecSunny.set(0.82, 0.88, 0.82) // day rain
     _wVecRain.set(0.55, 0.62, 0.78)  // night rain — brighter blue-silver
     clipMat.uniforms.uRainDropColor.value.lerpVectors(_wVecSunny, _wVecRain, t)
+    if (dawnT > 0) {
+      _wVecTw.set(0.82, 0.72, 0.88)
+      clipMat.uniforms.uRainDropColor.value.lerp(_wVecTw, dawnT)
+    }
+    if (duskT > 0) {
+      _wVecTw.set(0.90, 0.70, 0.58)
+      clipMat.uniforms.uRainDropColor.value.lerp(_wVecTw, duskT)
+    }
   }
 
   function toggleWeather() {
@@ -252,22 +467,22 @@ export function createWeatherSystem({
 
     if (isNight) {
       transitionTo = {
-        base:      new THREE.Vector3(22/255, 38/255, 58/255),
-        mid:       new THREE.Vector3(32/255, 54/255, 84/255),
-        tipPale:   new THREE.Vector3(58/255, 98/255, 148/255),
-        tipBright: new THREE.Vector3(72/255, 120/255, 172/255),
-        bentBase:  new THREE.Color(12/255,  24/255,  46/255),
-        bentMid:   new THREE.Color(18/255,  38/255,  68/255),
-        bentTipLo: new THREE.Color(32/255,  62/255, 108/255),
-        bentTipHi: new THREE.Color(45/255,  80/255, 132/255),
-        spec:      new THREE.Vector3(0.18, 0.22, 0.45),
-        sunDir:    new THREE.Vector2(0.3, 0.15),
-        lightMin:  0.35,
-        aoMin:     0.08,
-        sky:       new THREE.Color(3/255, 5/255, 12/255),
-        groundNear: new THREE.Color(0x03050c),
-        groundFar:  new THREE.Color().setRGB(0.078, 0.135, 0.207),
-        hazeColor:  new THREE.Vector3(0.08, 0.10, 0.18),
+        base:      new THREE.Vector3(SUNNY_NIGHT.baseColor.r, SUNNY_NIGHT.baseColor.g, SUNNY_NIGHT.baseColor.b),
+        mid:       new THREE.Vector3(SUNNY_NIGHT.midColor.r, SUNNY_NIGHT.midColor.g, SUNNY_NIGHT.midColor.b),
+        tipPale:   new THREE.Vector3(SUNNY_NIGHT.tipPale.r, SUNNY_NIGHT.tipPale.g, SUNNY_NIGHT.tipPale.b),
+        tipBright: new THREE.Vector3(SUNNY_NIGHT.tipBright.r, SUNNY_NIGHT.tipBright.g, SUNNY_NIGHT.tipBright.b),
+        bentBase:  SUNNY_NIGHT.bentBase.clone(),
+        bentMid:   SUNNY_NIGHT.bentMid.clone(),
+        bentTipLo: SUNNY_NIGHT.bentTipLo.clone(),
+        bentTipHi: SUNNY_NIGHT.bentTipHi.clone(),
+        spec:      SUNNY_NIGHT.specColor.clone(),
+        sunDir:    SUNNY_NIGHT.sunDir.clone(),
+        lightMin:  SUNNY_NIGHT.lightMin,
+        aoMin:     SUNNY_NIGHT.aoMin,
+        sky:       SUNNY_NIGHT.sky.clone(),
+        groundNear: SUNNY_NIGHT.groundNear.clone(),
+        groundFar:  SUNNY_NIGHT.groundFar.clone(),
+        hazeColor:  SUNNY_NIGHT.hazeColor.clone(),
       }
       fireflyFadeTRef.value = 0.0
       fireflyMaterial.uniforms.uVisible.value = 0.0
@@ -306,6 +521,7 @@ export function createWeatherSystem({
   }
 
   // Per-frame TOD colour lerp — mirrors animate()'s todActive block.
+  // Bent / grass paint are owned by applyWeather (incl. twilight mix).
   function updateTOD(safeDelta) {
     if (!(todTransitioning && transitionFrom && transitionTo)) return
     todTransitionT = Math.min(1.0, todTransitionT + safeDelta / TOD_TRANS_DUR)
@@ -315,16 +531,30 @@ export function createWeatherSystem({
 
     todT = isNight ? ease : 1 - ease
 
-    const u = grassMaterial.uniforms
-    u.uBentBase.value.lerpColors(transitionFrom.bentBase,  transitionTo.bentBase,  ease)
-    u.uBentMid.value.lerpColors(transitionFrom.bentMid,   transitionTo.bentMid,   ease)
-    u.uBentTipLo.value.lerpColors(transitionFrom.bentTipLo,transitionTo.bentTipLo,ease)
-    u.uBentTipHi.value.lerpColors(transitionFrom.bentTipHi,transitionTo.bentTipHi,ease)
-
     if (todTransitionT >= 1.0) {
       todTransitioning = false
       todT = isNight ? 1 : 0
     }
+  }
+
+  // Ease cooler dawn / warmer dusk in/out with the plot's twilight windows.
+  function easeToward(cur, target, step) {
+    if (Math.abs(cur - target) < 0.001) return target
+    const dir = target > cur ? 1 : -1
+    const next = cur + dir * step
+    if (dir > 0 && next > target) return target
+    if (dir < 0 && next < target) return target
+    return Math.min(1, Math.max(0, next))
+  }
+
+  function updateTwilight(safeDelta) {
+    const step = safeDelta / TWILIGHT_EASE
+    const nextDawn = easeToward(dawnT, dawnTarget, step)
+    const nextDusk = easeToward(duskT, duskTarget, step)
+    if (nextDawn === dawnT && nextDusk === duskT) return
+    dawnT = nextDawn
+    duskT = nextDusk
+    applyWeather()
   }
 
   // Per-frame rain colour lerp — mirrors animate()'s rainTransitioning block.
@@ -337,6 +567,7 @@ export function createWeatherSystem({
       rainT = isRain ? ease : 1.0 - ease
       if (p >= 1.0) {
         rainTransitioning = false
+        rainT = isRain ? 1 : 0
         if (!isRain) onRainTransitionEnd()
       }
       applyWeather()
@@ -345,15 +576,18 @@ export function createWeatherSystem({
     }
   }
 
-  // Per-frame firefly fade timer — mirrors animate()'s isNight fade block.
+  // Per-frame firefly fade — deep night only. Dawn/dusk clear the field
+  // even when the clock still counts that window as night.
   function updateFireflyFade(safeDelta) {
-    if (isNight) {
+    const wantFireflies = isNight && dawnTarget === 0 && duskTarget === 0
+    if (wantFireflies) {
       if (fireflyDelay > 0) {
         fireflyDelay -= safeDelta
       } else {
         fireflyFadeTRef.value = Math.min(1.0, fireflyFadeTRef.value + safeDelta / 2.0)
       }
     } else {
+      fireflyDelay = 0
       fireflyFadeTRef.value = Math.max(0.0, fireflyFadeTRef.value - safeDelta / 3.0)
     }
     fireflyMaterial.uniforms.uVisible.value = fireflyFadeTRef.value
@@ -361,40 +595,66 @@ export function createWeatherSystem({
     fireflyGlowMat.uniforms.uVisible.value = fireflyFadeTRef.value
   }
 
-  // Drive 3D sky from the plot clock. `?dev` manual toggles stick until the
-  // plot's day/weather string (or the active view) changes.
-  let lastPlotDay = null
-  let lastPlotWeather = null
-  let lastPlotView = null
+  // Inverse of the rain ease curve so mid-fade retargets keep rainT continuous.
+  function easeToP(e) {
+    const x = Math.min(1, Math.max(0, e))
+    if (x <= 0.5) return Math.sqrt(x / 2)
+    return 1 - Math.sqrt((1 - x) / 2)
+  }
 
-  function syncFromPlot(cond, view = null) {
+  // Drive rain/TOD toward the active plot. Always retarget on mismatch —
+  // including mid-transition — so a plot swap can't leave the previous
+  // field's weather stuck on screen while the Hud chip already moved on.
+  // Snow = wet + cold; blizzard = storm + cold (§51).
+  function syncFromPlot(cond) {
     if (!cond) return
     const wantNight = !cond.isDay
     const wantRain = cond.weather === 'rain' || cond.weather === 'storm'
-    const viewChanged = view != null && view !== lastPlotView
-    if (viewChanged) lastPlotView = view
+    const wantSnow = wantRain && !!cond.coldness
+    const wantBlizzard = wantSnow && cond.weather === 'storm'
+    const wantStorm = wantRain && cond.weather === 'storm' && !wantSnow
 
-    const dayChanged = lastPlotDay === null || viewChanged || lastPlotDay !== cond.isDay
-    const wxChanged = lastPlotWeather === null || viewChanged || lastPlotWeather !== cond.weather
-    lastPlotDay = cond.isDay
-    lastPlotWeather = cond.weather
+    if (wantRain !== isRain) {
+      // Continue from the current rainT toward the new target (no hard cut).
+      const easeAt = wantRain ? rainT : (1 - rainT)
+      isRain = wantRain
+      rainTransitioning = true
+      rainTransStart = performance.now() - easeToP(easeAt) * RAIN_TRANS_DUR
+      onWeatherChanged(isRain)
+    } else if (!rainTransitioning) {
+      const target = wantRain ? 1 : 0
+      if (Math.abs(rainT - target) > 0.02) {
+        rainT = target
+        applyWeather()
+      }
+    }
 
-    if (dayChanged && wantNight !== isNight && !todTransitioning) {
+    if (wantSnow !== isSnow || wantBlizzard !== isBlizzard || wantStorm !== isStorm) {
+      isSnow = wantSnow
+      isBlizzard = wantBlizzard
+      isStorm = wantStorm
+      applyWeather()
+    }
+
+    if (wantNight !== isNight) {
       isNight = wantNight
       applyTOD()
     }
-    if (wxChanged && wantRain !== isRain && !rainTransitioning) {
-      isRain = wantRain
-      rainTransitioning = true
-      rainTransStart = performance.now()
-      onWeatherChanged(isRain)
-    }
+
+    dawnTarget = cond.isDawn ? 1 : 0
+    duskTarget = cond.isDusk ? 1 : 0
   }
 
   return {
     get isNight() { return isNight },
     get isRain() { return isRain },
+    get isSnow() { return isSnow },
+    get isBlizzard() { return isBlizzard },
+    get isStorm() { return isStorm },
     get todT() { return todT },
+    get dawnT() { return dawnT },
+    get duskT() { return duskT },
+    get twilightT() { return Math.max(dawnT, duskT) },
     get rainT() { return rainT },
     get rainTransitioning() { return rainTransitioning },
     get todTransitioning() { return todTransitioning },
@@ -406,6 +666,7 @@ export function createWeatherSystem({
     applyTOD,
     syncFromPlot,
     updateTOD,
+    updateTwilight,
     updateRainTransition,
     updateFireflyFade,
   }

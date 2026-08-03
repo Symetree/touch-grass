@@ -51,13 +51,41 @@ renderer       sized to the window exactly. No overscan, no crop.
 - **Wider than 21:9** — clamp the camera to 21:9 and pillarbox the remainder. 32:9
   exists but is rare, and supporting it doubles the instance budget for a fraction
   of a percent of displays.
-- **Narrower than 4:3** — you can no longer fit the field's width at a fixed
-  vertical FOV, and a player who cannot see part of their own plot is a real
-  failure. Below the floor, **reduce vertical FOV** until the gameplay field width
-  fits. Grass gets smaller, which we accept only at aspects nobody chooses.
+- **Narrower than 16:9 — LETTERBOX. Bars top and bottom, never a crop, never a
+  zoom-out.** There is nothing more to render horizontally below the reference
+  aspect: the field's own width is the limit, so the only choices are bars or
+  losing content. Bars win because **every cell must be reachable** — cropping 10%
+  off a Steam Deck's width puts part of the player's own plot off-screen and
+  uncuttable, and you cannot have unreachable ground.
+
+  Do **not** widen the FOV to recover field width at narrow aspects. That zooms
+  out: more sky and more foreground than the composition intends, *and* the grass
+  still shrinks. Letterboxing costs the same size reduction with the framing
+  perfectly intact.
 
 Also set a minimum window size and, if Tauri exposes it, a minimum aspect — clamp
 the pathological case rather than engineering for 1:1.
+
+### Why these three and no others
+
+Scaling changes how big the picture is, never how much picture there is. At any
+aspect there are exactly three moves — crop, bar, or render more — and *render
+more* is only available going wider:
+
+    aspect        scale+crop      letterbox      render more
+    4:3           loses 25%       bars 25%       impossible
+    16:10 Deck    loses 10%       bars 10%       impossible
+    21:9          loses 24%       bars 24%       +31% blades
+    32:9          loses 50%       bars 50%       +31% (capped at 21:9)
+
+Cover-crop — what ships today — is the reason a 21:9 monitor loses a quarter of
+the frame. It is the one option that is never right here, because what it discards
+is always the composition.
+
+**The reference aspect stays 16/9**, and the reason is the economy rather than the
+render: the core's cell grid is 134 × 75 = 1.787, which *is* 16:9. A 16:10
+reference would remove the Steam Deck's bars, but it would want the grid reshaped
+to match, and that reaches into plot sizing for a cosmetic gain.
 
 ---
 

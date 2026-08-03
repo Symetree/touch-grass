@@ -348,4 +348,4 @@ polish, and makes `proto/blade-shapes.html` the spec for them.
 
 ---
 
-*Generated 2026-08-02 from `proto/src/game/` by `proto/scripts/spec.py`. 18 species, 8 plots. The numbers cannot drift from the code; the prose can, so keep `.cursor/spec.template.md` honest.*
+*Generated 2026-08-03 from `proto/src/game/` by `proto/scripts/spec.py`. 18 species, 8 plots. The numbers cannot drift from the code; the prose can, so keep `.cursor/spec.template.md` honest.*

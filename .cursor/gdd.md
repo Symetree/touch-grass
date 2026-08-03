@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4561,3 +4561,95 @@ bounds disagree.
    read as blurry on retina. Left at 1.0 with a measurement task attached rather
    than guessed at.
 3. Nothing here is built or measured.
+
+---
+
+## §57 — Cells are still the truth; the scar is a layer on top
+
+The step-1 bridge shipped differently from the brief, in ways worth recording
+because two of them changed the economy.
+
+### 57.1 The architecture that landed
+
+    SIM (cells)     tier · cutAt · dock · coins · machine AI
+                    ↓ 12 Hz DataTexture, NearestFilter
+    VIEW (UV)       mow scar (fades ~20s) · trail bend · instanced blades
+                    height = mix(maturity, stub, scar)
+
+**The mow render target was not deleted** as the brief instructed. It survives as a
+purely visual scar: a soft circular stamp along the cut stroke that decays over
+~20 seconds and forces cut grass to a ~20% stub, independent of the cell grid.
+
+**That is the right call.** A cut needs to read as a smooth stroke at the moment it
+happens, and the field texture only refills at 12 Hz. The scar covers the gap, then
+hands off to per-cell maturity. Cells remain the sole authority for state, growth,
+payout, sowing and machine targeting; nothing about the economy moved to the GPU.
+
+The cut stroke is stamped in cell space with **the same radius as the rendered
+scar**, so what you see cut and what you are paid for agree — and a cell is always
+marked under the cursor, so a small brush cannot miss every cell centre.
+
+### 57.2 The deck is one cell, and deck size becomes an upgrade later
+
+    machDeck   was  CFG.machineDeck × (1 + wheels×0.06)   2.4 cells → 21 per harvest
+               now  0.007 × 0.6 × fieldH                  0.315    →  1 per harvest
+
+**21× fewer cells per harvest.** Kept deliberately: one cell at a time is legible
+and it matches the visual scar exactly, which the 21-cell deck never could.
+
+**Machine pricing is therefore knowingly out of true**, and this is recorded rather
+than fixed:
+
+    endgame machine income   1,720/s   against the 4,424/s §48 solved against (39%)
+    all 32 machines          6.71M     = 65 minutes of endgame income
+    §33.4's target                       24 minutes
+    32nd machine payback     98 min     against 54 min before
+
+**Re-pricing now would be wasted work.** Deck size is coming back as its own
+upgrade, which raises endgame income again — anything solved against today's
+1,720/s is stale the day that lands. Re-solve `MACHINE_BASE` and the land ladder
+*after* the deck upgrade, not before.
+
+`Geared Wheels` no longer scales the deck. Speed and dwell still work, and its
+displayed effect was corrected to stop advertising a deck figure it does not change.
+
+### 57.3 Machines now cut Wild
+
+`machineWants` dropped its `tier[i] !== 0` test, so machines harvest unsown ground.
+**Kept deliberately.** A newly bought plot earns its trickle immediately instead of
+sitting idle until sown, which softens the moment after each land purchase.
+
+The cost, stated: it weakens §17.4's *"seed only buys conversions"* gate a little,
+since unsown ground is no longer worth nothing under automation. Wild pays `0.13`
+of the line, so the leak is small — but it is a real change to what converting a
+field is worth, and it was not measured.
+
+### 57.4 The species channel is left alone
+
+`uField` carries `G = species`, which §53.3's ripeness-only rule made unnecessary.
+Left in place. It is harmless while nothing samples it for colour, and per-species
+blade shape (§53.3's taper and seed heads) will need to know the species anyway.
+
+**The rule is unchanged:** the field encodes ripeness in every mode, and species is
+carried by silhouette alone. If anything ever tints grass from that channel, §53.3
+has been reversed and it needs saying out loud.
+
+### 57.5 Open: 14 of 18 species shrink after a cut
+
+The scar forces a 20% stub and fades over ~20s, then height hands off to maturity.
+For fast grass maturity has overtaken the stub by then. **For most of the roster it
+has not**, so the blade visibly *shrinks* as it grows:
+
+    Wild        73.2% at 20s   grows        Duskbloom    1.5%   SHRINKS
+    Fescue      45.7%          grows        Ashgrass     0.2%   SHRINKS
+    Clover      32.1%          grows        Stormgrass   2.3%   SHRINKS
+    Ryegrass    26.7%          grows        Halflight    2.5%   SHRINKS
+
+Only the four fastest species hand off upward. **Everything with `growT` above about
+63 seconds gets shorter for a while after being cut**, which is the opposite of what
+§53.2's height-is-value rule promises and reads as a bug.
+
+Three ways out, none taken yet: scale the scar's decay to the species' `growT` so it
+fades no faster than maturity rises; lower the stub below the worst hand-off; or
+clamp the hand-off so height never decreases. The first is the most honest and the
+most work.

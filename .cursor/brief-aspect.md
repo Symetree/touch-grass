@@ -103,7 +103,7 @@ framing that reads as deliberate and bars that read as a limitation.
 
 ---
 
-## The safe area, and why the economy is untouched
+## The safe area, and the grid it maps to
 
 **The central 16:10 of the 16:9 render is the safe area.** Both the composition and
 the gameplay bounds live inside it. Nothing the player must see or reach may sit in
@@ -114,9 +114,46 @@ That rule is not theoretical. At ultrawide, Stardew Valley players
 that *"the farmer can walk around in the black part of the screen blindly."* That is
 exactly what happens when the crop and the gameplay bounds disagree.
 
-**Keep the cell grid at 134 × 75 and map it to the 16:10 safe area** instead of to
-the full frame. Cells become ~11% narrower in world space, the count stays 10,050,
-and the economy is completely untouched — no plot resizing, no land-cost re-solve.
+### Fix the cell grid at 134 × 75 — it is window-derived today
+
+An earlier version of this brief said "**keep** the cell grid at 134 × 75", as if that
+were the status quo. **It is not.** The grid is derived from the live window:
+
+```js
+fieldW = Math.ceil(W / CFG.cellPx)     // CFG.cellPx = 12
+fieldH = Math.ceil(H / CFG.cellPx)
+```
+
+`createGame({ width: innerWidth, height: innerHeight })` and the `resize` listener both
+feed it the real window. 134 × 75 is only what you get at exactly 1600 × 900. So this is
+**the single most load-bearing change in this brief**, not an aside.
+
+Two things follow from it, both measured:
+
+**1. The window size is an economy multiplier.** `machineSlots = round(w × h / 2500)`,
+so a bigger window buys more machine slots on every plot:
+
+| window | grid | cells | slots × 8 plots | vs baseline |
+|---|---|---|---|---|
+| 1600×900 baseline | 134×75 | 10,050 | 32 | 1.00× |
+| 1280×800 Steam Deck | 107×67 | 7,169 | 24 | 0.75× |
+| 1920×1080 | 160×90 | 14,400 | 48 | 1.50× |
+| 2560×1440 | 214×120 | 25,680 | 80 | 2.50× |
+| 3840×2160 4K | 320×180 | 57,600 | 184 | **5.75×** |
+
+§48 solved the machine price ladder against 32 machines. A 4K player gets 184 slots and
+a Steam Deck player gets 24 — the same ladder, a 7.7× spread in what it is priced
+against. `machDeck = 0.007 × 0.6 × fieldH` compounds it: 0.32 cells/harvest at baseline,
+0.76 at 4K.
+
+**2. Resizing permanently destroys grass.** `resize` rebuilds every field and copies only
+the overlapping top-left rectangle. Measured: plant all 10,050 cells at 1600×900, resize
+to 1280×800, resize back — 7,169 planted, 2,881 gone and not recoverable.
+
+**Fix `fieldW = 134`, `fieldH = 75` as constants.** `cellPx` becomes a pure render scale
+(safe-area width ÷ 134), not the thing that decides how many cells exist. The count is
+then 10,050 on every machine, the economy matches what §38 and §48 were solved against,
+and `resize` stops mutating the save.
 
 **The grass placement does not change.** `xHalfAtZ` and the trapezoid stay exactly
 as they are; they are already built for 16:9, which is what is always rendered.
@@ -154,11 +191,22 @@ Cheap to add, and wrong to omit for any web build.
    field and the horizon are visible and that only bleed is lost.
 3. **Every cell is reachable at both aspects.** Cut the four corners of the field at
    16:9 and at 16:10 — same cells, same coins.
-4. **The window resists resizing smoothly**, without judder or snap-back, on
+4. **The scar and the cut still agree** (§57.1 — added after this brief was first
+   written). The cut stroke is stamped in cell space and the visible scar in field UV
+   space, deliberately at the same radius, so what you see cut is what you are paid for.
+   Mapping the grid to the 16:10 safe area makes cells ~10% narrower in world space
+   while the UV brush stays circular in UV — enough to make a round scar sit over an
+   oval cut. Cut a single dot at 16:9 and at 16:10 and confirm the coins and the mark
+   still line up.
+5. **Resizing no longer touches the save.** Plant a full plot, resize the window
+   through several aspects, resize back — same 10,050 planted cells, same machine
+   count, same slot count. This is currently broken and is the reason the grid is
+   being fixed.
+6. **The window resists resizing smoothly**, without judder or snap-back, on
    whichever platforms you can test.
-5. **Ultrawide fullscreen centres with a sky-coloured surround**, and the surround
+7. **Ultrawide fullscreen centres with a sky-coloured surround**, and the surround
    changes with day / night / rain.
-6. `npm run lint` unchanged at 6. Production build clean. Core still imports headless
+8. `npm run lint` unchanged at 6. Production build clean. Core still imports headless
    under plain Node.
 
 ---

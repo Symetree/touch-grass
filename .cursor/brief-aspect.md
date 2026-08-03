@@ -66,6 +66,17 @@ for it.
 
 ## Locking the window
 
+> **DEFERRED — this section is not actionable yet.** There is no `proto/src-tauri/` and
+> no tauri dependency in `package.json`. §54 chose Tauri, but scaffolding the shell is
+> its own task and is not part of this one. **Do not scaffold it here**, and do not
+> substitute a JS resize handler for the native lock. Skip to the fallback below, build
+> everything else in this brief against the browser, and leave verification step 6
+> unchecked with a note.
+>
+> Everything else here — the 16:9 render, the safe area, the sky-coloured surround,
+> the pixel-ratio parameter — is fully testable in the browser today, and the fallback
+> path is what runs when the lock is absent. Which is currently always.
+
 **Tauri cannot do this in config.** [Issue #5332](https://github.com/tauri-apps/tauri/issues/5332)
 requesting `preserveAspectRatio` has been open since October 2022 with no PRs.
 

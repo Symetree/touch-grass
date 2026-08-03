@@ -262,21 +262,24 @@ export function createScene(canvas, opts = {}) {
         mowSystem.clearResidual()
         inputSystem.state.prevMowUV.set(-10, -10)
       }
+      // Markers first so a stamp/WebGL hiccup cannot freeze machine motion.
+      machineMarkers.update(game)
       // Machine deck cuts → continuous mow scars on the viewed plot.
       // stampAt's rendered radius is brushUV * 0.6 (mowFragShader), so divide
       // by 0.6 here — otherwise the visible scar is smaller than the cells
       // actually harvested and the true (larger) cut area's blocky per-cell
       // edges poke out past the smooth circle once it fades.
-      for (const s of game.takeMowStamps()) {
-        if (s.view !== game.S.run.view) continue
-        const f = game.getField(s.view)
-        const u = s.cx / f.w
-        const v = s.cy / f.h
-        const brushUV = Math.max(0.004, (s.rCells / 0.6) / Math.max(1, f.h))
-        mowSystem.stampAt(u, v, brushUV)
+      if (typeof game.takeMowStamps === 'function') {
+        for (const s of game.takeMowStamps()) {
+          if (s.view !== game.S.run.view) continue
+          const f = game.getField(s.view)
+          const u = s.cx / f.w
+          const v = s.cy / f.h
+          const brushUV = Math.max(0.004, (s.rCells / 0.6) / Math.max(1, f.h))
+          mowSystem.stampAt(u, v, brushUV)
+        }
       }
       fieldSystem.applyPointerBrush(game, inputSystem.state, onCut)
-      machineMarkers.update(game)
     }
 
     audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed)

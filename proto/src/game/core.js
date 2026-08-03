@@ -1,5 +1,5 @@
 import {
-  CFG, UPGRADES, SPECIES, SP, PRIMES, PRIME_PAY, OFF_PRIME_SEED,
+  CFG, FIELD_W, FIELD_H, UPGRADES, SPECIES, SP, PRIMES, PRIME_PAY, OFF_PRIME_SEED,
   startingSpecies, buyable, discoverable, seedBuyable,
   PLOTS, AXES, AXIS_KEYS, AXIS_MODS,
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
@@ -25,7 +25,7 @@ export function freshState() {
     run: {
       coins: 0,
       seeds: SPECIES.map((sp) => (sp.key === 'fescue' ? 80 : 0)),
-      up: { swath:0, keen:0, soil:0, turf:0, roots:0, wheels:0, silo:0 },
+      up: { swath:0, keen:0, soil:0, turf:0, roots:0, wheels:0, silo:0, battery:0, solar:0 },
       ownedCount: 1,
       view: 0,
       machines: [],
@@ -91,7 +91,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   const brushR    = () => CFG.brushRadius + lv('swath') * 0.82
   const machSpeed = () => CFG.machineSpeed * (1 + lv('wheels') * 0.34)
   const machWork  = () => CFG.machineWork / (1 + lv('wheels') * 0.34)
-  const machDeck  = () => CFG.machineDeck * (1 + lv('wheels') * 0.06)
+  // Same footprint as the continuous hand mow at base swath (mowFragShader:
+  // step(dist, uBrushSize * 0.6) with uBrushSize = 0.007). Wider Swath is
+  // hand-only — machines stay on the initial cut size.
+  const machDeck  = (f) => 0.007 * 0.6 * Math.max(1, (f || getField(S.run.view)).h)
   const siloCap   = () => CFG.siloCap * (1 + lv('silo') * 0.6)
   const battCap   = () => BATTERY.cap * (1 + lv('battery') * 0.30)
   // Solar covers driving and idling. It never touches `drainWork` — see the
@@ -334,8 +337,12 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   function computeFieldDims() {
-    fieldW = Math.max(4, Math.ceil(W / CFG.cellPx))
-    fieldH = Math.max(4, Math.ceil(H / CFG.cellPx))
+    fieldW = FIELD_W
+    fieldH = FIELD_H
+  }
+  // Screen px per cell for orphaned 2D maps / stats — never drives the grid.
+  function syncCellPx() {
+    CFG.cellPx = W / FIELD_W
   }
   // Every plot is the same size now (§38) — this stays because `cells` is still
   // the dial, and because a plot drawn at a different scale to its neighbours
@@ -821,8 +828,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   // ── machines: cut only. The ground replants itself. (§17.3)
+  // Wild (tier 0) is fair game — starter fields are wild, and machines should
+  // keep working there the same as on sown crops.
   const machineWants = (f, i, t) =>
-    !f.dock[i] && f.tier[i] !== 0 && maturityFrac(f, i, t) >= CFG.threshold
+    !f.dock[i] && maturityFrac(f, i, t) >= CFG.threshold
 
   // A dock is placed once, when the machine is bought, and the ground under it
   // stops growing. Spread them out so a plot does not end up with one dead
@@ -903,7 +912,9 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
           continue
         }
         if (m.target >= 0 && !machineWants(f, m.target, now)) { claimed.delete(m.target); m.target = -1; m.work = 0 }
-        if (m.target < 0) { retarget(f, m, claimed, now); m.work = 0 }
+        // No point driving to ripe grass when the silo cannot take another cut —
+        // retargeting the same cell made machines look frozen in place.
+        if (m.target < 0 && banked < cap) { retarget(f, m, claimed, now); m.work = 0 }
         if (m.target < 0) continue
         const tx = m.target % f.w, ty = (m.target / f.w) | 0
         const dx = tx - m.x, dy = ty - m.y
@@ -919,8 +930,16 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         if (m.work < work) continue
         m.work = 0
         // the deck takes a swathe, not a single cell
-        if (banked < cap) {
-          const r = machDeck(), rC = Math.ceil(r)
+        if (banked >= cap) {
+          // Silo full: do not busy-loop the same ripe cell (arrive → skip cut →
+          // retarget same cell → look stuck). Clear target and wait until
+          // collectVisibleSilos frees capacity.
+          claimed.delete(m.target)
+          m.target = -1
+          continue
+        }
+        {
+          const r = machDeck(f), rC = Math.ceil(r)
           const tx = m.target % f.w, ty = (m.target / f.w) | 0
           let took = 0
           for (let oy = -rC; oy <= rC; oy++) for (let ox = -rC; ox <= rC; ox++) {
@@ -1082,11 +1101,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     reset() {
       store?.removeItem(SAVE_KEY)
       S = freshState(); fields = {}; bumpMods()
-      computeFieldDims(); getField(0)
+      computeFieldDims(); syncCellPx(); getField(0)
       camY = 0; turn = 0; motes.length = 0; mouse.down = false; mode = 'cut'
       for (const k of Object.keys(forceClock)) delete forceClock[k]
     },
-    setCfg(k, v) { CFG[k] = v; if (k === 'cellPx') resize(W, H) },
+    setCfg(k, v) { CFG[k] = v },
     // ── ?dev cheats — not persisted
     forcePhase(phase) {
       const i = S.run.view
@@ -1124,6 +1143,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
   function load() {
     computeFieldDims()
+    syncCellPx()
     const raw = store?.getItem(SAVE_KEY)
     if (!raw) { getField(0); return null }
     try {
@@ -1131,6 +1151,14 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       S = { run: d.run, meta: d.meta, savedAt: d.savedAt }; bumpMods()
       S.run.ownedCount ??= 1; S.run.view ??= 0; S.run.spent ??= 0
       S.run.machines ??= []; S.run.mastery ??= {}
+      // Backfill upgrade levels the save predates. Without this, `up[id]++` on a
+      // missing key yields NaN, and `lv()` reads NaN back as 0 through `|| 0` —
+      // so the upgrade silently does nothing while still charging, forever. That
+      // is exactly what happened to `battery` and `solar` between §47 and now.
+      // Driven off UPGRADES rather than a fixed list so the next one added is
+      // covered without anyone having to remember this.
+      S.run.up ??= {}
+      for (const u of UPGRADES) S.run.up[u.id] ??= 0
       S.meta.speciesHarvests ??= {}
           S.meta.unlocked ??= startingSpecies(); S.meta.biomeHarvests ??= {}
       for (const k of ['ripeHarvests','perfectHarvests','nightHarvests','stormHarvests','dawnHarvests','primeHarvests'])
@@ -1141,11 +1169,31 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       fields = {}
       for (let i = 0; i < S.run.ownedCount; i++) {
         const f = makeField(i), c = d.cells?.[i]
-        if (c && c.w === f.w && c.h === f.h) {
-          f.tier.set(c.t)
-          for (let j = 0; j < c.c.length; j++) f.cutAt[j] = d.savedAt + c.c[j] * 1000
+        if (c && c.t && c.c) {
+          if (c.w === f.w && c.h === f.h) {
+            f.tier.set(c.t)
+            for (let j = 0; j < c.c.length; j++) f.cutAt[j] = d.savedAt + c.c[j] * 1000
+          } else if (c.w > 0 && c.h > 0) {
+            // Nearest-neighbour resample — window-sized saves into the pinned
+            // 134×75 grid. Without this, any non-matching {w,h} loaded bare.
+            for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+              const sx = Math.min(c.w - 1, (x * c.w / f.w) | 0)
+              const sy = Math.min(c.h - 1, (y * c.h / f.h) | 0)
+              const si = sy * c.w + sx
+              const di = y * f.w + x
+              f.tier[di] = c.t[si] ?? 0
+              f.cutAt[di] = d.savedAt + (c.c[si] ?? 0) * 1000
+            }
+          }
         }
         fields[i] = f
+      }
+      // Clamp machines that were saved against a larger window grid.
+      for (const m of S.run.machines) {
+        if (!ownsField(m.f)) continue
+        const f = getField(m.f)
+        m.x = Math.max(0, Math.min(f.w - 1, m.x))
+        m.y = Math.max(0, Math.min(f.h - 1, m.y))
       }
       // Docked ground is not in the save — it is derived from where the
       // machines are, so re-stamp it rather than storing a second copy that
@@ -1194,23 +1242,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
 
   function resize(w, h) {
     W = w; H = h
-    const old = fields
-    computeFieldDims()
-    fields = {}
-    for (const k in old) {
-      const idx = +k, o = old[k], nf = makeField(idx)
-      const cw = Math.min(o.w, nf.w), ch = Math.min(o.h, nf.h)
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-        nf.tier[y*nf.w + x] = o.tier[y*o.w + x]
-        nf.cutAt[y*nf.w + x] = o.cutAt[y*o.w + x]
-      }
-      fields[idx] = nf
-    }
-    for (const m of S.run.machines) {
-      const f = fields[m.f]
-      if (f) { m.x = Math.min(m.x, f.w-1); m.y = Math.min(m.y, f.h-1) }
-      m.target = -1
-    }
+    syncCellPx()
     camY = S.run.view * H
   }
 
@@ -1296,7 +1328,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       primeLabel: sp.prime ? PRIMES[sp.prime].label : null,
       seedChance: Math.min(1, Math.pow(maturityFrac(f, i, now), CFG.seedExp)
         * sp.seedYield * v.seed * (sp.prime ? OFF_PRIME_SEED + (1 - OFF_PRIME_SEED) * power : 1)),
-      machineWants: ti !== 0 && maturityFrac(f, i, now) >= CFG.threshold,
+      machineWants: maturityFrac(f, i, now) >= CFG.threshold,
       sowable: ti !== S.run.armed,
       armedFit: fit(f.idx, S.run.armed),
       armedName: armedSp.name,
@@ -1405,6 +1437,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   computeFieldDims()
+  syncCellPx()
 
   return {
     get S() { return S }, set S(v) { S = v },

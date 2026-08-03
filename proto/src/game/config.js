@@ -12,19 +12,24 @@ export {
 import { SPECIES as _SP } from './species.js'
 export const TIERS = _SP      // legacy alias — render and UI still say TIERS
 
+// Simulation grid is a design constant (§38), not a display artifact. Window
+// size must not change cell count, machine slots, or income. 134 × 75 = 10,050
+// cells — the grid §38 / §48 were solved against (what 1600×900 used to produce).
+export const FIELD_W = 134, FIELD_H = 75
+
 // ─── Tunables ────────────────────────────────────────────────────────────────
 export const CFG = {
-  cellPx:         12,   // render size of one cell
+  // Derived render scale (px per cell for orphaned 2D maps / stats). Core sets
+  // this to W / FIELD_W on resize — it does NOT drive the simulation grid.
+  cellPx:         12,
   brushRadius:   2.6,   // cells, before Wider Swath
   seedExp:       1.6,   // seed-drop probability exponent
 
   // Machines cut only — the ground replants itself now (§17.3)
-  // A mower has a cutting DECK. Harvesting one cell at a time could never
-  // approach a hand that sweeps a brush radius, so the ratio ran to 200x
-  // whatever the speed. The deck is what makes the comparison meaningful. (§28)
+  // Deck radius matches the continuous hand mow brush at base swath
+  // (trail/mow UV 0.007 × 0.6 × fieldH cells) — see machDeck() in core.js.
   machineSpeed:  4.0,   // cells/sec of travel, before Geared Wheels
   machineWork:   0.30,  // seconds spent cutting each swathe
-  machineDeck:   2.4,   // cells, radius of the cut
   // MACHINES TAKE FULLY GROWN GRASS ONLY (§47). This was a player-set slider —
   // "low for volume, high for value" — but it was never a real choice: under a
   // travel-bounded machine, low simply meant harvesting the same cells for less,
@@ -94,7 +99,7 @@ export const UPGRADES = [
     base: 9900, growth:1.16, max:12, eff:l => `−${l*6}% early-cut penalty` },
 
   { id:'wheels',axis:'D', name:'Geared Wheels', desc:'Machines travel faster and work each cell quicker.',
-    base:22000, growth:1.18, max:14, eff:l => `${(CFG.machineSpeed*(1+l*0.34)).toFixed(1)} cells/s · deck ${(CFG.machineDeck*(1+l*0.06)).toFixed(1)}` },
+    base:22000, growth:1.18, max:14, eff:l => `${(CFG.machineSpeed*(1+l*0.34)).toFixed(1)} cells/s · work ${(CFG.machineWork/(1+l*0.34)).toFixed(2)}s` },
   { id:'silo',  axis:'D', name:'Bigger Silos',  desc:'Machines bank more before filling up.',
     base:28000, growth:1.15, max:12, eff:l => `${Math.round(CFG.siloCap*(1+l*0.6))} cap` },
   { id:'battery',axis:'D', name:'Bigger Battery', desc:'Machines run longer between charges.',

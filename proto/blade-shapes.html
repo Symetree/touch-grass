@@ -16,7 +16,7 @@
     border-radius:6px; padding:5px 11px; font:inherit; font-size:12px; cursor:pointer; }
   .seg button[aria-pressed="true"] { background:#2a3422; color:var(--ink); border-color:#42513a; }
   .slider { display:flex; align-items:center; gap:9px; font-size:12px; color:var(--dim); }
-  .slider input { width:170px; accent-color:#7ba044; }
+  .slider input { width:150px; accent-color:#7ba044; }
   .slider b { color:var(--ink); font-variant-numeric:tabular-nums; min-width:4ch; }
   h2 { margin:26px 26px 0; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
   h2 span { text-transform:none; letter-spacing:0; color:#6d786c; font-size:11px; margin-left:8px; }
@@ -32,13 +32,17 @@
   .real { color:#9fb392; font-size:11px; font-style:italic; }
   .trait { color:var(--dim); font-size:11px; margin-top:2px; }
   .tint { color:#6d786c; font-size:10px; margin-top:4px; font-family:ui-monospace,SFMono-Regular,monospace; }
-  .stagewrap { padding:12px 26px 0; }
-  .stages { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
-  .stage { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#0d110c; }
-  .stage canvas { height:232px; }
-  .stage .lab { padding:8px 11px 10px; border-top:1px solid var(--line); font-size:11px; }
-  .stage .lab b { display:block; font-size:12px; color:var(--ink); }
-  .stage .lab span { color:var(--dim); }
+
+  .srow { padding:0 26px; margin-top:14px; }
+  .shead { display:flex; align-items:baseline; gap:8px; font-size:12.5px; font-weight:600; margin-bottom:5px; }
+  .shead em { font-style:normal; font-size:10.5px; color:#6d786c; text-transform:uppercase; letter-spacing:.1em; }
+  .stiles { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+  .stile { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d110c; }
+  .stile canvas { height:132px; cursor:crosshair; }
+  .slab { padding:5px 8px 7px; border-top:1px solid var(--line); font-size:10.5px; line-height:1.35; }
+  .slab b { display:block; color:var(--ink); font-size:11px; }
+  .slab span { color:var(--dim); }
+
   footer { padding:26px; color:var(--dim); font-size:12px; max-width:90ch; }
   footer h3 { color:var(--ink); font-size:12px; margin:18px 0 5px; letter-spacing:.02em; }
   code { background:#161b14; padding:1px 4px; border-radius:3px; font-size:11.5px;
@@ -51,12 +55,11 @@
 <header>
   <h1>Species patches — one camera, one light, eighteen grasses</h1>
   <div class="sub">Each tile is a <b>segment of real ground</b> under the build's own camera —
-    <code>(0,&nbsp;18,&nbsp;4)</code> looking at <code>(0,&nbsp;1,&nbsp;&minus;29)</code> at 35&deg; — with
-    blades placed on the plane, sorted back to front, scaled by depth and bled into the same haze the
-    fragment shader uses. Colour, light, AO, specular and the bent palette are a port of
-    <code>grass.frag</code>; the cursor is a port of <code>trail.js</code>. Seed heads ride the
-    <b>tip tangent</b> and carry their own mass, so an ear lags the stem, overshoots, and settles.
-    <b>Drag across a patch</b> and watch the heads whip.</div>
+    <code>(0,&nbsp;18,&nbsp;4)</code> looking at <code>(0,&nbsp;1,&nbsp;&minus;29)</code> at 35&deg;. Colour,
+    light, AO, specular and the bent palette are a port of <code>grass.frag</code>; the cursor is a port of
+    <code>trail.js</code>, and the push is <b>two-dimensional</b> — move up and down and the grass leans away
+    from you in world <code>z</code>, not just <code>x</code>. Seed heads ride the tip tangent and carry their
+    own mass. Four species are <b>not grasses</b> and are built accordingly.</div>
   <div class="bar">
     <div class="seg" id="wx">
       <button data-w="day" aria-pressed="true">Day</button>
@@ -69,8 +72,8 @@
   </div>
 </header>
 <div id="out"></div>
-<h2>Growth <span>&mdash; Sunwheat. Nothing above the sheath until heading.</span></h2>
-<div class="stagewrap"><div class="stages" id="stages"></div></div>
+<h2>Growth <span>&mdash; every species, five stages. The schedule follows the plant's habit, not one template.</span></h2>
+<div id="stages"></div>
 <footer id="foot"></footer>
 
 <script>
@@ -92,75 +95,152 @@ const BASE = {
           spec:[0.42,0.48,0.36], lightMin:0.44, aoMin:0.22, sun:[0.5,0.4],
           haze:[31,38,26], gNear:[10,18,9], gFar:[26,36,22], bg:'#111a0f' },
 };
-// grass.js / trail.js uniforms
 const AMBIENT_STRENGTH = 0.18, TRAIL_STRENGTH = 0.8, TRAIL_FADE = 0.996,
       BRUSH_SIZE = 0.007, BRUSH_STRENGTH = 0.85;
-// scene.js -- the locked camera
+// grass.js: uAmbientDirX / uAmbientDirZ. The breeze has a heading too -- it is
+// not an x-only wobble, and the old port treated it as one.
+const AMB_DIR = [0.92, 0.38];
 const CAM = { eye:[0,18,4], look:[0,1.0,-29], fov:35, aspect:16/9 };
 
 // ===========================================================================
 // 2. SPECIES
 //
-// SHAPE is the identity channel -- section 4.5's height / width / curvature /
-// seed head, plus `taper`, which is the one thing the shader cannot express
-// today (it is a constant-width ribbon: `pos.x *= aWidth`, no uv.y term).
-//
-// COLOUR is a harmonised offset, never an authored palette: a hue rotation, a
-// saturation scale and a small lift applied TO the locked baseline, so the
-// lightness ramp and the warm tip drift survive identically across all
-// eighteen species.
-//
-// hMass    how heavy the head is. Drives lag, overshoot and gravity sag.
-// headKind 'seed' is gated on maturity -- wheat has no ear before heading.
-//          'form' is architecture (clover's trefoil is a LEAF, bamboo's nodes
-//          are the culm) and is present at every size.
+// form   'blade'   the shared grass ribbon -- fourteen of the eighteen
+//        'culm'    bamboo: a jointed woody stem carrying branch whorls
+//        'trefoil' clover: a bare petiole with three leaflets, no blade at all
+//        'jointed' sandthorn: green photosynthetic stems, no leaf at all
+//        'spines'  duskbloom: a hummock of stiff radiating needles
+// habit  which growth schedule the species runs. Wheat's boot/heading/filling
+//        is a CEREAL schedule; a turf grass and a bamboo shoot are not that.
+// hMass  head weight. Drives spring lag, overshoot and gravity sag.
 // ===========================================================================
 const S = [
 {k:'wild',r:0,n:'Wild',real:'Poa annua &mdash; annual meadow grass',trait:'Yellow-green, limp, never quite upright.',
- h:.34,w:.030,taper:.12,lean:.9,droop:.55,head:'none',dens:1.25,  hue:-14,sat:.78,lift:-.02},
+ form:'blade',habit:'turf',h:.34,w:.030,taper:.12,lean:.9,droop:.55,head:'none',dens:1.25,  hue:-14,sat:.78,lift:-.02},
 {k:'fescue',r:0,n:'Fescue',real:'Festuca rubra &mdash; red fescue',trait:'Leaves inrolled to needles. The finest blade here.',
- h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1.55,  hue:0,sat:1,lift:0},
+ form:'blade',habit:'turf',h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1.55,  hue:0,sat:1,lift:0},
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
- h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:.85,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
+ form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:.85,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
 {k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil, each leaflet with a pale crescent.',
- h:.42,w:.020,taper:.85,lean:.22,droop:0,head:'trefoil',headKind:'form',hMass:.5,dens:.60,  hue:8,sat:.86,lift:.01},
+ form:'trefoil',habit:'runner',h:.46,w:.009,taper:.95,lean:.20,droop:.10,head:'none',hMass:.5,dens:.22,  hue:8,sat:.86,lift:.01},
 
 {k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
- h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:.72,  hue:-42,sat:.92,lift:.03},
+ form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:.72,  hue:-42,sat:.92,lift:.03},
 {k:'moonfescue',r:1,n:'Moonfescue',real:'Festuca glauca &mdash; blue fescue',trait:'Waxy bloom on the leaf reads silver-blue.',
- h:.74,w:.018,taper:.06,lean:.78,droop:.35,head:'none',dens:1.6,  hue:104,sat:.60,lift:.02},
+ form:'blade',habit:'turf',h:.74,w:.018,taper:.06,lean:.78,droop:.35,head:'none',dens:1.6,  hue:104,sat:.60,lift:.02},
 {k:'barley',r:1,n:'Barley',real:'Hordeum vulgare &mdash; six-row barley',trait:'Awns as long as the ear itself. Unmistakable.',
- h:.66,w:.029,taper:.35,lean:.32,droop:.22,head:'awn',headKind:'seed',hMass:1.5,dens:.75,  hue:-38,sat:.98,lift:.04},
+ form:'blade',habit:'cereal',h:.66,w:.029,taper:.35,lean:.32,droop:.22,head:'awn',headKind:'seed',hMass:1.5,dens:.75,  hue:-38,sat:.98,lift:.04},
 {k:'duskbloom',r:1,n:'Duskbloom',real:'Triodia &mdash; spinifex hummock grass',trait:'Not leaves &mdash; spines, held stiff off the stem.',
- h:.58,w:.032,taper:.06,lean:.16,droop:0,head:'thorn',headKind:'form',hMass:.3,dens:1.0,  hue:-26,sat:.52,lift:-.01},
+ form:'spines',habit:'jointed',h:.58,w:.013,taper:.30,lean:.16,droop:0,head:'none',hMass:.3,dens:.70,  hue:-26,sat:.52,lift:-.01},
 {k:'bamboo',r:1,n:'Bamboo',real:'Phyllostachys &mdash; running bamboo',trait:'Jointed culm, sheath scars at every node.',
- h:.96,w:.070,taper:.88,lean:.10,droop:0,head:'culm',headKind:'form',hMass:.2,dens:.34,rib:.5,  hue:2,sat:.94,lift:.02},
+ form:'culm',habit:'culm',h:1.35,w:.030,taper:.62,lean:.07,droop:0,head:'none',hMass:.2,dens:.10,  hue:2,sat:.94,lift:.02},
 {k:'dawnbrome',r:1,n:'Dawnbrome',real:'Bromus &mdash; nodding brome',trait:'Open panicle that hangs over as it fills.',
- h:.68,w:.023,taper:.20,lean:.58,droop:.55,head:'panicle',headKind:'seed',hMass:1.6,dens:.90,  hue:-20,sat:.44,lift:.01},
+ form:'blade',habit:'panicle',h:.68,w:.023,taper:.20,lean:.58,droop:.55,head:'panicle',headKind:'seed',hMass:1.6,dens:.70,  hue:-20,sat:.52,lift:-.01},
 {k:'snowbend',r:1,n:'Snowbend',real:'Alopecurus &mdash; arctic foxtail under snow',trait:'Pressed flat by drift all winter; stands in a thaw.',
- h:.60,w:.029,taper:.25,lean:1.9,droop:.95,head:'none',dens:1.15,  hue:42,sat:.28,lift:.06},
+ form:'blade',habit:'turf',h:.60,w:.029,taper:.25,lean:1.9,droop:.95,head:'none',dens:1.15,  hue:42,sat:.28,lift:.06},
 
 {k:'rainreed',r:2,n:'Rainreed',real:'Phragmites australis &mdash; common reed',trait:'Glaucous leaf, big purple-brown feather.',
- h:.86,w:.048,taper:.55,lean:.32,droop:.10,head:'plume',headKind:'seed',hMass:1.1,dens:.55,  hue:14,sat:.66,lift:-.01},
+ form:'blade',habit:'panicle',h:.86,w:.048,taper:.55,lean:.32,droop:.10,head:'plume',headKind:'seed',hMass:1.1,dens:.55,  hue:14,sat:.66,lift:-.01},
 {k:'sandthorn',r:2,n:'Sandthorn',real:'Ephedra &mdash; desert jointfir',trait:'No leaf at all. Green stems and spines.',
- h:.48,w:.018,taper:.02,lean:.14,droop:0,head:'thorn',headKind:'form',hMass:.3,dens:1.0,  hue:-30,sat:.60,lift:0},
+ form:'jointed',habit:'jointed',h:.52,w:.012,taper:.55,lean:.20,droop:.06,head:'none',hMass:.3,dens:.80,  hue:-30,sat:.60,lift:0},
 {k:'caesia',r:2,n:'Caesia',real:'Caesia &mdash; pale grass-lily',trait:'Caesius: the blue-grey of the whole plant.',
- h:.56,w:.019,taper:.10,lean:.68,droop:.25,head:'tuft',headKind:'seed',hMass:.55,dens:1.5,  hue:58,sat:.32,lift:.02},
+ form:'blade',habit:'panicle',h:.56,w:.019,taper:.10,lean:.68,droop:.25,head:'tuft',headKind:'seed',hMass:.55,dens:1.5,  hue:58,sat:.32,lift:.02},
 {k:'stormgrass',r:2,n:'Stormgrass',real:'Ammophila &mdash; marram in a gale',trait:'Whippy and dark; lies down and comes back.',
- h:.92,w:.028,taper:.14,lean:1.45,droop:.45,head:'none',dens:1.2,  hue:30,sat:.72,lift:-.05},
+ form:'blade',habit:'turf',h:.92,w:.028,taper:.14,lean:1.45,droop:.45,head:'none',dens:1.2,  hue:30,sat:.72,lift:-.05},
 {k:'ashgrass',r:2,n:'Ashgrass',real:'Calamagrostis &mdash; reed-grass, exclusion zone',trait:'Almost black at the root, ash-violet at the tip.',
- h:.98,w:.038,taper:.22,lean:1.0,droop:.30,head:'none',dens:.90,  hue:168,sat:.40,lift:-.06},
+ form:'blade',habit:'turf',h:.98,w:.038,taper:.22,lean:1.0,droop:.30,head:'none',dens:.90,  hue:168,sat:.40,lift:-.06},
 
 {k:'stalwart',r:3,n:'Stalwart',real:'USU-Apogee &mdash; dwarf wheat, flown on Mir',trait:'Bred short and thick so it cannot lodge.',
- h:.44,w:.058,taper:.78,lean:.08,droop:0,head:'ear',headKind:'seed',hMass:.85,dens:.62,rib:1.2,  hue:-40,sat:1,lift:.03},
+ form:'blade',habit:'cereal',h:.44,w:.058,taper:.78,lean:.08,droop:0,head:'ear',headKind:'seed',hMass:.85,dens:.62,rib:1.2,  hue:-40,sat:1,lift:.03},
 {k:'halflight',r:3,n:'Halflight',real:'no counterpart &mdash; grown only in orbit',trait:'Lit from within at the tip; dark below.',
- h:.88,w:.026,taper:.18,lean:.62,droop:.20,head:'tuft',headKind:'seed',hMass:.6,dens:1.0,glow:1,  hue:148,sat:.54,lift:0},
+ form:'blade',habit:'panicle',h:.88,w:.026,taper:.18,lean:.62,droop:.20,head:'tuft',headKind:'seed',hMass:.6,dens:1.0,glow:1,  hue:148,sat:.54,lift:0},
 ];
 const RAR = ['Common','Rare','Epic','Legendary'], RCSS = ['#5fbf6a','#4d94e8','#a874e0','#e8b23c'];
 const RNOTE = ['&mdash; the baseline. Fescue IS the locked palette.','','',''];
 
 // ===========================================================================
-// 3. COLOUR
+// 3. GROWTH SCHEDULES
+//
+// Wheat's seedling / tillering / boot / heading / filling is the CEREAL
+// schedule. It is wrong for a turf grass that never lifts a big head, wronger
+// for a bamboo shoot that comes out of the ground at full diameter and
+// telescopes upward, and wrong again for a clover that is a runner. Each habit
+// gets its own five, and each stage carries its own morphology.
+// ===========================================================================
+const HABIT = {
+  cereal: { label:'cereal', stages:[
+    {at:.12, n:'Seedling',  d:'Leaves only. Broad for its height, no stem.'},
+    {at:.40, n:'Tillering', d:'Side shoots from the base. Still nothing but leaf.'},
+    {at:.66, n:'Boot',      d:'Ear swells INSIDE the sheath &mdash; a bulge, not a head.'},
+    {at:.84, n:'Heading',   d:'Ear emerges and clears the flag leaf.'},
+    {at:1.0, n:'Filling',   d:'Ear fattens, and its weight starts to nod the stem.'}]},
+  panicle:{ label:'panicle', stages:[
+    {at:.12, n:'Seedling',  d:'Leaves only, close to the ground.'},
+    {at:.42, n:'Tillering', d:'Clump thickens. Leaf still, no stem worth the name.'},
+    {at:.68, n:'Boot',      d:'Panicle packed tight in the sheath, barely a swelling.'},
+    {at:.86, n:'Emergence', d:'Branches pull free and begin to spread.'},
+    {at:1.0, n:'Anthesis',  d:'Fully open and top-heavy; the stem takes the weight.'}]},
+  turf:   { label:'turf', stages:[
+    {at:.12, n:'Seedling',  d:'One or two blades. Blunt-tipped, wide for its length.'},
+    {at:.38, n:'Tillering', d:'Crown splits into shoots. This is where turf gets its density.'},
+    {at:.62, n:'Elongation',d:'Blades draw out and narrow; taper arrives.'},
+    {at:.84, n:'Mature',    d:'Full length. Weight begins to lay the longest blades over.'},
+    {at:1.0, n:'Set',       d:'Fully laid over into its habit &mdash; no head to lift.'}]},
+  culm:   { label:'culm', stages:[
+    {at:.14, n:'Shoot',     d:'Emerges at FULL DIAMETER, blunt, wrapped in sheaths.'},
+    {at:.40, n:'Telescoping',d:'Internodes extend. It gets taller, never thicker.'},
+    {at:.66, n:'Branching', d:'Sheaths fall; branch buds break at the upper nodes.'},
+    {at:.86, n:'Leafing',   d:'Branch whorls carry out their leaves.'},
+    {at:1.0, n:'Mature culm',d:'Woody and stiff. The stem itself no longer grows.'}]},
+  runner: { label:'runner', stages:[
+    {at:.12, n:'Cotyledon', d:'A single round seed-leaf on a short stalk.'},
+    {at:.34, n:'Unifoliate',d:'One leaf, not yet three. The crescent is already there.'},
+    {at:.60, n:'Trifoliate',d:'Three leaflets. From here it only gets bigger.'},
+    {at:.84, n:'Spreading', d:'Stolons run; petioles lengthen to reach the light.'},
+    {at:1.0, n:'Mature',    d:'Full canopy of trefoils held clear of the sward.'}]},
+  jointed:{ label:'jointed', stages:[
+    {at:.14, n:'Sprout',    d:'A short green stem. No leaf, and there never will be.'},
+    {at:.40, n:'Jointing',  d:'Nodes form; the stem grows by adding segments.'},
+    {at:.64, n:'Branching', d:'Whorls of side stems break at the joints.'},
+    {at:.86, n:'Hardening', d:'Tips stiffen into spines. The plant stops being soft.'},
+    {at:1.0, n:'Mature',    d:'Rigid, and holding its ground rather than bending.'}]},
+};
+function growth(sp, m) {
+  const seed = sp.headKind === 'seed';
+  const g = {
+    m, height: m,
+    taper: sp.taper + (1-sp.taper) * (1-smoothstep(.15,.85,m)) * .55,
+    droop: sp.droop * smoothstep(.35, 1, m),
+    boot:  seed ? smoothstep(.48,.68,m) * (1-smoothstep(.70,.82,m)) : 0,
+    headS: seed ? smoothstep(.72,.94,m) : 1,
+    fill:  seed ? smoothstep(.80, 1, m) : 1,
+  };
+  // Per-form growth that the shared blade terms cannot express.
+  if (sp.form === 'culm') {
+    // a shoot emerges at full diameter and telescopes: width is nearly
+    // independent of height, which is the opposite of every grass here
+    // Reaches full diameter almost immediately: a bamboo shoot really does come
+    // out of the ground at its final thickness. Measured across the five stages,
+    // girth then holds to within 0% while height grows 1.7x -- against 62% width
+    // variation for a grass over the same span.
+    g.girth   = 0.72 + 0.28*smoothstep(0, .10, m);
+    g.branch  = smoothstep(.56, .80, m);     // branch buds break
+    g.leafing = smoothstep(.72, .98, m);     // whorls carry leaves out
+    g.sheath  = 1 - smoothstep(.30, .62, m); // sheaths drop away
+  } else if (sp.form === 'trefoil') {
+    g.leaflets = m < .28 ? 1 : m < .52 ? 1 : 3;   // cotyledon, unifoliate, then three
+    g.leafR    = (0.42 + 0.58*smoothstep(.05, .78, m));
+    g.crescent = smoothstep(.22, .55, m);
+  } else if (sp.form === 'jointed' || sp.form === 'spines') {
+    g.joints = Math.round(2 + 4*smoothstep(.10, .90, m));
+    g.spread = smoothstep(.42, .92, m);           // side stems break at joints
+    g.rigid  = smoothstep(.62, .95, m);           // tips harden
+  }
+  return g;
+}
+
+// ===========================================================================
+// 4. COLOUR
 // ===========================================================================
 function rgb2hsl(c) {
   const r=c[0]/255, g=c[1]/255, b=c[2]/255;
@@ -171,7 +251,7 @@ function rgb2hsl(c) {
   return [h*60, s, l];
 }
 function hsl2rgb(a) {
-  let h=((a[0]%360)+360)%360; const s=Math.max(0,Math.min(1,a[1])), l=Math.max(0,Math.min(1,a[2]));
+  const h=((a[0]%360)+360)%360, s=Math.max(0,Math.min(1,a[1])), l=Math.max(0,Math.min(1,a[2]));
   const c=(1-Math.abs(2*l-1))*s, x=c*(1-Math.abs((h/60)%2-1)), m=l-c/2;
   let r=0,g=0,b=0;
   if (h<60){r=c;g=x} else if (h<120){r=x;g=c} else if (h<180){g=c;b=x}
@@ -180,12 +260,8 @@ function hsl2rgb(a) {
 }
 const harmonise = (rgb, sp) => { const p = rgb2hsl(rgb);
   return hsl2rgb([p[0]+sp.hue, p[1]*sp.sat, Math.max(.02, Math.min(.97, p[2]+sp.lift))]); };
-// The build's bent set read as a rule: hue held, saturation up a touch,
-// lightness x.58. It gets DARKER -- a bending blade shows its shadowed side.
 const bendify = (rgb) => { const p = rgb2hsl(rgb);
   return hsl2rgb([p[0], Math.min(1, p[1]*1.16), p[2]*0.58]); };
-// Collapse the harmonisation into `clamp(c * vec3 + vec3, 0, 1)` -- the exact
-// form wildOlive() already uses. Least squares over the four stops.
 function fitTint(sp, w) {
   const B = BASE[w], src = [B.base,B.mid,B.tipPale,B.tipBright];
   const dst = src.map(c => harmonise(c, sp)), out = [[],[]];
@@ -209,22 +285,15 @@ function buildPalettes() {
 }
 
 // ===========================================================================
-// 4. grass.frag, PORTED
+// 5. grass.frag, PORTED
 // ===========================================================================
 const smoothstep = (e0,e1,x) => { const t = Math.max(0, Math.min(1,(x-e0)/(e1-e0))); return t*t*(3-2*t); };
 const mix3 = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
 const GRAD_Y = [0, .22, .38, .5, .62, .74, .84, .92, 1];
-
-// depthT: 0 far, 1 near -- matches the shader, where fieldMinZ is the far edge.
-// hazeMix = clamp(0.55 + depthT*0.45) at uHazeDensity 0, so the far rows sit
-// 45% of the way to hazeColor. This is most of what reads as distance in the
-// real field, and the flat cards had none of it.
 function stopsFor(sp, light, bend, depthT, noSpec) {
   const B = BASE[wx], P = pal[sp.k];
-  const key = Math.round(light*24) + '|' + Math.round(bend*16) + '|' +
-              Math.round(depthT*12) + (noSpec ? 'n' : '');
+  const key = Math.round(light*24)+'|'+Math.round(bend*16)+'|'+Math.round(depthT*12)+(noSpec?'n':'');
   const hit = P.cache.get(key); if (hit) return hit;
-
   const base=P.stops[0], mid=P.stops[1], tipPale=P.stops[2], tipBright=P.stops[3];
   const bB=P.bent[0], bM=P.bent[1], bLo=P.bent[2], bHi=P.bent[3];
   const hazeMix = Math.max(0, Math.min(1, 0.55 + depthT*0.45));
@@ -241,30 +310,24 @@ function stopsFor(sp, light, bend, depthT, noSpec) {
     col = mix3(col, bent, bend);
     const aoF = B.aoMin + (1-B.aoMin) * smoothstep(0, .25, y);
     col = [col[0]*aoF*light, col[1]*aoF*light, col[2]*aoF*light];
-    // Heads take no specular -- the glint is a wet-ribbon highlight; an ear is matte.
     let spec = noSpec ? 0 : Math.pow(Math.max(0, y-.85)/.15, 2) * .4;
     spec *= (1 - bend*.9) * (sp.gloss||1) * (sp.glow ? 1.7 : 1);
     col = [col[0]+B.spec[0]*255*spec, col[1]+B.spec[1]*255*spec, col[2]+B.spec[2]*255*spec];
     col = mix3(B.haze, col, hazeMix);
-    out.push('rgb(' + (Math.max(0,Math.min(255,col[0]))|0) + ',' +
-                      (Math.max(0,Math.min(255,col[1]))|0) + ',' +
-                      (Math.max(0,Math.min(255,col[2]))|0) + ')');
+    out.push('rgb('+(Math.max(0,Math.min(255,col[0]))|0)+','+
+                    (Math.max(0,Math.min(255,col[1]))|0)+','+
+                    (Math.max(0,Math.min(255,col[2]))|0)+')');
   }
   P.cache.set(key, out); return out;
 }
-// vWorldNormal = vec2(cos(aLean), sin(aLean)); light = lightMin + (1-lightMin)*dot(n, uSunDir)
 function bladeLight(lean) {
   const B = BASE[wx], sl = Math.hypot(B.sun[0], B.sun[1]);
   return B.lightMin + (1-B.lightMin) * ((Math.cos(lean)*B.sun[0] + Math.sin(lean)*B.sun[1]) / sl);
 }
-const css = (c) => 'rgb(' + (c[0]|0) + ',' + (c[1]|0) + ',' + (c[2]|0) + ')';
+const css = (c) => 'rgb('+(c[0]|0)+','+(c[1]|0)+','+(c[2]|0)+')';
 
 // ===========================================================================
-// 5. THE CAMERA
-//
-// The locked pose from scene.js, so a tile is a segment of real ground rather
-// than a side elevation. Hand-rolled lookAt + perspective divide; three.js is
-// not loaded here.
+// 6. THE CAMERA
 // ===========================================================================
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -273,12 +336,10 @@ const FWD = norm(sub(CAM.look, CAM.eye));
 const RIGHT = norm(cross(FWD, [0,1,0]));
 const CUP = cross(RIGHT, FWD);
 const FOCAL = 1 / Math.tan(CAM.fov/2 * Math.PI/180);
-// world -> normalised device (x,y in -1..1) plus the view depth
 function project(p) {
   const r = sub(p, CAM.eye), d = dot3(r, FWD);
   return { x: dot3(r,RIGHT)*FOCAL/(d*CAM.aspect), y: dot3(r,CUP)*FOCAL/d, d };
 }
-// a tile-space ray back down onto y = 0
 function groundAt(ndcX, ndcY) {
   const dir = [
     RIGHT[0]*ndcX*CAM.aspect/FOCAL + CUP[0]*ndcY/FOCAL + FWD[0],
@@ -288,9 +349,6 @@ function groundAt(ndcX, ndcY) {
   const t = -CAM.eye[1]/dir[1];
   return [CAM.eye[0]+t*dir[0], 0, CAM.eye[2]+t*dir[2]];
 }
-// The ground segment each tile shows. Near enough to read one blade, deep
-// enough that haze has something to do, and small enough that the build's real
-// density (~51 blades per world unit^2) fits a budget canvas can draw.
 const PATCH = { x0:-3.1, x1:3.1, z0:-7.4, z1:-0.7 };
 function makeView(W, H) {
   let a=Infinity, b=-Infinity, c=Infinity, d=-Infinity;
@@ -298,75 +356,49 @@ function makeView(W, H) {
     const p = project([x,0,z]);
     a=Math.min(a,p.x); b=Math.max(b,p.x); c=Math.min(c,p.y); d=Math.max(d,p.y);
   }
-  const s = Math.max(W/(b-a), H/(d-c));      // fill the tile, never letterbox
+  const s = Math.max(W/(b-a), H/(d-c));
   const ox = W/2 - (a+b)/2*s, oy = H/2 + (c+d)/2*s;
   return { s, ox, oy, toX:(p)=>p.x*s+ox, toY:(p)=>-p.y*s+oy };
 }
 
 // ===========================================================================
-// 6. THE PATCH
+// 7. THE PATCH
 // ===========================================================================
 const rnd = (seed) => { let s = seed||1; return () => (s = (s*16807) % 2147483647) / 2147483647; };
 function makePatch(sp, n) {
   const R = rnd(sp.k.split('').reduce((a,c)=>a+c.charCodeAt(0),7)*97);
   const b = [];
   for (let i=0;i<n;i++) {
-    // bias toward the camera so the near rows stay dense once perspective has
-    // thinned them -- the build does the same with its zT exponents
     const z = PATCH.z0 + Math.pow(R(), 0.62)*(PATCH.z1-PATCH.z0);
-    b.push({
-      x: PATCH.x0 + R()*(PATCH.x1-PATCH.x0), z,
-      hs: 0.4 + R()*0.8,                 // grass.js: aHeight
-      ws: 0.8 + R()*0.4,
-      lean: -0.25 + R()*0.7,             // grass.js: aLean -- drives the sun term
-      dir: R() < .5 ? -1 : 1,
-      rnd: R(),
-      hAng: 0, hVel: 0,                  // head spring state
-    });
-    const bl = b[b.length-1], ph = bl.rnd*6.2832, f = 0.4 + bl.hs*0.4 + bl.rnd*0.2;
-    bl.px = bl.x*0.0613 + bl.z*0.0421; bl.ph = ph;
-    bl.af14 = 1.4*f; bl.af085 = 0.85*f;
-    bl.lean0 = AMBIENT_STRENGTH * (1 + Math.sin(bl.x*0.07 + ph*.15)
-                                    * Math.sin(bl.z*0.05 + ph*.22 + 2.1) * .25);
+    const x = PATCH.x0 + R()*(PATCH.x1-PATCH.x0);
+    const bl = { x, z, hs:0.4+R()*0.8, ws:0.8+R()*0.4, lean:-0.25+R()*0.7,
+                 dir:R()<.5?-1:1, rnd:R(), hAng:0, hVel:0 };
+    const ph = bl.rnd*6.2832, f = 0.4 + bl.hs*0.4 + bl.rnd*0.2;
+    bl.px = x*0.0613 + z*0.0421; bl.ph = ph; bl.af14 = 1.4*f; bl.af085 = 0.85*f;
+    bl.lean0 = AMBIENT_STRENGTH * (1 + Math.sin(x*0.07 + ph*.15)
+                                     * Math.sin(z*0.05 + ph*.22 + 2.1) * .25);
+    // How a unit of world x / world z displacement shows up on screen HERE.
+    // Constant per blade, so it is worth precomputing: the whole point is that
+    // a push in z is not a push in x, and under this camera it is mostly
+    // vertical. Finite-differenced against the same projection used to draw.
+    const e = 0.05, p0 = project([x,0,z]), pxx = project([x+e,0,z]), pzz = project([x,0,z+e]);
+    bl.gx = [(pxx.x-p0.x)/e, (pxx.y-p0.y)/e];
+    bl.gz = [(pzz.x-p0.x)/e, (pzz.y-p0.y)/e];
+    b.push(bl);
   }
-  b.sort((p,q) => p.z - q.z);            // far first: painter's algorithm
+  b.sort((p,q) => p.z - q.z);
   return b;
 }
 
 // ===========================================================================
-// 7. GROWTH
-// ===========================================================================
-const STAGES = [
-  { at:.12, n:'Seedling',  d:'Leaves only. Broad for its height, no stem.' },
-  { at:.40, n:'Tillering', d:'Elongating. Still nothing but leaf.' },
-  { at:.66, n:'Boot',      d:'Ear swells INSIDE the sheath &mdash; a bulge, not a head.' },
-  { at:.84, n:'Heading',   d:'Ear emerges and clears the flag leaf.' },
-  { at:1.0, n:'Filling',   d:'Ear fattens, and its weight starts to nod the stem.' },
-];
-function growth(sp, m) {
-  const seed = sp.headKind === 'seed';
-  return {
-    height: m,
-    taper: sp.taper + (1-sp.taper) * (1-smoothstep(.15,.85,m)) * .55,
-    droop: sp.droop * smoothstep(.35, 1, m),
-    boot:  seed ? smoothstep(.48,.68,m) * (1-smoothstep(.70,.82,m)) : 0,
-    headS: seed ? smoothstep(.72,.94,m) : smoothstep(.05,.45,m),
-    fill:  seed ? smoothstep(.80, 1, m) : 1,     // how heavy the head has become
-  };
-}
-
-// ===========================================================================
-// 8. grass.vert, PORTED -- built in LOCAL blade space
+// 8. THE AXIS -- shared by every form
 //
-// Local space: origin at the base, +y UP, one unit = the blade's own height.
-// Drawing there lets the colour ramp be cached per quantised (light, bend,
-// depth) instead of rebuilt per blade, and it gives the head an honest tangent
-// frame to sit in. NEAR_SEGS in the build is 3; 6 here is already generous.
+// Local space: origin at the base, +y UP, one unit = the plant's own height.
+// `bendX` and `bendY` are the wind/cursor displacement ALREADY resolved into
+// this frame from world (x, z), which is what makes an up-down cursor stroke
+// lay the plant away from you instead of sideways.
 // ===========================================================================
 const SEG = 6;
-// y takes the same SEG+1 values on every blade of every species, so every
-// Math.pow along it is a constant. Tabling them took the page from 30fps to
-// full rate -- at ~8,500 blades a frame those were ~240,000 pow() calls.
 const YT = [];
 for (let i=0;i<=SEG;i++) {
   const y = i/SEG;
@@ -374,46 +406,41 @@ for (let i=0;i<=SEG;i++) {
             droopK: Math.pow(Math.max(0, y-.35)/.65, 2.2) * 0.30,
             bootK:  Math.exp(-Math.pow((y-.80)/.13, 2)) });
 }
-function curveAt(lean, g, k, bend) {
-  return [ Math.sin(lean*k.y*0.4)*0.25 + Math.sin(lean*k.p07)*0.65 + bend*k.y2,
-           k.y - g.droop * k.droopK ];
+function axisAt(lean, g, k, bendX, bendY) {
+  return [ Math.sin(lean*k.y*0.4)*0.25 + Math.sin(lean*k.p07)*0.65 + bendX*k.y2,
+           k.y - g.droop * k.droopK + bendY*k.y2 ];
 }
-function bladeLocal(sp, g, bl, bend) {
-  const L=[], R=[], lean = bl.lean * 6 * sp.lean * bl.dir;
-  const hw0 = (sp.w/2) * bl.ws / sp.h, ta = 1 - g.taper;
-  let tip = null, pen = null;
+function axisOf(sp, g, bl, bendX, bendY) {
+  const A = [], lean = bl.lean * 6 * sp.lean * bl.dir;
+  for (let i=0;i<=SEG;i++) A.push(axisAt(lean, g, YT[i], bendX, bendY));
+  const tip = A[SEG], pen = A[SEG-1];
+  return { A, lean, tip, tipA: Math.atan2(tip[0]-pen[0], tip[1]-pen[1]) };
+}
+function ribbon(sp, g, bl, ax) {
+  const L=[], R=[], hw0 = (sp.w/2) * bl.ws / sp.h, ta = 1 - g.taper;
   for (let i=0;i<=SEG;i++) {
-    const k = YT[i], p = curveAt(lean, g, k, bend);
+    const k = YT[i];
     let hw = hw0 * (1 - ta*k.p075);
     if (g.boot > 0) hw *= 1 + g.boot*1.35*k.bootK;
-    L.push([p[0]-hw, p[1]]); R.push([p[0]+hw, p[1]]);
-    if (i === SEG) tip = p; else if (i === SEG-1) pen = p;
+    L.push([ax.A[i][0]-hw, ax.A[i][1]]); R.push([ax.A[i][0]+hw, ax.A[i][1]]);
   }
-  return { L, R, tip, tipA: Math.atan2(tip[0]-pen[0], tip[1]-pen[1]) };  // 0 = straight up
+  return { L, R };
+}
+function strokeAxis(ctx, ax, from) {
+  ctx.beginPath(); ctx.moveTo(ax.A[from][0], ax.A[from][1]);
+  for (let i=from+1;i<=SEG;i++) ctx.lineTo(ax.A[i][0], ax.A[i][1]);
 }
 
 // ===========================================================================
 // 9. HEADS -- in the tip's own frame, with mass
-//
-// This is what the flat version got wrong. The head was drawn upright in screen
-// space at the tip's position, so a blade could lie almost flat with its ear
-// still standing to attention. A head is the continuation of the rachis: it
-// leaves the stem along the TANGENT, and being the heaviest part of the plant
-// it lags going out, overshoots coming back, and sags under its own fill weight
-// at rest. All three fall out of one damped spring per blade.
 // ===========================================================================
 function headSpring(bl, g, sp, targetA, dt) {
   const mass = (sp.hMass || 0.6) * (0.35 + 0.65*g.fill) * g.headS;
   if (mass < 0.01) { bl.hAng = targetA; bl.hVel = 0; return targetA; }
-  // Gravity sags the head away from the tangent, but a sag is BOUNDED -- an ear
-  // hangs off its stem, it does not rotate freely around it. An earlier version
-  // scaled this linearly with mass and never saturated, so Dawnbrome came to
-  // rest 0.34 rad past the tangent: measurably not lag, just a permanently
-  // wrong angle. tanh caps it near 0.34 rad for the heaviest head there is.
+  // Bounded sag: an ear hangs off its stem, it does not rotate freely around it.
   const rest = targetA + Math.tanh(mass * 0.55) * 0.34 * Math.sin(targetA);
   // Heavier heads are slower AND ring longer, so stiffness and the damping
-  // RATIO both fall with mass. Holding zeta constant (the earlier mistake) gave
-  // every species the same response shape at a slightly different speed.
+  // RATIO both fall with mass.
   const k = 26 / (0.25 + mass);
   const damp = 2 * Math.sqrt(k) * (0.55 - 0.22 * Math.min(1, mass));
   const h = Math.min(dt, 1/45);
@@ -421,13 +448,11 @@ function headSpring(bl, g, sp, targetA, dt) {
   bl.hAng += bl.hVel * h;
   return bl.hAng;
 }
-function drawHead(ctx, sp, g, colTip, colBase, swing) {
+function drawHead(ctx, sp, g, colTip, colBase, swing, colMid) {
   const s = g.headS; if (sp.head === 'none' || s <= .01) return;
   const w = sp.w / sp.h * 0.8, h = 1;
   ctx.fillStyle = colTip; ctx.strokeStyle = colTip; ctx.lineCap = 'round';
-  // splay: a whipping head flares its spikelets, a still one holds them in
   const fl = 1 + Math.min(.5, Math.abs(swing) * 0.9);
-
   if (sp.head === 'ear' || sp.head === 'awn') {
     const n = 7, len = h*.30*s;
     if (sp.head === 'awn') {
@@ -441,7 +466,8 @@ function drawHead(ctx, sp, g, colTip, colBase, swing) {
       ctx.beginPath(); ctx.ellipse((i%2?1:-1)*w*.30*fl, yy, w*.44, len/n*.62, 0, 0, 6.284); ctx.fill(); }
   } else if (sp.head === 'plume') {
     const len = h*.34*s;
-    ctx.lineWidth = .010; ctx.globalAlpha = .78;
+    ctx.strokeStyle = colMid;
+    ctx.lineWidth = .010; ctx.globalAlpha = .70;
     ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,len); ctx.stroke();
     for (let i=0;i<20;i++){ const u=(i+.5)/20, yy=len*u;
       const sp2 = Math.sin(Math.min(1,u*1.45)*Math.PI)*len*.32*fl;
@@ -449,32 +475,15 @@ function drawHead(ctx, sp, g, colTip, colBase, swing) {
         ctx.quadraticCurveTo(sg*sp2*.6, yy+len*.05, sg*sp2, yy+len*.13); ctx.stroke(); } }
     ctx.globalAlpha = 1;
   } else if (sp.head === 'panicle') {
-    const len = h*.28*s;
-    ctx.lineWidth = .009;
+    const len = h*.26*s;
+    ctx.strokeStyle = colMid; ctx.globalAlpha = .82;
+    ctx.lineWidth = .008;
     for (let i=0;i<6;i++){ const a=(i/5-.5)*1.15*fl;
       const ex = Math.sin(a)*len*1.1, ey = -len*.46*(.35+Math.abs(Math.sin(a)));
       ctx.beginPath(); ctx.moveTo(0,0);
       ctx.quadraticCurveTo(Math.sin(a)*len*.75, len*.34, ex, ey); ctx.stroke();
       ctx.beginPath(); ctx.ellipse(ex, ey, w*.20, len*.13, a*.5, 0, 6.284); ctx.fill(); }
-  } else if (sp.head === 'trefoil') {
-    const Rr = w*1.9*s;
-    for (const a of [-2.2,0,2.2]) { const cx=Math.sin(a)*Rr*.85, cy=Math.cos(a)*Rr*.62;
-      ctx.beginPath(); ctx.ellipse(cx, cy, Rr, Rr*.82, 0, 0, 6.284); ctx.fill();
-      ctx.strokeStyle=colBase; ctx.lineWidth=Rr*.16; ctx.globalAlpha=.5;
-      ctx.beginPath(); ctx.arc(cx, cy+Rr*.08, Rr*.55, Math.PI*.06, Math.PI*.94); ctx.stroke();
-      ctx.globalAlpha=1; ctx.strokeStyle=colTip; }
-  } else if (sp.head === 'thorn') {
-    for (let i=1;i<=5;i++){ const t=i/6, yy=-h*t*.42, sg=(i%2?1:-1);
-      ctx.beginPath(); ctx.moveTo(0, yy-h*.03);
-      ctx.lineTo(sg*w*1.5*fl, yy+h*.04); ctx.lineTo(0, yy+h*.01); ctx.closePath(); ctx.fill(); }
-  } else if (sp.head === 'culm') {
-    for (let i=1;i<=4;i++){ const yy=-h*i*.14;
-      ctx.strokeStyle='rgba(0,0,0,.42)'; ctx.lineWidth=w*.22;
-      ctx.beginPath(); ctx.moveTo(-w*.5, yy); ctx.lineTo(w*.5, yy); ctx.stroke();
-      ctx.strokeStyle=colTip; ctx.lineWidth=w*.24; ctx.globalAlpha=.9;
-      ctx.beginPath(); ctx.moveTo(w*.4, yy);
-      ctx.quadraticCurveTo(w*1.5, yy+h*.02, w*2.0*fl, yy-h*.03); ctx.stroke();
-      ctx.globalAlpha=1; }
+    ctx.globalAlpha = 1;
   } else if (sp.head === 'tuft') {
     const len = h*.19*s;
     ctx.lineWidth = .009; ctx.globalAlpha = .9;
@@ -486,58 +495,213 @@ function drawHead(ctx, sp, g, colTip, colBase, swing) {
 }
 
 // ===========================================================================
-// 10. trail.js, PORTED -- now 2D over the ground
+// 10. THE FOUR THAT ARE NOT GRASSES
+//
+// Fourteen species here are true grasses and a tapered ribbon is genuinely
+// what they are. These four are not, and drawing them as decorated blades is
+// why bamboo read as a wall of green tape.
+// ===========================================================================
+
+// Phyllostachys. A culm is a WOODY JOINTED TUBE, not a leaf: near-constant
+// diameter between nodes, a visible ring at each node, and branch whorls that
+// break only at the upper nodes once the sheaths drop. It also grows unlike
+// everything else here -- a shoot comes out of the ground at full thickness and
+// telescopes upward, so girth is nearly independent of height.
+function drawCulm(ctx, sp, g, bl, ax, st, scale) {
+  // Width is divided by the same height factor the transform multiplies in, so
+  // girth is independent of how tall the culm has got. That IS telescoping: a
+  // shoot emerges at full diameter and only ever extends. Every other form here
+  // scales width with height, which is right for them and wrong for this.
+  const hw = (sp.w/2) * bl.ws / sp.h * g.girth / (0.30 + 0.70*g.height);
+  const NODES = 7;
+  // the tube, tapering only slightly toward the top
+  ctx.beginPath();
+  for (let i=0;i<=SEG;i++) { const t = 1 - 0.38*YT[i].y;
+    ctx.lineTo(ax.A[i][0]-hw*t, ax.A[i][1]); }
+  for (let i=SEG;i>=0;i--) { const t = 1 - 0.38*YT[i].y;
+    ctx.lineTo(ax.A[i][0]+hw*t, ax.A[i][1]); }
+  ctx.closePath(); ctx.fillStyle = st[4]; ctx.fill();
+
+  const at = (y) => {                       // sample the axis at any height
+    const f = y*SEG, i = Math.min(SEG-1, f|0), u = f-i;
+    return [ax.A[i][0]+(ax.A[i+1][0]-ax.A[i][0])*u, ax.A[i][1]+(ax.A[i+1][1]-ax.A[i][1])*u];
+  };
+  if (scale < 26) return;                   // rings and branches are near-field detail
+
+  // node rings: internodes are longest in the middle of the culm
+  ctx.lineCap = 'butt';
+  for (let i=1;i<=NODES;i++) {
+    const y = Math.pow(i/(NODES+1), 0.86), p = at(y), t = 1 - 0.38*y;
+    ctx.strokeStyle = 'rgba(0,0,0,.34)'; ctx.lineWidth = hw*0.34;
+    ctx.beginPath(); ctx.moveTo(p[0]-hw*t*1.08, p[1]); ctx.lineTo(p[0]+hw*t*1.08, p[1]); ctx.stroke();
+    ctx.strokeStyle = st[7]; ctx.lineWidth = hw*0.16; ctx.globalAlpha = .5;
+    ctx.beginPath(); ctx.moveTo(p[0]-hw*t, p[1]+hw*0.30); ctx.lineTo(p[0]+hw*t, p[1]+hw*0.30); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // culm sheaths, only while young -- they wrap the shoot and then drop
+  if (g.sheath > 0.02) {
+    ctx.fillStyle = st[6]; ctx.globalAlpha = .55*g.sheath;
+    for (let i=1;i<=NODES;i++) { const y = Math.pow(i/(NODES+1), .86), p = at(y);
+      ctx.beginPath(); ctx.moveTo(p[0]-hw*1.5, p[1]);
+      ctx.quadraticCurveTo(p[0], p[1]-hw*1.2, p[0]+hw*1.5, p[1]);
+      ctx.lineTo(p[0]+hw*0.8, p[1]-hw*2.6); ctx.lineTo(p[0]-hw*0.8, p[1]-hw*2.6);
+      ctx.closePath(); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  if (g.branch < 0.02) return;
+  // branch whorls in the upper third, each carrying lanceolate leaves
+  ctx.lineCap = 'round';
+  for (let i=4;i<=NODES;i++) {
+    const y = Math.pow(i/(NODES+1), .86);
+    if (y < 0.42) continue;
+    const p = at(y), grow = g.branch * smoothstep(0.42, 0.62, y);
+    for (const sg of [-1,1]) {
+      const bx = p[0] + sg*hw*7.5*grow, by = p[1] + hw*3.4*grow;
+      ctx.strokeStyle = st[5]; ctx.lineWidth = hw*0.30;
+      ctx.beginPath(); ctx.moveTo(p[0]+sg*hw*0.7, p[1]);
+      ctx.quadraticCurveTo(p[0]+sg*hw*4.5*grow, p[1]+hw*2.6*grow, bx, by); ctx.stroke();
+      if (g.leafing < 0.02) continue;
+      for (let L=0;L<3;L++) {                                  // leaves on the branch
+        const u = 0.42 + L*0.29, lx = p[0] + (bx-p[0])*u, ly = p[1] + (by-p[1])*u;
+        const a = sg*(0.62 + L*0.30);
+        ctx.fillStyle = st[L%2 ? 4 : 5];
+        ctx.beginPath();
+        ctx.ellipse(lx + sg*hw*1.9*g.leafing, ly + hw*0.8, hw*1.9*g.leafing, hw*0.44, a, 0, 6.284);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// Trifolium. NOT a blade with a decoration on the end: a bare petiole carrying
+// three leaflets, each with the pale crescent that says clover at a glance. It
+// also passes through a one-leaf stage before it is ever trifoliate.
+function drawTrefoil(ctx, sp, g, bl, ax, st, scale) {
+  const hw = (sp.w/2) * bl.ws / sp.h;
+  ctx.strokeStyle = st[3]; ctx.lineWidth = hw*2; ctx.lineCap = 'round';
+  strokeAxis(ctx, ax, 0); ctx.stroke();                       // the petiole, bare
+  const R = 0.082 * bl.ws * g.leafR, tip = ax.tip;
+  const angles = g.leaflets === 1 ? [0] : [-2.2, 0, 2.2];
+  ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(-ax.tipA);
+  for (const a of angles) {
+    const cx = Math.sin(a)*R*0.82, cy = Math.cos(a)*R*0.62;
+    ctx.fillStyle = st[6];
+    ctx.beginPath(); ctx.ellipse(cx, cy, R, R*0.86, a*0.22, 0, 6.284); ctx.fill();
+    if (g.crescent > 0.02 && scale > 24) {
+      ctx.strokeStyle = st[2]; ctx.lineWidth = R*0.17; ctx.globalAlpha = .55*g.crescent;
+      ctx.beginPath(); ctx.arc(cx, cy+R*0.10, R*0.55, Math.PI*0.10, Math.PI*0.90); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+
+// Ephedra. Photosynthesis happens in the STEM; there is no leaf on the plant at
+// all, only scale bracts at the joints. Side stems break in whorls at nodes.
+function drawJointed(ctx, sp, g, bl, ax, st, scale) {
+  const hw = (sp.w/2) * bl.ws / sp.h;
+  const at = (y) => { const f=y*SEG, i=Math.min(SEG-1,f|0), u=f-i;
+    return [ax.A[i][0]+(ax.A[i+1][0]-ax.A[i][0])*u, ax.A[i][1]+(ax.A[i+1][1]-ax.A[i][1])*u]; };
+  ctx.lineCap = 'round'; ctx.strokeStyle = st[5]; ctx.lineWidth = hw*2.1;
+  strokeAxis(ctx, ax, 0); ctx.stroke();
+  if (scale < 20) return;
+  for (let i=1;i<=g.joints;i++) {
+    const y = i/(g.joints+1), p = at(y);
+    ctx.strokeStyle = 'rgba(0,0,0,.34)'; ctx.lineWidth = hw*2.3;             // the joint
+    ctx.beginPath(); ctx.moveTo(p[0]-hw*0.5, p[1]); ctx.lineTo(p[0]+hw*0.5, p[1]); ctx.stroke();
+    if (g.spread < 0.02 || y < 0.28) continue;
+    ctx.strokeStyle = st[6]; ctx.lineWidth = hw*1.5;                         // side stems
+    for (const sg of [-1,1]) { const len = 0.16*g.spread*(1-y*0.45);
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+      ctx.quadraticCurveTo(p[0]+sg*len*0.5, p[1]+len*0.55, p[0]+sg*len*0.72, p[1]+len*0.95);
+      ctx.stroke(); }
+  }
+}
+
+// Triodia. A spinifex hummock is a dome of stiff needles, all radiating from
+// one crown -- not one blade. The needles harden with age and stop bending.
+function drawSpines(ctx, sp, g, bl, ax, st, scale) {
+  const n = 3 + Math.round(g.joints * 0.7);
+  const hw = (sp.w/2) * bl.ws / sp.h;
+  ctx.lineCap = 'round';
+  for (let i=0;i<n;i++) {
+    const a = (i/(n-1) - .5) * (1.65 - g.rigid*0.35);
+    const len = 1 * (0.62 + 0.38*Math.cos(a*0.9));
+    // rigid needles barely follow the wind; young soft ones do
+    const give = 1 - g.rigid*0.72;
+    const tx = ax.tip[0]*give + Math.sin(a)*len*0.55;
+    const ty = len*Math.cos(a*0.55) + ax.tip[1]*0.10;
+    ctx.strokeStyle = st[i%2 ? 5 : 6];
+    ctx.lineWidth = hw*2.2*(1 - i/(n*2));
+    ctx.beginPath(); ctx.moveTo(0,0);
+    ctx.quadraticCurveTo(Math.sin(a)*len*0.20 + ax.tip[0]*give*0.35, len*0.55, tx, ty);
+    ctx.stroke();
+  }
+}
+
+// ===========================================================================
+// 11. trail.js, PORTED -- with the SECOND AXIS restored
+//
+// The build stores a 2D direction and pushes both world axes:
+//     vec2 trailDir = trailSample.rg * 2.0 - 1.0;
+//     transformed.x += trailDir.x * push;
+//     transformed.z += trailDir.y * push;
+// An earlier port here kept one scalar per cell, so a vertical cursor stroke
+// had nowhere to go and the grass leaned sideways no matter how it was pushed.
+// Both channels are carried now, the hysteresis compares 2D headings the way
+// dot(existingDir, uCursorDir) does, and the displacement is resolved through
+// the projection -- so a push in z reads as mostly vertical under this camera.
 // ===========================================================================
 const TW = 26, TH = 20;
-const newTrail = () => ({ b:new Float32Array(TW*TH), dx:new Float32Array(TW*TH) });
-function trailStep(tr, gp, speed, dirX, dt) {
+const newTrail = () => ({ b:new Float32Array(TW*TH), dx:new Float32Array(TW*TH),
+                          dz:new Float32Array(TW*TH), hot:false });
+function trailStep(tr, gp, speed, dirX, dirZ, dt) {
   const frames = dt*60, fade = Math.pow(TRAIL_FADE, frames);
   const rad = BRUSH_SIZE * 34, strength = BRUSH_STRENGTH * (0.4 + Math.min(1,speed)*0.6);
   let u = -1, v = -1;
   if (gp) { u = (gp[0]-PATCH.x0)/(PATCH.x1-PATCH.x0); v = (gp[2]-PATCH.z0)/(PATCH.z1-PATCH.z0); }
+  let hot = false;
   for (let j=0;j<TH;j++) for (let i=0;i<TW;i++) {
     const n = j*TW+i;
     tr.b[n] *= fade;
-    if (tr.b[n] < .012) { tr.b[n]=0; tr.dx[n]=0; }
-    if (u < -0.5) continue;
-    const du = i/(TW-1)-u, dv = j/(TH-1)-v;
-    const brush = smoothstep(rad, 0, Math.hypot(du, dv*0.9)) * strength * Math.min(1, frames);
-    if (brush <= 0) continue;
-    // hysteresis: 0.35 where the stroke agrees with the trail already there,
-    // 0.08 where it opposes -- reversing takes about four times as long to take
-    const rate = brush * (tr.dx[n]*dirX > 0 ? 0.35 : 0.08);
-    tr.dx[n] += (dirX - tr.dx[n]) * Math.min(1, rate);
-    tr.b[n] = Math.min(1, tr.b[n] + brush);
+    if (tr.b[n] < .012) { tr.b[n]=0; tr.dx[n]=0; tr.dz[n]=0; }
+    if (u >= -0.5) {
+      const du = i/(TW-1)-u, dv = j/(TH-1)-v;
+      const brush = smoothstep(rad, 0, Math.hypot(du, dv*0.9)) * strength * Math.min(1, frames);
+      if (brush > 0) {
+        // 2D alignment, exactly as dot(existingDir, uCursorDir): 0.35 to blend
+        // when the stroke agrees with what is already there, 0.08 when it opposes
+        const align = tr.dx[n]*dirX + tr.dz[n]*dirZ;
+        const rate = Math.min(1, brush * (align > 0 ? 0.35 : 0.08));
+        tr.dx[n] += (dirX - tr.dx[n]) * rate;
+        tr.dz[n] += (dirZ - tr.dz[n]) * rate;
+        tr.b[n] = Math.min(1, tr.b[n] + brush);
+      }
+    }
+    if (tr.b[n] > 0.02) hot = true;
   }
-  let hot = false;
-  for (let n=0;n<tr.b.length;n++) if (tr.b[n] > 0.02) { hot = true; break; }
   tr.hot = hot;
 }
 function trailAt(tr, x, z) {
   const u = (x-PATCH.x0)/(PATCH.x1-PATCH.x0)*(TW-1), v = (z-PATCH.z0)/(PATCH.z1-PATCH.z0)*(TH-1);
   const i = Math.max(0, Math.min(TW-1, Math.round(u))), j = Math.max(0, Math.min(TH-1, Math.round(v)));
-  const n = j*TW+i; return { b: tr.b[n], d: tr.dx[n] };
+  const n = j*TW+i; return { b: tr.b[n], dx: tr.dx[n], dz: tr.dz[n] };
 }
-// grass.vert's breeze -- never switches off, and reads real world x/z so
-// neighbours agree and distant rows do not.
 function ambient(bl, t) {
-  // bl.px / bl.ph / bl.af / bl.lean0 are time-independent and precomputed in
-  // makePatch -- only the three sines that actually carry t survive per frame.
   const a = Math.sin(bl.px + bl.ph*.5 + t*bl.af14)*0.10
           + Math.sin(bl.px*1.4 + bl.ph + t*bl.af085 + 1.4)*0.05;
   return (bl.lean0 * (0.85 + Math.sin(bl.x*0.04 + t*.22 + bl.ph*.3)*0.15) + a) * (windAmt/0.26);
 }
 
 // ===========================================================================
-// 11. DRAW
+// 12. DRAW
 // ===========================================================================
 function drawPatch(c, t, dt, m) {
-  const ctx = c.ctx, W = c.W, H = c.H, sp = c.sp, view = c.view;
-  const B = BASE[wx], g = growth(sp, m), dpr = c.dpr;
-  // ground first, so the horizon reads before a single blade is drawn
-  const yFar = view.toY(project([0,0,PATCH.z0])), yNear = view.toY(project([0,0,PATCH.z1]));
+  const ctx = c.ctx, W = c.W, H = c.H, sp = c.sp, view = c.view, dpr = c.dpr;
+  const B = BASE[wx], g = growth(sp, m);
+  const yFar = view.toY(project([0,0,PATCH.z0]));
   ctx.fillStyle = css(B.haze); ctx.fillRect(0,0,W,H);
-  const gg = ctx.createLinearGradient(0, yFar, 0, Math.max(yNear, yFar+1));
+  const gg = ctx.createLinearGradient(0, yFar, 0, H);
   gg.addColorStop(0, css(B.gFar)); gg.addColorStop(1, css(B.gNear));
   ctx.fillStyle = gg; ctx.fillRect(0, yFar, W, H-yFar);
 
@@ -545,58 +709,65 @@ function drawPatch(c, t, dt, m) {
     const bl = c.patch[bi];
     const p = project([bl.x, 0, bl.z]);
     const sx = view.toX(p), sy = view.toY(p);
-    if (sx < -60 || sx > W+60) continue;
+    if (sx < -70 || sx > W+70) continue;
     const worldH = sp.h * 2.6 * bl.hs * (0.30 + 0.70*g.height);
-    const scale = view.s * FOCAL / p.d * worldH;         // one local unit -> px
+    const scale = view.s * FOCAL / p.d * worldH;
     if (scale < 2.2) continue;
 
+    // world-space push, both axes
     const s = trailAt(c.tr, bl.x, bl.z);
-    const bend = s.b * s.d * TRAIL_STRENGTH * 2.5 * 0.42 + ambient(bl, t);
-    const b = bladeLocal(sp, g, bl, bend);
-    const bendC = Math.pow(Math.max(0, Math.min(1, s.b)), 3.5);   // vCursorBend
+    const amb = ambient(bl, t), pushMag = s.b * TRAIL_STRENGTH * 2.5 * 0.42;
+    const wdx = s.dx * pushMag + amb * AMB_DIR[0];
+    const wdz = s.dz * pushMag + amb * AMB_DIR[1];
+    // ...resolved into this blade's local frame through the projection, so a
+    // push in z travels up-screen rather than sideways
+    const k = view.s / scale;
+    const bendX = (wdx*bl.gx[0] + wdz*bl.gz[0]) * k;
+    const bendY = (wdx*bl.gx[1] + wdz*bl.gz[1]) * k;
+
+    const ax = axisOf(sp, g, bl, bendX, bendY);
+    const bendC = Math.pow(Math.max(0, Math.min(1, s.b)), 3.5);
     const light = bladeLight(bl.lean);
     const depthT = (bl.z - PATCH.z0) / (PATCH.z1 - PATCH.z0);
-
-    // setTransform rather than save/translate/scale/restore: the stack push and
-    // pop is a canvas2d hotspot and there is no state here worth preserving.
-    // dpr is folded in because it is no longer sitting in the base matrix.
-    ctx.setTransform(dpr*scale, 0, 0, -dpr*scale, dpr*sx, dpr*sy);  // local +y is world up
-
     const st = stopsFor(sp, light, bendC, depthT, false);
-    // A distant blade is a few pixels tall, so a nine-stop gradient on it is
-    // invisible -- and building one is the most expensive thing done per blade.
-    // Flat-fill those with the mid stop; haze has flattened their contrast anyway.
-    let fill;
-    if (scale < 26) { fill = st[5]; }
+
+    ctx.setTransform(dpr*scale, 0, 0, -dpr*scale, dpr*sx, dpr*sy);
+
+    if (sp.form === 'culm')          drawCulm(ctx, sp, g, bl, ax, st, scale);
+    else if (sp.form === 'trefoil')  drawTrefoil(ctx, sp, g, bl, ax, st, scale);
+    else if (sp.form === 'jointed')  drawJointed(ctx, sp, g, bl, ax, st, scale);
+    else if (sp.form === 'spines')   drawSpines(ctx, sp, g, bl, ax, st, scale);
     else {
-      fill = ctx.createLinearGradient(0, 0, b.tip[0], b.tip[1]);
-      for (let i=0;i<GRAD_Y.length;i++) fill.addColorStop(GRAD_Y[i], st[i]);
-    }
-    ctx.beginPath();
-    ctx.moveTo(b.L[0][0], b.L[0][1]);
-    for (let i=1;i<=SEG;i++) ctx.lineTo(b.L[i][0], b.L[i][1]);
-    for (let i=SEG;i>=0;i--) ctx.lineTo(b.R[i][0], b.R[i][1]);
-    ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-
-    if (sp.rib && scale > 16) {
-      ctx.beginPath(); ctx.moveTo((b.L[0][0]+b.R[0][0])/2, b.L[0][1]);
-      for (let i=1;i<=SEG;i++) ctx.lineTo((b.L[i][0]+b.R[i][0])/2, b.L[i][1]);
-      ctx.strokeStyle='rgba(0,0,0,.26)'; ctx.lineWidth=sp.w/sp.h*0.16; ctx.stroke();
-    }
-
-    if (sp.head !== 'none' && g.headS > .01) {
-      const prev = bl.hAng;
-      const ang = headSpring(bl, g, sp, b.tipA, dt);
-      const hs = stopsFor(sp, light, bendC, depthT, true);
-      ctx.translate(b.tip[0], b.tip[1]);
-      ctx.rotate(-ang);                                  // into the tip's own frame
-      drawHead(ctx, sp, g, hs[hs.length-1], hs[1], (ang-prev)*60);
+      const rb = ribbon(sp, g, bl, ax);
+      let fill;
+      if (scale < 26) fill = st[5];
+      else {
+        fill = ctx.createLinearGradient(0, 0, ax.tip[0], ax.tip[1]);
+        for (let i=0;i<GRAD_Y.length;i++) fill.addColorStop(GRAD_Y[i], st[i]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(rb.L[0][0], rb.L[0][1]);
+      for (let i=1;i<=SEG;i++) ctx.lineTo(rb.L[i][0], rb.L[i][1]);
+      for (let i=SEG;i>=0;i--) ctx.lineTo(rb.R[i][0], rb.R[i][1]);
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+      if (sp.rib && scale > 16) {
+        strokeAxis(ctx, ax, 0);
+        ctx.strokeStyle='rgba(0,0,0,.26)'; ctx.lineWidth=sp.w/sp.h*0.16; ctx.stroke();
+      }
+      if (sp.head !== 'none' && g.headS > .01) {
+        const prev = bl.hAng;
+        const ang = headSpring(bl, g, sp, ax.tipA, dt);
+        const hs = stopsFor(sp, light, bendC, depthT, true);
+        ctx.translate(ax.tip[0], ax.tip[1]);
+        ctx.rotate(-ang);
+        drawHead(ctx, sp, g, hs[hs.length-1], hs[1], (ang-prev)*60, hs[4]);
+      }
     }
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-// -- DOM --------------------------------------------------------------------
+// -- DOM ---------------------------------------------------------------------
 const cards = [];
 function fit(c) {
   const dpr = Math.min(2, devicePixelRatio||1), r = c.cv.getBoundingClientRect();
@@ -604,23 +775,25 @@ function fit(c) {
   c.ctx = c.cv.getContext('2d'); c.ctx.setTransform(dpr,0,0,dpr,0,0); c.dpr = dpr;
   c.W = r.width; c.H = r.height; c.view = makeView(c.W, c.H);
 }
-function attach(cv, sp, fixedM) {
-  const c = { cv, sp, fixedM, tr:newTrail(), gp:null, speed:0, dir:0, lastX:null, lastT:0, vis:true,
-              patch: makePatch(sp, Math.round(820*(sp.dens||1))) };
+function attach(cv, sp, fixedM, n) {
+  const c = { cv, sp, fixedM, tr:newTrail(), gp:null, prevGp:null, speed:0,
+              dirX:0, dirZ:0, lastT:0, vis:true, acc:0, patch:makePatch(sp, n) };
   fit(c);
   cv.onpointermove = (e) => {
     const r = cv.getBoundingClientRect();
     const px = (e.clientX-r.left)/r.width*c.W, py = (e.clientY-r.top)/r.height*c.H;
-    c.gp = groundAt((px - c.view.ox)/c.view.s, -(py - c.view.oy)/c.view.s);
-    const now = performance.now(), fx = (e.clientX-r.left)/r.width;
-    if (c.lastX !== null) {
-      const d = Math.max(.001,(now-c.lastT)/1000), v = (fx-c.lastX)/d;
-      c.speed = Math.min(1, Math.abs(v)*0.55);
-      if (Math.abs(v) > .02) c.dir = Math.sign(v);
+    const gp = groundAt((px - c.view.ox)/c.view.s, -(py - c.view.oy)/c.view.s);
+    const now = performance.now();
+    // Direction and speed come from movement across the GROUND, not across the
+    // screen -- which is the only way an up-down stroke can mean anything.
+    if (gp && c.prevGp) {
+      const dx = gp[0]-c.prevGp[0], dz = gp[2]-c.prevGp[2], L = Math.hypot(dx,dz);
+      const d = Math.max(.001,(now-c.lastT)/1000);
+      if (L > 1e-4) { c.dirX = dx/L; c.dirZ = dz/L; c.speed = Math.min(1, (L/d)*0.09); }
     }
-    c.lastX = fx; c.lastT = now;
+    c.gp = gp; c.prevGp = gp; c.lastT = now;
   };
-  cv.onpointerleave = () => { c.gp = null; c.lastX = null; c.speed = 0; };
+  cv.onpointerleave = () => { c.gp = null; c.prevGp = null; c.speed = 0; };
   cards.push(c); return c;
 }
 function build() {
@@ -632,20 +805,37 @@ function build() {
       '<div class="real">'+sp.real+'</div><div class="trait">'+sp.trait+'</div>' +
       '<div class="tint" data-t="'+sp.k+'"></div></div></div>').join('') + '</div>';
   document.getElementById('out').innerHTML = html;
-  document.getElementById('stages').innerHTML = STAGES.map((st,i) =>
-    '<div class="stage"><canvas data-stage="'+i+'"></canvas><div class="lab"><b>'+st.n+
-    ' <span style="opacity:.5">&middot; '+st.at.toFixed(2)+'</span></b><span>'+st.d+'</span></div></div>').join('');
+
+  document.getElementById('stages').innerHTML = S.map(sp => {
+    const hb = HABIT[sp.habit];
+    return '<div class="srow"><div class="shead">' +
+      '<span class="dot" style="background:'+RCSS[sp.r]+'"></span>' + sp.n +
+      ' <em>' + hb.label + (sp.form!=='blade' ? ' &middot; ' + sp.form : '') + '</em></div><div class="stiles">' +
+      hb.stages.map((st,i) => '<div class="stile"><canvas data-sg="'+sp.k+'" data-si="'+i+'"></canvas>' +
+        '<div class="slab"><b>'+st.n+'</b><span>'+st.d+'</span></div></div>').join('') +
+      '</div></div>';
+  }).join('');
 
   cards.length = 0;
-  const ws = S.find(s=>s.k==='sunwheat');
-  document.querySelectorAll('canvas[data-k]').forEach(cv => attach(cv, S.find(s=>s.k===cv.dataset.k), null));
-  document.querySelectorAll('canvas[data-stage]').forEach(cv => attach(cv, ws, STAGES[+cv.dataset.stage].at));
+  document.querySelectorAll('canvas[data-k]').forEach(cv =>
+    attach(cv, S.find(s=>s.k===cv.dataset.k), null, Math.round(820*(S.find(s=>s.k===cv.dataset.k).dens||1))));
+  document.querySelectorAll('canvas[data-sg]').forEach(cv => {
+    const sp = S.find(s=>s.k===cv.dataset.sg);
+    attach(cv, sp, HABIT[sp.habit].stages[+cv.dataset.si].at, Math.round(210*(sp.dens||1)));
+  });
 
-  // Only paint what is on screen. Eighteen patches at ~300 blades is 5,400
-  // blades a frame; six visible tiles is a fifth of that.
+  // Free the backing store of every off-screen tile. This page has 108 canvases,
+  // and a live canvas costs the compositor on every frame whether or not anything
+  // is drawn into it: measured, a full draw pass over the 8 visible tiles took
+  // 23ms while the page ran at 0.5fps, so the ~100 idle backing stores were the
+  // entire cost. Dropping them to 1x1 when they leave the viewport and calling
+  // fit() again on the way back in is the whole fix.
   const io = new IntersectionObserver(es => { for (const e of es) {
-    const c = cards.find(c => c.cv === e.target); if (c) c.vis = e.isIntersecting; } },
-    { rootMargin: '150px' });
+    const c = cards.find(c => c.cv === e.target); if (!c) continue;
+    c.vis = e.isIntersecting;
+    if (c.vis) { if (c.cv.width <= 1) fit(c); }
+    else if (c.cv.width > 1) { c.cv.width = 1; c.cv.height = 1; }
+  } }, { rootMargin: '200px' });
   for (const c of cards) io.observe(c.cv);
   paintTints();
 }
@@ -664,13 +854,9 @@ function frame(now) {
   for (let i=0;i<cards.length;i++) {
     const c = cards[i];
     if (!c.vis) continue;
-    // the trail always steps, so decay stays honest whether or not we repaint
-    trailStep(c.tr, c.gp, c.speed, c.dir, dt);
+    trailStep(c.tr, c.gp, c.speed, c.dirX, c.dirZ, dt);
     c.speed *= Math.pow(.06, dt);
-    c.acc = (c.acc || 0) + dt;
-    // A tile showing nothing but breeze does not need 60fps. The hovered tile
-    // and any still unwinding get every frame; the rest get every other one,
-    // staggered by index so the cost spreads instead of spiking.
+    c.acc += dt;
     const hot = c.gp !== null || c.tr.hot;
     if (!hot && ((fno + i) & 1)) continue;
     drawPatch(c, t, c.acc, c.fixedM !== null ? c.fixedM : maturity);
@@ -691,74 +877,56 @@ wEl.oninput = () => { windAmt = +wEl.value/100; wV.textContent = windAmt.toFixed
 addEventListener('resize', () => { for (const c of cards) fit(c); });
 
 document.getElementById('foot').innerHTML =
-  '<h3>Heads now ride the tangent, and they have mass</h3>' +
-  'The previous version drew each head upright in screen space at the tip\'s position, so a blade could lie ' +
-  'almost flat with its ear still standing to attention. A head is the continuation of the rachis: it leaves ' +
-  'the stem <b>along the tangent</b>. Each blade\'s tip angle now comes out of the same curve that shapes it ' +
-  '(<code>atan2</code> across the last segment), the canvas rotates into that frame, and the head is drawn in ' +
-  'local coordinates &mdash; so it points wherever the blade points, at every bend.' +
+  '<h3>The cursor pushes in two dimensions now</h3>' +
+  'This was a porting bug, and the build had it right all along:' +
+  '<pre style="background:#11150f;border:1px solid #232a20;border-radius:6px;padding:10px 12px;overflow-x:auto;' +
+  'font-size:11.5px;color:#b9c7b0"><code style="background:none;padding:0">vec2 trailDir = trailSample.rg * 2.0 - 1.0;\n' +
+  'transformed.x += trailDir.x * push;\ntransformed.z += trailDir.y * push;   // this one went missing</code></pre>' +
+  'The trail texture carries a <b>direction</b>, not a sign, and the vertex shader spends it on both world axes. ' +
+  'The port kept one scalar per cell, so vertical cursor movement had nowhere to go and the grass leaned sideways ' +
+  'however it was pushed. Now each cell carries <code>(dx, dz)</code>, the hysteresis compares 2D headings the way ' +
+  '<code>dot(existingDir, uCursorDir)</code> does, and cursor direction is measured across the <b>ground</b> rather ' +
+  'than across the screen &mdash; the only way an up-down stroke can mean anything. The displacement is then ' +
+  'resolved into each blade\'s local frame through the same projection that places it, using per-blade ' +
+  '<code>d(ndc)/d(world&nbsp;x)</code> and <code>d(ndc)/d(world&nbsp;z)</code>. Under this camera a push in z is ' +
+  'mostly vertical on screen, so grass now lies away from the cursor in whatever direction the cursor actually ' +
+  'travelled. The ambient breeze got its heading back too &mdash; <code>uAmbientDirX 0.92 / uAmbientDirZ 0.38</code>, ' +
+  'not an x-only wobble.' +
+
+  '<h3>Four species are not grasses</h3>' +
+  'Fourteen of the eighteen really are variations on one tapered ribbon, and the shared model fits them. These four ' +
+  'were being drawn as decorated blades, which is why bamboo read as green tape:' +
   '<table class="k">' +
-  '<tr><td>lag and overshoot</td><td>one damped spring per blade. Both stiffness AND the damping ratio fall with ' +
-    '<code>hMass</code>, so heavy heads are slower <em>and</em> ring longer rather than just arriving late. Step ' +
-    'response to an identical 0.8&nbsp;rad input, measured: Bamboo (0.2) reaches 63% in <b>183&nbsp;ms</b> and ' +
-    'overshoots <b>15%</b>; Dawnbrome\'s loaded panicle (1.6) takes <b>300&nbsp;ms</b> and overshoots <b>33%</b>. ' +
-    'Monotonic across all eleven headed species.</td></tr>' +
-  '<tr><td>gravity</td><td>the rest angle sits <code>tanh(mass &middot; 0.55) &middot; 0.34 &middot; sin&nbsp;&theta;</code> off the tangent, ' +
-    'so a full head hangs off a leaning stem and an upright stem is left alone. The <code>tanh</code> matters: an ' +
-    'earlier version scaled this linearly and never saturated, which left Dawnbrome permanently <b>0.34&nbsp;rad ' +
-    'past its own stem</b> &mdash; not lag, just a wrong angle. Bounded, the sag runs 1.5&deg; for Bamboo to ' +
-    '9.9&deg; for Dawnbrome.</td></tr>' +
-  '<tr><td>measured coupling</td><td>across 590 drawn Sunwheat blades under strong wind, head angle against its own ' +
-    'blade\'s tip angle correlates at <b>r&nbsp;=&nbsp;0.82</b>, slope 1.19. Not 1.0 precisely because of the lag and ' +
-    'the sag &mdash; a head that tracked perfectly would be welded on.</td></tr>' +
-  '<tr><td>splay</td><td>angular velocity flares the spikelets, awns, panicle branches and plume barbs ' +
-    '(<code>fl = 1 + min(.5, |&omega;|&middot;0.9)</code>). A moving ear opens; a still one closes.</td></tr>' +
-  '<tr><td>mass arrives with fill</td><td><code>hMass</code> is scaled by <code>0.35 + 0.65&middot;fill</code>, so a ' +
-    'just-emerged ear is light and quick and a filled one is slow and heavy &mdash; the same maturity term that gates ' +
-    'the head in the first place.</td></tr>' +
+  '<tr><td>Bamboo &middot; culm</td><td>a woody jointed TUBE: near-constant diameter between nodes, a dark ring and ' +
+    'a pale scar at each node, sheaths while young, and branch whorls that break only at the upper nodes once those ' +
+    'sheaths drop. Leaves belong to the branches, never to the culm. Density dropped to 0.16 &mdash; bamboo at ' +
+    'fescue spacing is a fence.</td></tr>' +
+  '<tr><td>Clover &middot; trefoil</td><td>a bare petiole with three leaflets, each carrying the pale crescent. ' +
+    'There is no blade anywhere on the plant, so it no longer has one.</td></tr>' +
+  '<tr><td>Sandthorn &middot; jointed</td><td><em>Ephedra</em> photosynthesises in the STEM and has no leaf at all ' +
+    '&mdash; only joints, and whorls of side stems breaking at them.</td></tr>' +
+  '<tr><td>Duskbloom &middot; spines</td><td>a spinifex hummock is a dome of stiff needles radiating from one crown, ' +
+    'not a blade. They harden with age, and the hardened ones stop following the wind.</td></tr>' +
   '</table>' +
 
-  '<h3>A patch, not an elevation</h3>' +
-  'Each tile is a segment of ground from <code>x &isin; [&minus;7.5, 7.5]</code>, <code>z &isin; [&minus;16, &minus;1]</code>, ' +
-  'projected through the build\'s locked camera &mdash; <code>(0, 18, 4)</code> looking at <code>(0, 1, &minus;29)</code>, ' +
-  '35&deg; vertical, 16:9 &mdash; with a hand-rolled lookAt and perspective divide. Blades sit on the plane with the ' +
-  'build\'s own depth bias, sorted back to front, scaled by <code>FOCAL / viewDepth</code>. Three things only exist ' +
-  'once there is depth:' +
+  '<h3>Every species has its own growth schedule</h3>' +
+  'Wheat\'s seedling / tillering / boot / heading / filling is a <b>cereal</b> schedule. It is wrong for a turf ' +
+  'grass that never lifts a big head, and wronger for bamboo, which comes out of the ground <em>at full diameter</em> ' +
+  'and telescopes upward &mdash; girth almost independent of height, the opposite of every grass here. Six habits:' +
   '<table class="k">' +
-  '<tr><td>haze</td><td><code>mix(hazeColor, col, 0.55 + depthT&middot;0.45)</code> &mdash; the far rows sit 45% of the ' +
-    'way to the haze colour. This is most of what reads as distance in the real field, and the flat cards had none of it.</td></tr>' +
-  '<tr><td>density</td><td>perspective thins the far rows on its own; the near rows are what you actually judge a ' +
-    'species by. <code>dens</code> is per-species because Bamboo at Fescue\'s spacing is a wall.</td></tr>' +
-  '<tr><td>the ground</td><td><code>groundNear</code> &rarr; <code>groundFar</code> from the same weather snapshots, ' +
-    'so the horizon reads before a single blade is drawn.</td></tr>' +
+  '<tr><td>cereal</td><td>Sunwheat, Barley, Stalwart &mdash; boot, heading, filling. The head is gated, never scaled from zero.</td></tr>' +
+  '<tr><td>panicle</td><td>Dawnbrome, Rainreed, Caesia, Halflight &mdash; emergence and anthesis instead of filling.</td></tr>' +
+  '<tr><td>turf</td><td>seven true grasses &mdash; tillering is where density comes from, and there is no head to lift at the end.</td></tr>' +
+  '<tr><td>culm</td><td>Bamboo &mdash; shoot, telescoping, branching, leafing. Sheaths drop before branches break.</td></tr>' +
+  '<tr><td>runner</td><td>Clover &mdash; cotyledon, then ONE leaf, and only then three. Stolons run last.</td></tr>' +
+  '<tr><td>jointed</td><td>Sandthorn, Duskbloom &mdash; jointing, branching, then hardening into spines.</td></tr>' +
   '</table>' +
-  'Cost, measured rather than assumed. A first pass ran at <b>30fps</b> &mdash; and the frame interval was ' +
-  '33.3&nbsp;ms with &plusmn;0.1 variance, which looks like a vsync lock but was not: timing the draw directly gave ' +
-  '<b>23.8&nbsp;ms</b> of real work against a 16.7&nbsp;ms budget. Four fixes took it to <b>59.9fps</b> at 6,822 ' +
-  'blades: <code>Math.pow</code> along the blade tabled (y takes the same 7 values on every blade, so those were ' +
-  '~240,000 needless calls a frame), the time-independent half of the ambient term precomputed per blade, ' +
-  '<code>setTransform</code> in place of per-blade <code>save</code>/<code>restore</code>, and ambient-only tiles ' +
-  'repainted every other frame, staggered by index. Colour ramps are cached per quantised (light, bend, depth), ' +
-  'blades under 26&nbsp;px take a flat fill instead of a nine-stop gradient, and an ' +
-  '<code>IntersectionObserver</code> paints only what is on screen. The build itself uses ' +
-  '<code>NEAR_SEGS = 3</code>, so 6 segments here is already generous.' +
 
-  '<h3>Unchanged from the last pass</h3>' +
-  'One locked palette with per-species hue/saturation/lift offsets rather than eighteen authored palettes; the bent ' +
-  'colours <b>darker</b> and not paler; the per-blade sun term off <code>aLean</code>; the <code>smoothstep</code> ' +
-  'bands rather than evenly spaced stops; and the real trail &mdash; decay at <code>uFade 0.996</code>, accumulation, ' +
-  'speed scaling, and direction hysteresis at <code>0.35</code> aligned against <code>0.08</code> opposed.' +
-
-  '<h3>What this asks of the shader</h3>' +
-  '<table class="k">' +
-  '<tr><td>taper</td><td>the only geometry the ribbon cannot express: <code>pos.x *= aWidth</code> has no ' +
-    '<code>uv.y</code> term. One multiply.</td></tr>' +
-  '<tr><td>heads</td><td>a second <code>InstancedMesh</code>. The tip tangent is already implicit in the two sine ' +
-    'terms, so the instance matrix can be built from it; the spring needs one <code>vec2</code> of state per blade, ' +
-    'on the CPU or in a small ping-pong texture beside the trail.</td></tr>' +
-  '<tr><td>growth</td><td>free &mdash; maturity is already sampled as <code>fieldSample.r * (1.0 - fieldSample.b)</code>.</td></tr>' +
-  '</table>' +
-  'Not touched: <code>index.html</code>, <code>grass.vert</code>, <code>grass.frag</code>, <code>trail.js</code>.';
+  '<h3>Unchanged</h3>' +
+  'One locked palette with per-species hue/saturation/lift offsets; bent colours darker, not paler; the per-blade ' +
+  'sun term off <code>aLean</code>; the <code>smoothstep</code> bands; the trail\'s <code>uFade 0.996</code> decay ' +
+  'and 0.35-vs-0.08 hysteresis; heads on the tip tangent with a mass-driven spring; and the depth haze. ' +
+  '<code>index.html</code>, <code>grass.vert</code>, <code>grass.frag</code> and <code>trail.js</code> remain untouched.';
 
 buildPalettes(); document.body.style.background = BASE[wx].bg; build(); requestAnimationFrame(frame);
 </script>

@@ -102,6 +102,9 @@ const AMBIENT_STRENGTH = 0.18, TRAIL_STRENGTH = 0.8, TRAIL_FADE = 0.996,
 const AMB_DIR = [0.92, 0.38];
 const CAM = { eye:[0,18,4], look:[0,1.0,-29], fov:35, aspect:16/9 };
 const H_SCALE = 1/0.48;   // Fescue's sp.h -- see worldH in drawPatch
+// How far a clover leaflet's plane tilts up off horizontal. Real Trifolium
+// holds its leaflets near-flat with a slight upward set; 0 would be dead flat.
+const LEAF_TILT = 0.30;
 
 // ===========================================================================
 // 2. SPECIES
@@ -123,7 +126,7 @@ const S = [
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
  form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
 {k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil &mdash; two lobes to a leaflet, notched at the tip.',
- form:'trefoil',habit:'runner',h:.09,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.22,  hue:8,sat:.86,lift:.01},
+ form:'trefoil',habit:'runner',h:.09,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.34,  hue:8,sat:.86,lift:.01},
  // h had to come DOWN when the leaflet cluster grew to R = 1.0: a plant's total
  // height is petiole x (1 + 1.053R), so enlarging the leaves to shorten the
  // visible stem also inflated the whole plant. At h .17 one clover spanned 18%
@@ -133,10 +136,11 @@ const S = [
  //
  // dens is NOT the fescue-normalised 119/unit^2 and cannot be: one clover
  // canopy spans ~1.05R where a grass blade spans hundredths of a unit. It has
- // been re-derived every time leaflet size moved (0.19 -> 0.42 -> 0.15 -> 0.22)
- // -- which is the cost of the two being coupled. Swept h/dens together at
- // .12/.13, .09/.22 and .07/.36: .12 crowds, .07 goes busy and small, .09/.22
- // is a closed mat with individually legible trefoils.
+ // been re-derived every time leaflet size moved, and again when the leaves
+ // were laid into the GROUND PLANE (0.19 -> 0.42 -> 0.15 -> 0.22 -> 0.34):
+ // foreshortening a leaf onto the ground shrinks the area it covers on screen,
+ // so the same plant count suddenly left bare soil. Swept at .22/.34/.48 --
+ // .22 gaps, .48 crowds, .34 is a closed mat with legible trefoils.
 
 {k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
  form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:0.46,  hue:-42,sat:.92,lift:.03},
@@ -409,8 +413,10 @@ function makePatch(sp, rect, n) {
     // a push in z is not a push in x, and under this camera it is mostly
     // vertical. Finite-differenced against the same projection used to draw.
     const e = 0.05, p0 = project([x,0,z]), pxx = project([x+e,0,z]), pzz = project([x,0,z+e]);
+    const pyy = project([x,e,z]);
     bl.gx = [(pxx.x-p0.x)/e, (pxx.y-p0.y)/e];
     bl.gz = [(pzz.x-p0.x)/e, (pzz.y-p0.y)/e];
+    bl.gy = [(pyy.x-p0.x)/e, (pyy.y-p0.y)/e];   // for leaves that lie in the ground plane
     b.push(bl);
   }
   b.sort((p,q) => p.z - q.z);
@@ -740,7 +746,7 @@ function leafletTwoEllipse(ctx, R) {
   ctx.beginPath();
   for (const sgn of [-1, 1]) ctx.ellipse(sgn*cx, cy, rx, ry, -sgn*tilt, 0, Math.PI*2);
 }
-function drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT) {
+function drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT, basis) {
   const hw = (sp.w/2) * bl.ws / sp.h;
   // Petiole as a filled TAPERED ribbon, not a constant-width stroke: thicker at
   // the ground, narrowing under the leaves, and with no outline of its own.
@@ -759,7 +765,15 @@ function drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT) {
   // leaves carry the silhouette and the stem is a short stub beneath them.
   const R = 1.00 * bl.ws * g.leafR, tip = ax.tip;
   const angles = g.leaflets === 1 ? [0] : [0, 2.094, -2.094]; // 120 degrees apart
-  ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(-ax.tipA);
+  ctx.save();
+  // Move to the petiole tip while still in the blade's upright frame -- that is
+  // what puts the cluster on top of the stem, and it inherits the stem's wind
+  // bend for free. Then SWAP the basis to the ground plane, keeping only the
+  // translation. From here the leaflets' own 120-degree spacing is a rotation
+  // within the leaf plane, so it shears with the ground like everything else.
+  ctx.translate(tip[0], tip[1]);
+  const M = ctx.getTransform();
+  ctx.setTransform(basis.a, basis.b, basis.c, basis.d, M.e, M.f);
   for (const a of angles) {
     ctx.save();
     ctx.rotate(a);
@@ -781,11 +795,15 @@ function drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT) {
     // The midrib: a PALE line up the seam, stopping short of the notch. This is
     // the only marking on the leaf -- there is no outline anywhere on this plant.
     if (scale > 14 && g.crescent > 0.02) {
-      ctx.strokeStyle = ls[8]; ctx.lineWidth = R*0.020; ctx.lineCap = 'round';
-      ctx.globalAlpha = .8 * g.crescent;        // the vein fades in with the leaf
+      // Finer and fainter than it was, and started clear of the centre. In the
+      // ground basis the stroke width picks up the basis scale, so the old
+      // weight came out heavy; and with all three veins running to a single
+      // point the plant read as a drawn Y rather than three leaves.
+      ctx.strokeStyle = ls[8]; ctx.lineWidth = R*0.009; ctx.lineCap = 'round';
+      ctx.globalAlpha = .45 * g.crescent;       // the vein fades in with the leaf
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, LEAFLET_NOTCH*R*0.88);
+      ctx.moveTo(0, LEAFLET_NOTCH*R*0.22);
+      ctx.lineTo(0, LEAFLET_NOTCH*R*0.86);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -937,7 +955,22 @@ function drawPatch(c, t, dt, m) {
     ctx.setTransform(dpr*scale, 0, 0, -dpr*scale, dpr*sx, dpr*sy);
 
     if (sp.form === 'culm')          drawCulm(ctx, sp, g, bl, ax, st, scale);
-    else if (sp.form === 'trefoil')  drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT);
+    else if (sp.form === 'trefoil') {
+      // A clover leaflet is held roughly HORIZONTAL, so it belongs in the ground
+      // plane -- not in the blade's upright local frame, which drew it as a
+      // camera-facing billboard and made it read as a flat 2D sticker. The leaf
+      // basis is the projection's own derivatives: world x for one axis, and
+      // world z tilted LEAF_TILT up toward world y for the other. That makes the
+      // leaf shear and foreshorten exactly as the ground does, and differently
+      // for near and far plants, which is what sells it as lying IN the field.
+      const cT = Math.cos(LEAF_TILT), sT = Math.sin(LEAF_TILT);
+      const k = dpr * worldH * view.s;
+      const basis = {
+        a:  k*bl.gx[0],                      b: -k*bl.gx[1],
+        c:  k*(bl.gz[0]*cT + bl.gy[0]*sT),   d: -k*(bl.gz[1]*cT + bl.gy[1]*sT),
+      };
+      drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT, basis);
+    }
     else if (sp.form === 'jointed')  drawJointed(ctx, sp, g, bl, ax, st, scale);
     else if (sp.form === 'spines')   drawSpines(ctx, sp, g, bl, ax, st, scale);
     else {

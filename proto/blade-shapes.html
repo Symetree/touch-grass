@@ -122,14 +122,15 @@ const S = [
  form:'blade',habit:'turf',h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1,  hue:0,sat:1,lift:0},
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
  form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
-{k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil, each leaflet with a pale crescent.',
- form:'trefoil',habit:'runner',h:.17,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.42,  hue:8,sat:.86,lift:.01},
- // dens raised 2.2x over the fescue-normalised baseline after the two-ellipse
- // leaflets shrank to fit their own 120-degree wedge (see leafletGeom) --
- // each plant's canopy is roughly half its old radius, so the old count left
- // visible bare gaps between plants. Chosen by eye against 1.6x/2.2x/3.0x:
- // 1.6x still gapped, 3.0x buried the per-leaflet seams under plant-to-plant
- // crowding, 2.2x reads as a full mat while individual trefoils stay legible.
+{k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil &mdash; two lobes to a leaflet, notched at the tip.',
+ form:'trefoil',habit:'runner',h:.17,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.15,  hue:8,sat:.86,lift:.01},
+ // dens is NOT the fescue-normalised 119/unit^2 here, and cannot be: one clover
+ // plant's canopy spans roughly 1.05R once the leaflets sit at cy 0.48R, where
+ // a grass blade spans a few hundredths of a unit. Density has been re-derived
+ // by eye every time leaflet size moved -- it went 0.19 -> 0.42 when leaflets
+ // shrank, and back to 0.15 when cy pushed them out again. Swept at
+ // 0.10/0.15/0.22: 0.10 leaves bare ground, 0.22 buries the notches and veins
+ // under plant-on-plant overlap, 0.15 is a closed mat with legible trefoils.
 
 {k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
  form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:0.46,  hue:-42,sat:.92,lift:.03},
@@ -201,7 +202,7 @@ const HABIT = {
     {at:1.0, n:'Mature culm',d:'Woody and stiff. The stem itself no longer grows.'}]},
   runner: { label:'runner', stages:[
     {at:.12, n:'Cotyledon', d:'A single round seed-leaf on a short stalk.'},
-    {at:.34, n:'Unifoliate',d:'One leaf, not yet three. The crescent is already there.'},
+    {at:.34, n:'Unifoliate',d:'One leaf, not yet three. The midrib is already there.'},
     {at:.60, n:'Trifoliate',d:'Three leaflets. From here it only gets bigger.'},
     {at:.84, n:'Spreading', d:'Stolons run; petioles lengthen to reach the light.'},
     {at:1.0, n:'Mature',    d:'Full canopy of trefoils held clear of the sward.'}]},
@@ -662,7 +663,7 @@ function drawCulm(ctx, sp, g, bl, ax, st, scale) {
 }
 
 // Trifolium. NOT a blade with a decoration on the end: a bare petiole carrying
-// three leaflets, each with the pale crescent that says clover at a glance. It
+// three leaflets, each notched at the tip with a pale midrib up the seam. It
 // also passes through a one-leaf stage before it is ever trifoliate.
 // White clover is a SHORT petiole under three big leaflets. Two things were
 // wrong. First, the leaflets were bezier blobs whose centres sat closer
@@ -670,71 +671,99 @@ function drawCulm(ctx, sp, g, bl, ax, st, scale) {
 // pointed at directly by reference image: a single blob cannot produce the
 // seam a real clover leaflet shows down its own centre, because that seam is
 // not a drawn line -- it is where two lobes stop overlapping. Each leaflet is
-// built from TWO ellipses now, fanned apart from a shared base near the
-// petiole. Their near edges overlap into one base; their far edges splay
-// apart into the notch; and stroking BOTH ellipses -- not just the outer
-// silhouette -- draws the centre seam for free, because the seam is literally
-// the far ellipse's own boundary crossing through the near one.
-// One source of truth for the leaflet's own geometry, so nothing that draws
-// relative to it (the crescent, now) can drift out of scale with it again --
-// that is exactly what happened when the crescent kept using a hand-picked
-// fraction of R after the leaflet itself shrank to fit inside its wedge.
+// two ellipses, tilted away from each other about a shared base near the
+// petiole: their near halves merge into one solid lobe pair, their far halves
+// diverge into the notch that makes a clover leaflet heart-shaped.
 //
-// scaleMul (m) shrinks the leaflet's own footprint relative to R. Rasterised
-// and measured (analytic point-in-ellipse, 140x140 grid) against three
-// leaflets at their real 120-degree spacing: the first version (m=1, gap
-// 0.16R) had adjacent leaflets bleeding into each other over 28% of the
-// covered area, which is why three pieces still read as one disc.
+// NO OUTLINE. An earlier version stroked both ellipses in a dark tone to force
+// the seam to read, which is backwards -- a real leaflet has no dark edge, and
+// the seam it does show is a PALE vein. The silhouette is fill only; the only
+// mark on it is the light midrib below.
 //
-// The naive fix -- push the gap way out (0.90R) with m=0.85 -- DID reach
-// near-zero cross-leaflet overlap, but the render looked worse: three
-// leaflets floating apart on stubs, no longer converging at the petiole the
-// way a real trefoil does. Total overlap area isn't actually the thing to
-// minimize -- a trefoil's three leaflets legitimately touch right at the
-// base, where their petiolules meet. What matters is that overlap stays
-// confined to that base and doesn't smear across each leaflet's own
-// distinguishing outer two-thirds. m=0.46 at gap 0.20R is chosen by eye
-// against that constraint after the pure-area search overcorrected.
+// One source of truth for the leaflet's geometry, so nothing drawn relative to
+// it can drift out of scale with it. That has already happened once: a
+// watermark kept a hand-picked fraction of R after the leaflet shrank under
+// it, and ended up drawing outside the leaflet entirely.
+//
+// scaleMul (m) shrinks the leaflet's footprint relative to R. Rasterised and
+// measured (analytic point-in-ellipse, 140x140 grid) against three leaflets at
+// their real 120-degree spacing: at m=1, gap 0.16R, adjacent leaflets bled
+// into each other across 28% of the covered area, so three pieces still read
+// as one disc. Driving that overlap to zero (gap 0.90R, m=0.85) overcorrected
+// -- leaflets floated apart on stubs instead of converging at the petiole.
+// Total overlap is the wrong thing to minimise: a trefoil's leaflets do touch
+// at the base, where the petiolules meet. m=0.46 at gap 0.20R keeps the
+// overlap confined there.
+// Centres are given as an EXPLICIT lateral offset (cx) rather than derived from
+// a radial distance and an angle. That derivation was the bug: it put the two
+// centres only 0.077R apart against rx = 0.198R, so the ellipses were very
+// nearly concentric, no notch could form, and each leaflet rendered as one flat
+// lozenge. Sweeping cx directly is what produced a leaf shape at all.
+//
+// The tilt SIGN also matters and was wrong first time. Tilting each ellipse by
+// -sgn*tilt splays the outer ends apart (notch at the tip) and converges the
+// inner ends at the petiole. The opposite sign puts the notch at the base --
+// an upside-down leaf.
+// cy is how far out along its own axis each leaflet sits from the shared
+// petiole tip, and it is the dial that decides whether three leaflets read as
+// three. Swept visually at 0.32 / 0.48 / 0.62 / 0.76 R: at 0.32 each leaflet
+// reaches back past the origin and the trefoil fuses into one blob; past 0.62
+// they detach from the stem and float. 0.48 leaves visible valleys between
+// adjacent leaflets while all three still meet the petiole.
 function leafletGeom(R) {
-  const m = 0.46, splay = 0.34;
-  return { rx: R*0.43*m, ry: R*0.58*m, off: R*0.50*m, splay };
+  return { cx: R*0.150, cy: R*0.480, rx: R*0.300, ry: R*0.500, tilt: 0.35 };
 }
+// Where the two ellipses cross on the leaflet's own axis -- i.e. the depth of
+// the notch, and therefore exactly how far the midrib can run before it would
+// poke out of the leaf. Solved once by bisection rather than guessed, and in
+// units of R so it survives any change to leafletGeom's constants.
+const LEAFLET_NOTCH = (() => {
+  const { cx, cy, rx, ry, tilt } = leafletGeom(1);
+  const inside = (y) => {                       // on the leaflet's own axis, x = 0
+    const a = -tilt, dx = -cx, dy = y - cy;     // test the +cx ellipse; symmetric
+    const ux =  dx*Math.cos(a) + dy*Math.sin(a);
+    const uy = -dx*Math.sin(a) + dy*Math.cos(a);
+    return (ux*ux)/(rx*rx) + (uy*uy)/(ry*ry) <= 1;
+  };
+  let lo = cy, hi = cy + 4;                     // walk outward from the centre line
+  for (let i = 0; i < 60; i++) { const mid = (lo+hi)/2; if (inside(mid)) lo = mid; else hi = mid; }
+  return lo;
+})();
 function leafletTwoEllipse(ctx, R) {
-  const { rx, ry, off, splay } = leafletGeom(R);
+  const { cx, cy, rx, ry, tilt } = leafletGeom(R);
   ctx.beginPath();
-  for (const sgn of [-1, 1]) {
-    const a = sgn * splay;
-    ctx.ellipse(Math.sin(a)*off, Math.cos(a)*off, rx, ry, a, 0, Math.PI*2);
-  }
+  for (const sgn of [-1, 1]) ctx.ellipse(sgn*cx, cy, rx, ry, -sgn*tilt, 0, Math.PI*2);
 }
 function drawTrefoil(ctx, sp, g, bl, ax, st, scale) {
   const hw = (sp.w/2) * bl.ws / sp.h;
-  ctx.strokeStyle = st[3]; ctx.lineWidth = hw*2.2; ctx.lineCap = 'round';
-  strokeAxis(ctx, ax, 0); ctx.stroke();                       // the petiole, bare
+  // Petiole as a filled TAPERED ribbon, not a constant-width stroke: thicker at
+  // the ground, narrowing under the leaves, and with no outline of its own.
+  ctx.beginPath();
+  for (let i = 0; i <= SEG; i++) { const t = 1 - 0.30*YT[i].y;
+    ctx.lineTo(ax.A[i][0] - hw*t, ax.A[i][1]); }
+  for (let i = SEG; i >= 0; i--) { const t = 1 - 0.30*YT[i].y;
+    ctx.lineTo(ax.A[i][0] + hw*t, ax.A[i][1]); }
+  ctx.closePath(); ctx.fillStyle = st[2]; ctx.fill();
+
   const R = 0.60 * bl.ws * g.leafR, tip = ax.tip;
   const angles = g.leaflets === 1 ? [0] : [0, 2.094, -2.094]; // 120 degrees apart
   ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(-ax.tipA);
   for (const a of angles) {
     ctx.save();
     ctx.rotate(a);
-    ctx.translate(0, R*0.20);                                 // leaflets meet at the petiole
+    // no extra translate: leafletGeom's cy already carries the offset that sets
+    // the leaflets off the petiole, so there is one place to change it
     leafletTwoEllipse(ctx, R);
     ctx.fillStyle = st[6]; ctx.fill();                        // nonzero rule fills the union
-    if (scale > 10) {
-      ctx.strokeStyle = st[1]; ctx.lineWidth = R*0.05; ctx.globalAlpha = .75;
-      ctx.stroke();                                           // strokes BOTH ellipses: that is the seam
-      ctx.globalAlpha = 1;
-    }
-    if (g.crescent > 0.02 && scale > 20) {                    // the pale watermark
-      // Derived from leafletGeom, not a hand-picked fraction of R -- that
-      // hand-picked fraction is exactly what went stale and drew the crescent
-      // outside the leaflet entirely the first time the leaflet's own size
-      // changed. centreY/halfSpan approximate the two-ellipse union's own
-      // vertical extent from its actual rx/ry/off/splay.
-      const { rx, ry, off, splay } = leafletGeom(R);
-      const centreY = off*Math.cos(splay), halfSpan = ry*Math.cos(splay) + rx*Math.sin(splay);
-      ctx.strokeStyle = st[2]; ctx.lineWidth = halfSpan*0.20; ctx.globalAlpha = .55*g.crescent;
-      ctx.beginPath(); ctx.arc(0, centreY, halfSpan*0.58, Math.PI*0.20, Math.PI*0.80); ctx.stroke();
+    // The midrib: a PALE line up the seam, stopping short of the notch. This is
+    // the only marking on the leaf -- there is no outline anywhere on this plant.
+    if (scale > 14 && g.crescent > 0.02) {
+      ctx.strokeStyle = st[8]; ctx.lineWidth = R*0.020; ctx.lineCap = 'round';
+      ctx.globalAlpha = .8 * g.crescent;        // the vein fades in with the leaf
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, LEAFLET_NOTCH*R*0.88);
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -1074,7 +1103,9 @@ document.getElementById('foot').innerHTML =
     'a pale scar at each node, sheaths while young, and branch whorls that break only at the upper nodes once those ' +
     'sheaths drop. Leaves belong to the branches, never to the culm. Density dropped to 0.16 &mdash; bamboo at ' +
     'fescue spacing is a fence.</td></tr>' +
-  '<tr><td>Clover &middot; trefoil</td><td>a bare petiole with three leaflets, each carrying the pale crescent. ' +
+  '<tr><td>Clover &middot; trefoil</td><td>a short bare petiole under three leaflets, each built from TWO tilted ' +
+    'ellipses so the notch and the pale midrib fall out of the geometry rather than being drawn on. No outline ' +
+    'anywhere &mdash; a real leaflet has no dark edge. ' +
     'There is no blade anywhere on the plant, so it no longer has one.</td></tr>' +
   '<tr><td>Sandthorn &middot; jointed</td><td><em>Ephedra</em> photosynthesises in the STEM and has no leaf at all ' +
     '&mdash; only joints, and whorls of side stems breaking at them.</td></tr>' +

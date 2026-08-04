@@ -101,6 +101,7 @@ const AMBIENT_STRENGTH = 0.18, TRAIL_STRENGTH = 0.8, TRAIL_FADE = 0.996,
 // not an x-only wobble, and the old port treated it as one.
 const AMB_DIR = [0.92, 0.38];
 const CAM = { eye:[0,18,4], look:[0,1.0,-29], fov:35, aspect:16/9 };
+const H_SCALE = 1/0.48;   // Fescue's sp.h -- see worldH in drawPatch
 
 // ===========================================================================
 // 2. SPECIES
@@ -116,44 +117,44 @@ const CAM = { eye:[0,18,4], look:[0,1.0,-29], fov:35, aspect:16/9 };
 // ===========================================================================
 const S = [
 {k:'wild',r:0,n:'Wild',real:'Poa annua &mdash; annual meadow grass',trait:'Yellow-green, limp, never quite upright.',
- form:'blade',habit:'turf',h:.34,w:.030,taper:.12,lean:.9,droop:.55,head:'none',dens:1.25,  hue:-14,sat:.78,lift:-.02},
+ form:'blade',habit:'turf',h:.34,w:.030,taper:.12,lean:.9,droop:.55,head:'none',dens:0.81,  hue:-14,sat:.78,lift:-.02},
 {k:'fescue',r:0,n:'Fescue',real:'Festuca rubra &mdash; red fescue',trait:'Leaves inrolled to needles. The finest blade here.',
- form:'blade',habit:'turf',h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1.55,  hue:0,sat:1,lift:0},
+ form:'blade',habit:'turf',h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1,  hue:0,sat:1,lift:0},
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
- form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:.85,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
+ form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
 {k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil, each leaflet with a pale crescent.',
- form:'trefoil',habit:'runner',h:.46,w:.009,taper:.95,lean:.20,droop:.10,head:'none',hMass:.5,dens:.22,  hue:8,sat:.86,lift:.01},
+ form:'trefoil',habit:'runner',h:.17,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.19,  hue:8,sat:.86,lift:.01},
 
 {k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
- form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:.72,  hue:-42,sat:.92,lift:.03},
+ form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:0.46,  hue:-42,sat:.92,lift:.03},
 {k:'moonfescue',r:1,n:'Moonfescue',real:'Festuca glauca &mdash; blue fescue',trait:'Waxy bloom on the leaf reads silver-blue.',
- form:'blade',habit:'turf',h:.74,w:.018,taper:.06,lean:.78,droop:.35,head:'none',dens:1.6,  hue:104,sat:.60,lift:.02},
+ form:'blade',habit:'turf',h:.74,w:.018,taper:.06,lean:.78,droop:.35,head:'none',dens:1.03,  hue:104,sat:.60,lift:.02},
 {k:'barley',r:1,n:'Barley',real:'Hordeum vulgare &mdash; six-row barley',trait:'Awns as long as the ear itself. Unmistakable.',
- form:'blade',habit:'cereal',h:.66,w:.029,taper:.35,lean:.32,droop:.22,head:'awn',headKind:'seed',hMass:1.5,dens:.75,  hue:-38,sat:.98,lift:.04},
+ form:'blade',habit:'cereal',h:.66,w:.029,taper:.35,lean:.32,droop:.22,head:'awn',headKind:'seed',hMass:1.5,dens:0.48,  hue:-38,sat:.98,lift:.04},
 {k:'duskbloom',r:1,n:'Duskbloom',real:'Triodia &mdash; spinifex hummock grass',trait:'Not leaves &mdash; spines, held stiff off the stem.',
- form:'spines',habit:'jointed',h:.58,w:.013,taper:.30,lean:.16,droop:0,head:'none',hMass:.3,dens:.70,  hue:-26,sat:.52,lift:-.01},
+ form:'spines',habit:'jointed',h:.58,w:.013,taper:.30,lean:.16,droop:0,head:'none',hMass:.3,dens:0.45,  hue:-26,sat:.52,lift:-.01},
 {k:'bamboo',r:1,n:'Bamboo',real:'Phyllostachys &mdash; running bamboo',trait:'Jointed culm, sheath scars at every node.',
- form:'culm',habit:'culm',h:1.35,w:.030,taper:.62,lean:.07,droop:0,head:'none',hMass:.2,dens:.10,  hue:2,sat:.94,lift:.02},
+ form:'culm',habit:'culm',h:1.35,w:.030,taper:.62,lean:.07,droop:0,head:'none',hMass:.2,dens:0.06,  hue:2,sat:.94,lift:.02},
 {k:'dawnbrome',r:1,n:'Dawnbrome',real:'Bromus &mdash; nodding brome',trait:'Open panicle that hangs over as it fills.',
- form:'blade',habit:'panicle',h:.68,w:.023,taper:.20,lean:.58,droop:.55,head:'panicle',headKind:'seed',hMass:1.6,dens:.70,  hue:-20,sat:.52,lift:-.01},
+ form:'blade',habit:'panicle',h:.68,w:.023,taper:.20,lean:.58,droop:.55,head:'panicle',headKind:'seed',hMass:1.6,dens:0.45,  hue:-20,sat:.52,lift:-.01},
 {k:'snowbend',r:1,n:'Snowbend',real:'Alopecurus &mdash; arctic foxtail under snow',trait:'Pressed flat by drift all winter; stands in a thaw.',
- form:'blade',habit:'turf',h:.60,w:.029,taper:.25,lean:1.9,droop:.95,head:'none',dens:1.15,  hue:42,sat:.28,lift:.06},
+ form:'blade',habit:'turf',h:.60,w:.029,taper:.25,lean:1.9,droop:.95,head:'none',dens:0.74,  hue:42,sat:.28,lift:.06},
 
 {k:'rainreed',r:2,n:'Rainreed',real:'Phragmites australis &mdash; common reed',trait:'Glaucous leaf, big purple-brown feather.',
- form:'blade',habit:'panicle',h:.86,w:.048,taper:.55,lean:.32,droop:.10,head:'plume',headKind:'seed',hMass:1.1,dens:.55,  hue:14,sat:.66,lift:-.01},
+ form:'blade',habit:'panicle',h:.86,w:.048,taper:.55,lean:.32,droop:.10,head:'plume',headKind:'seed',hMass:1.1,dens:0.35,  hue:14,sat:.66,lift:-.01},
 {k:'sandthorn',r:2,n:'Sandthorn',real:'Ephedra &mdash; desert jointfir',trait:'No leaf at all. Green stems and spines.',
- form:'jointed',habit:'jointed',h:.52,w:.012,taper:.55,lean:.20,droop:.06,head:'none',hMass:.3,dens:.80,  hue:-30,sat:.60,lift:0},
+ form:'jointed',habit:'jointed',h:.52,w:.012,taper:.55,lean:.20,droop:.06,head:'none',hMass:.3,dens:0.52,  hue:-30,sat:.60,lift:0},
 {k:'caesia',r:2,n:'Caesia',real:'Caesia &mdash; pale grass-lily',trait:'Caesius: the blue-grey of the whole plant.',
- form:'blade',habit:'panicle',h:.56,w:.019,taper:.10,lean:.68,droop:.25,head:'tuft',headKind:'seed',hMass:.55,dens:1.5,  hue:58,sat:.32,lift:.02},
+ form:'blade',habit:'panicle',h:.56,w:.019,taper:.10,lean:.68,droop:.25,head:'lily',headKind:'seed',hMass:.55,dens:0.84,  hue:58,sat:.32,lift:.02},
 {k:'stormgrass',r:2,n:'Stormgrass',real:'Ammophila &mdash; marram in a gale',trait:'Whippy and dark; lies down and comes back.',
- form:'blade',habit:'turf',h:.92,w:.028,taper:.14,lean:1.45,droop:.45,head:'none',dens:1.2,  hue:30,sat:.72,lift:-.05},
+ form:'blade',habit:'turf',h:.92,w:.028,taper:.14,lean:1.45,droop:.45,head:'none',dens:0.77,  hue:30,sat:.72,lift:-.05},
 {k:'ashgrass',r:2,n:'Ashgrass',real:'Calamagrostis &mdash; reed-grass, exclusion zone',trait:'Almost black at the root, ash-violet at the tip.',
- form:'blade',habit:'turf',h:.98,w:.038,taper:.22,lean:1.0,droop:.30,head:'none',dens:.90,  hue:168,sat:.40,lift:-.06},
+ form:'blade',habit:'turf',h:.98,w:.038,taper:.22,lean:1.0,droop:.30,head:'none',dens:0.58,  hue:168,sat:.40,lift:-.06},
 
 {k:'stalwart',r:3,n:'Stalwart',real:'USU-Apogee &mdash; dwarf wheat, flown on Mir',trait:'Bred short and thick so it cannot lodge.',
- form:'blade',habit:'cereal',h:.44,w:.058,taper:.78,lean:.08,droop:0,head:'ear',headKind:'seed',hMass:.85,dens:.62,rib:1.2,  hue:-40,sat:1,lift:.03},
+ form:'blade',habit:'cereal',h:.30,w:.055,taper:.86,lean:.06,droop:0,head:'club',headKind:'seed',hMass:.85,dens:0.20,rib:1.2,  hue:-40,sat:1,lift:.05},
 {k:'halflight',r:3,n:'Halflight',real:'no counterpart &mdash; grown only in orbit',trait:'Lit from within at the tip; dark below.',
- form:'blade',habit:'panicle',h:.88,w:.026,taper:.18,lean:.62,droop:.20,head:'tuft',headKind:'seed',hMass:.6,dens:1.0,glow:1,  hue:148,sat:.54,lift:0},
+ form:'blade',habit:'panicle',h:.94,w:.024,taper:.18,lean:.72,droop:.28,head:'lantern',headKind:'seed',hMass:.95,dens:0.55,glow:1,  hue:148,sat:.54,lift:-.04},
 ];
 const RAR = ['Common','Rare','Epic','Legendary'], RCSS = ['#5fbf6a','#4d94e8','#a874e0','#e8b23c'];
 const RNOTE = ['&mdash; the baseline. Fescue IS the locked palette.','','',''];
@@ -229,7 +230,7 @@ function growth(sp, m) {
     g.sheath  = 1 - smoothstep(.30, .62, m); // sheaths drop away
   } else if (sp.form === 'trefoil') {
     g.leaflets = m < .28 ? 1 : m < .52 ? 1 : 3;   // cotyledon, unifoliate, then three
-    g.leafR    = (0.42 + 0.58*smoothstep(.05, .78, m));
+    g.leafR    = (0.46 + 0.54*smoothstep(.05, .78, m));
     g.crescent = smoothstep(.22, .55, m);
   } else if (sp.form === 'jointed' || sp.form === 'spines') {
     g.joints = Math.round(2 + 4*smoothstep(.10, .90, m));
@@ -290,9 +291,11 @@ function buildPalettes() {
 const smoothstep = (e0,e1,x) => { const t = Math.max(0, Math.min(1,(x-e0)/(e1-e0))); return t*t*(3-2*t); };
 const mix3 = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
 const GRAD_Y = [0, .22, .38, .5, .62, .74, .84, .92, 1];
+const stopKey = (light, bend, depthT, noSpec) =>
+  Math.round(light*24)+'|'+Math.round(bend*16)+'|'+Math.round(depthT*12)+(noSpec?'n':'');
 function stopsFor(sp, light, bend, depthT, noSpec) {
   const B = BASE[wx], P = pal[sp.k];
-  const key = Math.round(light*24)+'|'+Math.round(bend*16)+'|'+Math.round(depthT*12)+(noSpec?'n':'');
+  const key = stopKey(light, bend, depthT, noSpec);
   const hit = P.cache.get(key); if (hit) return hit;
   const base=P.stops[0], mid=P.stops[1], tipPale=P.stops[2], tipBright=P.stops[3];
   const bB=P.bent[0], bM=P.bent[1], bLo=P.bent[2], bHi=P.bent[3];
@@ -349,10 +352,21 @@ function groundAt(ndcX, ndcY) {
   const t = -CAM.eye[1]/dir[1];
   return [CAM.eye[0]+t*dir[0], 0, CAM.eye[2]+t*dir[2]];
 }
-const PATCH = { x0:-3.1, x1:3.1, z0:-7.4, z1:-0.7 };
-function makeView(W, H) {
+// The build's ground runs z from -105.9 to -9.0 (frustum raycast to y=0, then
+// expanded 6%). An earlier patch here sat at z -7.4..-0.7, which is IN FRONT of
+// the field -- between the camera and the nearest real blade. It was never a
+// segment of anything. These are, and both sit in the near field where the
+// player actually looks.
+//
+// Density is the build's own, sampled from populateGrassMesh's real placement:
+// 119 blades per world unit^2 over this z band. The old patch ran at 30.6.
+const DENSITY = 119;
+const RECT_SPECIES = { x0:-1.7, x1:1.7, z0:-12.4, z1:-10.0 };  //  8.2 u^2
+const RECT_STAGE   = { x0:-0.95, x1:0.95, z0:-11.9, z1:-10.6 }; // 2.5 u^2, thumbnails
+const areaOf = (R) => (R.x1-R.x0)*(R.z1-R.z0);
+function makeView(R, W, H) {
   let a=Infinity, b=-Infinity, c=Infinity, d=-Infinity;
-  for (const x of [PATCH.x0, PATCH.x1]) for (const z of [PATCH.z0, PATCH.z1]) {
+  for (const x of [R.x0, R.x1]) for (const z of [R.z0, R.z1]) {
     const p = project([x,0,z]);
     a=Math.min(a,p.x); b=Math.max(b,p.x); c=Math.min(c,p.y); d=Math.max(d,p.y);
   }
@@ -365,12 +379,12 @@ function makeView(W, H) {
 // 7. THE PATCH
 // ===========================================================================
 const rnd = (seed) => { let s = seed||1; return () => (s = (s*16807) % 2147483647) / 2147483647; };
-function makePatch(sp, n) {
+function makePatch(sp, rect, n) {
   const R = rnd(sp.k.split('').reduce((a,c)=>a+c.charCodeAt(0),7)*97);
   const b = [];
   for (let i=0;i<n;i++) {
-    const z = PATCH.z0 + Math.pow(R(), 0.62)*(PATCH.z1-PATCH.z0);
-    const x = PATCH.x0 + R()*(PATCH.x1-PATCH.x0);
+    const z = rect.z0 + Math.pow(R(), 0.62)*(rect.z1-rect.z0);
+    const x = rect.x0 + R()*(rect.x1-rect.x0);
     const bl = { x, z, hs:0.4+R()*0.8, ws:0.8+R()*0.4, lean:-0.25+R()*0.7,
                  dir:R()<.5?-1:1, rnd:R(), hAng:0, hVel:0 };
     const ph = bl.rnd*6.2832, f = 0.4 + bl.hs*0.4 + bl.rnd*0.2;
@@ -491,6 +505,74 @@ function drawHead(ctx, sp, g, colTip, colBase, swing, colMid) {
       ctx.beginPath(); ctx.moveTo(0,0);
       ctx.quadraticCurveTo(Math.sin(a)*len*.55, len*.72, Math.sin(a)*len*1.2, len*.98); ctx.stroke(); }
     ctx.globalAlpha = 1;
+
+  // STALWART. Apogee was bred short and thick so it could not lodge, and its ear
+  // is correspondingly squat: a blunt dense club, not wheat's long two-rank
+  // spike. Spikelets wrap the axis in four ranks instead of two, which is what
+  // makes it read as a solid head rather than a zip.
+  } else if (sp.head === 'club') {
+    const len = 0.34*s, wid = 0.075;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,len); ctx.lineWidth = wid*.55; ctx.stroke();
+    for (let i=0;i<10;i++) {
+      const u = (i+.5)/10, yy = len*u;
+      const bulge = Math.sin(Math.min(1, u*1.18)*Math.PI*0.86) * 0.55 + 0.45;
+      for (const sg of [-1,1]) {
+        ctx.beginPath();
+        ctx.ellipse(sg*wid*.42*bulge*fl, yy, wid*.50*bulge, len*.075, sg*0.22, 0, 6.284);
+        ctx.fill();
+      }
+    }
+    ctx.beginPath(); ctx.ellipse(0, len*1.02, wid*.34, len*.08, 0, 0, 6.284); ctx.fill();  // blunt top
+
+  // CAESIA is a grass-LILY, not a grass. Six tepals on fine pedicels, which is
+  // both botanically what it is and the thing that stops it reading as Halflight.
+  } else if (sp.head === 'lily') {
+    const len = h*.19*s, R = Math.min(0.048, w*.75);
+    ctx.lineWidth = .007; ctx.globalAlpha = .8;
+    for (let f=0; f<3; f++) {
+      const a = (f-1)*0.62*fl, fx = Math.sin(a)*len*0.95, fy = len*(0.62+0.30*Math.cos(a));
+      ctx.strokeStyle = colMid;
+      ctx.beginPath(); ctx.moveTo(0,0);
+      ctx.quadraticCurveTo(Math.sin(a)*len*.35, len*.45, fx, fy); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = colTip;
+      for (let t=0;t<6;t++) {                                  // six tepals, a star
+        const ta = t/6*6.2832;
+        ctx.beginPath();
+        ctx.ellipse(fx + Math.cos(ta)*R*.62, fy + Math.sin(ta)*R*.62, R*.52, R*.20, ta, 0, 6.284);
+        ctx.fill();
+      }
+      ctx.fillStyle = colBase;
+      ctx.beginPath(); ctx.arc(fx, fy, R*.24, 0, 6.284); ctx.fill();   // the eye
+      ctx.globalAlpha = .8; ctx.fillStyle = colTip;
+    }
+    ctx.globalAlpha = 1;
+
+  // HALFLIGHT has no real counterpart and its own blurb says lit from within at
+  // the tip, dark below. So: luminous ovoid lanterns hung on fine filaments off
+  // the upper stem, each with a bright core and a halo. Nothing else in the
+  // roster glows, which is the point of a legendary.
+  } else if (sp.head === 'lantern') {
+    const len = h*.34*s, R = Math.min(0.055, w*.80);
+    ctx.strokeStyle = colMid; ctx.lineWidth = .006; ctx.globalAlpha = .55;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,len); ctx.stroke();
+    ctx.globalAlpha = 1;
+    for (let i=0;i<5;i++) {
+      const u = (i+.6)/5.4, yy = len*u, sg = i%2 ? 1 : -1;
+      const hang = R*(1.5 + 0.5*Math.sin(i*2.1));
+      const px = sg*R*(0.9 + 0.5*i*0.2)*fl, py = yy - hang*0.35;
+      ctx.strokeStyle = colMid; ctx.lineWidth = .0045; ctx.globalAlpha = .7;
+      ctx.beginPath(); ctx.moveTo(0, yy);
+      ctx.quadraticCurveTo(px*0.6, yy+hang*0.15, px, py); ctx.stroke();
+      ctx.globalAlpha = .22; ctx.fillStyle = colTip;                    // outer halo
+      ctx.beginPath(); ctx.ellipse(px, py, R*2.4, R*2.9, 0, 0, 6.284); ctx.fill();
+      ctx.globalAlpha = .34;
+      ctx.beginPath(); ctx.ellipse(px, py, R*1.45, R*1.8, 0, 0, 6.284); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = colMid;                                           // the lantern
+      ctx.beginPath(); ctx.ellipse(px, py, R*0.72, R*1.02, 0, 0, 6.284); ctx.fill();
+      ctx.fillStyle = colTip;                                           // lit core
+      ctx.beginPath(); ctx.ellipse(px, py+R*0.10, R*0.36, R*0.58, 0, 0, 6.284); ctx.fill();
+    }
   }
 }
 
@@ -576,22 +658,45 @@ function drawCulm(ctx, sp, g, bl, ax, st, scale) {
 // Trifolium. NOT a blade with a decoration on the end: a bare petiole carrying
 // three leaflets, each with the pale crescent that says clover at a glance. It
 // also passes through a one-leaf stage before it is ever trifoliate.
+// White clover is a SHORT petiole under three big obcordate leaflets, and the
+// leaflets are the whole plant visually. An earlier version overlapped three
+// ellipses whose centres sat closer together than their own radius, so they
+// fused into one cloud. These radiate at 120 degrees from the petiole tip, are
+// separated by a real gap, carry the notch that makes a clover leaflet obcordate
+// rather than round, and are outlined so three pieces read as three pieces.
+function leafletPath(ctx, R) {
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo( R*0.52, R*0.10,  R*0.72, R*0.52,  R*0.56, R*0.88);
+  ctx.bezierCurveTo( R*0.46, R*1.06,  R*0.20, R*1.10,  R*0.10, R*0.86);  // notch, right lobe
+  ctx.bezierCurveTo( R*0.04, R*0.74, -R*0.04, R*0.74, -R*0.10, R*0.86);  // the notch itself
+  ctx.bezierCurveTo(-R*0.20, R*1.10, -R*0.46, R*1.06, -R*0.56, R*0.88);  // left lobe
+  ctx.bezierCurveTo(-R*0.72, R*0.52, -R*0.52, R*0.10,  0, 0);
+  ctx.closePath();
+}
 function drawTrefoil(ctx, sp, g, bl, ax, st, scale) {
   const hw = (sp.w/2) * bl.ws / sp.h;
-  ctx.strokeStyle = st[3]; ctx.lineWidth = hw*2; ctx.lineCap = 'round';
+  ctx.strokeStyle = st[3]; ctx.lineWidth = hw*2.2; ctx.lineCap = 'round';
   strokeAxis(ctx, ax, 0); ctx.stroke();                       // the petiole, bare
-  const R = 0.082 * bl.ws * g.leafR, tip = ax.tip;
-  const angles = g.leaflets === 1 ? [0] : [-2.2, 0, 2.2];
+  const R = 0.60 * bl.ws * g.leafR, tip = ax.tip;
+  const angles = g.leaflets === 1 ? [0] : [0, 2.094, -2.094]; // 120 degrees apart
   ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(-ax.tipA);
   for (const a of angles) {
-    const cx = Math.sin(a)*R*0.82, cy = Math.cos(a)*R*0.62;
-    ctx.fillStyle = st[6];
-    ctx.beginPath(); ctx.ellipse(cx, cy, R, R*0.86, a*0.22, 0, 6.284); ctx.fill();
-    if (g.crescent > 0.02 && scale > 24) {
-      ctx.strokeStyle = st[2]; ctx.lineWidth = R*0.17; ctx.globalAlpha = .55*g.crescent;
-      ctx.beginPath(); ctx.arc(cx, cy+R*0.10, R*0.55, Math.PI*0.10, Math.PI*0.90); ctx.stroke();
+    ctx.save();
+    ctx.rotate(a);
+    ctx.translate(0, R*0.16);                                 // a gap at the junction
+    leafletPath(ctx, R);
+    ctx.fillStyle = st[6]; ctx.fill();
+    if (scale > 12) {                                         // the edge that separates them
+      ctx.strokeStyle = st[1]; ctx.lineWidth = R*0.055; ctx.globalAlpha = .7;
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (g.crescent > 0.02 && scale > 20) {                    // the pale watermark
+      ctx.strokeStyle = st[2]; ctx.lineWidth = R*0.13; ctx.globalAlpha = .6*g.crescent;
+      ctx.beginPath(); ctx.arc(0, R*0.52, R*0.40, Math.PI*0.18, Math.PI*0.82); ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -655,11 +760,11 @@ function drawSpines(ctx, sp, g, bl, ax, st, scale) {
 const TW = 26, TH = 20;
 const newTrail = () => ({ b:new Float32Array(TW*TH), dx:new Float32Array(TW*TH),
                           dz:new Float32Array(TW*TH), hot:false });
-function trailStep(tr, gp, speed, dirX, dirZ, dt) {
+function trailStep(tr, rect, gp, speed, dirX, dirZ, dt) {
   const frames = dt*60, fade = Math.pow(TRAIL_FADE, frames);
   const rad = BRUSH_SIZE * 34, strength = BRUSH_STRENGTH * (0.4 + Math.min(1,speed)*0.6);
   let u = -1, v = -1;
-  if (gp) { u = (gp[0]-PATCH.x0)/(PATCH.x1-PATCH.x0); v = (gp[2]-PATCH.z0)/(PATCH.z1-PATCH.z0); }
+  if (gp) { u = (gp[0]-rect.x0)/(rect.x1-rect.x0); v = (gp[2]-rect.z0)/(rect.z1-rect.z0); }
   let hot = false;
   for (let j=0;j<TH;j++) for (let i=0;i<TW;i++) {
     const n = j*TW+i;
@@ -682,8 +787,8 @@ function trailStep(tr, gp, speed, dirX, dirZ, dt) {
   }
   tr.hot = hot;
 }
-function trailAt(tr, x, z) {
-  const u = (x-PATCH.x0)/(PATCH.x1-PATCH.x0)*(TW-1), v = (z-PATCH.z0)/(PATCH.z1-PATCH.z0)*(TH-1);
+function trailAt(tr, rect, x, z) {
+  const u = (x-rect.x0)/(rect.x1-rect.x0)*(TW-1), v = (z-rect.z0)/(rect.z1-rect.z0)*(TH-1);
   const i = Math.max(0, Math.min(TW-1, Math.round(u))), j = Math.max(0, Math.min(TH-1, Math.round(v)));
   const n = j*TW+i; return { b: tr.b[n], dx: tr.dx[n], dz: tr.dz[n] };
 }
@@ -697,9 +802,9 @@ function ambient(bl, t) {
 // 12. DRAW
 // ===========================================================================
 function drawPatch(c, t, dt, m) {
-  const ctx = c.ctx, W = c.W, H = c.H, sp = c.sp, view = c.view, dpr = c.dpr;
+  const ctx = c.ctx, W = c.W, H = c.H, sp = c.sp, view = c.view, dpr = c.dpr, rect = c.rect;
   const B = BASE[wx], g = growth(sp, m);
-  const yFar = view.toY(project([0,0,PATCH.z0]));
+  const yFar = view.toY(project([0,0,rect.z0]));
   ctx.fillStyle = css(B.haze); ctx.fillRect(0,0,W,H);
   const gg = ctx.createLinearGradient(0, yFar, 0, H);
   gg.addColorStop(0, css(B.gFar)); gg.addColorStop(1, css(B.gNear));
@@ -710,12 +815,16 @@ function drawPatch(c, t, dt, m) {
     const p = project([bl.x, 0, bl.z]);
     const sx = view.toX(p), sy = view.toY(p);
     if (sx < -70 || sx > W+70) continue;
-    const worldH = sp.h * 2.6 * bl.hs * (0.30 + 0.70*g.height);
+    // grass.js gives every blade aHeight = 0.4 + rand*0.8. bl.hs carries that
+    // distribution, so dividing by Fescue's own sp.h makes the baseline species
+    // land on the build's 0.4-1.2 exactly, and every other species reads as a
+    // ratio against it (Wild 0.71x, Bamboo 2.8x).
+    const worldH = sp.h * H_SCALE * bl.hs * (0.30 + 0.70*g.height);
     const scale = view.s * FOCAL / p.d * worldH;
     if (scale < 2.2) continue;
 
     // world-space push, both axes
-    const s = trailAt(c.tr, bl.x, bl.z);
+    const s = trailAt(c.tr, c.rect, bl.x, bl.z);
     const amb = ambient(bl, t), pushMag = s.b * TRAIL_STRENGTH * 2.5 * 0.42;
     const wdx = s.dx * pushMag + amb * AMB_DIR[0];
     const wdz = s.dz * pushMag + amb * AMB_DIR[1];
@@ -728,8 +837,9 @@ function drawPatch(c, t, dt, m) {
     const ax = axisOf(sp, g, bl, bendX, bendY);
     const bendC = Math.pow(Math.max(0, Math.min(1, s.b)), 3.5);
     const light = bladeLight(bl.lean);
-    const depthT = (bl.z - PATCH.z0) / (PATCH.z1 - PATCH.z0);
+    const depthT = (bl.z - rect.z0) / (rect.z1 - rect.z0);
     const st = stopsFor(sp, light, bendC, depthT, false);
+    const sk = stopKey(light, bendC, depthT, false);
 
     ctx.setTransform(dpr*scale, 0, 0, -dpr*scale, dpr*sx, dpr*sy);
 
@@ -739,11 +849,26 @@ function drawPatch(c, t, dt, m) {
     else if (sp.form === 'spines')   drawSpines(ctx, sp, g, bl, ax, st, scale);
     else {
       const rb = ribbon(sp, g, bl, ax);
+      // Gradient objects are CACHED, not rebuilt per blade. At true field density
+      // every blade is large enough to need the ramp, which meant ~7,800 fresh
+      // gradients a frame: measured, that left 30ms of JS inside a 1,050ms frame,
+      // so essentially all of it was the rasteriser building shading tables.
+      // Keyed by the same quantised (light, bend, depth) as the stops, plus a
+      // 16-way bucket for the blade's own tip direction so bent blades still get
+      // a ramp that follows them.
       let fill;
       if (scale < 26) fill = st[5];
       else {
-        fill = ctx.createLinearGradient(0, 0, ax.tip[0], ax.tip[1]);
-        for (let i=0;i<GRAD_Y.length;i++) fill.addColorStop(GRAD_Y[i], st[i]);
+        const dirB = Math.round(Math.atan2(ax.tip[0], ax.tip[1]) * 8 / Math.PI);
+        const gk = sk + '#' + dirB;
+        fill = c.gcache.get(gk);
+        if (!fill) {
+          const a = dirB * Math.PI / 8;
+          fill = ctx.createLinearGradient(0, 0, Math.sin(a), Math.cos(a));
+          for (let i=0;i<GRAD_Y.length;i++) fill.addColorStop(GRAD_Y[i], st[i]);
+          if (c.gcache.size > 900) c.gcache.clear();
+          c.gcache.set(gk, fill);
+        }
       }
       ctx.beginPath();
       ctx.moveTo(rb.L[0][0], rb.L[0][1]);
@@ -770,14 +895,20 @@ function drawPatch(c, t, dt, m) {
 // -- DOM ---------------------------------------------------------------------
 const cards = [];
 function fit(c) {
-  const dpr = Math.min(2, devicePixelRatio||1), r = c.cv.getBoundingClientRect();
+  // The build caps at min(devicePixelRatio, 1.0) and so does this. At true field
+  // density every blade is large on screen, so the wall is FILL RATE, not path
+  // building -- one tile costs 4.5ms of CPU but twelve of them at dpr 2 could not
+  // hold a frame. Dropping to dpr 1 is a straight 4x on pixels shaded.
+  const dpr = Math.min(1, devicePixelRatio||1), r = c.cv.getBoundingClientRect();
   c.cv.width = Math.max(1, r.width*dpr); c.cv.height = Math.max(1, r.height*dpr);
   c.ctx = c.cv.getContext('2d'); c.ctx.setTransform(dpr,0,0,dpr,0,0); c.dpr = dpr;
-  c.W = r.width; c.H = r.height; c.view = makeView(c.W, c.H);
+  c.gcache = new Map();   // gradients are context-bound; a new context needs a new cache
+  c.W = r.width; c.H = r.height; c.view = makeView(c.rect, c.W, c.H);
 }
-function attach(cv, sp, fixedM, n) {
-  const c = { cv, sp, fixedM, tr:newTrail(), gp:null, prevGp:null, speed:0,
-              dirX:0, dirZ:0, lastT:0, vis:true, acc:0, patch:makePatch(sp, n) };
+function attach(cv, sp, fixedM, rect) {
+  const n = Math.round(areaOf(rect) * DENSITY * (sp.dens||1));
+  const c = { cv, sp, fixedM, rect, gcache:new Map(), tr:newTrail(), gp:null, prevGp:null, speed:0,
+              dirX:0, dirZ:0, lastT:0, vis:true, acc:0, patch:makePatch(sp, rect, n) };
   fit(c);
   cv.onpointermove = (e) => {
     const r = cv.getBoundingClientRect();
@@ -818,10 +949,10 @@ function build() {
 
   cards.length = 0;
   document.querySelectorAll('canvas[data-k]').forEach(cv =>
-    attach(cv, S.find(s=>s.k===cv.dataset.k), null, Math.round(820*(S.find(s=>s.k===cv.dataset.k).dens||1))));
+    attach(cv, S.find(s=>s.k===cv.dataset.k), null, RECT_SPECIES));
   document.querySelectorAll('canvas[data-sg]').forEach(cv => {
     const sp = S.find(s=>s.k===cv.dataset.sg);
-    attach(cv, sp, HABIT[sp.habit].stages[+cv.dataset.si].at, Math.round(210*(sp.dens||1)));
+    attach(cv, sp, HABIT[sp.habit].stages[+cv.dataset.si].at, RECT_STAGE);
   });
 
   // Free the backing store of every off-screen tile. This page has 108 canvases,
@@ -854,7 +985,7 @@ function frame(now) {
   for (let i=0;i<cards.length;i++) {
     const c = cards[i];
     if (!c.vis) continue;
-    trailStep(c.tr, c.gp, c.speed, c.dirX, c.dirZ, dt);
+    trailStep(c.tr, c.rect, c.gp, c.speed, c.dirX, c.dirZ, dt);
     c.speed *= Math.pow(.06, dt);
     c.acc += dt;
     const hot = c.gp !== null || c.tr.hot;
@@ -868,7 +999,8 @@ function frame(now) {
 document.querySelectorAll('#wx button').forEach(b => b.onclick = () => {
   wx = b.dataset.w;
   document.querySelectorAll('#wx button').forEach(x => x.setAttribute('aria-pressed', x===b));
-  buildPalettes(); document.body.style.background = BASE[wx].bg; paintTints();
+  buildPalettes(); for (const c of cards) c.gcache.clear();
+  document.body.style.background = BASE[wx].bg; paintTints();
 });
 const matEl=document.getElementById('mat'), matV=document.getElementById('matv');
 matEl.oninput = () => { maturity = +matEl.value/100; matV.textContent = maturity.toFixed(2); };
@@ -921,6 +1053,43 @@ document.getElementById('foot').innerHTML =
   '<tr><td>runner</td><td>Clover &mdash; cotyledon, then ONE leaf, and only then three. Stolons run last.</td></tr>' +
   '<tr><td>jointed</td><td>Sandthorn, Duskbloom &mdash; jointing, branching, then hardening into spines.</td></tr>' +
   '</table>' +
+
+  '<h3>Density and scale, measured against the build</h3>' +
+  'An earlier patch here sat at <code>z -7.4..-0.7</code>. The build\'s ground runs <code>z -105.9..-9.0</code>, ' +
+  'so that patch was <b>in front of the field</b> &mdash; between the camera and the nearest real blade. It was ' +
+  'never a segment of anything. Both rects now sit in the near field, and the numbers come from sampling ' +
+  '<code>populateGrassMesh</code>\'s own placement rather than being chosen by eye:' +
+  '<table class="k">' +
+  '<tr><td>density</td><td><b>119 blades per world unit&sup2;</b> over this z band. The old patch ran at 30.6 ' +
+    '&mdash; four times too sparse. <code>dens</code> is renormalised so Fescue, the locked baseline species, ' +
+    'sits at exactly 1.0 and every other species reads as a ratio to it.</td></tr>' +
+  '<tr><td>height</td><td><code>grass.js</code> gives every blade <code>aHeight = 0.4 + rand*0.8</code>. Dividing ' +
+    'by Fescue\'s own <code>sp.h</code> lands the baseline species on <b>0.4&ndash;1.2 exactly</b>, with Wild at ' +
+    '0.71x and Bamboo at 2.8x of it.</td></tr>' +
+  '<tr><td>patch size</td><td>density is fixed, so the only way to spend fewer blades is to show less ground ' +
+    '&mdash; which zooms in and makes each blade more readable. 8.2 u&sup2; per species tile, 2.5 for a stage ' +
+    'thumbnail.</td></tr>' +
+  '</table>' +
+
+  '<h3>Four heads that were missing</h3>' +
+  '<table class="k">' +
+  '<tr><td>Clover &middot; leaflets</td><td>an earlier version overlapped three ellipses whose centres sat closer ' +
+    'together than their own radius, so they fused into one cloud. Three obcordate leaflets now radiate at 120&deg; ' +
+    'with a real gap at the junction, the notch that makes a clover leaflet obcordate rather than round, and an ' +
+    'outline so three pieces read as three pieces. The petiole is short, because on this plant the leaves are the ' +
+    'whole silhouette.</td></tr>' +
+  '<tr><td>Stalwart &middot; club</td><td>Apogee was bred short and thick so it could not lodge, and its ear is ' +
+    'squat to match: a blunt dense club in four ranks, against Sunwheat\'s long two-rank spike on a tall thin ' +
+    'stem. Nothing else about them is shared now.</td></tr>' +
+  '<tr><td>Caesia &middot; lily</td><td>it is a grass-<em>lily</em>. Six tepals on fine pedicels &mdash; ' +
+    'botanically what it is, and the thing that stops it reading as Halflight.</td></tr>' +
+  '<tr><td>Halflight &middot; lantern</td><td>its own blurb says <em>lit from within at the tip; dark below</em>. ' +
+    'Luminous ovoids hung on filaments off the upper stem, each with a lit core and a double halo. Nothing else ' +
+    'in the roster glows, which is the point of a legendary.</td></tr>' +
+  '</table>' +
+  'A bug this exposed: head size was derived as <code>sp.w / sp.h</code>, which blows up for a species that is ' +
+  'deliberately thick AND short. Stalwart came out seven times wider than Sunwheat and 300 of its clubs merged ' +
+  'into one sheet. A head is a fraction of the plant\'s own height now, not a ratio of two independent dials.' +
 
   '<h3>Unchanged</h3>' +
   'One locked palette with per-species hue/saturation/lift offsets; bent colours darker, not paler; the per-blade ' +

@@ -123,14 +123,20 @@ const S = [
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
  form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
 {k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil &mdash; two lobes to a leaflet, notched at the tip.',
- form:'trefoil',habit:'runner',h:.17,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.15,  hue:8,sat:.86,lift:.01},
- // dens is NOT the fescue-normalised 119/unit^2 here, and cannot be: one clover
- // plant's canopy spans roughly 1.05R once the leaflets sit at cy 0.48R, where
- // a grass blade spans a few hundredths of a unit. Density has been re-derived
- // by eye every time leaflet size moved -- it went 0.19 -> 0.42 when leaflets
- // shrank, and back to 0.15 when cy pushed them out again. Swept at
- // 0.10/0.15/0.22: 0.10 leaves bare ground, 0.22 buries the notches and veins
- // under plant-on-plant overlap, 0.15 is a closed mat with legible trefoils.
+ form:'trefoil',habit:'runner',h:.09,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.22,  hue:8,sat:.86,lift:.01},
+ // h had to come DOWN when the leaflet cluster grew to R = 1.0: a plant's total
+ // height is petiole x (1 + 1.053R), so enlarging the leaves to shorten the
+ // visible stem also inflated the whole plant. At h .17 one clover spanned 18%
+ // of the tile and towered as if it were a shrub. At .09 the plant totals 0.31
+ // world units against a fescue blade's 0.80, which is the right relationship
+ // -- clover sits UNDER the grass canopy, it does not compete with it.
+ //
+ // dens is NOT the fescue-normalised 119/unit^2 and cannot be: one clover
+ // canopy spans ~1.05R where a grass blade spans hundredths of a unit. It has
+ // been re-derived every time leaflet size moved (0.19 -> 0.42 -> 0.15 -> 0.22)
+ // -- which is the cost of the two being coupled. Swept h/dens together at
+ // .12/.13, .09/.22 and .07/.36: .12 crowds, .07 goes busy and small, .09/.22
+ // is a closed mat with individually legible trefoils.
 
 {k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
  form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:0.46,  hue:-42,sat:.92,lift:.03},
@@ -734,7 +740,7 @@ function leafletTwoEllipse(ctx, R) {
   ctx.beginPath();
   for (const sgn of [-1, 1]) ctx.ellipse(sgn*cx, cy, rx, ry, -sgn*tilt, 0, Math.PI*2);
 }
-function drawTrefoil(ctx, sp, g, bl, ax, st, scale) {
+function drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT) {
   const hw = (sp.w/2) * bl.ws / sp.h;
   // Petiole as a filled TAPERED ribbon, not a constant-width stroke: thicker at
   // the ground, narrowing under the leaves, and with no outline of its own.
@@ -745,20 +751,37 @@ function drawTrefoil(ctx, sp, g, bl, ax, st, scale) {
     ctx.lineTo(ax.A[i][0] + hw*t, ax.A[i][1]); }
   ctx.closePath(); ctx.fillStyle = st[2]; ctx.fill();
 
-  const R = 0.60 * bl.ws * g.leafR, tip = ax.tip;
+  // R is the leaflet cluster's size in units of the PETIOLE's own length, so it
+  // is also the dial that sets how much bare stem shows. The cluster spans from
+  // 0.527R below the petiole tip (the two lower leaflets) to 1.053R above it,
+  // which makes the visible bare stem (1 - 0.527R) / (1 + 1.053R) of the plant:
+  // 42% at the old 0.60, and 23% at 1.0 -- matching the reference, where the
+  // leaves carry the silhouette and the stem is a short stub beneath them.
+  const R = 1.00 * bl.ws * g.leafR, tip = ax.tip;
   const angles = g.leaflets === 1 ? [0] : [0, 2.094, -2.094]; // 120 degrees apart
   ctx.save(); ctx.translate(tip[0], tip[1]); ctx.rotate(-ax.tipA);
   for (const a of angles) {
     ctx.save();
     ctx.rotate(a);
+    // PER-LEAFLET COLOUR. Every leaflet used one stop off the plant's ramp, so
+    // overlapping leaves had no boundary and a patch fused into a single sheet.
+    // Rather than invent a tint, this reuses the build's own light term: the
+    // three leaflets genuinely face 120 degrees apart, so they genuinely catch
+    // uSunDir differently. Feeding the leaflet's own bearing into bladeLight is
+    // the same calculation grass.frag already does per blade via aLean, and it
+    // reuses the stop cache because light is quantised there anyway. The small
+    // bl.rnd term is the build's per-blade randVar, varying plant to plant so
+    // neighbouring CLOVERS separate too, not just leaflets within one plant.
+    const lLit = bladeLight(bl.lean + a*0.25) * (0.96 + bl.rnd*0.08);
+    const ls = stopsFor(sp, lLit, bendC, depthT, false);
     // no extra translate: leafletGeom's cy already carries the offset that sets
     // the leaflets off the petiole, so there is one place to change it
     leafletTwoEllipse(ctx, R);
-    ctx.fillStyle = st[6]; ctx.fill();                        // nonzero rule fills the union
+    ctx.fillStyle = ls[6]; ctx.fill();                        // nonzero rule fills the union
     // The midrib: a PALE line up the seam, stopping short of the notch. This is
     // the only marking on the leaf -- there is no outline anywhere on this plant.
     if (scale > 14 && g.crescent > 0.02) {
-      ctx.strokeStyle = st[8]; ctx.lineWidth = R*0.020; ctx.lineCap = 'round';
+      ctx.strokeStyle = ls[8]; ctx.lineWidth = R*0.020; ctx.lineCap = 'round';
       ctx.globalAlpha = .8 * g.crescent;        // the vein fades in with the leaf
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -914,7 +937,7 @@ function drawPatch(c, t, dt, m) {
     ctx.setTransform(dpr*scale, 0, 0, -dpr*scale, dpr*sx, dpr*sy);
 
     if (sp.form === 'culm')          drawCulm(ctx, sp, g, bl, ax, st, scale);
-    else if (sp.form === 'trefoil')  drawTrefoil(ctx, sp, g, bl, ax, st, scale);
+    else if (sp.form === 'trefoil')  drawTrefoil(ctx, sp, g, bl, ax, st, scale, light, bendC, depthT);
     else if (sp.form === 'jointed')  drawJointed(ctx, sp, g, bl, ax, st, scale);
     else if (sp.form === 'spines')   drawSpines(ctx, sp, g, bl, ax, st, scale);
     else {

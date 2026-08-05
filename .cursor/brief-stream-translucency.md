@@ -1,3 +1,9 @@
+> **SUPERSEDED — do not implement this file.**
+> Merged into [`brief-stream-water.md`](brief-stream-water.md). This pass and the
+> other were written separately but interlock: the value tuning here is replaced by
+> the bed-and-extinction work there, and refraction needs the retuned normal from
+> here. Running either alone wastes a round trip. Kept for the reasoning only.
+
 # Cursor brief — translucency: give the stream a bed to see through to
 
 Follows `.cursor/brief-stream-tuning.md`. Keep everything from the surface and tuning

@@ -215,11 +215,12 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 |-----|-----------|
 | Gust early-out | Skip when blend/strength ≈ 0 |
 | Firefly day skip | Skip sim + glow when faded and day |
-| Clip active-list | No full 1200-slot scan |
+| Clip active-list | No full 1200-slot scan; GPU `mesh.count` packed to active |
+| Static grass MVP | Skip per-frame `updateMatrixWorld` on identity grass meshes |
 | Field UV dedup / inv W/D | Single sample path |
 | Mow HalfFloat | Required for scar decay |
 | Mow full-screen stamps | Avoid scissor ping-pong corruption |
-| Field fill 12 Hz | Maturity bridge cost |
+| Field fill 12 Hz | Maturity bridge cost; cutAt snapshot reuses one buffer |
 | Pinned grid | Economy invariant to window size |
 
 ---

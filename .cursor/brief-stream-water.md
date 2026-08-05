@@ -1,3 +1,8 @@
+> **SUPERSEDED — do not implement this file.**
+> Replaced by [`brief-stream-rewrite.md`](brief-stream-rewrite.md). This pass landed,
+> but as another layer on an already patch-laden shader; the result needed deleting
+> rather than extending. Kept for the reasoning only.
+
 # Cursor brief — stream water: bed, transmission, fine ripple, refraction
 
 **Supersedes `.cursor/brief-stream-tuning.md` and `.cursor/brief-stream-translucency.md`.**

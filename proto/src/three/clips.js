@@ -2,6 +2,13 @@ import * as THREE from 'three'
 
 export const CLIP_COUNT = 1200
 
+// Clip silhouettes: grass sheds blades, clover sheds rounded leaflets plus the
+// occasional petiole fragment. Values are read as-is by the shaders.
+const SHAPE_BLADE       = 0
+const SHAPE_CLOVER_STEM = 1
+const SHAPE_CLOVER_LEAF = 2
+const CLOVER_SPECIES    = 3
+
 /**
  * Cut-grass clip pool + rain-rebound drops. `getBrushSizeWorld()` reads
  * trailMaterial's uBrushSize so this module doesn't need a direct import of
@@ -32,18 +39,28 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       attribute float aClipLean;
       attribute float aClipAlpha;
       attribute float aClipIsRain;
+      attribute float aClipShape;
       varying vec2  vUv;
       varying float vAlpha;
       varying float vIsRain;
+      varying float vShape;
       void main() {
         vUv     = uv;
         vAlpha  = aClipAlpha;
         vIsRain = aClipIsRain;
+        vShape  = aClipShape;
         vec3 pos = position;
         pos.x *= aClipWidth;
         pos.y *= aClipHeight;
-        pos.x += sin(aClipLean * uv.y * 0.4) * aClipHeight * 0.25;
-        pos.x += sin(aClipLean * pow(uv.y, 0.7)) * aClipHeight * 0.65;
+        if (aClipShape > 1.5) {
+          // Clover leaflet: bow the quad's silhouette into a rounded blob so
+          // the torn-off leaf doesn't read as another thin blade.
+          pos.x *= pow(sin(3.14159265 * uv.y), 0.55);
+          pos.x += sin(aClipLean * uv.y) * aClipHeight * 0.12;
+        } else {
+          pos.x += sin(aClipLean * uv.y * 0.4) * aClipHeight * 0.25;
+          pos.x += sin(aClipLean * pow(uv.y, 0.7)) * aClipHeight * 0.65;
+        }
         gl_Position = projectionMatrix * modelViewMatrix
                     * instanceMatrix * vec4(pos, 1.0);
       }
@@ -58,10 +75,21 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       varying vec2  vUv;
       varying float vAlpha;
       varying float vIsRain;
+      varying float vShape;
+      // Same base/mid nudge clover.frag uses, so airborne bits match the plant.
+      vec3 cloverLeaf(vec3 c) {
+        return clamp(c * vec3(0.94, 1.05, 0.88) + vec3(-0.006, 0.010, -0.006), 0.0, 1.0);
+      }
       void main() {
         vec3 col;
         if (vIsRain > 0.5) {
           col = uRainDropColor;
+        } else if (vShape > 1.5) {
+          col = cloverLeaf(mix(uBaseColor, uMidColor, 0.5));
+          col *= mix(0.92, 1.08, vUv.y);
+        } else if (vShape > 0.5) {
+          col = cloverLeaf(uBaseColor) * 0.86;
+          col *= mix(0.9, 1.15, vUv.y);
         } else {
           col = uBaseColor;
           col = mix(col, uMidColor,  smoothstep(0.35, 0.50, vUv.y));
@@ -86,6 +114,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
   const clipLeanArr   = new Float32Array(CLIP_COUNT)
   const clipAlphaArr  = new Float32Array(CLIP_COUNT)
   const clipIsRainArr = new Float32Array(CLIP_COUNT)
+  const clipShapeArr  = new Float32Array(CLIP_COUNT)
 
   clipBladeGeo.setAttribute('aClipHeight',
     new THREE.InstancedBufferAttribute(clipHeightArr, 1).setUsage(THREE.DynamicDrawUsage))
@@ -97,6 +126,8 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     new THREE.InstancedBufferAttribute(clipAlphaArr,  1).setUsage(THREE.DynamicDrawUsage))
   clipBladeGeo.setAttribute('aClipIsRain',
     new THREE.InstancedBufferAttribute(clipIsRainArr, 1).setUsage(THREE.DynamicDrawUsage))
+  clipBladeGeo.setAttribute('aClipShape',
+    new THREE.InstancedBufferAttribute(clipShapeArr,  1).setUsage(THREE.DynamicDrawUsage))
 
   const clipMesh = new THREE.InstancedMesh(clipBladeGeo, clipMat, CLIP_COUNT)
   clipMesh.frustumCulled = false
@@ -114,6 +145,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     age: 0, maxAge: 0,
     height: 0, width: 0, lean: 0,
     isRain: false,
+    shape: 0, gravity: 5.5,
   }))
   let clipIdx = 0
   const activeClips = []
@@ -127,9 +159,14 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     if (ai >= 0) activeClips.splice(ai, 1)
   }
 
-  function spawnClips(wx, wz, fraction) {
+  function spawnClips(wx, wz, fraction, species) {
     const brushRadius = getBrushSizeWorld() * (fieldMaxX - fieldMinX)
-    const count = Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
+    const isClover = species === CLOVER_SPECIES
+    // Clover pieces are visually broader than blades, so use fewer particles.
+    // Keep its count in groups of four to preserve the 3-leaflet:1-stem split.
+    const count = isClover
+      ? (3 + Math.floor(Math.random() * 2)) * 4
+      : Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
 
     for (let i = 0; i < count; i++) {
       const idx = clipIdx % clipPoolMax
@@ -145,11 +182,30 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       if (!wasActive) activeClips.push(idx)
       c.x       = wx + Math.cos(angle) * r
       c.z       = wz + Math.sin(angle) * r
-      const origH = 0.4 + Math.random() * 0.8
-      c.height  = origH * 0.5
-      c.y       = origH * 0.5
-      c.width   = 0.022 + Math.random() * 0.022
-      c.lean    = (Math.random() - 0.5) * 0.5
+
+      // Clover sheds a trefoil, so three of every four bits are leaflets;
+      // only the fourth is a piece of petiole.
+      c.shape = !isClover ? SHAPE_BLADE
+        : (i % 4 === 3 ? SHAPE_CLOVER_STEM : SHAPE_CLOVER_LEAF)
+
+      if (c.shape === SHAPE_CLOVER_LEAF) {
+        c.height  = 0.18 + Math.random() * 0.11
+        c.width   = 0.21 + Math.random() * 0.11
+        c.lean    = (Math.random() - 0.5) * 0.8
+        c.gravity = 3.4
+      } else if (c.shape === SHAPE_CLOVER_STEM) {
+        c.height  = 0.16 + Math.random() * 0.16
+        c.width   = 0.05 + Math.random() * 0.03
+        c.lean    = (Math.random() - 0.5) * 0.5
+        c.gravity = 5.0
+      } else {
+        const origH = 0.4 + Math.random() * 0.8
+        c.height  = origH * 0.5
+        c.width   = 0.022 + Math.random() * 0.022
+        c.lean    = (Math.random() - 0.5) * 0.5
+        c.gravity = 5.5
+      }
+      c.y = c.height
 
       c.velX    = (Math.random() - 0.5) * 2.5
       c.velY    = 0.8 + Math.random() * 1.5
@@ -158,10 +214,13 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.tiltX   = (Math.random() - 0.5) * 1.2
       c.tiltZ   = (Math.random() - 0.5) * 1.2
       c.rotY    = Math.random() * Math.PI * 2
-      c.rotVelY = (Math.random() - 0.5) * 6
+      // Flat leaflets tumble harder than a stiff stem or blade.
+      c.rotVelY = (Math.random() - 0.5) * (c.shape === SHAPE_CLOVER_LEAF ? 9 : 6)
 
       c.age     = 0
-      c.maxAge  = 0.6 + Math.random() * 0.6
+      c.maxAge  = c.shape === SHAPE_CLOVER_LEAF
+        ? 0.8 + Math.random() * 0.7
+        : 0.6 + Math.random() * 0.6
     }
   }
 
@@ -173,6 +232,8 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
 
     c.active  = true
     c.isRain  = true
+    c.shape   = SHAPE_BLADE
+    c.gravity = 5.5
     if (!wasActive) activeClips.push(idx)
 
     // Spawn at canopy height so drops aren't hidden below grass blades
@@ -206,7 +267,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
         continue
       }
 
-      c.velY  -= 5.5 * delta
+      c.velY  -= c.gravity * delta
       c.x     += c.velX  * delta
       c.y     += c.velY  * delta
       c.z     += c.velZ  * delta
@@ -223,6 +284,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       clipWidthArr[i]  = c.width
       clipLeanArr[i]   = c.lean
       clipIsRainArr[i] = c.isRain ? 1.0 : 0.0
+      clipShapeArr[i]  = c.shape
 
       _cd.position.set(c.x, Math.max(0, c.y), c.z)
       _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
@@ -238,6 +300,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       clipBladeGeo.attributes.aClipLean.needsUpdate    = true
       clipBladeGeo.attributes.aClipAlpha.needsUpdate   = true
       clipBladeGeo.attributes.aClipIsRain.needsUpdate  = true
+      clipBladeGeo.attributes.aClipShape.needsUpdate   = true
     }
   }
 

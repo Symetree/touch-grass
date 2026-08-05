@@ -1127,6 +1127,17 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       S.run.coins += amt
       S.meta.totalCoins += amt
     },
+    unlockAllSpecies() {
+      let n = 0
+      for (let i = 0; i < SPECIES.length; i++) {
+        if (S.meta.unlocked[i]) continue
+        S.meta.unlocked[i] = true
+        // Same starter packet as shop buy / discovery — otherwise Rare+ can't sow.
+        S.run.seeds[i] += 300
+        n++
+      }
+      return n
+    },
   }
 
   // ── save / load

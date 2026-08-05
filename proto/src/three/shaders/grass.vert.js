@@ -1,5 +1,5 @@
-// Verbatim port of index.html's grass vertex shader, plus vSpecies for Wild tint.
-// Shape stays the locked Fescue ribbon for every species.
+// Grass vertex shader. Shape is the locked Fescue ribbon for every species
+// except Clover (index 3), which scales to zero here — clover.vert draws it.
 export const grassVertexShader = /* glsl */`
 uniform float uTime;
 uniform float uGustFrontX;
@@ -62,7 +62,7 @@ void main() {
   // core.js owns regrowth: R is maturityFrac(f, i, now) (0..1, per-species
   // growth rate already folded in), B is the dock flag — docked ground
   // grows nothing regardless of what R says (§47).
-  // G is species index — colour tint only; shape is the Fescue baseline for all.
+  // G is species index — Wild tint in frag; Clover (3) is drawn by clover.vert.
   // Continuous mow scar (uMowMap) drives cut height so strokes match the trail
   // brush; when the scar fades, maturity takes over for regrowth.
   vec4 fieldSample = texture2D(uField, fieldUV);
@@ -76,12 +76,17 @@ void main() {
     ? mix(maturity, cutH, mowIntensity)
     : maturity;
 
+  // Clover cells: collapse the ribbon so only the trefoil mesh is visible.
+  float notClover = step(0.5, abs(vSpecies - 3.0));
+  effectiveHeightScale *= notClover;
+
   pos.y = min(pos.y, aHeight * effectiveHeightScale);
   float effectiveScale = effectiveHeightScale;
   vMow = max(1.0 - maturity, mowIntensity);
   vBladeHeight = aHeight;
 
   vec3 transformed = pos;
+  transformed *= notClover;
 
   float windUvY = mowIntensity > 0.01 ? min(uv.y, effectiveHeightScale) : uv.y;
   float windStrength = pow(windUvY, 2.0);

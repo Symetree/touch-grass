@@ -5,6 +5,7 @@ import {
 import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
 } from './grass.js'
+import { createCloverSystem } from './clover.js'
 import { createTrailRTs, createTrailSystem } from './trail.js'
 import { createMowRTs, createMowSystem } from './mow.js'
 import { createFieldTexture, createFieldSystem } from './field.js'
@@ -65,8 +66,8 @@ export function createScene(canvas, opts = {}) {
   // needs trail.js's brush size, field.js's onCut needs clips.js + audio.js,
   // and weather.js's callbacks need ui.js, which itself needs weather.js.
   let clipsSystem
-  function onCut(worldX, worldZ) {
-    clipsSystem.spawnClips(worldX, worldZ, 1.0)
+  function onCut(worldX, worldZ, species) {
+    clipsSystem.spawnClips(worldX, worldZ, 1.0, species)
     audioSystem.fireCutSnip()
   }
 
@@ -100,6 +101,11 @@ export function createScene(canvas, opts = {}) {
   const grassSystem = createGrassSystem({
     scene, fieldBounds, xHalfAtZ,
     materials: { grassMaterial, grassMaterialFar, grassMaterialVeryFar },
+  })
+
+  // Clover trefoil mesh — shares grassMaterial.uniforms (weather/TOD/uField/mow).
+  const cloverSystem = createCloverSystem({
+    scene, fieldBounds, xHalfAtZ, grassMaterial,
   })
 
   const fireflySystem = createFireflySystem({ scene, camera, fieldBounds })
@@ -352,6 +358,7 @@ export function createScene(canvas, opts = {}) {
     snowSystem.dispose()
     fireflySystem.dispose()
     clipsSystem.dispose()
+    cloverSystem.dispose()
     grassSystem.dispose()
     scene.remove(ground)
     ground.geometry.dispose()

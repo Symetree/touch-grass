@@ -203,6 +203,7 @@ export default function App() {
     forceWeather: wrap(act.forceWeather),
     clearForceClock: wrap(act.clearForceClock),
     addCoins: wrap(act.addCoins),
+    unlockAllSpecies: wrap(act.unlockAllSpecies),
   }
   const cursor = snap?.mode === 'sow' ? 'cursor-cell' : 'cursor-crosshair'
 

@@ -8,8 +8,8 @@ import * as THREE from 'three'
  *      Folds in the species' own growT, plot growth modifiers, day/night
  *      growth phase, mastery's shape floor and the roots upgrade — nothing
  *      here recomputes any of that.
- *   G  species index (f.tier[i]) — colour tint only (Wild olive shift).
- *      Shape is the locked Fescue ribbon for every species.
+ *   G  species index (f.tier[i]) — Wild olive tint; Clover (3) swaps to the
+ *      trefoil mesh via scale-to-zero mutual exclusion with grass.vert.
  *   B  f.dock[i] ? 255 : 0 — docked ground grows nothing (§47), independent
  *      of whatever R says (core.js does not know about dock in maturityFrac).
  *   A  reserved, always 255.
@@ -46,7 +46,7 @@ export function createFieldTexture() {
 }
 
 // Cells newly cut within one applyPointerBrush() call fire clip particles +
-// the cut-snip sound via onCut(worldX, worldZ) — same feel as index.html's
+// the cut-snip sound via onCut(worldX, worldZ, species) — same feel as index.html's
 // applyMowAtPoint, capped at 3/frame so a fast drag across many cells can't
 // spam the clip pool/audio the way the old cap guarded against. The cap is
 // on FX only; every cell in the drag is still cut in core.js regardless.
@@ -95,7 +95,7 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       const o = i * 4
       const m = G.maturityFrac(f, i, now)
       buffer[o]     = m <= 0 ? 0 : m >= 1 ? 255 : (m * 255) | 0
-      buffer[o + 1] = f.tier[i] // species index — Wild tint in frag; shape locked
+      buffer[o + 1] = f.tier[i] // species index — Wild tint / clover trefoil swap
       buffer[o + 2] = f.dock[i] ? 255 : 0
       buffer[o + 3] = 255
     }
@@ -195,7 +195,8 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       if (now - fxAt[i] < FX_COOLDOWN_MS) continue
       fxAt[i] = now
       const { worldX, worldZ } = cellCenterWorld(f, i)
-      onCut(worldX, worldZ)
+      // Species drives clip shape — clover sheds leaflets, not blades.
+      onCut(worldX, worldZ, f.tier[i])
       fired++
     }
   }

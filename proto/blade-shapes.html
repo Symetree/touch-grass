@@ -124,7 +124,25 @@ const S = [
 {k:'fescue',r:0,n:'Fescue',real:'Festuca rubra &mdash; red fescue',trait:'Leaves inrolled to needles. The finest blade here.',
  form:'blade',habit:'turf',h:.48,w:.019,taper:.10,lean:.55,droop:.15,head:'none',dens:1,  hue:0,sat:1,lift:0},
 {k:'rye',r:0,n:'Ryegrass',real:'Lolium perenne &mdash; perennial ryegrass',trait:'Glossy, keeled tip, a hard midrib line.',
- form:'blade',habit:'turf',h:.62,w:.040,taper:.60,lean:.30,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:4,sat:1.06,lift:-.03},
+ form:'blade',habit:'turf',h:.72,w:.040,taper:.60,lean:.22,droop:.05,head:'none',dens:0.55,rib:1,gloss:1.6,  hue:-14,sat:1.14,lift:.035},
+ // Ryegrass carries ALL the separation from Fescue, because Fescue is the locked
+ // baseline and cannot move. Three channels, in order of how well they survive
+ // the field's viewing distance:
+ //   posture  lean .22 against Fescue's .55 -- rye stands combed and upright
+ //            where fine fescue flops into a swirl. Silhouette, so haze cannot
+ //            touch it, and it still reads at the 9px/blade far edge where a
+ //            blade is a quarter-pixel wide.
+ //   height   .72 vs .48. Free to use: within a plot every blade shares sp.h,
+ //            so species height is a constant offset there and maturity still
+ //            reads normally. Only ambiguous on a mixed-species plot.
+ //   colour   was hue +4 / lift -.03, which made rye BLUER and DARKER than
+ //            fescue -- backwards. In life ryegrass is the yellower, brighter,
+ //            glossier one and fine fescue is the blue-grey one. And at dE 2.3
+ //            through haze the old offset was invisible anyway. -14 / x1.14 /
+ //            +.035 measures dE 12.6 near and 7.4 at the far edge: perceptible
+ //            everywhere, still one green family.
+ // Width is deliberately NOT a channel here: a blade is 1.5px at the nearest
+ // row and 0.28px at the back, so doubling it buys almost nothing on screen.
 {k:'clover',r:0,n:'Clover',real:'Trifolium repens &mdash; white clover',trait:'Trefoil &mdash; two lobes to a leaflet, notched at the tip.',
  form:'trefoil',habit:'runner',h:.09,w:.011,taper:.95,lean:.20,droop:.08,head:'none',hMass:.5,dens:0.34,  hue:8,sat:.86,lift:.01},
  // h had to come DOWN when the leaflet cluster grew to R = 1.0: a plant's total

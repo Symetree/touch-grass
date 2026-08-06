@@ -95,6 +95,52 @@ gradient is the effect; it needs no help.
 Optional if it wants more life: a very slow low-frequency brightness variation in the
 reflected colour, reading as cloud. Keep it subtle and slow.
 
+## Shoreline reflection — the cheap version, which is the right one here
+
+Vegetation reflected at the water's edge is a strong cue and worth having. The
+technique is a **planar reflection** — mirror the camera across the water plane and
+redraw. **Do not do that.** It takes grass geometry from 730k to 1.46M triangles, and
+culling to near-shore blades still pays 185,000 vertex transforms for the ones
+discarded.
+
+You do not need it, because at this camera there is nothing in the expensive version
+you could see:
+
+| blade height | reflection reaches | px at near edge |
+|---|---|---|
+| 0.4 | 0.77 wu | 45 |
+| 0.8 | 1.55 wu | 89 |
+| 1.2 | 2.32 wu | 134 |
+
+A visible band — but a blade is **1.5 px wide**, and the ripple breaks the reflection
+further. The honest read is a dark, vertically-streaky band fading out from the bank,
+not resolvable blades. That is reproducible directly in the water shader.
+
+**Distance to shore is analytic.** In pooled mode `depth = max(0, uWaterLevel - h)`, so
+the distance to where depth crosses zero is approximately `depth / |∇h|` — and you
+already compute the terrain gradient for `terrainNormal`:
+
+```glsl
+float shoreDist = depth / max(length(gradH), 0.001);
+float refl      = exp(-shoreDist / uShoreReflectFalloff);   // ~2 wu falloff
+```
+
+Then:
+
+- tint toward a **dark** version of the grass palette (`uShoreReflectColor`) — a
+  vegetation reflection is darker than the vegetation, never brighter
+- **offset `shoreDist` by `Nwater.xz`** before the falloff, exactly as refraction
+  offsets the bed, so the band breaks up with the same ripple and cannot disagree with
+  it
+- add cheap noise to the falloff distance so the outer edge is **ragged** — real grass
+  varies in height, so its reflection does not end on a clean line
+- fold it in **before** Fresnel, since this is part of what the surface reflects
+
+Five lines, no geometry, no second pass, no render target.
+
+What you give up: individual blade silhouettes, and reflections of anything not at the
+water's edge. Neither is visible at 27 degrees through a rippled surface.
+
 ## The water model itself
 
 Unchanged from `brief-stream-rewrite.md` — read it. Summarised:

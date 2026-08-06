@@ -362,7 +362,19 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     const t0 = Date.now()
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const nz = vnoise(x*0.055, (idx*h + y)*0.055)*0.6 + vnoise(x*0.14, (idx*h + y)*0.14)*0.4
-      f.cutAt[y*w + x] = t0 - (0.10 + nz*0.90) * SPECIES[0].growT * 2 * 1000
+      // Age spans 0.62..1.00 of growT, so maturity spans ~0.51..1.00.
+      //
+      // Was `(0.10 + nz*0.90) * growT * 2`, which had two faults that only
+      // showed once a plot had visible terrain to contrast against. It bottomed
+      // out at maturity 0.105, where a blade is 1-3 px tall at mid field — and
+      // 185,000 blades that short are not grass, they are a flat green mat. And
+      // 56% of the noise range saturated at maturity 1.0, so the patchiness it
+      // exists to create was only using the bottom half of its own input.
+      //
+      // This floors the shortest grass at ~51% (5-15 px, legible as blades) and
+      // spends the whole noise range on visible variation. Mean maturity moves
+      // 0.78 -> 0.75, so the opening is very slightly leaner, not richer.
+      f.cutAt[y*w + x] = t0 - (0.62 + nz*0.38) * SPECIES[0].growT * 1000
     }
     return f
   }
@@ -627,32 +639,52 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     return { f, i: ly * f.w + lx }
   }
 
-  // Shared cell-space brush walker for SOW (discrete cells). Cut uses
-  // areaCutStamp() so payout matches the continuous trail/mow radius.
-  function brushStamp(ax, ay, bx, by, unit, resolve) {
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx-ax, by-ay) / (unit*0.5)))
-    const r = brushR(), rC = Math.ceil(r)
-    const seen = new Set()
-    for (let s = 0; s <= steps; s++) {
-      const t = s/steps, px = ax + (bx-ax)*t, py = ay + (by-ay)*t
-      for (let oy = -rC; oy <= rC; oy++) for (let ox = -rC; ox <= rC; ox++) {
-        if (ox*ox + oy*oy > r*r) continue
-        const cx = px + ox*unit, cy = py + oy*unit
-        const hit = resolve(cx, cy)
-        if (!hit) continue
-        const key = hit.f.idx + '_' + hit.i
-        if (seen.has(key)) continue
-        seen.add(key)
-        sow(hit.f, hit.i, S.run.armed)
-      }
-    }
-  }
-
   // Coverage weight of a cell center under a circular brush of radius r (cells).
   function coverageWeight(distCells, r) {
     if (r <= 0 || distCells >= r) return 0
     const t = 1 - distCells / r
     return t * t
+  }
+
+  // Hand brush radius in cell-space — must match trail/mow:
+  // step(dist, uBrushSize * 0.6) with uBrushSize = 0.007 * (brushR/CFG.brushRadius).
+  function handBrushRadiusCells(f) {
+    return 0.007 * 0.6 * f.h * (brushR() / CFG.brushRadius)
+  }
+
+  // Walk a continuous stroke in cell-space; visit every cell under the
+  // circular brush with its best coverage weight along the stroke (cut pay
+  // needs the max; sow ignores the weight).
+  function forEachBrushCell(ax, ay, bx, by, f, visit) {
+    const r = handBrushRadiusCells(f)
+    const rC = Math.ceil(r) + 1
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5))
+    const best = new Map()
+    for (let s = 0; s <= steps; s++) {
+      const t = steps === 0 ? 0 : s / steps
+      const px = ax + (bx - ax) * t
+      const py = ay + (by - ay) * t
+      // Always hit the cell containing the brush point — same guarantee as
+      // before, so a small radius between cell centers still lands.
+      const lx = Math.floor(px), ly = Math.floor(py)
+      if (lx >= 0 && ly >= 0 && lx < f.w && ly < f.h) {
+        const ci = ly * f.w + lx
+        best.set(ci, Math.max(best.get(ci) || 0, 1))
+      }
+      const x0 = Math.floor(px - rC), x1 = Math.ceil(px + rC)
+      const y0 = Math.floor(py - rC), y1 = Math.ceil(py + rC)
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
+          const i = cy * f.w + cx
+          const dist = Math.hypot((cx + 0.5) - px, (cy + 0.5) - py)
+          const w = coverageWeight(dist, r)
+          if (w <= 0) continue
+          best.set(i, Math.max(best.get(i) || 0, w))
+        }
+      }
+    }
+    for (const [i, w] of best) visit(i, w)
   }
 
   // Area-weighted hand cut: pay ∝ maturity × coverage under the brush footprint.
@@ -731,48 +763,24 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   function areaCutStamp(ax, ay, bx, by, f, sx, sy) {
-    // Must match the rendered mow circle exactly (trail.js mowFragShader:
-    // step(dist, uBrushSize * 0.6), uBrushSize = 0.007 * ratio in UV). A wider
-    // economy radius here resets maturity on cells outside the smooth visual
-    // scar; once the scar fades that shows up as blocky rectangular cell edges
-    // poking out past the circle. Cell-center coverage can still miss a cell
-    // entirely at small radii — the "mark the point's own cell" pass below
-    // guarantees at least that one resets, without inflating the radius.
-    const r = 0.007 * 0.6 * f.h * (brushR() / CFG.brushRadius)
-    const rC = Math.ceil(r) + 1
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5))
-    const best = new Map()
-    for (let s = 0; s <= steps; s++) {
-      const t = steps === 0 ? 0 : s / steps
-      const px = ax + (bx - ax) * t
-      const py = ay + (by - ay) * t
-      // Always mark the cell containing the brush point — guarantees cutAt reset
-      // even when the circle sits between cell centers.
-      const lx = Math.floor(px), ly = Math.floor(py)
-      if (lx >= 0 && ly >= 0 && lx < f.w && ly < f.h) {
-        const ci = ly * f.w + lx
-        best.set(ci, Math.max(best.get(ci) || 0, 1))
-      }
-      const x0 = Math.floor(px - rC), x1 = Math.ceil(px + rC)
-      const y0 = Math.floor(py - rC), y1 = Math.ceil(py + rC)
-      for (let cy = y0; cy <= y1; cy++) {
-        for (let cx = x0; cx <= x1; cx++) {
-          if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
-          const i = cy * f.w + cx
-          const dist = Math.hypot((cx + 0.5) - px, (cy + 0.5) - py)
-          const w = coverageWeight(dist, r)
-          if (w <= 0) continue
-          const prev = best.get(i) || 0
-          if (w > prev) best.set(i, w)
-        }
-      }
-    }
+    // Must match the rendered mow circle exactly. See handBrushRadiusCells.
+    // Cell-center coverage can still miss a cell entirely at small radii —
+    // forEachBrushCell always marks the point's own cell.
     let pay = 0
-    for (const [i, w] of best) pay += harvestWeighted(f, i, now, w, sx, sy)
+    forEachBrushCell(ax, ay, bx, by, f, (i, w) => {
+      pay += harvestWeighted(f, i, now, w, sx, sy)
+    })
     if (pay > 0) {
       S.run.coins += pay
       S.meta.totalCoins += pay
     }
+  }
+
+  // Sow under the same continuous circle as cut — previously used a discrete
+  // cell walker that did not match the UV cursor footprint.
+  function areaSowStamp(ax, ay, bx, by, f) {
+    const ti = S.run.armed
+    forEachBrushCell(ax, ay, bx, by, f, (i) => { sow(f, i, ti) })
   }
 
   // When true, field strokes come from applyBrushUV (3D scene) — never from
@@ -792,39 +800,29 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     if (uvBrush || !mouse.down || turn > 0) return
     const ax = mouse.px, ay = mouse.py, bx = mouse.x, by = mouse.y
     mouse.px = bx; mouse.py = by
-    if (mode === 'cut') {
-      // 2D canvas path: resolve screen drag into the viewed field's cell space.
-      const hitA = cellAtScreen(ax, ay)
-      const hitB = cellAtScreen(bx, by)
-      const f = hitB?.f || hitA?.f
-      if (!f) return
-      const toCell = (sx, sy) => {
-        const hit = cellAtScreen(sx, sy)
-        if (!hit || hit.f !== f) return null
-        return { x: hit.i % f.w + 0.5, y: ((hit.i / f.w) | 0) + 0.5 }
-      }
-      const a = toCell(ax, ay), b = toCell(bx, by)
-      if (!a || !b) return
-      areaCutStamp(a.x, a.y, b.x, b.y, f, bx, by)
-    } else {
-      brushStamp(ax, ay, bx, by, CFG.cellPx, cellAtScreen)
+    // Resolve screen drag into the viewed field's cell space (cut and sow).
+    const hitA = cellAtScreen(ax, ay)
+    const hitB = cellAtScreen(bx, by)
+    const f = hitB?.f || hitA?.f
+    if (!f) return
+    const toCell = (sx, sy) => {
+      const hit = cellAtScreen(sx, sy)
+      if (!hit || hit.f !== f) return null
+      return { x: hit.i % f.w + 0.5, y: ((hit.i / f.w) | 0) + 0.5 }
     }
+    const a = toCell(ax, ay), b = toCell(bx, by)
+    if (!a || !b) return
+    if (mode === 'cut') areaCutStamp(a.x, a.y, b.x, b.y, f, bx, by)
+    else areaSowStamp(a.x, a.y, b.x, b.y, f)
   }
 
   // 0..1 field-UV coordinates for the currently viewed plot (S.run.view).
   function applyBrushUV(u0, v0, u1, v1) {
     if (!ownsField(S.run.view) || turn > 0) return
     const f = getField(S.run.view)
-    if (mode === 'cut') {
-      areaCutStamp(u0 * f.w, v0 * f.h, u1 * f.w, v1 * f.h, f, mouse.x, mouse.y)
-      return
-    }
-    const cellAt = (cx, cy) => {
-      const lx = Math.floor(cx), ly = Math.floor(cy)
-      if (lx < 0 || ly < 0 || lx >= f.w || ly >= f.h) return null
-      return { f, i: ly * f.w + lx }
-    }
-    brushStamp(u0 * f.w, v0 * f.h, u1 * f.w, v1 * f.h, 1, cellAt)
+    const ax = u0 * f.w, ay = v0 * f.h, bx = u1 * f.w, by = v1 * f.h
+    if (mode === 'cut') areaCutStamp(ax, ay, bx, by, f, mouse.x, mouse.y)
+    else areaSowStamp(ax, ay, bx, by, f)
   }
 
   // ── machines: cut only. The ground replants itself. (§17.3)

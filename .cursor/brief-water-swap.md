@@ -199,6 +199,58 @@ Braided water is what makes it not worth it.
 What you give up: individual blade silhouettes, and reflections of anything not at the
 water's edge. Neither is visible at 27 degrees through a rippled surface.
 
+## The water palette has no value range — fix this before any more shape work
+
+Measured from the landed values:
+
+| | luminance |
+|---|---|
+| `uBedColor` (0.12, 0.12, 0.09) | 0.118 |
+| `uDeepWaterColor` (0.04, 0.18, 0.22) | 0.153 |
+| `uShoreReflectColor` (0.10, 0.18, 0.07) | **0.155** |
+
+Three problems, in order of severity.
+
+**1. The shore reflection is invisible by construction.** Its luminance (0.155) matches
+the water it sits on (0.153) to within 1%. Mixing toward it shifts hue slightly and
+value not at all. No shape or mask work can rescue a tint that has the same brightness
+as its background. A reflection of vegetation should be roughly **a third the
+luminance** of the surface it appears on.
+
+**2. Depth reads backwards.** `waterCol = mix(bodyWater, bedColour, trans)` with the bed
+darker than the water means:
+
+```
+shallow  ->  trans ~0.93  ->  0.118   (dark)
+deep     ->  trans ~0.57  ->  0.133   (lighter)
+```
+
+Shallow water is darker than deep water. In life it is the reverse — shallows are bright
+because you are looking at a sunlit bed, depths are dark. This inversion alone flattens
+the pool, and it is why no amount of ripple or reflection makes it read.
+
+**`uBedColor` must be substantially LIGHTER than `uDeepWaterColor`.** Lit silt or marl,
+warm, around 0.28–0.35 luminance — try `(0.30, 0.28, 0.20)` against a deep water of
+roughly `(0.03, 0.09, 0.10)`.
+
+**3. The bed's texture cannot show on a near-black base.** The grain modulation is
+±14%; on a luminance of 0.118 that is ±0.017, invisible. On a lit bed at 0.30 the same
+±14% is ±0.042 and reads.
+
+Extinction is *not* at fault — at 1.35 over a 0.41-deep pool, 57–93% of the bed
+transmits. The bed is being drawn; it is simply black on black.
+
+### Where the image should come from
+
+This is a foot of water at a steep viewing angle, so Fresnel is 2–10% in the near field.
+**The bed carries the picture, not the reflection.** Depth is too shallow to produce a
+strong tonal range on its own, so the variation has to come from the bed itself: light
+marl, darker peat patches, submerged weed, at a scale you can resolve. Give the bed a
+real tonal range and the pool gets its depth back.
+
+Sky reflection only becomes significant toward the far edge, where the angle goes
+grazing. That is correct and needs no help.
+
 ## The water model itself
 
 Unchanged from `brief-stream-rewrite.md` — read it. Summarised:

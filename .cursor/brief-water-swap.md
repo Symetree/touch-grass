@@ -135,8 +135,28 @@ Then:
 - add cheap noise to the falloff distance so the outer edge is **ragged** — real grass
   varies in height, so its reflection does not end on a clean line
 - fold it in **before** Fresnel, since this is part of what the surface reflects
+- **make it sway.** This is the one thing a real planar pass would give that the band
+  otherwise does not: a true reflection moves as the grass bends, and a static smear
+  under swaying blades reads as wrong. Modulate the falloff distance by the same
+  ambient wind term `grass.vert` already computes, so the band breathes with the grass
+  above it. One line, and it closes the only honest gap in the approximation.
 
 Five lines, no geometry, no second pass, no render target.
+
+### Why not low-res planar over just the edges
+
+Worth recording, because it is the obvious next idea and it fails twice:
+
+- **Reduced resolution removes the payoff.** A blade is 1.50 px at full res, 0.75 at
+  half, 0.38 at quarter — sub-pixel. Resolving blades is the *only* advantage a planar
+  pass has over the band, so a low-res planar pass converges to the same blurry smear
+  at far greater cost. There is no middle setting; resolving blades means full res.
+- **Edge-culling saves little here.** A braided field is mostly edge: at water patch
+  scales of 10-25 wu, 40-100% of the ground lies within 2.5 wu of a shoreline.
+
+Both would have gone the other way for a single narrow channel — the old Normandy
+stream would have culled to ~10% of blades and could have afforded full res on them.
+Braided water is what makes it not worth it.
 
 What you give up: individual blade silhouettes, and reflections of anything not at the
 water's edge. Neither is visible at 27 degrees through a rippled surface.

@@ -100,10 +100,12 @@ and it is exactly what `shoreClear` was faking badly.
 
 ### Waves that travel
 
-Fixed spatial phase, linear time:
+Fixed spatial phase, linear time, **in channel space** (see the section below — read
+it before writing this, the coordinates matter as much as the timing):
 
 ```glsl
-float w = sin(dot(p, dir) * k - uTime * speed);      // phase from POSITION only
+// along/across defined in the channel-space section. Time enters ONCE, here.
+float w = sin((across * kx + along * kz) - uTime * speed);
 ```
 
 Keep the domain warp for irregularity, but the warp must be **static** — no `uTime`
@@ -203,7 +205,14 @@ doubt, ship it with none. Foam is the least important of everything in this brie
 5. **Far water is measurably more reflective than near** — roughly 0.43 vs 0.02, and
    no longer clamped.
 6. **No hard line at the bank**, achieved by depth → 0, not by a blend factor.
-7. Dawn/Dusk/Night. Other plots untouched. Lint, build, headless core.
+7. **Nothing moves sideways.** Watch a bend for ten seconds: every moving thing —
+   ripple, foam, glint — must travel along the channel. Any lateral drift or hop means
+   a time term reached `across`, or something is still in the projected frame.
+8. **Waves stay coherent around the meanders**, not just on the straight sections.
+   Shearing at bends means `dot(p, flowDir)` survived somewhere.
+9. **Foam appears only in the shallow riffles**, not uniformly along the run — and it
+   is not the brightest thing in frame.
+10. Dawn/Dusk/Night. Other plots untouched. Lint, build, headless core.
 
 ## Report back
 

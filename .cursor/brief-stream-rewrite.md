@@ -1,3 +1,9 @@
+> **ABSORBED — do not run standalone.**
+> Folded into [`brief-water-swap.md`](brief-water-swap.md), which moves the water from
+> Normandy to Everglades. The model, delete list and rules here all still apply and are
+> referenced from there; run that brief instead so the rewrite happens once, on the
+> right plot, in the right water mode.
+
 # Cursor brief — rewrite the stream water block from one model
 
 **Supersedes every previous stream brief**, including `brief-stream-water.md`. This is

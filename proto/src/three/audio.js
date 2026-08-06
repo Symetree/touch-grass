@@ -404,10 +404,11 @@ export function createAudioSystem() {
     stopRainGustDsp()
   }
 
-  function updateAudioFromTrail(input, { rainT, mowCellCut }) {
+  function updateAudioFromTrail(input, { rainT, mowCellCut, onWater = false }) {
     if (!audioReady) return
 
     const onGrass =
+      !onWater &&
       input.cursorTrailUV.x >= 0 && input.cursorTrailUV.x <= 1 &&
       input.cursorTrailUV.y >= 0 && input.cursorTrailUV.y <= 1
 
@@ -442,24 +443,7 @@ export function createAudioSystem() {
       overCut ? 1.8 : 1.2, audioCtx.currentTime, 0.12)
     panner.pan.value = Math.max(-1, Math.min(1, (input.mouseScreenX / window.innerWidth) * 2 - 1))
 
-    // const gustAudioStrength = gust.strength;
-    //
-    // if (gustAudioStrength > smoothWindActivity) {
-    //   smoothWindActivity = smoothWindActivity * 0.5 + gustAudioStrength * 0.5;
-    // } else {
-    //   smoothWindActivity = smoothWindActivity * 0.96 + gustAudioStrength * 0.04;
-    // }
-    //
-    // if (windPanner) {
-    //   windPanner.positionX.value = gust.frontX * 0.4;
-    //   const gustProgress = Math.max(0, Math.min(1,
-    //     (gust.frontX - fieldMinX) / (fieldMaxX - fieldMinX)));
-    //   windPanner.positionZ.value = -80 + gustProgress * 40;
-    // }
-
     const windAudioScale = 1.0 - rainT
-    // gainWhoosh.gain.value = audioMuted ? 0 : smoothWindActivity * 0.009 * windAudioScale;
-    // whooshFilter.frequency.value = 300 + smoothWindActivity * 250;
     if (gainWhoosh) gainWhoosh.gain.value = 0
     whooshFilter.Q.value = 0.5
     gainRustle.gain.value = audioMuted ? 0 : smoothWindActivity * 0.072 * windAudioScale
@@ -468,10 +452,11 @@ export function createAudioSystem() {
   }
 
   // Per-frame cut-drag gain — mirrors animate()'s cutDragGain block.
-  function updateCutDrag(input, smoothSpeed) {
+  function updateCutDrag(input, smoothSpeed, onWater = false) {
     if (!(cutDragGain && audioCtx)) return
-    const onGrass = input.cursorTrailUV.x >= 0 && input.cursorTrailUV.x <= 1 &&
-                    input.cursorTrailUV.y >= 0 && input.cursorTrailUV.y <= 1
+    const onGrass = !onWater &&
+      input.cursorTrailUV.x >= 0 && input.cursorTrailUV.x <= 1 &&
+      input.cursorTrailUV.y >= 0 && input.cursorTrailUV.y <= 1
     let cutTarget = 0
     if (!audioMuted && (input.isMouseDown || input.isTouchMowing) && onGrass) {
       const speedFactor = Math.pow(Math.min(1, smoothSpeed * 0.6), 0.5)

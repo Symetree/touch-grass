@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { cloverVertexShader } from './shaders/clover.vert.js'
 import { cloverFragmentShader } from './shaders/clover.frag.js'
+import { REFLECTION_LAYER } from './waterMirror.js'
 
 // Plant total height at leafR=1: petiole × (1 + 1.053R).
 // Leaflet span ≈ 2×1.053×petiole — sized to read from the field camera.
@@ -230,6 +231,9 @@ export function createCloverSystem({ scene, fieldBounds, xHalfAtZ, grassMaterial
   mesh.frustumCulled = true
 
   scene.add(mesh)
+  // Main camera: layer 0. Reflection camera: REFLECTION_LAYER only.
+  mesh.layers.enable(0)
+  mesh.layers.enable(REFLECTION_LAYER)
 
   return {
     mesh,

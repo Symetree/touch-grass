@@ -13,12 +13,17 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/game/core.js` | Headless sim — cells, harvest, machines, save/load |
 | `proto/src/game/config.js` | Tunables; **`FIELD_W` / `FIELD_H` pinned grid** |
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
+| `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
+| `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
 | `proto/src/three/mow.js` | Continuous mow HalfFloat ping-pong RT |
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
+| `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
 | `proto/scripts/verify-pinned-grid.mjs` | Grid pin / economy invariance checks |
 | `.cursor/design.md` | Colour values, TOD targets, geometry |
 | `.cursor/context.md` | This file |
 | `.cursor/brief-grid.md` | Pin-grid brief (landed) |
+| `.cursor/brief-water-swap.md` | Everglades water + Normandy terrain gates (landed) |
+| `.cursor/brief-planar-reflection.md` | Real planar mirror (landed) |
 | `.cursor/brief-aspect.md` | Aspect / safe-area brief (next; assumes pinned grid) |
 | `.cursor/gdd.md` | Game design doc |
 
@@ -182,6 +187,37 @@ Smoothed uniforms: `currentDirX/Z`, `currentWidth`, `gustBlend` → `uGustBlend`
 - TOD / rain transitions lerp grass palette, haze, sun, sky, ground.
 - Fireflies suppressed in rain and during dawn/dusk as configured in weather.
 - Audio: cursor rustle, wind layers, cut-drag loop, snip (`fireCutSnip`, 50 ms throttle + cell cooldown).
+- **Standing water mutes grass rustle + cut-drag** (`onWater` into `updateAudioFromTrail` / `updateCutDrag`).
+
+---
+
+## Everglades standing water
+
+Independent gates in `terrain.js` (other plots stay inert):
+
+| Uniform | Normandy | Everglades | Others |
+|---------|----------|------------|--------|
+| `uTerrainAmp` | ~1.5 (rolling) | ~0.8 (gentle hollows) | 0 |
+| `uWaterLevel` | 0 | ~0.03 | 0 |
+| `uPoolDepth` | 0 | ~2 | 0 |
+
+- Depth = `waterLevel − bed` (pool hollows deepen where noise is negative). Cap ~0.8.
+- Ground water: Beer-Lambert bed → deep navy body; Schlick sky; shoreline iso-depth crests (dashed, noise-warped).
+- **Planar reflection** (`waterMirror.js`): mirrored cam + Lengyel oblique clip; grass+clover on `REFLECTION_LAYER`; sample with `uReflectDarken` + **`uReflectBoost`** (cheat — physical near F≈0.02 is invisible). **Never `.copy()` into grass `projectionMatrix`** — it is a live ref to the main camera; swap the uniform pointer for the pass.
+- Canopy shade on dry bank / shallow lip.
+- Defaults (dev-tunable via Scene panel): Amp **0.8**, Water **0.03**, Depth **2**.
+
+### Cursor over water
+
+`waterDepthJS(...) > 0.008` → `cursorOnWater`:
+
+| Behaviour | Rule |
+|-----------|------|
+| Cut / sow / mow scar | No-op |
+| Grass rustle + cut-drag | Muted |
+| Cell inspector | Hidden — `setHoverUV(null)`; `inspect()` uses **hoverUV only** (no `cellAtScreen` fallback) |
+| Wake | Up to 6 expanding circular crest centers (`uWakeCenters`) — same dashed language as shoreline, not a solid trail blob |
+| Splash | Light clip flecks while moving (`spawnSplash`) |
 
 ---
 
@@ -193,17 +229,17 @@ Smoothed uniforms: `currentDirX/Z`, `currentWidth`, `gustBlend` → `uGustBlend`
 
 ## UI (proto)
 
-Hud / shop / research in React. Scene `?dev`: FPS, firefly panel, **collapsible** camera panel. Mode cursors cut/sow on the grass canvas.
+Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water, bottom-right). Mode cursors cut/sow on the grass canvas.
 
 ---
 
 ## Animation loop (proto rAF)
 
 1. Gust → grass uniforms.
-2. Plot TOD/weather sync + transitions.
-3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core.
-4. Field texture fill (throttled); clips; fireflies; rain/snow.
-5. Render.
+2. Plot TOD/weather sync + transitions; terrain/water uniforms for view.
+3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
+4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
+5. Planar mirror pass (if water on) → main render.
 
 Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep running in a background tab; rAF is render + input only.
 
@@ -222,6 +258,7 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 | Mow full-screen stamps | Avoid scissor ping-pong corruption |
 | Field fill 12 Hz | Maturity bridge cost; cutAt snapshot reuses one buffer |
 | Pinned grid | Economy invariant to window size |
+| Reflection cull | `uReflectReach` early-out in grass/clover vert (~⅓ do real work) |
 
 ---
 
@@ -234,6 +271,9 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Snip on every `cutAt` rewrite without cooldown (stationary click spam).
 - Solid-fill blades; global sine wind only; `readRenderTargetPixels` on trail/mow hot paths.
 - Rain streak perp CCW / width in raw NDC (invisible or aspect-dependent thickness).
+- Copying into grass `projectionMatrix` during the mirror pass (corrupts main projection — live uniform ref).
+- Solid trail foam on water (reads as a bright blob; use expanding crest rings).
+- `inspect()` falling back to `cellAtScreen` when `hoverUV` is null (shows plant card over pools).
 
 ---
 

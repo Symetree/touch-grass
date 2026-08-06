@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid), **§58** (Everglades standing water + cursor-over-water). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4653,3 +4653,61 @@ Three ways out, none taken yet: scale the scar's decay to the species' `growT` s
 fades no faster than maturity rises; lower the stub below the worst hand-off; or
 clamp the hand-off so height never decreases. The first is the most honest and the
 most work.
+
+---
+
+## §58 — Everglades standing water, and water is not grass
+
+The water landed on plot index **2 (Everglades)** — Normandy keeps terrain-only
+relief. Briefs: `brief-water-swap.md`, `brief-planar-reflection.md`. This section
+records what shipped and the interaction rules that follow from "standing water is
+not a cell."
+
+### 58.1 Two gates, one look
+
+`uTerrainAmp` and `uWaterLevel` / `uPoolDepth` are independent. Hollows from low-amp
+noise + a shallow water plane make braided pools and grass islands without an authored
+channel. Depth is capped (~0.8 wu); most water stays under ~0.4 — you see the bed.
+
+Palette is authored for value range (lit marl bed → deep navy body → cerulean sky
+reflection). Without that range a mirror is invisible on top of matching luminance.
+
+### 58.2 Planar reflection, not a shoreline band
+
+Procedural shore reflection was deleted. A Reflector-style mirrored camera renders
+grass + clover into an RT; the ground samples it with real Schlick for sky and an
+explicit **`uReflectBoost`** cheat on the grass term (near-field physical F ≈ 0.02
+reads as bed otherwise). Near water stays subtle; far water takes the mirror — that
+matches the reference photograph and is not a bug to "fix" by boosting the near
+field into a solid slab.
+
+Critical implementation note (also in `context.md`): grass `projectionMatrix` is a
+**live reference** to the main camera. The mirror pass must **swap** the uniform
+pointer, never `.copy()` into it.
+
+### 58.3 Cursor over water
+
+Standing water (`waterDepthJS > ~0.008`) is not playable ground:
+
+| Action | Over water |
+|--------|------------|
+| Hand cut / sow / mow scar | No effect |
+| Grass rustle / cut-drag audio | Off |
+| Cell inspector | Hidden |
+| Motion | Expanding circular wake crests (shoreline language) + light splash flecks |
+
+The inspector used to survive a cleared `hoverUV` because `inspect()` fell back to
+`cellAtScreen` and still hit submerged cells. **`inspect()` is hoverUV-only now** —
+the 3D cursor is the source of truth. That is the correct model for the merged
+Three.js build; do not restore the screen fallback without a water gate.
+
+Wake must not be a solid trail tint. The first pass read as a bright blob; the
+shipped look seeds short-lived ring centers that expand as dashed, noise-warped
+crests — the same vocabulary as the shoreline wavefronts, radiating outward.
+
+### 58.4 What this does not change
+
+Cells under water still exist in the sim (maturity, machines, sow state). The view
+culls blades by depth; interaction simply refuses to treat the pool as grass. Economy
+balance for waterlogged plots is unchanged by this section — presentation and input
+only.

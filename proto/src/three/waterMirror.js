@@ -109,7 +109,7 @@ export function createWaterMirror(renderer) {
     virtualCamera.far = camera.far
     virtualCamera.updateMatrixWorld(true)
 
-    // Layers: only grass (layer REFLECTION_LAYER).
+    // Layers: grass + clover (REFLECTION_LAYER).
     virtualCamera.layers.set(REFLECTION_LAYER)
 
     // Unmodified P first — textureMatrix must match Reflector.js (bias*P*V

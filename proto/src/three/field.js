@@ -168,9 +168,10 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
   // mastery cells still change cutAt, just not to `now`) and fires onCut FX
   // for those. core.js stays headless: this never moves clip/audio logic
   // into it, only observes a public array.
-  function applyPointerBrush(G, input, onCut) {
+  function applyPointerBrush(G, input, onCut, { onWater = false } = {}) {
     const { cursorTrailUV, prevMowUV, isMouseDown, isTouchMowing } = input
     const onGrass =
+      !onWater &&
       cursorTrailUV.x >= 0 && cursorTrailUV.x <= 1 &&
       cursorTrailUV.y >= 0 && cursorTrailUV.y <= 1
     const cutting = isMouseDown || isTouchMowing
@@ -178,7 +179,8 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       if (onGrass) prevMowUV.set(cursorTrailUV.x, cursorTrailUV.y)
       return
     }
-    if (!onGrass || !G.ownsField(G.S.run.view)) return
+    // Standing water: no cut / sow — brush is a no-op over pools.
+    if (onWater || !onGrass || !G.ownsField(G.S.run.view)) return
 
     const f = G.getField(G.S.run.view)
     const cuttingMode = G.mode === 'cut'

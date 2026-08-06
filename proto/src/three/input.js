@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS } from './terrain.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS, waterDepthJS } from './terrain.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -54,8 +54,22 @@ export function createInputSystem({
     const onGrass =
       state.cursorTrailUV.x >= 0 && state.cursorTrailUV.x <= 1 &&
       state.cursorTrailUV.y >= 0 && state.cursorTrailUV.y <= 1
-    if (onGrass) G.setHoverUV(state.cursorTrailUV.x, state.cursorTrailUV.y)
-    else G.setHoverUV(null, null)
+    if (!onGrass) {
+      G.setHoverUV(null, null)
+      return
+    }
+    // Standing water is not a cell — hide the plant inspector.
+    const view = G.S?.run?.view
+    const waterLevel = waterLevelForView(view)
+    const onWater = waterLevel > 0 && waterDepthJS(
+      state.cursorWorldX,
+      state.cursorWorldZ,
+      terrainAmpForView(view),
+      waterLevel,
+      poolDepthForView(view),
+    ) > 0.008
+    if (onWater) G.setHoverUV(null, null)
+    else G.setHoverUV(state.cursorTrailUV.x, state.cursorTrailUV.y)
   }
 
   function updateCursorDirection() {

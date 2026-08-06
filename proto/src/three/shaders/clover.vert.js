@@ -31,6 +31,8 @@ uniform float uTrailActive;
 uniform float uMowActive;
 uniform sampler2D uSowMap;
 uniform float uSowActive;
+uniform float uReflectionPass;
+uniform float uReflectReach;
 
 attribute float aRandom;
 attribute float aScale;
@@ -56,12 +58,22 @@ const float CLUSTER_ABOVE = 1.053;
 const float PETIOLE_BASE = PLANT_H / (1.0 + CLUSTER_ABOVE);
 
 void main() {
+  float instanceX = instanceMatrix[3][0];
+  float instanceZ = instanceMatrix[3][2];
+
+  // Same near-shore cull as grass.vert — shared uReflectionPass / reach.
+  if (uReflectionPass > 0.5) {
+    float bedH = terrainH(vec2(instanceX, instanceZ));
+    float above = bedH - uWaterLevel;
+    if (above > uReflectReach) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+  }
+
   vUv = uv;
   vRandom = aRandom;
   vVein = aVein;
-
-  float instanceX = instanceMatrix[3][0];
-  float instanceZ = instanceMatrix[3][2];
 
   vec2 fieldUV = vec2(
     (instanceX - uFieldMinX) * uFieldInvW,

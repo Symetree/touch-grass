@@ -32,6 +32,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       uTipBright:      grassMaterial.uniforms.uTipBright,
       uAOMin:          grassMaterial.uniforms.uAOMin,
       uRainDropColor:  { value: new THREE.Vector3(0.72, 0.78, 0.72) },
+      uSplashColor:    { value: new THREE.Vector3(0.92, 0.96, 1.0) },
     },
     vertexShader: /* glsl */`
       attribute float aClipHeight;
@@ -72,6 +73,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       uniform vec3  uTipBright;
       uniform float uAOMin;
       uniform vec3  uRainDropColor;
+      uniform vec3  uSplashColor;
       varying vec2  vUv;
       varying float vAlpha;
       varying float vIsRain;
@@ -82,7 +84,11 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       }
       void main() {
         vec3 col;
-        if (vIsRain > 0.5) {
+        if (vIsRain > 1.5) {
+          // Water splash droplet — bright foam fleck.
+          col = uSplashColor;
+          col *= mix(0.85, 1.1, vUv.y);
+        } else if (vIsRain > 0.5) {
           col = uRainDropColor;
         } else if (vShape > 1.5) {
           col = cloverLeaf(mix(uBaseColor, uMidColor, 0.5));
@@ -147,6 +153,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     age: 0, maxAge: 0,
     height: 0, width: 0, lean: 0,
     isRain: false,
+    isSplash: false,
     shape: 0, gravity: 5.5,
   }))
   let clipIdx = 0
@@ -181,6 +188,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
 
       c.active  = true
       c.isRain  = false
+      c.isSplash = false
       if (!wasActive) activeClips.push(idx)
       c.x       = wx + Math.cos(angle) * r
       c.z       = wz + Math.sin(angle) * r
@@ -234,6 +242,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
 
     c.active  = true
     c.isRain  = true
+    c.isSplash = false
     c.shape   = SHAPE_BLADE
     c.gravity = 5.5
     if (!wasActive) activeClips.push(idx)
@@ -254,6 +263,42 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     c.lean    = 0
   }
 
+  /** Light foam flecks when the cursor moves across standing water. */
+  function spawnSplash(wx, wz, speed, waterY = 0.03) {
+    const n = Math.min(5, 1 + Math.floor(speed * 0.08))
+    for (let i = 0; i < n; i++) {
+      const idx = clipIdx % clipPoolMax
+      const c = clips[idx]
+      const wasActive = c.active
+      clipIdx++
+
+      c.active = true
+      c.isRain = false
+      c.isSplash = true
+      c.shape = SHAPE_BLADE
+      c.gravity = 9.0
+      if (!wasActive) activeClips.push(idx)
+
+      const ang = Math.random() * Math.PI * 2
+      const r = Math.random() * 0.18
+      c.x = wx + Math.cos(ang) * r
+      c.z = wz + Math.sin(ang) * r
+      c.y = waterY + 0.02 + Math.random() * 0.04
+      c.velX = Math.cos(ang) * (0.4 + Math.random() * 0.9) * (0.4 + speed * 0.03)
+      c.velZ = Math.sin(ang) * (0.4 + Math.random() * 0.9) * (0.4 + speed * 0.03)
+      c.velY = 0.6 + Math.random() * 1.2 + speed * 0.02
+      c.tiltX = (Math.random() - 0.5) * 1.4
+      c.tiltZ = (Math.random() - 0.5) * 1.4
+      c.rotY = Math.random() * Math.PI * 2
+      c.rotVelY = (Math.random() - 0.5) * 8
+      c.age = 0
+      c.maxAge = 0.18 + Math.random() * 0.16
+      c.height = 0.04 + Math.random() * 0.035
+      c.width = 0.035 + Math.random() * 0.03
+      c.lean = 0
+    }
+  }
+
   function updateClips(delta) {
     if (activeClips.length === 0) {
       if (clipMesh.count !== 0) clipMesh.count = 0
@@ -267,7 +312,8 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       const c = clips[i]
 
       c.age += delta
-      if (c.age >= c.maxAge || c.y < 0) {
+      const floorY = c.isSplash ? 0.02 : 0
+      if (c.age >= c.maxAge || c.y < floorY) {
         c.active = false
         activeClips.splice(ai, 1)
         continue
@@ -295,10 +341,10 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       clipHeightArr[slot] = c.height
       clipWidthArr[slot]  = c.width
       clipLeanArr[slot]   = c.lean
-      clipIsRainArr[slot] = c.isRain ? 1.0 : 0.0
+      clipIsRainArr[slot] = c.isSplash ? 2.0 : (c.isRain ? 1.0 : 0.0)
       clipShapeArr[slot]  = c.shape
 
-      _cd.position.set(c.x, Math.max(0, c.y), c.z)
+      _cd.position.set(c.x, Math.max(c.isSplash ? 0.02 : 0, c.y), c.z)
       _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
       _cd.scale.setScalar(1)
       _cd.updateMatrix()
@@ -324,6 +370,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     clipMat,
     spawnClips,
     spawnRainDrop,
+    spawnSplash,
     updateClips,
     dispose,
   }

@@ -1354,8 +1354,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
 
   function inspect() {
     if (turn > 0) return null
-    if (hoverUV) return inspectHit(cellAtUV(hoverUV.u, hoverUV.v))
-    return inspectHit(cellAtScreen(mouse.x, mouse.y))
+    // 3D cursor is the source of truth (input.js setHoverUV). Do not fall
+    // back to cellAtScreen — that still hits submerged cells when hoverUV
+    // was cleared over standing water.
+    if (!hoverUV) return null
+    return inspectHit(cellAtUV(hoverUV.u, hoverUV.v))
   }
 
   function stats() {

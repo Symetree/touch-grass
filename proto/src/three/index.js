@@ -23,7 +23,7 @@ import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
-import { terrainAmpForView, waterLevelForView, poolDepthForView } from './terrain.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 
@@ -211,6 +211,12 @@ export function createScene(canvas, opts = {}) {
 
   let frameReadyMarked = false
 
+  // Expanding water-ripple centers left by the cursor (scene.js uWakeCenters).
+  let wakeWrite = 0
+  let lastWakeX = 0
+  let lastWakeZ = 0
+  let lastWakeT = -99
+
   // `game` is the createGame() engine App.jsx already drives — passed in
   // fresh every frame rather than at construction, since GrassCanvas mounts
   // (and creates this scene) before App.jsx's own effect has created it.
@@ -292,6 +298,14 @@ export function createScene(canvas, opts = {}) {
       inputSystem.state.cursorTrailUV.x >= 0 && inputSystem.state.cursorTrailUV.x <= 1 &&
       inputSystem.state.cursorTrailUV.y >= 0 && inputSystem.state.cursorTrailUV.y <= 1
 
+    const cursorOnWater = cursorOnField && waterLevel > 0 && waterDepthJS(
+      inputSystem.state.cursorWorldX,
+      inputSystem.state.cursorWorldZ,
+      terrainAmp,
+      waterLevel,
+      poolDepth,
+    ) > 0.008
+
     trailSystem.updateIdleSkipTracking(cursorOnField)
     trailSystem.updateTrail()
 
@@ -302,7 +316,8 @@ export function createScene(canvas, opts = {}) {
     // Scar fires for either mode — cut or sow, the stroke should always
     // look like a continuous cut; sow's species change comes from uField
     // (smoothed at the boundary only by sowSystem's plain step override).
-    const cutting = inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing
+    // Standing water: no scar / no sow stroke.
+    const cutting = (inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing) && !cursorOnWater
     mowSystem.updateMow(safeDelta, inputSystem.state, cutting)
     sowSystem.updateSow(
       safeDelta,
@@ -336,14 +351,49 @@ export function createScene(canvas, opts = {}) {
           mowSystem.stampAt(u, v, brushUV)
         }
       }
-      fieldSystem.applyPointerBrush(game, inputSystem.state, onCut)
+      fieldSystem.applyPointerBrush(game, inputSystem.state, onCut, { onWater: cursorOnWater })
     }
 
-    audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed)
+    audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed, cursorOnWater)
     audioSystem.updateAudioFromTrail(inputSystem.state, {
       rainT: weatherSystem.rainT,
       mowCellCut: (wx, wz) => (game ? fieldSystem.mowCellCut(game, wx, wz) : false),
+      onWater: cursorOnWater,
     })
+
+    // Light splash flecks while moving across standing water.
+    if (cursorOnWater && audioSystem.smoothVelocity > 2.5 && Math.random() < 0.35) {
+      clipsSystem.spawnSplash(
+        inputSystem.state.cursorWorldX,
+        inputSystem.state.cursorWorldZ,
+        audioSystem.smoothVelocity,
+        waterLevel,
+      )
+    }
+
+    // Seed expanding ripple centers along the cursor path over water.
+    {
+      const centers = groundMaterial.uniforms.uWakeCenters.value
+      const cx = inputSystem.state.cursorWorldX
+      const cz = inputSystem.state.cursorWorldZ
+      const spd = audioSystem.smoothVelocity
+      if (cursorOnWater && spd > 1.0) {
+        const dist = Math.hypot(cx - lastWakeX, cz - lastWakeZ)
+        if (dist > 0.32 || elapsed - lastWakeT > 0.2) {
+          const strength = Math.min(1.0, 0.35 + spd / 10)
+          centers[wakeWrite].set(cx, cz, elapsed, strength)
+          wakeWrite = (wakeWrite + 1) % 6
+          lastWakeX = cx
+          lastWakeZ = cz
+          lastWakeT = elapsed
+        }
+      }
+      let wakeOn = 0
+      for (let i = 0; i < 6; i++) {
+        if (centers[i].w > 0.01 && elapsed - centers[i].z < 2.6) wakeOn = 1
+      }
+      groundMaterial.uniforms.uWakeActive.value = wakeOn
+    }
 
     fireflySystem.updateFireflies(
       safeDelta,
@@ -380,18 +430,24 @@ export function createScene(canvas, opts = {}) {
     fireflySystem.fireflyGlowMat.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
     fireflySystem.fireflyGlowMat.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
 
-    // Planar grass reflection — Reflector-style camera, grass layers only.
+    // Planar reflection — grass + clover on REFLECTION_LAYER.
     if (waterLevel > 0) {
       const { texture, matrix } = waterMirror.renderMirror({
         scene,
         camera,
         waterLevel,
         grassMaterial,
-        mirrorMaterials: [grassMaterial, grassMaterialFar, grassMaterialVeryFar],
+        mirrorMaterials: [
+          grassMaterial,
+          grassMaterialFar,
+          grassMaterialVeryFar,
+          cloverSystem.mesh.material,
+        ],
         mirrorMeshes: [
           grassSystem.grassNear,
           grassSystem.grassFar,
           grassSystem.grassVeryFar,
+          cloverSystem.mesh,
         ],
       })
       groundMaterial.uniforms.uReflectionMap.value = texture

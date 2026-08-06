@@ -173,3 +173,15 @@ export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0) {
   if (waterLevel > 0.0) return Math.max(bed, waterLevel)
   return bed
 }
+
+/** Standing-water depth at (x,z). 0 on dry land / when water is off. */
+export function waterDepthJS(x, z, amp, waterLevel = 0, poolDepth = 0) {
+  if (waterLevel <= 0.0 || amp <= 0.0) return 0.0
+  const s = Math.sin(x * 0.31 + 0.4) * Math.cos(z * 0.27 - 1.1) * 0.45
+    + Math.sin(x * 0.17 - 2.0) * Math.cos(z * 0.19 + 0.6) * 0.40
+    + Math.sin(x * 0.52 + z * 0.41 + 1.3) * 0.25
+    + Math.sin(x * 0.09 + 3.1) * Math.cos(z * 0.11 - 0.7) * 0.30
+  let bed = s * amp
+  if (poolDepth > 0.0 && s < 0.0) bed -= poolDepth * (-s)
+  return Math.min(0.8, Math.max(0.0, waterLevel - bed))
+}

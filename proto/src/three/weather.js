@@ -18,23 +18,24 @@ export const SUNNY_DAY = {
   sunDir:     new THREE.Vector2(0.8, 0.6),
 }
 
-// Everglades dry ground — dark rich soil / peat, not the fescue green floor.
-// Reads with the marl bed and olive water instead of fighting them.
+// Everglades dry ground — warm peat/soil, not fescue green and not charcoal.
+// Must sit close to the shallow bed (bankSoil / uBedColor ~0.30) so the
+// island lip does not hard-step from black dirt into lit marl.
 const EVERGLADES_SOIL_DAY = {
-  near: new THREE.Color().setRGB(0.11, 0.075, 0.045),
-  far:  new THREE.Color().setRGB(0.17, 0.12, 0.075),
+  near: new THREE.Color().setRGB(0.22, 0.17, 0.11),
+  far:  new THREE.Color().setRGB(0.28, 0.22, 0.14),
 }
 const EVERGLADES_SOIL_NIGHT = {
-  near: new THREE.Color().setRGB(0.045, 0.032, 0.022),
-  far:  new THREE.Color().setRGB(0.08, 0.055, 0.038),
+  near: new THREE.Color().setRGB(0.10, 0.078, 0.055),
+  far:  new THREE.Color().setRGB(0.14, 0.11, 0.075),
 }
 const EVERGLADES_SOIL_RAIN_DAY = {
-  near: new THREE.Color().setRGB(0.08, 0.055, 0.038),
-  far:  new THREE.Color().setRGB(0.13, 0.09, 0.06),
+  near: new THREE.Color().setRGB(0.17, 0.13, 0.09),
+  far:  new THREE.Color().setRGB(0.22, 0.17, 0.12),
 }
 const EVERGLADES_SOIL_RAIN_NIGHT = {
-  near: new THREE.Color().setRGB(0.035, 0.025, 0.018),
-  far:  new THREE.Color().setRGB(0.06, 0.042, 0.03),
+  near: new THREE.Color().setRGB(0.075, 0.055, 0.040),
+  far:  new THREE.Color().setRGB(0.11, 0.085, 0.060),
 }
 
 export const SUNNY_NIGHT = {

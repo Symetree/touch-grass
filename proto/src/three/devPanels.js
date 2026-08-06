@@ -1,3 +1,11 @@
+import {
+  editableAmpForView,
+  setAmpForView,
+  setWaterLevelForView,
+  setPoolDepthForView,
+  terrainState,
+} from './terrain.js'
+
 // FPS/perf/camera dev panels — gated by ?dev. Firefly + grass-density
 // tuners were removed (use source defaults). DOM is created here since
 // proto's JSX doesn't ship this markup.
@@ -12,6 +20,7 @@ export function createDevPanels({
       tickFrameTiming() {},
       finishPerfDiag() {},
       logPerfDiagnostics() {},
+      syncTerrainAmp() {},
       dispose() {},
     }
   }
@@ -179,6 +188,110 @@ export function createDevPanels({
 
   updateCamLog()
 
+  // ── Terrain amp (Normandy + Everglades) ───────────────────────────────────
+  // Each plot keeps its own amplitude; the slider edits the viewed plot.
+  // Everglades also exposes Water (plane) and Depth (hollows only).
+  const terrainPanel = document.createElement('div')
+  terrainPanel.id = 'terrain-dev-panel'
+  terrainPanel.style.display = 'block'
+  terrainPanel.innerHTML = `
+    <button type="button" class="terrain-dev-toggle" aria-expanded="true">
+      <span class="terrain-dev-title">Terrain (dev)</span>
+      <span class="terrain-dev-chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="terrain-dev-body">
+      <div class="dev-row"><label>Amp</label>
+        <input type="range" id="terrain-amp" min="0" max="3" step="0.1">
+        <input type="number" id="terrain-amp-n" min="0" max="3" step="0.1"></div>
+      <div class="dev-row" id="terrain-water-row" hidden><label>Water</label>
+        <input type="range" id="terrain-water" min="0" max="0.5" step="0.01">
+        <input type="number" id="terrain-water-n" min="0" max="0.5" step="0.01"></div>
+      <div class="dev-row" id="terrain-pool-row" hidden><label>Depth</label>
+        <input type="range" id="terrain-pool" min="0" max="3" step="0.1">
+        <input type="number" id="terrain-pool-n" min="0" max="3" step="0.1"></div>
+    </div>
+  `
+  root.appendChild(terrainPanel)
+
+  let terrainOpen = true
+  const terrainToggle = terrainPanel.querySelector('.terrain-dev-toggle')
+  const terrainBody = terrainPanel.querySelector('.terrain-dev-body')
+  const terrainChev = terrainPanel.querySelector('.terrain-dev-chev')
+  terrainToggle.addEventListener('click', () => {
+    terrainOpen = !terrainOpen
+    terrainBody.hidden = !terrainOpen
+    terrainToggle.setAttribute('aria-expanded', terrainOpen ? 'true' : 'false')
+    terrainChev.textContent = terrainOpen ? '▾' : '▴'
+    terrainPanel.classList.toggle('collapsed', !terrainOpen)
+  })
+
+  const terrainAmpSlider = terrainPanel.querySelector('#terrain-amp')
+  const terrainAmpNum = terrainPanel.querySelector('#terrain-amp-n')
+  const waterRow = terrainPanel.querySelector('#terrain-water-row')
+  const waterSlider = terrainPanel.querySelector('#terrain-water')
+  const waterNum = terrainPanel.querySelector('#terrain-water-n')
+  const poolRow = terrainPanel.querySelector('#terrain-pool-row')
+  const poolSlider = terrainPanel.querySelector('#terrain-pool')
+  const poolNum = terrainPanel.querySelector('#terrain-pool-n')
+  let sliderView = 1 // last plot the slider was bound to
+  terrainAmpSlider.value = terrainAmpNum.value = terrainState.amplitude
+  waterSlider.value = waterNum.value = terrainState.evergladesWaterLevel
+  poolSlider.value = poolNum.value = terrainState.evergladesPoolDepth
+
+  const updateTerrainAmp = v => {
+    const val = parseFloat(v)
+    if (isNaN(val)) return
+    setAmpForView(sliderView, val)
+    terrainAmpSlider.value = terrainAmpNum.value = val
+  }
+  terrainAmpSlider.addEventListener('input', () => updateTerrainAmp(terrainAmpSlider.value))
+  terrainAmpNum.addEventListener('input', () => updateTerrainAmp(terrainAmpNum.value))
+
+  const updateWater = v => {
+    const val = parseFloat(v)
+    if (isNaN(val)) return
+    setWaterLevelForView(sliderView, val)
+    waterSlider.value = waterNum.value = val
+  }
+  waterSlider.addEventListener('input', () => updateWater(waterSlider.value))
+  waterNum.addEventListener('input', () => updateWater(waterNum.value))
+
+  const updatePool = v => {
+    const val = parseFloat(v)
+    if (isNaN(val)) return
+    setPoolDepthForView(sliderView, val)
+    poolSlider.value = poolNum.value = val
+  }
+  poolSlider.addEventListener('input', () => updatePool(poolSlider.value))
+  poolNum.addEventListener('input', () => updatePool(poolNum.value))
+
+  // Called every frame from index.js so switching Normandy ↔ Everglades
+  // retargets the slider without fighting mid-drag.
+  function syncTerrainAmp(view) {
+    if (view !== 1 && view !== 2) {
+      terrainPanel.style.opacity = '0.35'
+      terrainAmpSlider.disabled = true
+      terrainAmpNum.disabled = true
+      waterRow.hidden = true
+      poolRow.hidden = true
+      return
+    }
+    terrainPanel.style.opacity = '1'
+    terrainAmpSlider.disabled = false
+    terrainAmpNum.disabled = false
+    const isEverglades = view === 2
+    waterRow.hidden = !isEverglades
+    poolRow.hidden = !isEverglades
+    if (view === sliderView) return
+    sliderView = view
+    const amp = editableAmpForView(view)
+    if (amp != null) terrainAmpSlider.value = terrainAmpNum.value = amp
+    if (isEverglades) {
+      waterSlider.value = waterNum.value = terrainState.evergladesWaterLevel
+      poolSlider.value = poolNum.value = terrainState.evergladesPoolDepth
+    }
+  }
+
   function dispose() {
     root.remove()
   }
@@ -189,6 +302,7 @@ export function createDevPanels({
     tickFrameTiming,
     finishPerfDiag,
     logPerfDiagnostics,
+    syncTerrainAmp,
     dispose,
   }
 }

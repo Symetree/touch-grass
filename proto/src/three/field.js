@@ -52,6 +52,10 @@ export function createFieldTexture() {
 // on FX only; every cell in the drag is still cut in core.js regardless.
 const MAX_CUT_FX_PER_FRAME = 3
 
+// Reused snapshot of cutAt before a brush stroke — avoids allocating a fresh
+// ~10k Float64Array via .slice() on every cut frame.
+let cutAtBefore = null
+
 // areaCutStamp always resets cutAt for the cell under the cursor so a small
 // brush never misses a cell centre (see core.js). That means a held-still
 // click reruns the same cell's cutAt every frame, and a naive before/after
@@ -178,10 +182,20 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
 
     const f = G.getField(G.S.run.view)
     const cuttingMode = G.mode === 'cut'
-    const before = cuttingMode ? f.cutAt.slice() : null
+    if (cuttingMode) {
+      if (!cutAtBefore || cutAtBefore.length !== f.cutAt.length) {
+        cutAtBefore = new Float64Array(f.cutAt.length)
+      }
+      cutAtBefore.set(f.cutAt)
+    }
     G.applyBrushUV(prevMowUV.x, prevMowUV.y, cursorTrailUV.x, cursorTrailUV.y)
     prevMowUV.set(cursorTrailUV.x, cursorTrailUV.y)
-    if (!cuttingMode) return
+    if (!cuttingMode) {
+      // Sow changes tier — refill this frame so the new species reads under
+      // the cursor instead of lagging on the 12 Hz bridge.
+      accum = FILL_INTERVAL
+      return
+    }
     // Immediate field refill so maturity drops this frame — otherwise the 12Hz
     // bridge can leave R=1 until the scar fades and height snaps to full.
     accum = FILL_INTERVAL
@@ -190,8 +204,8 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
     }
     const fxAt = f._fxAt, now = G.now
     let fired = 0
-    for (let i = 0; i < before.length && fired < MAX_CUT_FX_PER_FRAME; i++) {
-      if (f.cutAt[i] === before[i]) continue
+    for (let i = 0; i < cutAtBefore.length && fired < MAX_CUT_FX_PER_FRAME; i++) {
+      if (f.cutAt[i] === cutAtBefore[i]) continue
       if (now - fxAt[i] < FX_COOLDOWN_MS) continue
       fxAt[i] = now
       const { worldX, worldZ } = cellCenterWorld(f, i)

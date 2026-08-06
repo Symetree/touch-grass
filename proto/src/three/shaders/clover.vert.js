@@ -1,7 +1,11 @@
+import { TERRAIN_GLSL } from '../terrain.js'
+
 // Clover trefoil vertex shader.
 // Species 3 only — all other cells scale the plant to zero.
 // Leaflets stay horizontal in world XZ; no canvas ground-plane basis.
 export const cloverVertexShader = /* glsl */`
+${TERRAIN_GLSL}
+
 uniform float uTime;
 uniform float uGustFrontX;
 uniform float uGustStrength;
@@ -25,6 +29,8 @@ uniform float uCutHeight;
 uniform float uHazeDensity;
 uniform float uTrailActive;
 uniform float uMowActive;
+uniform sampler2D uSowMap;
+uniform float uSowActive;
 
 attribute float aRandom;
 attribute float aScale;
@@ -45,7 +51,7 @@ varying float vIsLeaf;
 varying float vCanopyT;
 varying float vStemT;
 
-const float PLANT_H = 1.15;
+const float PLANT_H = 0.95;
 const float CLUSTER_ABOVE = 1.053;
 const float PETIOLE_BASE = PLANT_H / (1.0 + CLUSTER_ABOVE);
 
@@ -64,6 +70,13 @@ void main() {
   vec4 fieldSample = texture2D(uField, fieldUV);
   float maturity = fieldSample.r * (1.0 - fieldSample.b);
   vSpecies = floor(fieldSample.g * 255.0 + 0.5);
+  // See grass.vert.js — plain step override, never blended.
+  if (uSowActive > 0.5) {
+    vec4 sowSample = texture2D(uSowMap, fieldUV);
+    if (sowSample.r > 0.5) {
+      vSpecies = floor(sowSample.g * 255.0 + 0.5);
+    }
+  }
   float mowIntensity = uMowActive > 0.5 ? texture2D(uMowMap, fieldUV).r : 0.0;
 
   // --- Fresh-cut stub -------------------------------------------------
@@ -81,6 +94,20 @@ void main() {
   vMow = max(1.0 - maturity, mowIntensity);
   vMaturity = maturity;
   float plantScale = max(aScale, 0.01);
+  // Stream bank taper — shorten into the same band as grass.vert.js before
+  // petiole/leaflet sizes are derived from plantScale.
+  vec2 edgeCell = floor(vec2(instanceX, instanceZ) * 1.6);
+  vec2 edgeF = fract(vec2(instanceX, instanceZ) * 1.6);
+  edgeF = edgeF * edgeF * (3.0 - 2.0 * edgeF);
+  float b00 = fract(sin(dot(edgeCell + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float b10 = fract(sin(dot(edgeCell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float b01 = fract(sin(dot(edgeCell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float b11 = fract(sin(dot(edgeCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float edgeNoise = mix(mix(b00, b10, edgeF.x), mix(b01, b11, edgeF.x), edgeF.y) * 2.0 - 1.0;
+  float streamCullEdge = 0.04 + edgeNoise * 0.015;
+  float streamDepth = waterDepth(vec2(instanceX, instanceZ));
+  float bankTaper = 1.0 - smoothstep(0.0, streamCullEdge, streamDepth);
+  plantScale *= mix(0.2, 1.0, bankTaper);
   vBladeHeight = PLANT_H * plantScale;
 
   float isClover = 1.0 - step(0.5, abs(vSpecies - 3.0));
@@ -96,7 +123,11 @@ void main() {
   // ~0.038 matches a thick grass blade; scars push thicker so stubs pop.
   float stemHalfW = mix(0.032, 0.048, stubAmt) * plantScale;
   float widthScale = stemHalfW / 0.025;
-  float live = isClover * step(0.001, max(effectiveHeightScale, stubAmt * 0.5));
+  float waterCull = step(streamDepth, streamCullEdge) * step(
+    smoothstep(0.0, streamCullEdge, streamDepth) * 0.35,
+    aRandom
+  );
+  float live = isClover * step(0.001, max(effectiveHeightScale, stubAmt * 0.5)) * waterCull;
 
   float canopyRef = PETIOLE_BASE * 1.2;
   vCanopyT = clamp(petioleLen / canopyRef, 0.0, 1.0);
@@ -192,6 +223,10 @@ void main() {
   float ambWind = (ambientBreeze + ambientX) * windMask * heightProxy * live;
 
   vec4 worldPos = instanceMatrix * vec4(transformed, 1.0);
+  // Normandy terrain spike — see grass.vert.js. Not in the brief's consumer
+  // table, but clover shares grassMaterial.uniforms and the same field, so
+  // it needs the identical lift or it floats if ever sown on Normandy.
+  worldPos.y += terrainH(vec2(instanceX, instanceZ));
   worldPos.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;
   worldPos.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
   worldPos.x += ambWind * uAmbientDirX;

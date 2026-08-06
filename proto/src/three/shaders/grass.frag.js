@@ -1,10 +1,18 @@
+import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
+import { TERRAIN_GLSL } from '../terrain.js'
+
 // Grass fragment shader.
 //
 // LOCK: the uniform palette (uBaseColor… / bent / weather snapshots) IS the
 // Fescue baseline look. Geometry is the shared ribbon. Do not retune those
-// uniforms to "improve" grass — change only per-species tints below.
-// Wild (species index 0) is a brownish-olive colour shift; shape unchanged.
+// uniforms to "improve" grass — change only per-species tints below, in
+// speciesLook.js. Every species other than Wild/Ryegrass carries identity
+// factors, so this renders pixel-identical to the old hardcoded branch.
 export const grassFragmentShader = /* glsl */`
+#define SPECIES_COUNT ${SPECIES_LOOK_COUNT}
+
+${TERRAIN_GLSL}
+
 uniform float uTime;
 uniform vec3 uBaseColor;
 uniform vec3 uMidColor;
@@ -26,6 +34,9 @@ uniform float uHazeDensity;
 uniform vec3  uRainFogColor;
 uniform float uRainFogStrength;
 uniform float uPerfMode;
+uniform float uSpeciesGloss[SPECIES_COUNT];
+uniform vec3 uSpeciesTintMul[SPECIES_COUNT];
+uniform vec3 uSpeciesTintAdd[SPECIES_COUNT];
 varying vec2 vUv;
 varying float vRandom;
 varying vec2 vWorldNormal;
@@ -35,11 +46,12 @@ varying float vBladeHeight;
 varying vec3 vWorldPos;
 varying float vSpecies;
 
-// Relative brownish shift — multiplies whatever weather/TOD already lerped
-// onto the Fescue baseline, so night/rain still read correctly on Wild.
-// Kept close to Fescue so adjacent patches do not jar.
-vec3 wildOlive(vec3 c) {
-  return clamp(c * vec3(1.14, 0.88, 0.55) + vec3(0.028, 0.012, -0.01), 0.0, 1.0);
+// Species tint — multiplies whatever weather/TOD already lerped onto the
+// Fescue baseline, so night/rain still read correctly on every species.
+// Identity (mul 1,1,1 / add 0,0,0) is a no-op through clamp(), which is how
+// the fifteen non-Wild/Ryegrass species stay pixel-identical to before.
+vec3 applyTint(vec3 c, vec3 mulF, vec3 addF) {
+  return clamp(c * mulF + addF, 0.0, 1.0);
 }
 
 void main() {
@@ -54,17 +66,19 @@ void main() {
   vec3 bentTipLo = uBentTipLo;
   vec3 bentTipHi = uBentTipHi;
 
-  // Species 0 = Wild — colour only. All others keep the Fescue baseline.
-  if (vSpecies < 0.5) {
-    baseColor = wildOlive(baseColor);
-    midColor = wildOlive(midColor);
-    tipPale = wildOlive(tipPale);
-    tipBright = wildOlive(tipBright);
-    bentBase = wildOlive(bentBase);
-    bentMid = wildOlive(bentMid);
-    bentTipLo = wildOlive(bentTipLo);
-    bentTipHi = wildOlive(bentTipHi);
-  }
+  int speciesIdx = int(clamp(vSpecies, 0.0, float(SPECIES_COUNT) - 1.0));
+  vec3 speciesTintMul = uSpeciesTintMul[speciesIdx];
+  vec3 speciesTintAdd = uSpeciesTintAdd[speciesIdx];
+  float speciesGloss = uSpeciesGloss[speciesIdx];
+
+  baseColor = applyTint(baseColor, speciesTintMul, speciesTintAdd);
+  midColor = applyTint(midColor, speciesTintMul, speciesTintAdd);
+  tipPale = applyTint(tipPale, speciesTintMul, speciesTintAdd);
+  tipBright = applyTint(tipBright, speciesTintMul, speciesTintAdd);
+  bentBase = applyTint(bentBase, speciesTintMul, speciesTintAdd);
+  bentMid = applyTint(bentMid, speciesTintMul, speciesTintAdd);
+  bentTipLo = applyTint(bentTipLo, speciesTintMul, speciesTintAdd);
+  bentTipHi = applyTint(bentTipHi, speciesTintMul, speciesTintAdd);
 
   float cursorBendAmt = pow(clamp(vCursorBend, 0.0, 1.0), 1.4);
   vec3 tipColor = mix(tipPale, tipBright, smoothstep(0.70, 1.0, vUv.y));
@@ -90,6 +104,7 @@ void main() {
 
   float specular = pow(max(0.0, vUv.y - 0.85) / 0.15, 2.0) * 0.4;
   specular *= 1.0 - cursorBendAmt * 0.9;
+  specular *= speciesGloss;
   col += uSpecColor * specular * (1.0 - uPerfMode);
 
   float depthT = clamp((vWorldPos.z - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
@@ -109,6 +124,19 @@ void main() {
     col *= mix(1.0, mix(1.0, 1.12, nightCut), cutAmt);
     float atTop = smoothstep(uCutHeight * 0.85, uCutHeight, vUv.y * vBladeHeight);
     col = mix(col, col * mix(1.35, 1.48, nightCut), atTop * 0.6 * cutAmt);
+  }
+
+  // Wet base of blades that dip into standing water (waterDepth is 0 when
+  // uWaterLevel is off). Surface is the flat water plane.
+  float waterDepthHere = waterDepth(vWorldPos.xz);
+  if (waterDepthHere > 0.001) {
+    float waterY = uWaterLevel;
+    float submerged = smoothstep(waterY + 0.03, waterY - 0.06, vWorldPos.y);
+    float luma = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 wetColor = mix(col, vec3(luma), 0.6) * 0.55;
+    col = mix(col, wetColor, submerged);
+    float lineBand = 1.0 - smoothstep(0.0, 0.05, abs(vWorldPos.y - waterY));
+    col += vec3(0.75, 0.9, 1.0) * lineBand * 0.35;
   }
 
   gl_FragColor = vec4(col, 1.0);

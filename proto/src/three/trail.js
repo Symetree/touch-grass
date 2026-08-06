@@ -24,7 +24,7 @@ export function createTrailRTs(mapTexSize = MAP_TEX_SIZE) {
  * it was before step 1. Blade height/regrowth (formerly the mow ping-pong
  * target here) is now driven by core.js via field.js's DataTexture.
  */
-export function createTrailSystem({ renderer, grassMaterial, fieldBounds, trailPair }) {
+export function createTrailSystem({ renderer, grassMaterial, groundMaterial, fieldBounds, trailPair }) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
 
   let trailRead  = trailPair[0]
@@ -55,6 +55,10 @@ export function createTrailSystem({ renderer, grassMaterial, fieldBounds, trailP
   trailMaterial.uniforms.uFieldAspect.value = fieldAspect
 
   grassMaterial.uniforms.uTrail.value = trailRead.texture
+  // Stream surface (brief-stream-surface.md) — the water's cursor
+  // disturbance reads the same decaying directional field grass does, so
+  // it mirrors onto groundMaterial at every point below that reassigns it.
+  groundMaterial.uniforms.uTrail.value = trailRead.texture
 
   let trailOffFieldFrames = 0
   let trailHasResidual = false
@@ -69,6 +73,7 @@ export function createTrailSystem({ renderer, grassMaterial, fieldBounds, trailP
     trailRead = trailWrite
     trailWrite = tmp
     grassMaterial.uniforms.uTrail.value = trailRead.texture
+    groundMaterial.uniforms.uTrail.value = trailRead.texture
   }
 
   // Mirrors animate()'s "RT idle-skip tracking" block in index.html.
@@ -81,6 +86,7 @@ export function createTrailSystem({ renderer, grassMaterial, fieldBounds, trailP
       if (trailOffFieldFrames >= TRAIL_FADE_FRAMES) trailHasResidual = false
     }
     grassMaterial.uniforms.uTrailActive.value = trailHasResidual ? 1.0 : 0.0
+    groundMaterial.uniforms.uTrailActive.value = trailHasResidual ? 1.0 : 0.0
   }
 
   // Instant plot swap — wipe ping-pong residual so the old stroke does not
@@ -106,9 +112,11 @@ export function createTrailSystem({ renderer, grassMaterial, fieldBounds, trailP
     trailMaterial.uniforms.uFade.value = savedFade
     trailMaterial.uniforms.uBrushStrength.value = savedStrength
     grassMaterial.uniforms.uTrail.value = trailRead.texture
+    groundMaterial.uniforms.uTrail.value = trailRead.texture
     trailHasResidual = false
     trailOffFieldFrames = TRAIL_FADE_FRAMES
     grassMaterial.uniforms.uTrailActive.value = 0.0
+    groundMaterial.uniforms.uTrailActive.value = 0.0
   }
 
   function dispose() {

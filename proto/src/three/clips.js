@@ -132,6 +132,8 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
   const clipMesh = new THREE.InstancedMesh(clipBladeGeo, clipMat, CLIP_COUNT)
   clipMesh.frustumCulled = false
   clipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  // Pool indices are a ring buffer; GPU slots are packed 0..n-1 in updateClips.
+  clipMesh.count = 0
   scene.add(clipMesh)
 
   const _cd = new THREE.Object3D()
@@ -253,8 +255,13 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
   }
 
   function updateClips(delta) {
-    if (activeClips.length === 0) return
+    if (activeClips.length === 0) {
+      if (clipMesh.count !== 0) clipMesh.count = 0
+      return
+    }
 
+    // Expire from the end so splice doesn't skip; then pack survivors densely
+    // into GPU slots 0..n-1 so clipMesh.count can skip idle pool capacity.
     for (let ai = activeClips.length - 1; ai >= 0; ai--) {
       const i = activeClips[ai]
       const c = clips[i]
@@ -262,7 +269,6 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.age += delta
       if (c.age >= c.maxAge || c.y < 0) {
         c.active = false
-        clipAlphaArr[i] = 0
         activeClips.splice(ai, 1)
         continue
       }
@@ -274,34 +280,38 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.rotY  += c.rotVelY * delta
       c.velX  *= 0.98
       c.velZ  *= 0.98
+    }
 
+    const n = activeClips.length
+    clipMesh.count = n
+    if (n === 0) return
+
+    for (let slot = 0; slot < n; slot++) {
+      const c = clips[activeClips[slot]]
       const lifeT = c.age / c.maxAge
-      clipAlphaArr[i] = lifeT < 0.3
+      clipAlphaArr[slot] = lifeT < 0.3
         ? 1.0
         : Math.max(0, 1.0 - (lifeT - 0.3) / 0.7)
-
-      clipHeightArr[i] = c.height
-      clipWidthArr[i]  = c.width
-      clipLeanArr[i]   = c.lean
-      clipIsRainArr[i] = c.isRain ? 1.0 : 0.0
-      clipShapeArr[i]  = c.shape
+      clipHeightArr[slot] = c.height
+      clipWidthArr[slot]  = c.width
+      clipLeanArr[slot]   = c.lean
+      clipIsRainArr[slot] = c.isRain ? 1.0 : 0.0
+      clipShapeArr[slot]  = c.shape
 
       _cd.position.set(c.x, Math.max(0, c.y), c.z)
       _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
       _cd.scale.setScalar(1)
       _cd.updateMatrix()
-      clipMesh.setMatrixAt(i, _cd.matrix)
+      clipMesh.setMatrixAt(slot, _cd.matrix)
     }
 
-    if (activeClips.length > 0) {
-      clipMesh.instanceMatrix.needsUpdate = true
-      clipBladeGeo.attributes.aClipHeight.needsUpdate  = true
-      clipBladeGeo.attributes.aClipWidth.needsUpdate   = true
-      clipBladeGeo.attributes.aClipLean.needsUpdate    = true
-      clipBladeGeo.attributes.aClipAlpha.needsUpdate   = true
-      clipBladeGeo.attributes.aClipIsRain.needsUpdate  = true
-      clipBladeGeo.attributes.aClipShape.needsUpdate   = true
-    }
+    clipMesh.instanceMatrix.needsUpdate = true
+    clipBladeGeo.attributes.aClipHeight.needsUpdate  = true
+    clipBladeGeo.attributes.aClipWidth.needsUpdate   = true
+    clipBladeGeo.attributes.aClipLean.needsUpdate    = true
+    clipBladeGeo.attributes.aClipAlpha.needsUpdate   = true
+    clipBladeGeo.attributes.aClipIsRain.needsUpdate  = true
+    clipBladeGeo.attributes.aClipShape.needsUpdate   = true
   }
 
   function dispose() {

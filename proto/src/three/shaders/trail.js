@@ -84,3 +84,47 @@ void main() {
   gl_FragColor = vec4(max(prev, brush), 0.0, 0.0, 1.0);
 }
 `;
+
+// Continuous sow scar — same circle as mow, but R = coverage and G =
+// species/255. Grass/clover sample this at 256×256 with the RT's default
+// linear filtering (far finer than the 134×75 economy grid) and use it as a
+// plain step override, never blended with the real cell — see sow.js.
+export const sowFragShader = /* glsl */`
+uniform sampler2D uPrevSow;
+uniform vec2 uMouse;
+uniform vec2 uMousePrev;
+uniform float uBrushSize;
+uniform float uSowMode;
+uniform float uSpeciesNorm;
+uniform float uDecayOnly;
+uniform float uDecayDelta;
+uniform float uFieldAspect;
+varying vec2 vUv;
+void main() {
+  vec4 prev = texture2D(uPrevSow, vUv);
+  if (uDecayOnly > 0.5) {
+    float faded = max(0.0, prev.r - uDecayDelta);
+    gl_FragColor = vec4(faded, prev.g, 0.0, 1.0);
+    return;
+  }
+  vec2 pa = vUv - uMousePrev;
+  pa.x *= uFieldAspect;
+  vec2 ba = uMouse - uMousePrev;
+  ba.x *= uFieldAspect;
+  float baLen2 = dot(ba, ba);
+  float dist;
+  if (baLen2 < 0.00001) {
+    dist = length(pa);
+  } else {
+    float h = clamp(dot(pa, ba) / baLen2, 0.0, 1.0);
+    dist = length(pa - ba * h);
+  }
+  float brush = uSowMode > 0.5
+    ? step(dist, uBrushSize * 0.6)
+    : 0.0;
+  float r = max(prev.r, brush);
+  // Newest winning stamp owns the species channel.
+  float g = (brush > 0.0 && brush >= prev.r) ? uSpeciesNorm : prev.g;
+  gl_FragColor = vec4(r, g, 0.0, 1.0);
+}
+`;

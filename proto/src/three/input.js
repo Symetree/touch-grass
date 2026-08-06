@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS } from './terrain.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -104,7 +105,23 @@ export function createInputSystem({
     mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
     raycaster.setFromCamera(mouseNdc, camera)
+    // Must reset every call — a refined constant left over from a Normandy
+    // frame would otherwise corrupt the next frame's flat-plot guess.
+    groundPlane.constant = 0
     if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
+      const G = getGame?.()
+      const terrainAmp = terrainAmpForView(G?.S?.run?.view)
+      const waterLevel = waterLevelForView(G?.S?.run?.view)
+      const poolDepth = poolDepthForView(G?.S?.run?.view)
+      if (terrainAmp > 0) {
+        // Ground shader/grass.vert use the same height — three iterations
+        // converges for relief this gentle. With water on, JS returns the
+        // rendered surface (max(bed, waterLevel)).
+        for (let i = 0; i < 3; i++) {
+          groundPlane.constant = -terrainHeightJS(hitPoint.x, hitPoint.z, terrainAmp, waterLevel, poolDepth)
+          raycaster.ray.intersectPlane(groundPlane, hitPoint)
+        }
+      }
       state.cursorWorldX = hitPoint.x
       state.cursorWorldZ = hitPoint.z
       state.cursorTrailUV.x = (hitPoint.x - fieldMinX) / (fieldMaxX - fieldMinX)

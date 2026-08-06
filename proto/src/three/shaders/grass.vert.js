@@ -1,6 +1,16 @@
-// Grass vertex shader. Shape is the locked Fescue ribbon for every species
-// except Clover (index 3), which scales to zero here — clover.vert draws it.
+import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
+import { TERRAIN_GLSL } from '../terrain.js'
+
+// Grass vertex shader. Shape is the locked Fescue ribbon for every species;
+// per-species look (height lo/hi + lean + clump) is a data lookup from
+// speciesLook.js. Clover still collapses via heightHi=0; clover.vert draws
+// the trefoil. Wild's tufting is spatial (clump × world-XZ patch), not
+// per-blade random — that would be fuzz.
 export const grassVertexShader = /* glsl */`
+#define SPECIES_COUNT ${SPECIES_LOOK_COUNT}
+
+${TERRAIN_GLSL}
+
 uniform float uTime;
 uniform float uGustFrontX;
 uniform float uGustStrength;
@@ -25,6 +35,14 @@ uniform float uCutHeight;
 uniform float uHazeDensity;
 uniform float uTrailActive;
 uniform float uMowActive;
+uniform sampler2D uSowMap;
+uniform float uSowActive;
+uniform float uReflectionPass;
+uniform float uReflectReach;
+uniform float uSpeciesHeightLo[SPECIES_COUNT];
+uniform float uSpeciesHeightHi[SPECIES_COUNT];
+uniform float uSpeciesLean[SPECIES_COUNT];
+uniform float uSpeciesClump[SPECIES_COUNT];
 
 attribute float aHeight;
 attribute float aWidth;
@@ -41,19 +59,28 @@ varying vec3 vWorldPos;
 varying float vSpecies;
 
 void main() {
-  vUv = uv;
-  vRandom = aRandom;
-  vWorldNormal = vec2(cos(aLean), sin(aLean));
-
-  vec3 pos = position;
-  pos.x *= aWidth;
-  pos.y *= aHeight;
-
-  pos.x += sin(aLean * uv.y * 0.4) * aHeight * 0.25;
-  pos.x += sin(aLean * pow(uv.y, 0.7)) * aHeight * 0.65;
-
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
+
+  // Planar reflection pass (brief-planar-reflection.md): cull blades far
+  // from the waterline BEFORE wind/trail/gust work. Still pay the invocation;
+  // only near-shore blades do real vertex work (~34% at uReflectReach 0.15).
+  if (uReflectionPass > 0.5) {
+    float bedH = terrainH(vec2(instanceX, instanceZ));
+    float above = bedH - uWaterLevel;
+    if (above > uReflectReach) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+  }
+
+  vUv = uv;
+  vRandom = aRandom;
+  // Lighting normal uses the RAW per-blade lean, never the species factor
+  // below — that per-blade variation is what keeps 185,000 blades sharing
+  // one locked palette from reading as flat paint. Posture changes; the
+  // per-blade shimmer must not.
+  vWorldNormal = vec2(cos(aLean), sin(aLean));
 
   vec2 fieldUV = vec2(
     (instanceX - uFieldMinX) * uFieldInvW,
@@ -62,31 +89,107 @@ void main() {
   // core.js owns regrowth: R is maturityFrac(f, i, now) (0..1, per-species
   // growth rate already folded in), B is the dock flag — docked ground
   // grows nothing regardless of what R says (§47).
-  // G is species index — Wild tint in frag; Clover (3) is drawn by clover.vert.
+  // G is species index — feeds the per-species look table below.
   // Continuous mow scar (uMowMap) drives cut height so strokes match the trail
   // brush; when the scar fades, maturity takes over for regrowth.
   vec4 fieldSample = texture2D(uField, fieldUV);
   float maturity = fieldSample.r * (1.0 - fieldSample.b);
   vSpecies = floor(fieldSample.g * 255.0 + 0.5);
+  // Sow map is a plain step override, never blended with the real cell —
+  // it only exists so a fresh stroke traces a smooth circle (256x256,
+  // linear-filtered) instead of the blocky 134x75 economy grid. Maturity
+  // always comes from uField regardless; the shared mow scar below gives
+  // the "just cut" dip for either mode. No intermediate state, so nothing
+  // to grow or snap.
+  if (uSowActive > 0.5) {
+    vec4 sowSample = texture2D(uSowMap, fieldUV);
+    if (sowSample.r > 0.5) {
+      vSpecies = floor(sowSample.g * 255.0 + 0.5);
+    }
+  }
   float mowIntensity = uMowActive > 0.5 ? texture2D(uMowMap, fieldUV).r : 0.0;
+
+  int speciesIdx = int(clamp(vSpecies, 0.0, float(SPECIES_COUNT) - 1.0));
+  float heightLo = uSpeciesHeightLo[speciesIdx];
+  float heightHi = uSpeciesHeightHi[speciesIdx];
+  float speciesLean = uSpeciesLean[speciesIdx];
+  float speciesClump = uSpeciesClump[speciesIdx];
+
+  vec3 pos = position;
+  pos.x *= aWidth;
+  // Remap the shared aHeight draw (0.4..1.2) into a per-species range.
+  // Fescue's 0.40..1.20 is identity by construction. Do NOT widen per-blade
+  // randomness here — that is fuzz. Tufting comes from the spatial term below.
+  float heightT = (aHeight - 0.4) / 0.8;
+  float bladeHeight = heightLo + heightT * (heightHi - heightLo);
+  // Spatial clump — neighbours agree (world XZ, not aRandom). Products of
+  // sines leave a lattice of zeros that still reads as a checkerboard even
+  // when rotated; use a SUM of incommensurate directional waves plus a
+  // cheap value-noise layer so clumps are irregular blobs, not tiles.
+  float tuftWave =
+      0.45 * sin(instanceX * 0.95 + instanceZ * 0.42 + 1.7)
+    + 0.32 * sin(instanceX * -0.61 + instanceZ * 1.13 + 0.4)
+    + 0.23 * sin(instanceX * 1.37 + instanceZ * -0.88 + 2.6);
+  // Value noise on ~4 wu cells — breaks residual periodicity of the waves.
+  vec2 tuftCell = floor(vec2(instanceX, instanceZ) * 0.25);
+  vec2 tuftF = fract(vec2(instanceX, instanceZ) * 0.25);
+  tuftF = tuftF * tuftF * (3.0 - 2.0 * tuftF);
+  float n00 = fract(sin(dot(tuftCell + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float n10 = fract(sin(dot(tuftCell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float n01 = fract(sin(dot(tuftCell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float n11 = fract(sin(dot(tuftCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float tuftNoise = mix(mix(n00, n10, tuftF.x), mix(n01, n11, tuftF.x), tuftF.y) * 2.0 - 1.0;
+  float tuftPatch = tuftWave * 0.55 + tuftNoise * 0.45;
+  bladeHeight *= 1.0 + speciesClump * tuftPatch;
+
+  // Water edge raggedness (brief-water-swap.md). waterDepth is 0 wherever
+  // uWaterLevel is off, so this is a no-op on Normandy and dry plots.
+  // Cull threshold is shallow — Everglades pools are foot-deep; any real
+  // water clears blades. Taper shortens survivors approaching the lip.
+  float streamDepth = waterDepth(vec2(instanceX, instanceZ));
+  vec2 edgeCell = floor(vec2(instanceX, instanceZ) * 1.6);
+  vec2 edgeF = fract(vec2(instanceX, instanceZ) * 1.6);
+  edgeF = edgeF * edgeF * (3.0 - 2.0 * edgeF);
+  float b00 = fract(sin(dot(edgeCell + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float b10 = fract(sin(dot(edgeCell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float b01 = fract(sin(dot(edgeCell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float b11 = fract(sin(dot(edgeCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float edgeNoise = mix(mix(b00, b10, edgeF.x), mix(b01, b11, edgeF.x), edgeF.y) * 2.0 - 1.0;
+  float streamCullEdge = 0.04 + edgeNoise * 0.015;
+  float bankTaper = 1.0 - smoothstep(0.0, streamCullEdge, streamDepth);
+  bladeHeight *= mix(0.22, 1.0, bankTaper);
+  pos.y *= bladeHeight;
+
+  // Posture only — species lean factor scales the angle fed into each sine,
+  // same two terms the brief names, nothing else. Never vWorldNormal.
+  pos.x += sin(aLean * speciesLean * uv.y * 0.4) * aHeight * 0.25;
+  pos.x += sin(aLean * speciesLean * pow(uv.y, 0.7)) * aHeight * 0.65;
+
   // Scar only shortens; regrowth is maturity (cutAt → growT). mix keeps a
   // visible stub while hot even if the field tex has not refreshed yet.
   float cutH = uCutHeight;
-  float effectiveHeightScale = mowIntensity > 0.01
+  float growthFraction = mowIntensity > 0.01
     ? mix(maturity, cutH, mowIntensity)
     : maturity;
 
-  // Clover cells: collapse the ribbon so only the trefoil mesh is visible.
-  float notClover = step(0.5, abs(vSpecies - 3.0));
-  effectiveHeightScale *= notClover;
+  // Cull blades in standing water — dry high ground keeps grass (islands).
+  float edgeProx = smoothstep(0.0, streamCullEdge, streamDepth);
+  float densKeep = step(edgeProx * 0.35, aRandom);
+  float waterCull = step(streamDepth, streamCullEdge) * densKeep;
 
-  pos.y = min(pos.y, aHeight * effectiveHeightScale);
+  // Collapse when the species height range is zero (Clover) — data-driven
+  // analog of the old notClover gate. Also carries the water cull above,
+  // since collapse is what actually zeroes transformed/effectiveScale.
+  float collapse = step(0.0001, heightHi) * waterCull;
+  float effectiveHeightScale = growthFraction * collapse;
+
+  pos.y = min(pos.y, bladeHeight * growthFraction);
   float effectiveScale = effectiveHeightScale;
   vMow = max(1.0 - maturity, mowIntensity);
-  vBladeHeight = aHeight;
+  vBladeHeight = bladeHeight;
 
   vec3 transformed = pos;
-  transformed *= notClover;
+  transformed *= collapse;
 
   float windUvY = mowIntensity > 0.01 ? min(uv.y, effectiveHeightScale) : uv.y;
   float windStrength = pow(windUvY, 2.0);
@@ -151,6 +254,8 @@ void main() {
   float ambWindX = (ambientBreeze + ambientX) * windStrength * aHeight * effectiveScale;
 
   vec4 worldPos = instanceMatrix * vec4(transformed, 1.0);
+  // Terrain lift at instance base — rigid (no shear). No-op when amp is 0.
+  worldPos.y += terrainH(vec2(instanceX, instanceZ));
   worldPos.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;
   worldPos.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
   worldPos.x += ambWindX * uAmbientDirX;

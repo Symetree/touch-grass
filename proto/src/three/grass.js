@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { grassVertexShader } from './shaders/grass.vert.js'
 import { grassFragmentShader } from './shaders/grass.frag.js'
+import { SPECIES_LOOK } from './speciesLook.js'
 import {
   CAM_INTRO_END_Y, CAM_INTRO_END_Z, CAM_LOOK_Y, CAM_LOOK_Z,
   CAM_INTRO_END_FOV, FIELD_REFERENCE_ASPECT,
 } from './scene.js'
+import { REFLECTION_LAYER } from './waterMirror.js'
 
 // Blade counts, segment counts and every geometry constant below move across
 // unchanged from index.html. NEAR_COUNT/FAR_COUNT/VERY_FAR_COUNT are
@@ -225,6 +227,29 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uPerfMode:        { value: 0.0 },
       uTrailActive:     { value: 0.0 },
       uMowActive:       { value: 0.0 },
+      // Terrain amp + water level + pool depth (brief-water-swap.md).
+      // Normandy: amp on, water/pool off. Everglades: all three. Others: 0.
+      uTerrainAmp:      { value: 0.0 },
+      uWaterLevel:      { value: 0.0 },
+      uPoolDepth:       { value: 0.0 },
+      // Continuous sow map (same circle as mow) — plain step override for
+      // species only, never blended. See sow.js / shaders/trail.js.
+      uSowMap:          { value: trailTexture },
+      uSowActive:       { value: 0.0 },
+      // Planar reflection pass — near-shore cull (brief-planar-reflection.md).
+      uReflectionPass:  { value: 0.0 },
+      // ~0.15 keeps ~34% of Everglades blades (amp 0.8) — near-waterline only.
+      uReflectReach:    { value: 0.15 },
+      // Per-species look table (speciesLook.js) — indexed by vSpecies.
+      // Height is a lo/hi remap of aHeight; clump is a spatial modulator
+      // (Wild only). Lean feeds posture sine terms only.
+      uSpeciesHeightLo: { value: SPECIES_LOOK.map((s) => s.heightLo) },
+      uSpeciesHeightHi: { value: SPECIES_LOOK.map((s) => s.heightHi) },
+      uSpeciesLean:     { value: SPECIES_LOOK.map((s) => s.lean) },
+      uSpeciesClump:    { value: SPECIES_LOOK.map((s) => s.clump) },
+      uSpeciesGloss:    { value: SPECIES_LOOK.map((s) => s.gloss) },
+      uSpeciesTintMul:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintMul)) },
+      uSpeciesTintAdd:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintAdd)) },
     },
   })
   // Matches index.html's one-time normalize right after uFieldMinX/etc are
@@ -249,6 +274,8 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
   function buildGrassNearMesh(count, segments) {
     const mesh = new THREE.InstancedMesh(buildGrassGeometry(segments), grassMaterial, count)
     mesh.frustumCulled = false
+    mesh.matrixAutoUpdate = false
+    mesh.updateMatrixWorld(true)
     populateGrassMesh(mesh, count, 'near', fieldBounds, xHalfAtZ)
     return mesh
   }
@@ -256,6 +283,8 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
   function buildGrassFarMesh(count) {
     const mesh = new THREE.InstancedMesh(buildGrassGeometry(2), grassMaterialFar, count)
     mesh.frustumCulled = false
+    mesh.matrixAutoUpdate = false
+    mesh.updateMatrixWorld(true)
     populateGrassMesh(mesh, count, 'far', fieldBounds, xHalfAtZ)
     return mesh
   }
@@ -263,6 +292,8 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
   function buildGrassVeryFarMesh(count) {
     const mesh = new THREE.InstancedMesh(buildGrassGeometry(1), grassMaterialVeryFar, count)
     mesh.frustumCulled = false
+    mesh.matrixAutoUpdate = false
+    mesh.updateMatrixWorld(true)
     populateGrassMesh(mesh, count, 'veryFar', fieldBounds, xHalfAtZ)
     return mesh
   }
@@ -300,6 +331,8 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
       mesh.geometry.dispose()
       mesh = buildFn(count)
       applyGrassBoundingSphere(mesh, grassFieldSphere)
+      mesh.layers.enable(0)
+      mesh.layers.enable(REFLECTION_LAYER)
       scene.add(mesh)
       return mesh
     }
@@ -317,6 +350,11 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
   scene.add(grassNear)
   scene.add(grassFar)
   scene.add(grassVeryFar)
+  // Main camera sees layer 0; reflection camera sees REFLECTION_LAYER only.
+  for (const m of [grassNear, grassFar, grassVeryFar]) {
+    m.layers.enable(0)
+    m.layers.enable(REFLECTION_LAYER)
+  }
 
   // _grassPlacementCols/_grassSlotW from index.html are computed and never
   // read anywhere in the original file — dead code, intentionally not ported.

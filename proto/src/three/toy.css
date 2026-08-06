@@ -312,6 +312,83 @@
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 3px;
 }
+#terrain-dev-panel {
+  display: none;
+  position: fixed;
+  bottom: 12px;
+  left: 12px;
+  z-index: 200;
+  width: 200px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  border-radius: 4px;
+  padding: 8px 12px 10px;
+}
+#terrain-dev-panel.collapsed {
+  padding-bottom: 8px;
+}
+#terrain-dev-panel .terrain-dev-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#terrain-dev-panel .terrain-dev-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: bold;
+  opacity: 0.9;
+}
+#terrain-dev-panel .terrain-dev-chev {
+  flex-shrink: 0;
+  font-size: 11px;
+  opacity: 0.65;
+  line-height: 1;
+}
+#terrain-dev-panel .terrain-dev-body {
+  margin-top: 4px;
+}
+#terrain-dev-panel .dev-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+#terrain-dev-panel .dev-row label {
+  flex: 0 0 32px;
+  opacity: 0.85;
+}
+#terrain-dev-panel .dev-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: #ffffff;
+}
+#terrain-dev-panel .dev-row input[type="number"] {
+  flex: 0 0 58px;
+  width: 58px;
+  padding: 3px 4px;
+  font: inherit;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
+
 #cam-dev-panel #cam-log {
   margin-top: 6px;
   font-size: 10px;

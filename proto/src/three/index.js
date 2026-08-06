@@ -8,6 +8,7 @@ import {
 import { createCloverSystem } from './clover.js'
 import { createTrailRTs, createTrailSystem } from './trail.js'
 import { createMowRTs, createMowSystem } from './mow.js'
+import { createSowRTs, createSowSystem } from './sow.js'
 import { createFieldTexture, createFieldSystem } from './field.js'
 import { createGustState } from './gust.js'
 import { createWeatherSystem } from './weather.js'
@@ -22,6 +23,8 @@ import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView } from './terrain.js'
+import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 
 /**
@@ -49,6 +52,7 @@ export function createScene(canvas, opts = {}) {
 
   const trailPair = createTrailRTs()
   const mowPair = createMowRTs()
+  const sowPair = createSowRTs()
   const fieldTexture = createFieldTexture()
 
   const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = createGrassMaterials({
@@ -79,11 +83,24 @@ export function createScene(canvas, opts = {}) {
   }
 
   const trailSystem = createTrailSystem({
-    renderer, grassMaterial, fieldBounds, trailPair,
+    renderer, grassMaterial, groundMaterial, fieldBounds, trailPair,
   })
 
+  // Sowing shares this same scar — a species-agnostic "just cut" dip that
+  // decays over ~20s, exactly like a hand cut. core.js's sow() already
+  // resets cutAt on the cells it actually re-tiers, so the new species
+  // grows in through uField on its own; the scar here only needs to make
+  // the stroke's footprint look continuous, never fake which species is
+  // under it.
   const mowSystem = createMowSystem({
     renderer, grassMaterial, fieldBounds, mowPair,
+    getBrushSizeUV: brushSizeUV,
+  })
+
+  // Smooths the sown patch's *outline* only (species, plain step override —
+  // see sow.js); height/maturity come from uField + the shared mow scar.
+  const sowSystem = createSowSystem({
+    renderer, grassMaterial, fieldBounds, sowPair,
     getBrushSizeUV: brushSizeUV,
   })
 
@@ -107,6 +124,8 @@ export function createScene(canvas, opts = {}) {
   const cloverSystem = createCloverSystem({
     scene, fieldBounds, xHalfAtZ, grassMaterial,
   })
+
+  const waterMirror = createWaterMirror(renderer)
 
   const fireflySystem = createFireflySystem({ scene, camera, fieldBounds })
 
@@ -134,6 +153,7 @@ export function createScene(canvas, opts = {}) {
       uiRef.current.updateBtnWeather()
       audioSystem.onWeatherChanged(isRain)
     },
+    getPlotView: () => gameRef?.S?.run?.view ?? -1,
   })
 
   audioSystem.setIsNightGetter(() => weatherSystem.isNight)
@@ -219,6 +239,9 @@ export function createScene(canvas, opts = {}) {
     grassMaterial.uniforms.uGustBlend.value = 0
     grassMaterial.uniforms.uGustStrength.value = 0
     grassMaterial.uniforms.uTime.value = elapsed
+    // Stream surface ripple (brief-stream-surface.md) — a stream is never
+    // still, so this must animate independent of the cursor.
+    groundMaterial.uniforms.uTime.value = elapsed
     grassMaterial.uniforms.uGustFrontX.value = gustState.gust.frontX
 
     gustState.updateGustUniformState(safeDelta)
@@ -232,12 +255,30 @@ export function createScene(canvas, opts = {}) {
     grassMaterial.uniforms.uAmbientDirZ.value = 0.38 * rainSuppression
     grassMaterial.uniforms.uTrailStrengthX.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
     grassMaterial.uniforms.uTrailStrengthZ.value = 0.8 * (1.0 - weatherSystem.rainT * 0.25)
+    // Shore reflection band sways with the same ambient wind as the grass.
+    groundMaterial.uniforms.uAmbientDirX.value = grassMaterial.uniforms.uAmbientDirX.value
+    groundMaterial.uniforms.uAmbientDirZ.value = grassMaterial.uniforms.uAmbientDirZ.value
+    groundMaterial.uniforms.uAmbientStrength.value = grassMaterial.uniforms.uAmbientStrength.value
 
     // Plot clock owns sky — sync before TOD/rain lerps so the same frame
     // can start a transition and advance it.
     if (game) {
       weatherSystem.syncFromPlot(game.conditions(game.S.run.view))
     }
+
+    // Independent gates: Normandy terrain-only; Everglades amp (bumps) +
+    // water level + pool depth (hollows only); others inert.
+    const view = game ? game.S.run.view : -1
+    const terrainAmp = terrainAmpForView(view)
+    const waterLevel = waterLevelForView(view)
+    const poolDepth = poolDepthForView(view)
+    grassMaterial.uniforms.uTerrainAmp.value = terrainAmp
+    grassMaterial.uniforms.uWaterLevel.value = waterLevel
+    grassMaterial.uniforms.uPoolDepth.value = poolDepth
+    groundMaterial.uniforms.uTerrainAmp.value = terrainAmp
+    groundMaterial.uniforms.uWaterLevel.value = waterLevel
+    groundMaterial.uniforms.uPoolDepth.value = poolDepth
+    if (devMode) devPanels.syncTerrainAmp?.(view)
 
     weatherSystem.updateTOD(safeDelta)
     weatherSystem.updateTwilight(safeDelta)
@@ -258,14 +299,24 @@ export function createScene(canvas, opts = {}) {
     const uvBrush = brushSizeUV()
     trailSystem.trailMaterial.uniforms.uBrushSize.value = uvBrush
 
+    // Scar fires for either mode — cut or sow, the stroke should always
+    // look like a continuous cut; sow's species change comes from uField
+    // (smoothed at the boundary only by sowSystem's plain step override).
     const cutting = inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing
-    mowSystem.updateMow(safeDelta, inputSystem.state, cutting && (!game || game.mode === 'cut'))
+    mowSystem.updateMow(safeDelta, inputSystem.state, cutting)
+    sowSystem.updateSow(
+      safeDelta,
+      inputSystem.state,
+      cutting && game && game.mode === 'sow',
+      game ? game.S.run.armed : 0,
+    )
 
     if (game) {
       const { viewChanged } = fieldSystem.update(game, safeDelta)
       if (viewChanged) {
         trailSystem.clearResidual()
         mowSystem.clearResidual()
+        sowSystem.clearResidual()
         inputSystem.state.prevMowUV.set(-10, -10)
       }
       // Markers first so a stamp/WebGL hiccup cannot freeze machine motion.
@@ -320,16 +371,36 @@ export function createScene(canvas, opts = {}) {
 
     audioSystem.updateRainMusicGain(weatherSystem.rainT, weatherSystem.rainTransitioning)
 
-    grassSystem.grassNear.updateMatrixWorld()
-    grassSystem.grassFar.updateMatrixWorld()
-    grassSystem.grassVeryFar.updateMatrixWorld()
+    // Grass meshes are static identity — skip their per-frame matrixWorld walks.
     camera.updateMatrixWorld()
     grassMaterial.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
-    grassMaterial.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse).multiply(grassSystem.grassNear.matrixWorld)
+    grassMaterial.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
     clipsSystem.clipMat.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
     clipsSystem.clipMat.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
     fireflySystem.fireflyGlowMat.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
     fireflySystem.fireflyGlowMat.uniforms.modelViewMatrix.value.copy(camera.matrixWorldInverse)
+
+    // Planar grass reflection — Reflector-style camera, grass layers only.
+    if (waterLevel > 0) {
+      const { texture, matrix } = waterMirror.renderMirror({
+        scene,
+        camera,
+        waterLevel,
+        grassMaterial,
+        mirrorMaterials: [grassMaterial, grassMaterialFar, grassMaterialVeryFar],
+        mirrorMeshes: [
+          grassSystem.grassNear,
+          grassSystem.grassFar,
+          grassSystem.grassVeryFar,
+        ],
+      })
+      groundMaterial.uniforms.uReflectionMap.value = texture
+      groundMaterial.uniforms.uReflTextureMatrix.value.copy(matrix)
+      groundMaterial.uniforms.uReflectionActive.value = texture ? 1.0 : 0.0
+    } else {
+      groundMaterial.uniforms.uReflectionActive.value = 0.0
+      groundMaterial.uniforms.uReflectionMap.value = null
+    }
 
     const preRender = devMode ? performance.now() : 0
     devPanels.beginGpuQuery()
@@ -352,6 +423,7 @@ export function createScene(canvas, opts = {}) {
     audioSystem.dispose()
     trailSystem.dispose()
     mowSystem.dispose()
+    sowSystem.dispose()
     fieldSystem.dispose()
     machineMarkers.dispose()
     rainSystem.dispose()
@@ -360,6 +432,7 @@ export function createScene(canvas, opts = {}) {
     clipsSystem.dispose()
     cloverSystem.dispose()
     grassSystem.dispose()
+    waterMirror.dispose()
     scene.remove(ground)
     ground.geometry.dispose()
     groundMaterial.dispose()

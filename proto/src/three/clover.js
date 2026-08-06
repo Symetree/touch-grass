@@ -4,7 +4,7 @@ import { cloverFragmentShader } from './shaders/clover.frag.js'
 
 // Plant total height at leafR=1: petiole × (1 + 1.053R).
 // Leaflet span ≈ 2×1.053×petiole — sized to read from the field camera.
-export const CLOVER_PLANT_H = 1.15
+export const CLOVER_PLANT_H = 0.95
 export const CLOVER_CLUSTER_ABOVE = 1.053
 export const CLOVER_PETIOLE = CLOVER_PLANT_H / (1 + CLOVER_CLUSTER_ABOVE)
 
@@ -15,10 +15,10 @@ const LEAFLET = { cx: 0, cy: 0.50, rx: 0.32, ry: 0.42 }
 // Outer tip along the leaflet axis — midrib stops short of this.
 export const LEAFLET_TIP = LEAFLET.cy + LEAFLET.ry
 
-// Density tracks footprint: span ≈ 1.18 wu → spacing ≈ 0.95 wu at ρ=1.
-// ρ=1.9 with the eased depth skew below keeps the far edge's absolute
-// count the same as the previous pass while giving mid/near a real bump.
-export const CLOVER_PER_WU2 = 1.9
+// Density tracks footprint. Linear size ≈ 0.95/1.15 of the prior tall pass;
+// ρ scaled for coverage, then nudged again so the near-biased depth skew
+// still leaves the far edge filled.
+export const CLOVER_PER_WU2 = 3.2
 
 /** Parametric single-ellipse contour in leaflet-local (lx, ly). */
 function sampleLeafletContour(segments = 40) {
@@ -173,12 +173,10 @@ export function populateCloverMesh(mesh, count, fieldBounds, xHalfAtZ) {
 
   for (let n = 0; n < count; n++) {
     // depthT: 0 = far edge (fieldMinZ), 1 = near edge (fieldMaxZ, camera side).
-    // Mildly biased toward 0 — the same screen area covers far more world
-    // area at the far edge than it does up close, so a flat distribution
-    // reads as bare out there. k=1.2 (paired with the ρ bump above) keeps
-    // the far edge's absolute count where it was while giving mid/near a
-    // real, if modest, bump over the previous k=1.3 pass.
-    const depthT = Math.pow(Math.random(), 1.2)
+    // k < 1 biases toward the camera — mid/near need more absolute plants
+    // because each covers less screen area up close. Far still gets a share;
+    // perspective already packs world-area into fewer pixels out there.
+    const depthT = Math.pow(Math.random(), 0.85)
     const z = fieldMinZ + depthT * (fieldMaxZ - fieldMinZ)
     const xHalf = xHalfAtZ(z)
     const x = fieldCenterX + (Math.random() * 2 - 1) * xHalf

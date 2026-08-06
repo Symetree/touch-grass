@@ -143,6 +143,44 @@ Then:
 
 Five lines, no geometry, no second pass, no render target.
 
+### Three corrections to the shoreline band as first implemented
+
+**1. It must not ring the island.** A reflection appears *between* the object and the
+camera, never behind it — a blade at z=-20 puts its reflection at z=-18.7, on the
+camera side. Mask it:
+
+```glsl
+// in water, land lies in the direction of +gradH
+float facing = dot(normalize(gradH.xz), normalize(cameraPosition.xz - p.xz));
+// reflection only where land is AWAY from the camera
+float sideMask = smoothstep(0.1, -0.3, facing);
+```
+
+**2. The falloff distance is not constant — this was an error in the brief.** It
+specified a fixed `uShoreReflectFalloff`, quoting a flat 45-134 px derived from the
+camera's *look* pitch of 27.3 degrees. That pitch does not apply to individual ground
+points; the elevation angle to a fragment runs from 54 degrees at the near edge to 9
+at the far, so reflection reach varies **8x** across the field:
+
+| z | angle | reach / blade height |
+|---|---|---|
+| -9 | 54.2 deg | 0.72x |
+| -40 | 22.2 deg | 2.44x |
+| -106 | 9.3 deg | 6.11x |
+
+A constant falloff therefore produces a uniform-width band, which is a large part of
+why it reads as a halo. No trig required:
+
+```glsl
+float reach = bladeH * length(cameraPosition.xz - p.xz) / (cameraPosition.y - uWaterLevel);
+```
+
+**3. A smooth exponential is a halo by definition.** Real reflected grass is a comb of
+fingers at varying lengths, because blades vary in height. Modulate `reach` by noise
+along the shoreline and use a harder cutoff, so the outer edge is ragged fingers rather
+than a gradient. Streaks should run **along the reflection direction** — away from the
+shore toward the camera — not vertically in screen space.
+
 ### Why not low-res planar over just the edges
 
 Worth recording, because it is the obvious next idea and it fails twice:

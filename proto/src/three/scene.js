@@ -109,7 +109,7 @@ uniform float uAmbientDirZ;
 // Cursor water wake — up to 6 ring centers (xy=world xz, z=birth time, w=strength).
 uniform vec4 uWakeCenters[6];
 uniform float uWakeActive;
-// Nullarbor dry-soil grain (0 = off). Mottles ochre + sparse rock flecks.
+// Nullarbor ochre (1) · Sinai sand (2) · Svalbard patchy snow (3). Off at 0.
 uniform float uGroundGrain;
 varying float vWorldZ;
 varying vec3 vNormal;
@@ -358,6 +358,7 @@ vec3 bedShade(vec2 p, vec3 bankCol) {
 void main() {
   float depthT = clamp((vWorldZ - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   vec3 col = mix(uGroundFar, uGroundNear, depthT);
+  float snowMask = 0.0;
 
   // Suburban lot (§60): poured concrete + asphalt — broom finish, aggregate,
   // mottling. Scored zone boundaries only (no expansion-joint grid). Views 1–7
@@ -408,8 +409,25 @@ void main() {
     }
   }
 
-  // Dry-plain grain — Nullarbor ochre (1) or Sinai smooth sand (2). Off at 0.
-  if (uGroundGrain > 1.5) {
+  // Dry-plain grain — Nullarbor ochre (1), Sinai sand (2), Svalbard snow (3).
+  if (uGroundGrain > 2.5) {
+    // Svalbard — patchy snow over straw-brown tussocks (~65–75% coverage).
+    vec2 gp = vWorldPos.xz;
+    float macro = valueNoise(gp * 0.35) * 0.55
+                + valueNoise(gp * 0.85 + 4.0) * 0.45;
+    float micro = valueNoise(gp * 2.2 + 8.0) * 0.50
+                + valueNoise(gp * 5.5 + 2.0) * 0.50;
+    float h = terrainH(gp);
+    // Snow fills hollows; tussock peaks stay straw-brown where grass slumps sit.
+    float heightBias = 1.0 - smoothstep(-0.02, 0.12, h);
+    snowMask = smoothstep(0.26, 0.52, macro * 0.55 + micro * 0.30 + heightBias * 0.45);
+    snowMask = clamp(snowMask + uRainFogStrength * 0.12, 0.0, 1.0);
+    vec3 snowCol = vec3(0.94, 0.96, 0.99);
+    float grain = valueNoise(gp * 11.0) * 0.50
+                + valueNoise(gp * 24.0 + 3.0) * 0.50;
+    snowCol *= mix(0.94, 1.02, grain);
+    col = mix(col, snowCol, snowMask);
+  } else if (uGroundGrain > 1.5) {
     // Sinai — even sand only. No brown rock patches.
     vec2 gp = vWorldPos.xz;
     float g = valueNoise(gp * 0.55) * 0.6
@@ -428,11 +446,33 @@ void main() {
     col = mix(col, vec3(0.58, 0.52, 0.44), rock * 0.40);
   }
 
-  // Terrain lighting. Sinai: soft wrap with enough lee darkening that
-  // dune crests read (not flat sand, not hard hill cliffs).
+  // Terrain lighting. Svalbard: cool snow shadows. Sinai: warm dune lee.
   if (uTerrainAmp > 0.0) {
     vec3 N = normalize(vNormal);
-    if (uTerrainStyle > 1.5) {
+    if (uTerrainStyle > 2.5) {
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.78, uSunDir.y));
+      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
+      float soilWrap = ndotl * 0.46 + 0.54;
+      float soilSunT = smoothstep(0.12, 0.78, soilWrap);
+
+      // Exposed tussock soil — warm brown lee.
+      vec3 soilSun = col * vec3(1.05, 1.01, 0.96);
+      vec3 soilLee = col * vec3(0.70, 0.60, 0.48);
+      vec3 soilOut = mix(soilLee, soilSun, soilSunT);
+
+      // Snow — cerulean shade. Must use ndotl directly: a wrap floor (e.g.
+      // ndotl*0.4+0.5) keeps sunT ≥ ~0.64 even in full shadow and kills blue.
+      float snowSunT = smoothstep(0.26, 0.62, ndotl);
+      float snowShadeT = 1.0 - snowSunT;
+      vec3 snowSun = mix(col, vec3(0.96, 0.97, 0.99), 0.45) * vec3(1.05, 1.02, 1.0);
+      vec3 snowDeep = vec3(0.38, 0.54, 0.78);
+      vec3 snowMid = vec3(0.46, 0.62, 0.84);
+      vec3 snowShade = mix(snowDeep, snowMid, pow(snowShadeT, 0.80));
+      vec3 snowOut = mix(snowShade, snowSun, snowSunT);
+
+      float snowW = smoothstep(0.30, 0.68, snowMask);
+      col = mix(soilOut, snowOut, snowW);
+    } else if (uTerrainStyle > 1.5) {
       vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.75, uSunDir.y));
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       // Wrap keeps faces plantable-looking; floor still dark enough for form.

@@ -43,6 +43,10 @@ uniform float uReflectionPass;
 uniform float uReflectReach;
 // Fraction of field area that keeps Wild (1 = full sward). Nullarbor ~0.28.
 uniform float uWildCover;
+// 0 = sparse scrub. 1 = Svalbard tussock slumps. 2 = Chernobyl overgrown sward.
+uniform float uWildMode;
+uniform float uWildHeightScale;
+uniform float uWildClumpBoost;
 uniform float uSpeciesHeightLo[SPECIES_COUNT];
 uniform float uSpeciesHeightHi[SPECIES_COUNT];
 uniform float uSpeciesLean[SPECIES_COUNT];
@@ -140,6 +144,12 @@ void main() {
   vMowTone = mowTone(vec2(instanceX, instanceZ));
   speciesClump *= 1.0 - mow * 0.9;
   speciesLean = mix(speciesLean, 0.5, mow);
+  if (uWildMode > 0.5 && speciesIdx == 0) {
+    speciesClump *= uWildClumpBoost;
+  }
+  if (uWildMode > 1.5 && speciesIdx == 0) {
+    speciesLean *= 1.22;
+  }
 
   vec3 pos = position;
   pos.x *= aWidth;
@@ -166,7 +176,52 @@ void main() {
   float n11 = fract(sin(dot(tuftCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
   float tuftNoise = mix(mix(n00, n10, tuftF.x), mix(n01, n11, tuftF.x), tuftF.y) * 2.0 - 1.0;
   float tuftPatch = tuftWave * 0.55 + tuftNoise * 0.45;
-  bladeHeight *= 1.0 + speciesClump * tuftPatch;
+  float clumpAmt = speciesClump;
+  if (uWildMode > 1.5 && speciesIdx == 0) {
+    // Asymmetric clump — tall tufts yes, but never cull whole patches to zero.
+    float tuftUp = max(0.0, tuftPatch) * clumpAmt * 1.45;
+    float tuftDn = min(0.0, tuftPatch) * clumpAmt * 0.32;
+    bladeHeight *= 1.0 + tuftUp + tuftDn;
+  } else {
+    bladeHeight *= 1.0 + clumpAmt * tuftPatch;
+  }
+  if (uWildMode > 1.5 && speciesIdx == 0) {
+    // Per-blade draw — lodged short stalks beside tall plumes in the same clump.
+    float bladeDraw = mix(0.52, 1.28, pow(aRandom, 0.78));
+    bladeHeight *= bladeDraw;
+    bladeHeight *= uWildHeightScale;
+    vec2 wp = vec2(instanceX, instanceZ);
+    vec2 ogCell = floor(wp * 0.11 + 2.3);
+    vec2 ogF = fract(wp * 0.11 + 2.3);
+    ogF = ogF * ogF * (3.0 - 2.0 * ogF);
+    float og00 = fract(sin(dot(ogCell + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og10 = fract(sin(dot(ogCell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og01 = fract(sin(dot(ogCell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float og11 = fract(sin(dot(ogCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float ogN0 = mix(mix(og00, og10, ogF.x), mix(og01, og11, ogF.x), ogF.y);
+    vec2 ogCell2 = floor(wp * 0.31 + 7.1);
+    vec2 ogF2 = fract(wp * 0.31 + 7.1);
+    ogF2 = ogF2 * ogF2 * (3.0 - 2.0 * ogF2);
+    float og20 = fract(sin(dot(ogCell2 + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og21 = fract(sin(dot(ogCell2 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og22 = fract(sin(dot(ogCell2 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float og23 = fract(sin(dot(ogCell2 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float ogN1 = mix(mix(og20, og21, ogF2.x), mix(og22, og23, ogF2.x), ogF2.y);
+    vec2 ogCell3 = floor(wp * 0.68 + 13.7);
+    vec2 ogF3 = fract(wp * 0.68 + 13.7);
+    ogF3 = ogF3 * ogF3 * (3.0 - 2.0 * ogF3);
+    float og30 = fract(sin(dot(ogCell3 + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og31 = fract(sin(dot(ogCell3 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float og32 = fract(sin(dot(ogCell3 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float og33 = fract(sin(dot(ogCell3 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float ogN2 = mix(mix(og30, og31, ogF3.x), mix(og32, og33, ogF3.x), ogF3.y);
+    float overgrown = ogN0 * 0.46 + ogN1 * 0.34 + ogN2 * 0.20;
+    bladeHeight *= 0.58 + overgrown * 0.78;
+    // Neighbour blades in the same patch still disagree in height.
+    float bladeJitter = aRandom * 6.28318 + instanceX * 0.17 + instanceZ * 0.23;
+    bladeHeight *= 0.90 + sin(bladeJitter) * 0.14 + (aRandom - 0.5) * 0.12;
+    bladeHeight = max(bladeHeight, heightLo + 0.06);
+  }
 
   // A mow cuts TO a height; it does not scale the draw. Collapse the species
   // range into a narrow band at uMowHeight, keeping just enough of heightT that
@@ -209,11 +264,34 @@ void main() {
   float densKeep = step(edgeProx * 0.35, aRandom);
   float waterCull = step(streamDepth, streamCullEdge) * densKeep;
 
-  // Sparse Wild cover (Nullarbor) — sown species are untouched. Multi-octave
-  // noise so scrub sits in irregular clumps (~uWildCover of the field).
+  // Sparse Wild cover — sown species are untouched. Nullarbor uses fine
+  // multi-octave scrub; Svalbard (uWildMode ≈ 1) uses coarse tussock slumps on
+  // terrain peaks with bare snow in the hollows between. Chernobyl (≈ 2) keeps
+  // full cover — wildness comes from clump/height variation above.
   float wildKeep = 1.0;
   if (uWildCover < 0.999 && speciesIdx == 0) {
     vec2 wp = vec2(instanceX, instanceZ);
+    if (uWildMode > 0.5 && uWildMode < 1.5) {
+      float peakKeep = smoothstep(-0.03, 0.10, terrainH(wp));
+      vec2 c0 = floor(wp * 0.07); vec2 f0 = fract(wp * 0.07);
+      f0 = f0 * f0 * (3.0 - 2.0 * f0);
+      float a00 = fract(sin(dot(c0, vec2(127.1, 311.7))) * 43758.5);
+      float a10 = fract(sin(dot(c0 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+      float a01 = fract(sin(dot(c0 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+      float a11 = fract(sin(dot(c0 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+      float n0 = mix(mix(a00, a10, f0.x), mix(a01, a11, f0.x), f0.y);
+      vec2 c1 = floor(wp * 0.19 + 5.0); vec2 f1 = fract(wp * 0.19 + 5.0);
+      f1 = f1 * f1 * (3.0 - 2.0 * f1);
+      float b00n = fract(sin(dot(c1 + vec2(19.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+      float b10n = fract(sin(dot(c1 + vec2(20.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+      float b01n = fract(sin(dot(c1 + vec2(19.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+      float b11n = fract(sin(dot(c1 + vec2(20.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+      float n1 = mix(mix(b00n, b10n, f1.x), mix(b01n, b11n, f1.x), f1.y);
+      float slump = n0 * 0.68 + n1 * 0.32;
+      float thr = 1.0 - uWildCover;
+      wildKeep = smoothstep(thr - 0.04, thr + 0.14, slump) * peakKeep;
+      wildKeep = pow(wildKeep, 0.75);
+    } else {
     vec2 c0 = floor(wp * 0.11); vec2 f0 = fract(wp * 0.11);
     f0 = f0 * f0 * (3.0 - 2.0 * f0);
     float a00 = fract(sin(dot(c0, vec2(127.1, 311.7))) * 43758.5);
@@ -238,6 +316,7 @@ void main() {
     float coverN = n0 * 0.55 + n1 * 0.30 + n2 * 0.15;
     float thr = 1.0 - uWildCover;
     wildKeep = smoothstep(thr - 0.05, thr + 0.12, coverN);
+    }
   }
 
   // Collapse when the species height range is zero (Clover) — data-driven

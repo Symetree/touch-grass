@@ -75,6 +75,140 @@ const SINAI_SOIL_RAIN_NIGHT = {
   far:  new THREE.Color().setRGB(0.13, 0.10, 0.07),
 }
 
+// Svalbard — straw-brown tussock soil; patchy snow is mixed in the ground shader.
+const SVALBARD_SOIL_DAY = {
+  near: new THREE.Color().setRGB(0.62, 0.52, 0.38),
+  far:  new THREE.Color().setRGB(0.72, 0.60, 0.42),
+}
+const SVALBARD_SOIL_NIGHT = {
+  near: new THREE.Color().setRGB(0.28, 0.30, 0.36),
+  far:  new THREE.Color().setRGB(0.38, 0.42, 0.52),
+}
+const SVALBARD_SOIL_RAIN_DAY = {
+  near: new THREE.Color().setRGB(0.52, 0.46, 0.36),
+  far:  new THREE.Color().setRGB(0.62, 0.54, 0.42),
+}
+const SVALBARD_SOIL_RAIN_NIGHT = {
+  near: new THREE.Color().setRGB(0.22, 0.26, 0.32),
+  far:  new THREE.Color().setRGB(0.30, 0.36, 0.44),
+}
+
+// Svalbard — dark olive tundra sward; Wild gets an extra plot tint on view 4.
+const SVALBARD_GRASS_DAY = {
+  sky:        new THREE.Color().setRGB(0.72, 0.78, 0.86),
+  hazeColor:  new THREE.Vector3(0.78, 0.82, 0.88),
+  baseColor:  new THREE.Color().setRGB(56/255, 48/255, 34/255),
+  midColor:   new THREE.Color().setRGB(78/255, 66/255, 42/255),
+  tipPale:    new THREE.Color().setRGB(112/255, 96/255, 58/255),
+  tipBright:  new THREE.Color().setRGB(132/255, 108/255, 68/255),
+  specColor:  new THREE.Vector3(0.74, 0.70, 0.58),
+  lightMin:   0.58,
+  aoMin:      0.28,
+  bentBase:   new THREE.Color(46/255, 40/255, 28/255),
+  bentMid:    new THREE.Color(68/255, 58/255, 38/255),
+  bentTipLo:  new THREE.Color(96/255, 80/255, 48/255),
+  bentTipHi:  new THREE.Color(112/255, 92/255, 58/255),
+}
+const SVALBARD_GRASS_NIGHT = {
+  sky:        new THREE.Color().setRGB(0.35, 0.42, 0.55),
+  hazeColor:  new THREE.Vector3(0.42, 0.48, 0.58),
+  baseColor:  new THREE.Color().setRGB(32/255, 38/255, 42/255),
+  midColor:   new THREE.Color().setRGB(42/255, 48/255, 52/255),
+  tipPale:    new THREE.Color().setRGB(58/255, 62/255, 68/255),
+  tipBright:  new THREE.Color().setRGB(68/255, 72/255, 78/255),
+  specColor:  new THREE.Vector3(0.24, 0.28, 0.36),
+  lightMin:   0.32,
+  aoMin:      0.10,
+  bentBase:   new THREE.Color(24/255, 30/255, 36/255),
+  bentMid:    new THREE.Color(36/255, 42/255, 48/255),
+  bentTipLo:  new THREE.Color(52/255, 56/255, 64/255),
+  bentTipHi:  new THREE.Color(62/255, 66/255, 74/255),
+}
+const SVALBARD_GRASS_RAIN_DAY = {
+  baseColor:  new THREE.Color().setRGB(48/255, 50/255, 38/255),
+  midColor:   new THREE.Color().setRGB(58/255, 58/255, 48/255),
+  tipPale:    new THREE.Color().setRGB(88/255, 82/255, 54/255),
+  tipBright:  new THREE.Color().setRGB(102/255, 92/255, 62/255),
+  specColor:  new THREE.Vector3(0.55, 0.60, 0.58),
+  lightMin:   0.46,
+  aoMin:      0.22,
+  bentBase:   new THREE.Color(36/255, 42/255, 32/255),
+  bentMid:    new THREE.Color(54/255, 58/255, 40/255),
+  bentTipLo:  new THREE.Color(78/255, 72/255, 48/255),
+  bentTipHi:  new THREE.Color(92/255, 84/255, 56/255),
+}
+const SVALBARD_GRASS_RAIN_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(22/255, 28/255, 34/255),
+  midColor:   new THREE.Color().setRGB(32/255, 38/255, 44/255),
+  tipPale:    new THREE.Color().setRGB(46/255, 52/255, 60/255),
+  tipBright:  new THREE.Color().setRGB(54/255, 60/255, 68/255),
+  specColor:  new THREE.Vector3(0.18, 0.22, 0.32),
+  lightMin:   0.24,
+  aoMin:      0.08,
+  bentBase:   new THREE.Color(22/255, 28/255, 36/255),
+  bentMid:    new THREE.Color(36/255, 42/255, 52/255),
+  bentTipLo:  new THREE.Color(52/255, 58/255, 72/255),
+  bentTipHi:  new THREE.Color(62/255, 68/255, 82/255),
+}
+
+// Chernobyl — rust-red overgrown sward (reference: waist-high dead grass).
+const CHERNOBYL_GRASS_DAY = {
+  sky:        new THREE.Color().setRGB(0.62, 0.58, 0.56),
+  hazeColor:  new THREE.Vector3(0.58, 0.52, 0.50),
+  baseColor:  new THREE.Color().setRGB(58/255, 22/255, 15/255),
+  midColor:   new THREE.Color().setRGB(88/255, 32/255, 20/255),
+  tipPale:    new THREE.Color().setRGB(118/255, 44/255, 24/255),
+  tipBright:  new THREE.Color().setRGB(136/255, 50/255, 26/255),
+  specColor:  new THREE.Vector3(0.68, 0.52, 0.38),
+  lightMin:   0.54,
+  aoMin:      0.28,
+  bentBase:   new THREE.Color(46/255, 18/255, 13/255),
+  bentMid:    new THREE.Color(72/255, 28/255, 17/255),
+  bentTipLo:  new THREE.Color(98/255, 38/255, 22/255),
+  bentTipHi:  new THREE.Color(112/255, 44/255, 24/255),
+}
+const CHERNOBYL_GRASS_NIGHT = {
+  sky:        new THREE.Color().setRGB(0.22, 0.20, 0.24),
+  hazeColor:  new THREE.Vector3(0.28, 0.24, 0.26),
+  baseColor:  new THREE.Color().setRGB(32/255, 18/255, 16/255),
+  midColor:   new THREE.Color().setRGB(42/255, 24/255, 20/255),
+  tipPale:    new THREE.Color().setRGB(58/255, 32/255, 26/255),
+  tipBright:  new THREE.Color().setRGB(68/255, 38/255, 30/255),
+  specColor:  new THREE.Vector3(0.32, 0.22, 0.20),
+  lightMin:   0.30,
+  aoMin:      0.10,
+  bentBase:   new THREE.Color(24/255, 14/255, 12/255),
+  bentMid:    new THREE.Color(36/255, 20/255, 16/255),
+  bentTipLo:  new THREE.Color(48/255, 28/255, 22/255),
+  bentTipHi:  new THREE.Color(58/255, 32/255, 26/255),
+}
+const CHERNOBYL_GRASS_RAIN_DAY = {
+  baseColor:  new THREE.Color().setRGB(50/255, 24/255, 18/255),
+  midColor:   new THREE.Color().setRGB(76/255, 30/255, 22/255),
+  tipPale:    new THREE.Color().setRGB(102/255, 40/255, 28/255),
+  tipBright:  new THREE.Color().setRGB(118/255, 46/255, 30/255),
+  specColor:  new THREE.Vector3(0.62, 0.48, 0.38),
+  lightMin:   0.44,
+  aoMin:      0.20,
+  bentBase:   new THREE.Color(44/255, 18/255, 14/255),
+  bentMid:    new THREE.Color(68/255, 28/255, 18/255),
+  bentTipLo:  new THREE.Color(96/255, 38/255, 24/255),
+  bentTipHi:  new THREE.Color(112/255, 44/255, 28/255),
+}
+const CHERNOBYL_GRASS_RAIN_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(26/255, 16/255, 14/255),
+  midColor:   new THREE.Color().setRGB(36/255, 22/255, 18/255),
+  tipPale:    new THREE.Color().setRGB(48/255, 28/255, 22/255),
+  tipBright:  new THREE.Color().setRGB(58/255, 32/255, 26/255),
+  specColor:  new THREE.Vector3(0.22, 0.18, 0.16),
+  lightMin:   0.22,
+  aoMin:      0.08,
+  bentBase:   new THREE.Color(20/255, 12/255, 10/255),
+  bentMid:    new THREE.Color(30/255, 18/255, 14/255),
+  bentTipLo:  new THREE.Color(42/255, 24/255, 18/255),
+  bentTipHi:  new THREE.Color(50/255, 28/255, 22/255),
+}
+
 export const SUNNY_NIGHT = {
   sky:        new THREE.Color(3/255, 5/255, 12/255),
   groundNear: new THREE.Color(0x03050c),
@@ -369,6 +503,11 @@ export function createWeatherSystem({
     _wRain.lerpColors(RAIN_DAY.sky, RAIN_NIGHT.sky, t)
     _wFinal.lerpColors(_wSunny, _wRain, r)
     mixBridgeColor(_wFinal, SUNNY_DAWN.sky, RAIN_DAWN.sky, SUNNY_DUSK.sky, RAIN_DUSK.sky)
+    if (getPlotView?.() === 4) {
+      _wSunny.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
+      _wRain.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+    }
     renderer.setClearColor(_wFinal)
     // uWaterSkyColor is an authored water-reflection sky (brief-water-swap.md),
     // not the clear colour — leave it alone here.
@@ -413,6 +552,16 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
       _wSunny.lerpColors(SINAI_SOIL_DAY.far, SINAI_SOIL_NIGHT.far, t)
       _wRain.lerpColors(SINAI_SOIL_RAIN_DAY.far, SINAI_SOIL_RAIN_NIGHT.far, t)
+      groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+    }
+
+    // Svalbard: straw-brown tussock floor; patchy snow mixed in ground shader.
+    if (getPlotView?.() === 4) {
+      _wSunny.lerpColors(SVALBARD_SOIL_DAY.near, SVALBARD_SOIL_NIGHT.near, t)
+      _wRain.lerpColors(SVALBARD_SOIL_RAIN_DAY.near, SVALBARD_SOIL_RAIN_NIGHT.near, t)
+      groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
+      _wSunny.lerpColors(SVALBARD_SOIL_DAY.far, SVALBARD_SOIL_NIGHT.far, t)
+      _wRain.lerpColors(SVALBARD_SOIL_RAIN_DAY.far, SVALBARD_SOIL_RAIN_NIGHT.far, t)
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
     }
 
@@ -483,6 +632,111 @@ export function createWeatherSystem({
       sunnyAO + (rainAO - sunnyAO) * r,
       SUNNY_DAWN.aoMin, RAIN_DAWN.aoMin, SUNNY_DUSK.aoMin, RAIN_DUSK.aoMin,
     )
+
+    // Svalbard: dormant straw sward replaces fescue green on view 4 only.
+    if (getPlotView?.() === 4) {
+      _wSunny.lerpColors(SVALBARD_GRASS_DAY.baseColor, SVALBARD_GRASS_NIGHT.baseColor, t)
+      _wRain.lerpColors(SVALBARD_GRASS_RAIN_DAY.baseColor, SVALBARD_GRASS_RAIN_NIGHT.baseColor, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(SVALBARD_GRASS_DAY.midColor, SVALBARD_GRASS_NIGHT.midColor, t)
+      _wRain.lerpColors(SVALBARD_GRASS_RAIN_DAY.midColor, SVALBARD_GRASS_RAIN_NIGHT.midColor, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(SVALBARD_GRASS_DAY.tipPale, SVALBARD_GRASS_NIGHT.tipPale, t)
+      _wRain.lerpColors(SVALBARD_GRASS_RAIN_DAY.tipPale, SVALBARD_GRASS_RAIN_NIGHT.tipPale, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(SVALBARD_GRASS_DAY.tipBright, SVALBARD_GRASS_NIGHT.tipBright, t)
+      _wRain.lerpColors(SVALBARD_GRASS_RAIN_DAY.tipBright, SVALBARD_GRASS_RAIN_NIGHT.tipBright, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wVecSunny.lerpVectors(SVALBARD_GRASS_DAY.specColor, SVALBARD_GRASS_NIGHT.specColor, t)
+      _wVecRain.lerpVectors(SVALBARD_GRASS_RAIN_DAY.specColor, SVALBARD_GRASS_RAIN_NIGHT.specColor, t)
+      u.uSpecColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+
+      u.uBentBase.value.lerpColors(SVALBARD_GRASS_DAY.bentBase, SVALBARD_GRASS_NIGHT.bentBase, t)
+      u.uBentMid.value.lerpColors(SVALBARD_GRASS_DAY.bentMid, SVALBARD_GRASS_NIGHT.bentMid, t)
+      u.uBentTipLo.value.lerpColors(SVALBARD_GRASS_DAY.bentTipLo, SVALBARD_GRASS_NIGHT.bentTipLo, t)
+      u.uBentTipHi.value.lerpColors(SVALBARD_GRASS_DAY.bentTipHi, SVALBARD_GRASS_NIGHT.bentTipHi, t)
+
+      const svLight = SVALBARD_GRASS_DAY.lightMin
+        + (SVALBARD_GRASS_NIGHT.lightMin - SVALBARD_GRASS_DAY.lightMin) * t
+      const svRainLight = SVALBARD_GRASS_RAIN_DAY.lightMin
+        + (SVALBARD_GRASS_RAIN_NIGHT.lightMin - SVALBARD_GRASS_RAIN_DAY.lightMin) * t
+      u.uLightMin.value = svLight + (svRainLight - svLight) * r
+
+      const svAO = SVALBARD_GRASS_DAY.aoMin
+        + (SVALBARD_GRASS_NIGHT.aoMin - SVALBARD_GRASS_DAY.aoMin) * t
+      const svRainAO = SVALBARD_GRASS_RAIN_DAY.aoMin
+        + (SVALBARD_GRASS_RAIN_NIGHT.aoMin - SVALBARD_GRASS_RAIN_DAY.aoMin) * t
+      u.uAOMin.value = svAO + (svRainAO - svAO) * r
+
+      _wVecSunny.lerpVectors(SVALBARD_GRASS_DAY.hazeColor, SVALBARD_GRASS_NIGHT.hazeColor, t)
+      _wVecRain.lerpVectors(SVALBARD_GRASS_DAY.hazeColor, SVALBARD_GRASS_NIGHT.hazeColor, t)
+      u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+
+      groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
+    }
+
+    // Chernobyl: rust-red overgrown sward on view 6 only.
+    if (getPlotView?.() === 6) {
+      _wSunny.lerpColors(CHERNOBYL_GRASS_DAY.baseColor, CHERNOBYL_GRASS_NIGHT.baseColor, t)
+      _wRain.lerpColors(CHERNOBYL_GRASS_RAIN_DAY.baseColor, CHERNOBYL_GRASS_RAIN_NIGHT.baseColor, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(CHERNOBYL_GRASS_DAY.midColor, CHERNOBYL_GRASS_NIGHT.midColor, t)
+      _wRain.lerpColors(CHERNOBYL_GRASS_RAIN_DAY.midColor, CHERNOBYL_GRASS_RAIN_NIGHT.midColor, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(CHERNOBYL_GRASS_DAY.tipPale, CHERNOBYL_GRASS_NIGHT.tipPale, t)
+      _wRain.lerpColors(CHERNOBYL_GRASS_RAIN_DAY.tipPale, CHERNOBYL_GRASS_RAIN_NIGHT.tipPale, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(CHERNOBYL_GRASS_DAY.tipBright, CHERNOBYL_GRASS_NIGHT.tipBright, t)
+      _wRain.lerpColors(CHERNOBYL_GRASS_RAIN_DAY.tipBright, CHERNOBYL_GRASS_RAIN_NIGHT.tipBright, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wVecSunny.lerpVectors(CHERNOBYL_GRASS_DAY.specColor, CHERNOBYL_GRASS_NIGHT.specColor, t)
+      _wVecRain.lerpVectors(CHERNOBYL_GRASS_RAIN_DAY.specColor, CHERNOBYL_GRASS_RAIN_NIGHT.specColor, t)
+      u.uSpecColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+
+      u.uBentBase.value.lerpColors(CHERNOBYL_GRASS_DAY.bentBase, CHERNOBYL_GRASS_NIGHT.bentBase, t)
+      u.uBentMid.value.lerpColors(CHERNOBYL_GRASS_DAY.bentMid, CHERNOBYL_GRASS_NIGHT.bentMid, t)
+      u.uBentTipLo.value.lerpColors(CHERNOBYL_GRASS_DAY.bentTipLo, CHERNOBYL_GRASS_NIGHT.bentTipLo, t)
+      u.uBentTipHi.value.lerpColors(CHERNOBYL_GRASS_DAY.bentTipHi, CHERNOBYL_GRASS_NIGHT.bentTipHi, t)
+
+      const cbLight = CHERNOBYL_GRASS_DAY.lightMin
+        + (CHERNOBYL_GRASS_NIGHT.lightMin - CHERNOBYL_GRASS_DAY.lightMin) * t
+      const cbRainLight = CHERNOBYL_GRASS_RAIN_DAY.lightMin
+        + (CHERNOBYL_GRASS_RAIN_NIGHT.lightMin - CHERNOBYL_GRASS_RAIN_DAY.lightMin) * t
+      u.uLightMin.value = cbLight + (cbRainLight - cbLight) * r
+
+      const cbAO = CHERNOBYL_GRASS_DAY.aoMin
+        + (CHERNOBYL_GRASS_NIGHT.aoMin - CHERNOBYL_GRASS_DAY.aoMin) * t
+      const cbRainAO = CHERNOBYL_GRASS_RAIN_DAY.aoMin
+        + (CHERNOBYL_GRASS_RAIN_NIGHT.aoMin - CHERNOBYL_GRASS_RAIN_DAY.aoMin) * t
+      u.uAOMin.value = cbAO + (cbRainAO - cbAO) * r
+
+      _wSunny.lerpColors(CHERNOBYL_GRASS_DAY.sky, CHERNOBYL_GRASS_NIGHT.sky, t)
+      _wRain.lerpColors(CHERNOBYL_GRASS_DAY.sky, CHERNOBYL_GRASS_NIGHT.sky, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      renderer.setClearColor(_wFinal)
+
+      _wVecSunny.lerpVectors(CHERNOBYL_GRASS_DAY.hazeColor, CHERNOBYL_GRASS_NIGHT.hazeColor, t)
+      _wVecRain.lerpVectors(CHERNOBYL_GRASS_DAY.hazeColor, CHERNOBYL_GRASS_NIGHT.hazeColor, t)
+      u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+
+      groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
+    }
 
     _wSunSunny.lerpVectors(SUNNY_DAY.sunDir, SUNNY_NIGHT.sunDir, t)
     _wSunRain.lerpVectors(RAIN_DAY.sunDir, RAIN_NIGHT.sunDir, t)

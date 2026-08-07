@@ -40,6 +40,14 @@ uniform vec3 uSpeciesTintAdd[SPECIES_COUNT];
 // Mown backyard lawn (§60) — LAWN_MOW_TINT in speciesLook.js.
 uniform vec3 uLawnTintMul;
 uniform vec3 uLawnTintAdd;
+// Plot-specific Wild tint (Svalbard view 4, Chernobyl view 6).
+uniform float uWildMode;
+uniform vec3 uWildPlotTintMul;
+uniform vec3 uWildPlotTintAdd;
+uniform vec3 uWildPatchBrownMul;
+uniform vec3 uWildPatchBrownAdd;
+uniform vec3 uWildPatchGreenMul;
+uniform vec3 uWildPatchGreenAdd;
 varying vec2 vUv;
 varying float vRandom;
 varying vec2 vWorldNormal;
@@ -57,6 +65,17 @@ varying float vMowTone;
 // the fifteen non-Wild/Ryegrass species stay pixel-identical to before.
 vec3 applyTint(vec3 c, vec3 mulF, vec3 addF) {
   return clamp(c * mulF + addF, 0.0, 1.0);
+}
+
+float wildPatchNoise(vec2 xz, float scale, vec2 seed) {
+  vec2 cell = floor(xz * scale + seed);
+  vec2 f = fract(xz * scale + seed);
+  f = f * f * (3.0 - 2.0 * f);
+  float n00 = fract(sin(dot(cell + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float n10 = fract(sin(dot(cell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+  float n01 = fract(sin(dot(cell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  float n11 = fract(sin(dot(cell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+  return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
 }
 
 void main() {
@@ -82,6 +101,24 @@ void main() {
   // there and Wild scrub is untouched.
   vec3 tintMul = mix(speciesTintMul, uLawnTintMul, vMowAmt);
   vec3 tintAdd = mix(speciesTintAdd, uLawnTintAdd, vMowAmt);
+  if (speciesIdx == 0 && uWildMode > 0.5) {
+    tintMul = uWildPlotTintMul;
+    tintAdd = uWildPlotTintAdd;
+    // Chernobyl — rust default with brown clumps and dark-green pockets.
+    if (uWildMode > 1.5) {
+      vec2 patchXZ = vWorldPos.xz;
+      float patchCoarse = wildPatchNoise(patchXZ, 0.085, vec2(1.7, 4.3));
+      float patchFine = wildPatchNoise(patchXZ, 0.21, vec2(9.1, 2.6));
+      float patchMix = patchCoarse * 0.72 + patchFine * 0.28;
+      float brownW = smoothstep(0.50, 0.62, patchMix) * (1.0 - smoothstep(0.72, 0.84, patchMix));
+      float greenW = smoothstep(0.76, 0.88, patchMix);
+      greenW *= 0.55 + (1.0 - vUv.y) * 0.45;
+      tintMul = mix(tintMul, uWildPatchBrownMul, brownW);
+      tintAdd = mix(tintAdd, uWildPatchBrownAdd, brownW);
+      tintMul = mix(tintMul, uWildPatchGreenMul, greenW);
+      tintAdd = mix(tintAdd, uWildPatchGreenAdd, greenW);
+    }
+  }
 
   baseColor = applyTint(baseColor, tintMul, tintAdd);
   midColor = applyTint(midColor, tintMul, tintAdd);

@@ -25,6 +25,7 @@ import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
 import { createBackyardProps } from './backyard.js'
+import { SVALBARD_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
 import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
@@ -295,9 +296,42 @@ export function createScene(canvas, opts = {}) {
     grassMaterial.uniforms.uWaterLevel.value = waterLevel
     grassMaterial.uniforms.uPoolDepth.value = poolDepth
     syncLotUniforms(grassMaterial.uniforms, lotOn)
-    // Sparse Wild scrub: Nullarbor ~28%, Sinai rare desert tufts ~8%.
+    // Wild cover: Nullarbor ~28%, Sinai ~8%, Svalbard tussock slumps ~38%.
     grassMaterial.uniforms.uWildCover.value =
-      view === 3 ? 0.28 : view === 5 ? 0.08 : 1.0
+      view === 3 ? 0.28 : view === 5 ? 0.08 : view === 4 ? 0.38 : 1.0
+    const svalbardWild = view === 4
+    const chernobylWild = view === 6
+    grassMaterial.uniforms.uWildMode.value =
+      svalbardWild ? 1.0 : chernobylWild ? 2.0 : 0.0
+    grassMaterial.uniforms.uWildHeightScale.value = chernobylWild ? 1.52 : 1.0
+    grassMaterial.uniforms.uWildClumpBoost.value =
+      svalbardWild ? 2.0 : chernobylWild ? 2.65 : 1.0
+    grassMaterial.uniforms.uWildPlotTintMul.value.set(
+      ...(svalbardWild
+        ? SVALBARD_WILD_TINT.tintMul
+        : chernobylWild
+          ? CHERNOBYL_WILD_TINT.tintMul
+          : [1, 1, 1]),
+    )
+    grassMaterial.uniforms.uWildPlotTintAdd.value.set(
+      ...(svalbardWild
+        ? SVALBARD_WILD_TINT.tintAdd
+        : chernobylWild
+          ? CHERNOBYL_WILD_TINT.tintAdd
+          : [0, 0, 0]),
+    )
+    grassMaterial.uniforms.uWildPatchBrownMul.value.set(
+      ...(chernobylWild ? CHERNOBYL_PATCH_BROWN.tintMul : [1, 1, 1]),
+    )
+    grassMaterial.uniforms.uWildPatchBrownAdd.value.set(
+      ...(chernobylWild ? CHERNOBYL_PATCH_BROWN.tintAdd : [0, 0, 0]),
+    )
+    grassMaterial.uniforms.uWildPatchGreenMul.value.set(
+      ...(chernobylWild ? CHERNOBYL_PATCH_GREEN.tintMul : [1, 1, 1]),
+    )
+    grassMaterial.uniforms.uWildPatchGreenAdd.value.set(
+      ...(chernobylWild ? CHERNOBYL_PATCH_GREEN.tintAdd : [0, 0, 0]),
+    )
     groundMaterial.uniforms.uTerrainAmp.value = terrainAmp
     groundMaterial.uniforms.uTerrainStyle.value = terrainStyle
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
@@ -305,9 +339,9 @@ export function createScene(canvas, opts = {}) {
     syncLotUniforms(groundMaterial.uniforms, lotOn)
     groundMaterial.uniforms.uHouseXZ.value.set(backyardProps.houseXZ.x, backyardProps.houseXZ.z)
     groundMaterial.uniforms.uFenceLineZ.value = backyardProps.fenceZ
-    // 1 = Nullarbor ochre grain, 2 = Sinai sand grain.
+    // 1 = Nullarbor ochre, 2 = Sinai sand, 3 = Svalbard patchy snow.
     groundMaterial.uniforms.uGroundGrain.value =
-      view === 3 ? 1.0 : view === 5 ? 2.0 : 0.0
+      view === 3 ? 1.0 : view === 5 ? 2.0 : view === 4 ? 3.0 : 0.0
     // Clover does not belong on arid plots.
     cloverSystem.mesh.visible = view !== 3 && view !== 5
     radiationSign.sync(view)

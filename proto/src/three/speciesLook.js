@@ -47,3 +47,27 @@ export const LAWN_MOW_TINT = Object.freeze({
   tintMul: [0.90, 1.07, 0.82],
   tintAdd: [0.0, 0.018, 0.0],
 })
+
+// Svalbard only — plot uniform replaces Wild's default olive tint on view 4.
+// Dark olive-brown base, muted straw tips; must not live in LOOK_BY_KEY or
+// Nullarbor/Sinai scrub would inherit it.
+export const SVALBARD_WILD_TINT = Object.freeze({
+  tintMul: [0.82, 0.90, 0.58],
+  tintAdd: [-0.02, 0.004, -0.028],
+})
+
+// Chernobyl only — rust-red overgrown wild on view 6.
+export const CHERNOBYL_WILD_TINT = Object.freeze({
+  tintMul: [1.06, 0.74, 0.54],
+  tintAdd: [0.008, -0.014, -0.032],
+})
+
+// Chernobyl patch variants — spatial brown / dark-green clumps on view 6.
+export const CHERNOBYL_PATCH_BROWN = Object.freeze({
+  tintMul: [0.78, 0.74, 0.58],
+  tintAdd: [0.018, -0.022, -0.048],
+})
+export const CHERNOBYL_PATCH_GREEN = Object.freeze({
+  tintMul: [0.58, 0.96, 0.50],
+  tintAdd: [-0.038, 0.022, -0.042],
+})

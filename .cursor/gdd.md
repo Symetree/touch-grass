@@ -4743,6 +4743,21 @@ No `climate` flag, no radiation counter, no collision with cut/sow. Caesia / Ash
 rules are unchanged. Other plots get no equivalent prop from this section — plot
 dressing stays opt-in per place when it earns its keep.
 
+### 59.4 Overgrown wild sward (same plot)
+
+The Exclusion Zone reads as forty years unmaintained: waist-high dead grass in
+rust, brown, and dark-green patches — not a mowed meadow. Same plot-scoped pattern
+as Svalbard's tundra tint (§ context: *Plot-specific wild grass*).
+
+| Piece | Detail |
+|-------|--------|
+| Mode | `uWildMode = 2` — full cover, no sparse cull |
+| Colour | `CHERNOBYL_GRASS_*` palette + `CHERNOBYL_WILD_TINT`; brown/green spatial patches in frag shader |
+| Height | `uWildHeightScale ≈ 1.52`, strong clump + per-blade jitter; asymmetric tuft so clumps never bald out |
+| Terrain | Amp **0.4** — flat plain under the sward |
+
+Do **not** change global `speciesLook.wild` — Nullarbor and Sinai scrub share that entry.
+
 ---
 
 ## §60 — The Backyard is a suburban lot

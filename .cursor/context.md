@@ -236,6 +236,58 @@ Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `in
 
 ---
 
+## Plot-specific wild grass & terrain looks
+
+Wild species (`speciesIdx == 0`) is the fallback sward on every plot. **Never
+retune `speciesLook.wild` for a single biome** — use plot-scoped uniforms instead
+(`uWildMode`, `uWildPlotTint*`, patch tints, `weather.js` palette overrides).
+
+Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
+`grass.vert.js` (height/clump/cover), `grass.frag.js` (tint + patch colour).
+
+### `uWildMode`
+
+| Value | Plot | Behaviour |
+|-------|------|-----------|
+| **0** | Default, Nullarbor, Sinai | Sparse scrub via `uWildCover` (< 1) |
+| **1** | Svalbard (view **4**) | Coarse tussock slumps on terrain peaks; ~38% cover |
+| **2** | Chernobyl (view **6**) | Full overgrown sward — height variance, no sparse cull |
+
+### Nullarbor / Sinai (unchanged pattern)
+
+- `uWildCover`: Nullarbor **0.28**, Sinai **0.08**
+- `uGroundGrain`: **1** ochre soil (Nullarbor), **2** sand (Sinai)
+- Terrain amp: Nullarbor **0.35**, Sinai **2.0** (dunes)
+
+### Svalbard (view 4)
+
+| Piece | Detail |
+|-------|--------|
+| Terrain | Style **3** (`terrainSvalbard`), amp **0.62**, multi-octave tussock relief |
+| Ground | `uGroundGrain = 3` — patchy snow (~65–75%); cerulean snow shadows vs warm soil |
+| Grass palette | `SVALBARD_GRASS_*` in `weather.js` — dark olive-brown tundra |
+| Wild tint | `SVALBARD_WILD_TINT` in `speciesLook.js` |
+| Cover | `uWildCover = 0.38`, `uWildMode = 1`, `uWildClumpBoost = 2.0` |
+
+Slumps use terrain height + coarse noise — bare snow in hollows, tussocks on peaks.
+
+### Chernobyl (view 6)
+
+| Piece | Detail |
+|-------|--------|
+| Terrain | Amp **0.4** — flat overgrown plain |
+| Grass palette | `CHERNOBYL_GRASS_*` — dark rust-red baseline, grey-pink overcast sky |
+| Wild tint | `CHERNOBYL_WILD_TINT` — pushes red, cuts green (not in global `wild`) |
+| Patch colours | `CHERNOBYL_PATCH_BROWN` / `CHERNOBYL_PATCH_GREEN` — spatial noise in frag shader mixes rust, chocolate brown, and dark olive-green (green stronger at blade base) |
+| Height | `uWildMode = 2`, `uWildHeightScale = 1.52`, `uWildClumpBoost = 2.65` |
+| Cover | `uWildCover = 1.0` — dense field, no sparse cull |
+
+Height variance: per-blade draw, three-octave spatial patches, blade jitter. **Asymmetric clumping** — tufts can grow tall but dips are capped so negative `tuftPatch` never zeroes whole neighbourhoods (that caused circular bald spots). Minimum blade height floor: `heightLo + 0.06`.
+
+Radiation sign (above) is separate presentation — no interaction hooks.
+
+---
+
 ## Backyard suburban lot (§60)
 
 Plot **0 only**. Reference overlay: lawn + poured pavement (no house). Broom
@@ -412,6 +464,7 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Mow bands sized off the field width, or an even X/Z tone split (see §60 — three alternations up front, corduroy one way and nothing the other).
 - Retuning `speciesLook.wild` to green the backyard (Wild is every plot's fallback — it would green Nullarbor and Sinai scrub too).
 - Scaling the blade draw for a mow instead of cutting to a height (keeps Wild's 11:1 spread; reads as shorter scrub, not lawn).
+- Boosting Chernobyl/Svalbard clump with symmetric `tuftPatch` dips (negative multiplier zeroes whole patches → circular bald spots). Use asymmetric clump or a height floor on view 6.
 
 ---
 

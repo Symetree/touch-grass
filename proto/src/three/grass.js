@@ -243,8 +243,18 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uReflectionPass:  { value: 0.0 },
       // ~0.15 keeps ~34% of Everglades blades (amp 0.8) — near-waterline only.
       uReflectReach:    { value: 0.15 },
-      // Wild area fraction (1 = full). Nullarbor drops this for sparse scrub.
+      // Wild area fraction (1 = full). Nullarbor ~0.28, Svalbard tussock slumps ~0.38.
       uWildCover:       { value: 1.0 },
+      // 0 = sparse scrub (Nullarbor/Sinai). 1 = Svalbard slumps. 2 = Chernobyl overgrown.
+      uWildMode:        { value: 0.0 },
+      uWildHeightScale: { value: 1.0 },
+      uWildClumpBoost:  { value: 1.0 },
+      uWildPlotTintMul: { value: new THREE.Vector3(1, 1, 1) },
+      uWildPlotTintAdd: { value: new THREE.Vector3(0, 0, 0) },
+      uWildPatchBrownMul: { value: new THREE.Vector3(1, 1, 1) },
+      uWildPatchBrownAdd: { value: new THREE.Vector3(0, 0, 0) },
+      uWildPatchGreenMul: { value: new THREE.Vector3(1, 1, 1) },
+      uWildPatchGreenAdd: { value: new THREE.Vector3(0, 0, 0) },
       // Per-species look table (speciesLook.js) — indexed by vSpecies.
       // Height is a lo/hi remap of aHeight; clump is a spatial modulator
       // (Wild only). Lean feeds posture sine terms only.

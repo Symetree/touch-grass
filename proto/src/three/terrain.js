@@ -3,8 +3,8 @@
 // Gates:
 //   uTerrainAmp   — bump height. Every plot has a default; Everglades also uses
 //                   water + pool.
-//   uTerrainStyle — 0 Normandy rolls, 1 Everglades hollows, 2 Sinai dunes.
-//                   Water on forces style 1.
+//   uTerrainStyle — 0 Normandy rolls, 1 Everglades hollows, 2 Sinai dunes,
+//                   3 Svalbard tussocks. Water on forces style 1.
 //   uWaterLevel   — standing water plane. Everglades on (~0.03), independent of amp.
 //   uPoolDepth    — Everglades only: deepens hollows without raising peaks.
 //
@@ -50,8 +50,41 @@ float terrainSinai(vec2 p) {
   return d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip;
 }
 
+float tHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5);
+}
+float tValueNoise(vec2 p) {
+  vec2 c = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n00 = tHash(c);
+  float n10 = tHash(c + vec2(1.0, 0.0));
+  float n01 = tHash(c + vec2(0.0, 1.0));
+  float n11 = tHash(c + vec2(1.0, 1.0));
+  return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+
+// Svalbard — irregular tussock mounds. Incommensurate sines + noise break the
+// sin(x)*cos(y) grid; a slow envelope clusters larger and smaller slumps.
+float terrainSvalbard(vec2 p) {
+  float h = sin(p.x * 0.37 + 0.4) * cos(p.y * 0.31 - 1.1) * 0.38
+          + sin(p.x * 0.59 - 1.7) * cos(p.y * 0.47 + 2.3) * 0.28
+          + sin(p.x * 0.23 - 0.5) * cos(p.y * 0.67 + 0.8) * 0.22
+          + sin(p.x * 0.81 + p.y * 0.53 + 1.9) * 0.18
+          + sin(p.x * 1.07 - p.y * 0.41 + 0.6) * 0.12;
+  float n = tValueNoise(p * 0.22) * 0.32
+          + tValueNoise(p * 0.51 + 7.0) * 0.18
+          + tValueNoise(p * 1.05 + 13.0) * 0.08;
+  h += n - 0.29;
+  h *= 0.72 + 0.28 * tValueNoise(p * 0.09 + 3.0);
+  h += sin(p.x * 2.1 + p.y * 0.17) * 0.022
+     + sin(p.x * 0.13 + p.y * 1.9) * 0.018;
+  return h;
+}
+
 float terrainShape(vec2 p) {
   float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
+  if (style > 2.5) return terrainSvalbard(p);
   if (style > 1.5) return terrainSinai(p);
   if (style > 0.5) return terrainEverglades(p);
   return terrainNormandy(p);
@@ -85,7 +118,11 @@ vec2 terrainGradH(vec2 p) {
   float dhdz;
   float scale = uTerrainAmp;
   float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
-  if (style > 1.5) {
+  if (style > 2.5) {
+    float e = 0.06;
+    dhdx = (terrainSvalbard(p + vec2(e, 0.0)) - terrainSvalbard(p - vec2(e, 0.0))) / (2.0 * e);
+    dhdz = (terrainSvalbard(p + vec2(0.0, e)) - terrainSvalbard(p - vec2(0.0, e))) / (2.0 * e);
+  } else if (style > 1.5) {
     float wx = 0.88, wz = 0.47;
     float windX = p.x * wx + p.y * wz;
     float windZ = p.x * -wz + p.y * wx;
@@ -146,15 +183,16 @@ export const DEFAULT_PLOT_AMPS = [
   1.5,  // normandy — rolling pasture
   EVERGLADES_TERRAIN_AMP, // everglades — low islands / hollows
   0.35, // nullarbor — nearly flat limestone plain
-  1.1,  // svalbard — uneven tundra
+  0.62, // svalbard — knee-high tussocks
   2.0,  // sinai — dunes with readable lee shadow
-  0.9,  // chernobyl — forest floor
+  0.4,  // chernobyl — flat overgrown plain
   0.45, // tiangong — subtle lab undulation
 ]
 
-/** 0 Normandy rolls · 1 Everglades hollows · 2 Sinai dunes */
+/** 0 Normandy rolls · 1 Everglades hollows · 2 Sinai dunes · 3 Svalbard tussocks */
 export function terrainStyleForView(view) {
   if (view === 2) return 1
+  if (view === 4) return 3
   if (view === 5) return 2
   return 0
 }
@@ -205,6 +243,41 @@ export function setPoolDepthForView(view, value) {
   if (view === 2) terrainState.evergladesPoolDepth = value
 }
 
+function tHashJS(x, y) {
+  return ((Math.sin(x * 127.1 + y * 311.7) * 43758.5) % 1 + 1) % 1
+}
+
+function tValueNoiseJS(x, y) {
+  const cx = Math.floor(x)
+  const cy = Math.floor(y)
+  let fx = x - cx
+  let fy = y - cy
+  fx = fx * fx * (3 - 2 * fx)
+  fy = fy * fy * (3 - 2 * fy)
+  const n00 = tHashJS(cx, cy)
+  const n10 = tHashJS(cx + 1, cy)
+  const n01 = tHashJS(cx, cy + 1)
+  const n11 = tHashJS(cx + 1, cy + 1)
+  return (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy
+}
+
+/** Numeric mirror of terrainSvalbard — keep identical to TERRAIN_GLSL. */
+export function terrainSvalbardShapeJS(x, z) {
+  let h = Math.sin(x * 0.37 + 0.4) * Math.cos(z * 0.31 - 1.1) * 0.38
+    + Math.sin(x * 0.59 - 1.7) * Math.cos(z * 0.47 + 2.3) * 0.28
+    + Math.sin(x * 0.23 - 0.5) * Math.cos(z * 0.67 + 0.8) * 0.22
+    + Math.sin(x * 0.81 + z * 0.53 + 1.9) * 0.18
+    + Math.sin(x * 1.07 - z * 0.41 + 0.6) * 0.12
+  const n = tValueNoiseJS(x * 0.22, z * 0.22) * 0.32
+    + tValueNoiseJS(x * 0.51 + 7.0, z * 0.51 + 7.0) * 0.18
+    + tValueNoiseJS(x * 1.05 + 13.0, z * 1.05 + 13.0) * 0.08
+  h += n - 0.29
+  h *= 0.72 + 0.28 * tValueNoiseJS(x * 0.09 + 3.0, z * 0.09 + 3.0)
+  h += Math.sin(x * 2.1 + z * 0.17) * 0.022
+    + Math.sin(x * 0.13 + z * 1.9) * 0.018
+  return h
+}
+
 // Numeric mirror of terrainH / terrainRenderedH. When waterLevel > 0 the
 // raycast wants the visible surface (max(bed, waterLevel)).
 export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style = 0) {
@@ -227,6 +300,8 @@ export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style 
     const rip = Math.sin(windX * 0.85 + 0.2) * 0.025
       + Math.sin(windZ * 0.6 - 0.6) * 0.015
     s = d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip
+  } else if (useStyle === 3) {
+    s = terrainSvalbardShapeJS(x, z)
   } else {
     s = Math.sin(x * 0.19 + 0.7) * Math.cos(z * 0.16 - 0.3) * 0.55
       + Math.sin(x * 0.071 - 1.1) * Math.cos(z * 0.058 + 2.2) * 0.45

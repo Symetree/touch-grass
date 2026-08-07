@@ -74,6 +74,10 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
+  if (lawnEdgeCull(vec2(instanceX, instanceZ)) > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   // Planar reflection pass (brief-planar-reflection.md): cull blades far
   // from the waterline BEFORE wind/trail/gust work. Still pay the invocation;

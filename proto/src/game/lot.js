@@ -193,6 +193,57 @@ bool isPlayableGrass(vec2 p) {
   return groundKindAt(p) < 0.5; // KIND_LAWN only — no overhang onto paving
 }
 
+// ── Edge wobble (visual only) ─────────────────────────────────────────────
+// Saw cuts and form edges wander slightly. groundKindAt / planting stay sharp;
+// joints, bevel, ground colour, and grass crop share these wobbled lines.
+
+float lotHash1(float n) { return fract(sin(n) * 43758.5453); }
+
+float edgeWobble(float along, float seed) {
+  float t = along * 0.09 + seed * 1.71;
+  float w = lotHash1(t * 127.1 + seed * 311.7) * 2.0 - 1.0;
+  w += (lotHash1(t * 293.0 + seed * 47.0 + 19.0) * 2.0 - 1.0) * 0.22;
+  return w * 0.04;
+}
+
+float wobbledLineX(float lineX, float z, float seed) {
+  return lineX + edgeWobble(z, seed);
+}
+
+float wobbledLineZ(float lineZ, float x, float seed) {
+  return lineZ + edgeWobble(x, seed);
+}
+
+float wobbledWingEdgeZ(float x) {
+  return wingEdgeZ(x) + edgeWobble(x, 41.0) * 0.03;
+}
+
+// Render-time zones — wobbled driveway / sidewalk vs sharp road / kerb / lawn.
+float visualGroundKind(vec2 p) {
+  if (uLotActive < 0.5) return KIND_LAWN;
+
+  float trueK = groundKindAt(p);
+  if (trueK >= KIND_ROAD) return trueK;
+
+  float dx  = wobbledLineX(uDriveMinX, p.y, 51.0);
+  float sz0 = wobbledLineZ(uDriveMinZ, p.x, 21.0);
+  float sz1 = wobbledLineZ(uDriveMaxZ, p.x, 23.0);
+  if (p.y >= sz0 && p.y <= sz1 && p.x >= dx) return KIND_DRIVEWAY;
+
+  float sx0 = wobbledLineX(uSidewalkMinX, p.y, 11.0);
+  float sx1 = wobbledLineX(uSidewalkMaxX, p.y, 13.0);
+  if (p.x >= sx0 && p.x < sx1) return KIND_SIDEWALK;
+
+  return KIND_LAWN;
+}
+
+// Hide lawn blades where the wobbled pour would cover them.
+float lawnEdgeCull(vec2 p) {
+  if (uLotActive < 0.5) return 0.0;
+  if (groundKindAt(p) >= 0.5) return 1.0;
+  return visualGroundKind(p) > 0.5 ? 1.0 : 0.0;
+}
+
 // ── Mown cross-hatch ──────────────────────────────────────────────────────
 // Shading and posture only — groundKindAt never consults these, so what is
 // plantable is unchanged. No JS mirror for the same reason.

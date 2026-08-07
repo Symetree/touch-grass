@@ -238,18 +238,20 @@ Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `in
 
 ## Backyard suburban lot (§60)
 
-Plot **0 only**. Reference overlay: lawn + flat pavement (no house). Grain and scored joints, never a tile grid.
+Plot **0 only**. Reference overlay: lawn + poured pavement (no house). Broom
+finish, aggregate speckle, mottling — no expansion-joint grid. Zone-boundary
+scored joints only.
 
 **One zone function** — `groundKindAt` in `game/lot.js` (`LOT_GLSL` + `groundKindAtJS`).
 
 | Zone | Layout (defaults) | Look |
 |------|-------------------|------|
 | Lawn | everything unpaved | **Mown cross-hatch** — see below |
-| Driveway | z −72→−48, x −70→25 (off left → apron; not over asphalt) | Flat light grey, one strip |
-| Sidewalk | x 8→15, parallel to street | Flat light grey |
+| Driveway | z −72→−48, x −70→25 (off left → apron; not over asphalt) | Poured concrete |
+| Sidewalk | x 8→15, parallel to street | Poured concrete |
 | Parkway | x 15→25 | **Playable grass buffer** (wider) |
-| Kerb | x 25→26 | Flat light grey |
-| Road | x 26→70 (past right frame) | Flat darker grey |
+| Kerb | x 25→26 | Concrete lip |
+| Road | x 26→70 (past right frame) | Asphalt + gutter seal |
 | Apron | polyline (26, −73.4) → (25, −68.6) → (25, −48) | Kerb depressed at the crossing; far corner chamfered |
 | Apron wing | (15, −72) → (24, −68.6) | Flare shaded `wingShade` (0.82×) |
 | Terrain amp | **0.1** | Nearly flat lawn |
@@ -266,7 +268,7 @@ The far **chamfer is load-bearing**: it is what reads on screen as a rotated tra
 
 ### Scored joints and the apron wing
 
-Shading only, in the ground fragment shader — `groundKindAt` is untouched, so planting is unaffected. `hairline()` divides by the screen-space gradient, so a joint stays ~1.3px at any depth instead of fattening toward the camera. Panel: *Joint ink* / *Wing shade*.
+Shading only, in the ground fragment shader — `groundKindAt` is untouched, so planting is unaffected. **`visualGroundKind`** wobbles driveway/sidewalk edges (~±0.04 wu) for joints, bevel, ground colour, and grass crop only. `hairline()` divides by the screen-space gradient, so a joint stays ~1.3px at any depth instead of fattening toward the camera. Panel: *Joint ink* / *Wing shade*.
 
 `jointInk` is **0.58, not the traced 0.2**. The reference's lines were drawn on by hand in near-black, which renders as a wireframe over the pour; a saw-cut joint is a shadowed groove, so the ink is lifted until it reads as a gap. The wing's own joint lies inside the wing, so there the two factors compound to ~0.48×.
 
@@ -279,6 +281,18 @@ Joints, all traced off the reference:
 - `z = wingEdgeZ(x)` — closes the wing
 
 Everything except the asphalt edge is **concrete-only**, or the driveway's edges would run on across the road.
+
+### Poured concrete and asphalt
+
+Ground fragment only — `groundKindAt` untouched. Panel: *Joint ink / Wing shade* under Pavement detail.
+
+**Concrete** (`concretePour`): warm grey-beige mottling; aggregate specks; **broom finish** striations; sparse pits. **Bevel lighting** at scored joints (driveway ↔ sidewalk crossing, sidewalk edges through the strip) and grass-facing perimeter lips — rim catches `uSunDir`, applied after joint ink. Extra **shadow lip** on the grass-facing near driveway edge (`driveMaxZ`), west/east of the walk.
+
+**Edge wobble** (`visualGroundKind`, `LOT_GLSL`): driveway/sidewalk render boundaries wander ~±0.04 wu; `groundKindAt` and planting stay sharp. **`lawnEdgeCull`** hides blades where wobbled pour overlaps lawn cells.
+
+**Asphalt** (`asphaltSurface`): deep matte charcoal seal coat — fine **roller/paver streaks** along Z (same line family as sidewalk broom finish), aggregate grit, broad sealant swirls, faint tire ghosts, kerb contact shadow, dull grazing sheen.
+
+Zone-boundary scored joints (`hairline` + `jointInk`) are the only joint lines.
 
 ### Mown cross-hatch lawn
 

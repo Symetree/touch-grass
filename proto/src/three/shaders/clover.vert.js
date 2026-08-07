@@ -68,6 +68,10 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
+  if (lawnEdgeCull(vec2(instanceX, instanceZ)) > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   // Same near-shore cull as grass.vert — shared uReflectionPass / reach.
   if (uReflectionPass > 0.5) {

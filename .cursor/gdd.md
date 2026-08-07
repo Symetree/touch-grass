@@ -4774,11 +4774,11 @@ JS and GLSL copies would put grass on the road or make paving harvestable, silen
 
 | Zone | Bounds | Material |
 |------|--------|----------|
-| Driveway | z −72→−48, x −70→ apron | Flat light-grey concrete, one continuous strip off-screen left |
-| Sidewalk | x 8→15 | Flat light-grey concrete, parallel to the street |
+| Driveway | z −72→−48, x −70→ apron | Poured concrete — broom finish, aggregate, bevel |
+| Sidewalk | x 8→15 | Poured concrete — broom finish, aggregate, bevel |
 | Parkway | x 15→25 | **Playable grass** buffer |
 | Kerb | x 25→26 | Thin concrete lip |
-| Road | x ≥ `roadEdgeX(z)` → 70 | Flat darker asphalt |
+| Road | x ≥ `roadEdgeX(z)` → 70 | Charcoal asphalt — roller streaks, sealant swirls |
 | Apron | polyline (26, −73.4) → (25, −68.6) → (25, −48) | Asphalt bites the driveway; far corner chamfered; kerb depressed through the crossing |
 | Apron wing | (15, −72) → (24, −68.6) | Flare shaded `wingShade` (0.82×) |
 | Terrain amp | **0.1** | Nearly flat |
@@ -4808,7 +4808,31 @@ Never retune that entry to green the backyard.
 
 `groundKindAt` never consults the mow — planting is unaffected.
 
-### 60.5 What this does not change
+### 60.5 Pavement materials (ground fragment only)
+
+Procedural pour and seal coat in `scene.js` — `groundKindAt` untouched; planting
+and dock unchanged. Dev panel: *Joint ink* / *Wing shade*.
+
+**Concrete** (`concretePour`): warm grey-beige mottling; aggregate specks; **broom
+finish** striations (across the pour, perpendicular to the sidewalk run); sparse
+pits. **Bevel lighting** at scored joints — driveway↔sidewalk crossings, sidewalk
+edges through the strip, grass-facing perimeter lips — applied **after** joint
+ink so the lit lip is not washed out. Extra shadow lip on the grass-facing **near**
+driveway edge (`driveMaxZ`) west and east of the walk.
+
+**Asphalt** (`asphaltSurface`): deep matte charcoal seal coat (~0.17 base, sun-
+wrapped); fine **roller/paver streaks** along world Z (same line family as broom
+finish); aggregate grit; broad sealant swirls; faint tire ghosts; kerb contact
+shadow; dull grazing sheen.
+
+**Edge wobble** (`visualGroundKind` in `LOT_GLSL`): driveway and sidewalk
+boundaries wander ~±0.04 wu for joints, bevel, ground colour, and `lawnEdgeCull`
+only — `groundKindAt` / economy stay axis-aligned.
+
+Zone-boundary scored joints only (`hairline` + `jointInk` 0.58). No expansion-joint
+grid.
+
+### 60.6 What this does not change
 
 - Plot climate stays empty (`{}`); hardiness / species economy unchanged.
 - Grid is still 134×75; paved cells are docked, not removed from the field.

@@ -142,7 +142,7 @@ export const EVERGLADES_POOL_DEPTH = 2.0
 
 // Per-plot amp defaults (index = PLOTS order).
 export const DEFAULT_PLOT_AMPS = [
-  0.7,  // backyard — gentle garden undulation
+  0.1,  // backyard — nearly flat suburban lawn
   1.5,  // normandy — rolling pasture
   EVERGLADES_TERRAIN_AMP, // everglades — low islands / hollows
   0.35, // nullarbor — nearly flat limestone plain

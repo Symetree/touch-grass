@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { grassVertexShader } from './shaders/grass.vert.js'
 import { grassFragmentShader } from './shaders/grass.frag.js'
-import { SPECIES_LOOK } from './speciesLook.js'
+import { SPECIES_LOOK, LAWN_MOW_TINT } from './speciesLook.js'
 import {
   CAM_INTRO_END_Y, CAM_INTRO_END_Z, CAM_LOOK_Y, CAM_LOOK_Z,
   CAM_INTRO_END_FOV, FIELD_REFERENCE_ASPECT,
 } from './scene.js'
 import { REFLECTION_LAYER } from './waterMirror.js'
+import { lotUniforms } from '../game/lot.js'
 
 // Blade counts, segment counts and every geometry constant below move across
 // unchanged from index.html. NEAR_COUNT/FAR_COUNT/VERY_FAR_COUNT are
@@ -208,6 +209,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uFieldInvW:       { value: 1.0 / (fieldMaxX - fieldMinX) },
       uFieldInvD:       { value: 1.0 / (fieldMaxZ - fieldMinZ) },
       uFieldMaxZ:       { value: fieldMaxZ },
+      ...lotUniforms(false),
       uBaseColor:       { value: new THREE.Vector3(58 / 255, 100 / 255, 40 / 255) },
       uMidColor:        { value: new THREE.Vector3(78 / 255, 130 / 255, 48 / 255) },
       uTipPale:         { value: new THREE.Vector3(168 / 255, 216 / 255, 96 / 255) },
@@ -253,6 +255,9 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uSpeciesGloss:    { value: SPECIES_LOOK.map((s) => s.gloss) },
       uSpeciesTintMul:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintMul)) },
       uSpeciesTintAdd:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintAdd)) },
+      // Mown backyard sward — replaces the species tint where uLotActive is 1.
+      uLawnTintMul:     { value: new THREE.Vector3(...LAWN_MOW_TINT.tintMul) },
+      uLawnTintAdd:     { value: new THREE.Vector3(...LAWN_MOW_TINT.tintAdd) },
     },
   })
   // Matches index.html's one-time normalize right after uFieldMinX/etc are

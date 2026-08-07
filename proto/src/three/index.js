@@ -24,9 +24,14 @@ import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
+import { createBackyardProps } from './backyard.js'
 import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
+import {
+  setLawnFieldBounds, worldInLawn, BACKYARD_VIEW,
+} from '../game/lawn.js'
+import { syncLotUniforms, lotState } from '../game/lot.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -46,6 +51,7 @@ export function createScene(canvas, opts = {}) {
   const { camera, lookAt } = createCamera()
 
   const fieldBounds = computeFieldBounds()
+  setLawnFieldBounds(fieldBounds)
   const xHalfAtZ = createXHalfAtZ(fieldBounds)
 
   const { ground, groundMaterial } = createGround(fieldBounds)
@@ -111,6 +117,8 @@ export function createScene(canvas, opts = {}) {
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
   const radiationSign = createRadiationSign({ scene, fieldBounds })
+  const backyardProps = createBackyardProps({ scene })
+  let lastLawnStampKey = ''
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
@@ -281,10 +289,12 @@ export function createScene(canvas, opts = {}) {
     const terrainStyle = terrainStyleForView(view)
     const waterLevel = waterLevelForView(view)
     const poolDepth = poolDepthForView(view)
+    const lotOn = view === BACKYARD_VIEW
     grassMaterial.uniforms.uTerrainAmp.value = terrainAmp
     grassMaterial.uniforms.uTerrainStyle.value = terrainStyle
     grassMaterial.uniforms.uWaterLevel.value = waterLevel
     grassMaterial.uniforms.uPoolDepth.value = poolDepth
+    syncLotUniforms(grassMaterial.uniforms, lotOn)
     // Sparse Wild scrub: Nullarbor ~28%, Sinai rare desert tufts ~8%.
     grassMaterial.uniforms.uWildCover.value =
       view === 3 ? 0.28 : view === 5 ? 0.08 : 1.0
@@ -292,12 +302,24 @@ export function createScene(canvas, opts = {}) {
     groundMaterial.uniforms.uTerrainStyle.value = terrainStyle
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
     groundMaterial.uniforms.uPoolDepth.value = poolDepth
+    syncLotUniforms(groundMaterial.uniforms, lotOn)
+    groundMaterial.uniforms.uHouseXZ.value.set(backyardProps.houseXZ.x, backyardProps.houseXZ.z)
+    groundMaterial.uniforms.uFenceLineZ.value = backyardProps.fenceZ
     // 1 = Nullarbor ochre grain, 2 = Sinai sand grain.
     groundMaterial.uniforms.uGroundGrain.value =
       view === 3 ? 1.0 : view === 5 ? 2.0 : 0.0
     // Clover does not belong on arid plots.
     cloverSystem.mesh.visible = view !== 3 && view !== 5
     radiationSign.sync(view)
+    backyardProps.sync(view)
+    // Off-lawn docks derived from lot zones — restamp when sliders move.
+    if (game) {
+      const lotKey = JSON.stringify(lotState)
+      if (lotKey !== lastLawnStampKey) {
+        lastLawnStampKey = lotKey
+        game.restampBackyardDocks()
+      }
+    }
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
     weatherSystem.updateTOD(safeDelta)
@@ -319,6 +341,10 @@ export function createScene(canvas, opts = {}) {
       waterLevel,
       poolDepth,
     ) > 0.008
+    // Backyard paved zones (§60) — same interaction gate as standing water.
+    const cursorOffLawn = cursorOnField && view === BACKYARD_VIEW
+      && !worldInLawn(inputSystem.state.cursorWorldX, inputSystem.state.cursorWorldZ)
+    const cursorBlocked = cursorOnWater || cursorOffLawn
 
     trailSystem.updateIdleSkipTracking(cursorOnField)
     trailSystem.updateTrail()
@@ -330,8 +356,8 @@ export function createScene(canvas, opts = {}) {
     // Scar fires for either mode — cut or sow, the stroke should always
     // look like a continuous cut; sow's species change comes from uField
     // (smoothed at the boundary only by sowSystem's plain step override).
-    // Standing water: no scar / no sow stroke.
-    const cutting = (inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing) && !cursorOnWater
+    // Standing water / paved lot: no scar / no sow stroke.
+    const cutting = (inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing) && !cursorBlocked
     mowSystem.updateMow(safeDelta, inputSystem.state, cutting)
     sowSystem.updateSow(
       safeDelta,
@@ -365,14 +391,14 @@ export function createScene(canvas, opts = {}) {
           mowSystem.stampAt(u, v, brushUV)
         }
       }
-      fieldSystem.applyPointerBrush(game, inputSystem.state, onCut, { onWater: cursorOnWater })
+      fieldSystem.applyPointerBrush(game, inputSystem.state, onCut, { onWater: cursorBlocked })
     }
 
-    audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed, cursorOnWater)
+    audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed, cursorBlocked)
     audioSystem.updateAudioFromTrail(inputSystem.state, {
       rainT: weatherSystem.rainT,
       mowCellCut: (wx, wz) => (game ? fieldSystem.mowCellCut(game, wx, wz) : false),
-      onWater: cursorOnWater,
+      onWater: cursorBlocked,
     })
 
     // Light splash flecks while moving across standing water.
@@ -497,6 +523,7 @@ export function createScene(canvas, opts = {}) {
     fieldSystem.dispose()
     machineMarkers.dispose()
     radiationSign.dispose()
+    backyardProps.dispose()
     rainSystem.dispose()
     snowSystem.dispose()
     fireflySystem.dispose()

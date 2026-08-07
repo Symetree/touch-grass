@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
 import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
 import { DevCheats } from '@/components/DevCheats'
+import { isUiHidden, subscribeUiHidden, toggleUiHidden } from '@/lib/uiHide'
 
 // Three.js grass is the default field view. `?dev` still gates TOD/weather
 // and perf panels inside the scene.
@@ -28,6 +29,24 @@ export default function App() {
   const [shopOpen, setShopOpen] = useState(false)
   const [researchOpen, setResearchOpen] = useState(false)
   const [resetArmed, setResetArmed] = useState(false)
+  const [uiHidden, setUiHidden] = useState(() => isUiHidden())
+
+  useEffect(() => subscribeUiHidden(setUiHidden), [])
+
+  // Backtick hide-UI works even when SceneDevPanel isn't mounted (non-?dev).
+  useEffect(() => {
+    if (SCENE_DEV_MODE) return undefined // SceneDevPanel owns the shortcut
+    const onKey = (e) => {
+      if (e.key !== '`' && e.code !== 'Backquote') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      e.preventDefault()
+      toggleUiHidden()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const sync = useCallback(() => {
     if (gameRef.current) setSnap(gameRef.current.snapshot())
@@ -218,7 +237,7 @@ export default function App() {
         />
         <div id="motes-host" className="pointer-events-none absolute inset-0 z-30" />
 
-        {snap && (
+        {snap && !uiHidden && (
           <>
             <Hud snap={snap}
               onArm={(i) => { act.armSeed(i); sync() }}
@@ -301,7 +320,7 @@ export default function App() {
             {SCENE_DEV_MODE && <DevCheats snap={snap} actions={actions} />}
           </>
         )}
-        <Toaster position="top-center" />
+        {!uiHidden && <Toaster position="top-center" />}
       </div>
     </TooltipProvider>
   )

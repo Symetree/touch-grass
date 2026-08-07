@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TERRAIN_GLSL } from './terrain.js'
+import { LOT_GLSL, lotUniforms } from '../game/lot.js'
 
 // Camera pose is locked — position (0, 18, 4), look-at (0, 1, -29), FOV 35.
 // This is the single most protected constant set in the project. Do not adjust it,
@@ -69,6 +70,7 @@ void main() {
 
 const groundFragShader = /* glsl */`
 ${TERRAIN_GLSL}
+${LOT_GLSL}
 
 uniform vec3 uGroundNear;
 uniform vec3 uGroundFar;
@@ -77,6 +79,8 @@ uniform float uFieldMinZ;
 uniform float uFieldMaxZ;
 uniform float uFieldInvW;
 uniform float uFieldInvD;
+uniform vec2 uHouseXZ;
+uniform float uFenceLineZ;
 uniform vec3 uRainFogColor;
 uniform float uRainFogStrength;
 uniform vec2 uSunDir;
@@ -146,6 +150,13 @@ vec2 pebbleField(vec2 p) {
   return vec2(minD, id);
 }
 
+// Scored joint in paving: d is a signed world distance to the joint, so the
+// screen-space gradient keeps the line ~widthPx wide at any depth. A fixed world
+// width would instead fatten toward the camera and vanish at the far edge.
+float hairline(float d, float widthPx) {
+  return 1.0 - smoothstep(0.0, max(fwidth(d), 1e-5) * widthPx, abs(d));
+}
+
 // Bed material — anchored to bankCol at depth 0 so transmission is seamless.
 vec3 bedShade(vec2 p, vec3 bankCol) {
   float depthNorm = clamp(waterDepth(p) / 0.8, 0.0, 1.0);
@@ -166,6 +177,77 @@ vec3 bedShade(vec2 p, vec3 bankCol) {
 void main() {
   float depthT = clamp((vWorldZ - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   vec3 col = mix(uGroundFar, uGroundNear, depthT);
+
+  // Suburban lot (§60): pavement — grain, scored joints, no tiles.
+  // Views 1–7 leave uLotActive at 0 so this never runs.
+  if (uLotActive > 0.5) {
+    vec2 p = vWorldPos.xz; // p.y = world Z
+    float kind = groundKindAt(p);
+
+    if (kind > 0.5) {
+      bool road = kind > 2.5 && kind < 3.5;
+      if (road) {
+        // Asphalt — darker, coarser grit (still flat, no markings).
+        vec3 asphalt = vec3(0.40, 0.40, 0.42);
+        float grit = valueNoise(p * 3.2) * 0.45
+                   + valueNoise(p * 7.5 + 2.0) * 0.35
+                   + valueNoise(p * 18.0 + 9.0) * 0.20;
+        col = asphalt * (0.88 + grit * 0.18);
+        float fleck = smoothstep(0.82, 0.95, valueNoise(p * 28.0 + 4.0));
+        col = mix(col, vec3(0.55, 0.54, 0.52), fleck * 0.12);
+      } else {
+        // Concrete (sidewalk / driveway / kerb) — mottled slab + fine aggregate.
+        // Matches a weathered light-grey pour: soft blotches, sandy grain, sparse pits.
+        vec3 base = vec3(0.64, 0.63, 0.61);
+        float blotch = valueNoise(p * 0.55) * 0.45
+                     + valueNoise(p * 1.15 + 3.0) * 0.35
+                     + valueNoise(p * 2.4 + 7.0) * 0.20;
+        vec3 light = base * vec3(1.06, 1.05, 1.03);
+        vec3 dark  = base * vec3(0.88, 0.87, 0.86);
+        col = mix(dark, light, blotch);
+
+        // Fine sandy aggregate (high-frequency grain).
+        float sand = valueNoise(p * 9.0) * 0.40
+                   + valueNoise(p * 22.0 + 5.0) * 0.35
+                   + valueNoise(p * 48.0 + 11.0) * 0.25;
+        col *= 0.94 + sand * 0.12;
+
+        // Sparse dark pits / air bubbles.
+        float pit = smoothstep(0.90, 0.98, valueNoise(p * 36.0 + 17.0))
+                  * (0.55 + 0.45 * valueNoise(p * 61.0 + 2.0));
+        col = mix(col, vec3(0.42, 0.41, 0.40), pit * 0.35);
+
+        // Faint cooler/warmer cast variation between panels of pour.
+        float hue = valueNoise(p * 0.28 + 13.0);
+        col *= mix(vec3(0.98, 0.99, 1.01), vec3(1.02, 1.01, 0.97), hue);
+      }
+
+      // Joints traced off the reference (scripts/trace-joints.mjs; check a render
+      // with scripts/overlay-joints.mjs). The paving↔asphalt edge is inked from
+      // both sides so it stays symmetric; every other joint is concrete-only,
+      // otherwise the driveway's edges would run on across the road.
+      float edgeX = roadEdgeX(p.y);
+      float ink = hairline(p.x - edgeX, 1.4);
+      if (!road) {
+        ink = max(ink, hairline(p.x - (edgeX - kerbWidth()), 1.3));
+        // Sidewalk edges score straight through the driveway crossing.
+        ink = max(ink, hairline(p.x - uSidewalkMinX, 1.3));
+        ink = max(ink, hairline(p.x - uSidewalkMaxX, 1.3));
+        ink = max(ink, hairline(p.y - uDriveMinZ, 1.3));
+        ink = max(ink, hairline(p.y - uDriveMaxZ, 1.3));
+        if (p.x >= uSidewalkMaxX) ink = max(ink, hairline(p.y - wingEdgeZ(p.x), 1.3));
+        if (inApronWing(p)) col *= uWingShade;
+      }
+      col *= mix(1.0, uJointInk, ink);
+    } else {
+      // Cropped blades let the soil through, so the cross-hatch has to be on
+      // the ground as well or the bands wash out wherever the sward is thin.
+      // The meadow soil is ~5× darker than the sward, which under short blades
+      // reads as dirt between them rather than thatch — hence the lift. Keep it
+      // a multiply so the TOD-lerped ground colour still carries.
+      col *= uMowTurf * mowTone(p);
+    }
+  }
 
   // Dry-plain grain — Nullarbor ochre (1) or Sinai smooth sand (2). Off at 0.
   if (uGroundGrain > 1.5) {
@@ -373,6 +455,9 @@ export function createGround(fieldBounds) {
       uFieldMaxZ:  { value: fieldMaxZ },
       uFieldInvW:  { value: 1.0 / (fieldMaxX - fieldMinX) },
       uFieldInvD:  { value: 1.0 / (fieldMaxZ - fieldMinZ) },
+      uHouseXZ:     { value: new THREE.Vector2(0, 0) },
+      uFenceLineZ:  { value: -38 },
+      ...lotUniforms(false),
       uGroundNear:      { value: new THREE.Color().setRGB(0.039, 0.078, 0.024) },
       uGroundFar:       { value: new THREE.Color().setRGB(0.082, 0.149, 0.055) },
       uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },

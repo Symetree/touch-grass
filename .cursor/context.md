@@ -16,6 +16,9 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
 | `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
 | `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
+| `proto/src/game/lot.js` | Suburban lot zones — shared `groundKindAt` JS+GLSL |
+| `proto/src/game/lawn.js` | Backyard dock stamp from lot zones; playable cell count |
+| `proto/src/three/backyard.js` | Backyard house wall prop (view 0) |
 | `proto/src/three/mow.js` | Continuous mow HalfFloat ping-pong RT |
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
 | `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
@@ -233,6 +236,110 @@ Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `in
 
 ---
 
+## Backyard suburban lot (§60)
+
+Plot **0 only**. Reference overlay: lawn + flat pavement (no house). Grain and scored joints, never a tile grid.
+
+**One zone function** — `groundKindAt` in `game/lot.js` (`LOT_GLSL` + `groundKindAtJS`).
+
+| Zone | Layout (defaults) | Look |
+|------|-------------------|------|
+| Lawn | everything unpaved | **Mown cross-hatch** — see below |
+| Driveway | z −72→−48, x −70→25 (off left → apron; not over asphalt) | Flat light grey, one strip |
+| Sidewalk | x 8→15, parallel to street | Flat light grey |
+| Parkway | x 15→25 | **Playable grass buffer** (wider) |
+| Kerb | x 25→26 | Flat light grey |
+| Road | x 26→70 (past right frame) | Flat darker grey |
+| Apron | polyline (26, −73.4) → (25, −68.6) → (25, −48) | Kerb depressed at the crossing; far corner chamfered |
+| Apron wing | (15, −72) → (24, −68.6) | Flare shaded `wingShade` (0.82×) |
+| Terrain amp | **0.1** | Nearly flat lawn |
+
+No cross-sidewalk band (that put grass through the driveway). No house prop. Cut/sow/mow/inspector dead on paved cells.
+
+**`roadEdgeX(z)`** is the asphalt's inner edge: the kerb line everywhere, except across the apron where it steps in to `apronX`. Three tunable vertices (panel: *Apron X / far Z / knee Z / near Z*):
+
+- **far** `apronFarZ` — edge leaves the kerb line, starting the chamfer
+- **knee** `apronKneeZ` — chamfer reaches `apronX`
+- **near** `apronNearZ` — square corner, edge returns to the kerb line
+
+The far **chamfer is load-bearing**: it is what reads on screen as a rotated trapezoid biting the driveway. A square far corner instead projects to a hard step and misses the reference by ~0.25u. Since `apronX` = `vergeMaxX`, the kerb lip vanishes across the crossing — a depressed kerb, so asphalt meets concrete flush.
+
+### Scored joints and the apron wing
+
+Shading only, in the ground fragment shader — `groundKindAt` is untouched, so planting is unaffected. `hairline()` divides by the screen-space gradient, so a joint stays ~1.3px at any depth instead of fattening toward the camera. Panel: *Joint ink* / *Wing shade*.
+
+`jointInk` is **0.58, not the traced 0.2**. The reference's lines were drawn on by hand in near-black, which renders as a wireframe over the pour; a saw-cut joint is a shadowed groove, so the ink is lifted until it reads as a gap. The wing's own joint lies inside the wing, so there the two factors compound to ~0.48×.
+
+Joints, all traced off the reference:
+
+- `x = sidewalkMinX` and `x = sidewalkMaxX` — the sidewalk's edges score straight through the driveway crossing
+- `z = driveMinZ` and `z = driveMaxZ` — the driveway's edges score through the sidewalk
+- `x = roadEdgeX(z)` — paving ↔ asphalt, inked from **both** sides so it stays symmetric
+- `x = roadEdgeX(z) − kerbWidth()` — the kerb's inner edge. The kerb keeps its width but rides the road edge, so across the apron the band shears with the chamfer; that shear is the lozenge at the crossing
+- `z = wingEdgeZ(x)` — closes the wing
+
+Everything except the asphalt edge is **concrete-only**, or the driveway's edges would run on across the road.
+
+### Mown cross-hatch lawn
+
+Plot 0's sward is a **kept lawn**, not meadow: cut short, evened out, greener, and
+striped by two perpendicular mower passes. All of it rides `uLotActive`, so Wild
+stays olive scrub on Nullarbor/Sinai — **never retune `speciesLook.wild` for
+this**, that entry is every plot's fallback. Panel: *Mow height / Stripe ± /
+Stripe w / Mow lay / Turf lift*.
+
+Bands are defined in **world XZ** (`mowBand` / `mowLayDir` / `mowTone` in
+`LOT_GLSL`), so they converge under the locked camera for free — there is no
+screen-space term anywhere in this. Shading and posture only; `groundKindAt`
+never consults them, so planting is unaffected and there is no JS mirror.
+
+| Piece | Where | Note |
+|-------|-------|------|
+| Cut to height | `grass.vert` | `mix` to `uMowHeight*(0.74+0.26*heightT)` — **not** a scale on the draw |
+| Even sward | `grass.vert` | Wild's clump ×0.1, lean → 0.5 |
+| Lay | `grass.vert` | Static world bend, after wind so a gust rides over it |
+| Lawn tint | `grass.frag` | `LAWN_MOW_TINT` **replaces** the species tint (mix on `vMowAmt`) |
+| Band tone | `grass.frag` | `vMowTone` is per **blade**, so a boundary never halves one |
+| Turf lift | ground frag | `uMowTurf` ×2.6 — meadow soil is ~5× darker than the sward |
+
+Three things are load-bearing and each was got wrong first:
+
+- **Band width comes off the NEAR edge, not the field.** This camera sees x ±11
+  at the bottom of frame against ±63 at the back. 6.5u (sized off the 127u field)
+  gave three alternations up front; 3u gives ~8, fining off with depth.
+- **`mowLay` stays under ~0.4.** It reads far stronger than its size suggests,
+  because neighbouring bands lean *apart* and open a furrow to the soil. At 0.9
+  the lawn went corduroy and the geometry swamped the tone.
+- **`mowTone`'s weights are lopsided (0.7 X / 0.3 Z), and that is what makes it a
+  hatch.** The Z pass lays blades toward/away from the camera, so it already
+  reads as that furrow; the X pass lays them sideways, which barely changes the
+  silhouette, so tone is nearly all it has. Even weights give corduroy one way
+  and nothing the other.
+
+### Matching the lot to a screenshot
+
+Screenshots are the 16:9 canvas centre-cropped to the window, so `render_x = shot_x + (renderW − shotW)/2`.
+
+| Step | Command |
+|------|---------|
+| Zones headless (incl. traced-edge regression) | `node scripts/verify-lot-zones.mjs` |
+| Live screenshot, UI hidden | `node scripts/shot-lot.mjs out.png 1600 900` |
+| Does a render follow the apron? (world units) | `node scripts/verify-apron-match.mjs shot.png` |
+| Do a render's joints / wing hit their tones? | `node scripts/verify-joints.mjs shot.png` |
+| Read drawn joint lines as world x / z | `node scripts/trace-joints.mjs img.png --scale S --origin X,Y` |
+| Stamp the joint model on a screenshot | `node scripts/overlay-joints.mjs shot.png` |
+| Rasterise zones through the locked camera | `node scripts/preview-lot-zones.mjs out.png 1087 611` |
+| Stamp zone edges on a screenshot | `node scripts/overlay-lot-zones.mjs shot.png preview.png out.png` |
+| Read a road edge as world XZ vertices | `node scripts/trace-apron.mjs shot.png` |
+| Locate a zoomed crop inside a frame | `node scripts/align-crop.mjs crop.png frame.png` |
+| Surface runs / row-by-row edges | `node scripts/lot-image-scan.mjs img.png` |
+
+Measure in **world units, not pixels** — `verify-apron-match.mjs` reports shape error after removing the constant edge-blur bias, so grain and time-of-day don't read as drift. JPEGs need `sips -s format png` first.
+
+Two limits on the image checks, both about the road edge rather than the geometry. `verify-apron-match.mjs` scans **in from the asphalt**: coming the other way it latches onto the kerb's inner joint, one unit short. And it only reads the apron's own span, because at both corners the verge grass abuts the edge and its pale blade-base fringe is neither grass by hue nor road by tone. The exact gate on the polyline is the analytic trace regression in `verify-lot-zones.mjs` §3b/§3c (0.1u / 0.25u).
+
+---
+
 ## Rain weather system
 
 `rainT` (0 = dry, 1 = raining) with bilinear lerp across sunny/rain × day/night snapshots. Streaks, canopy tremor, rebound clips, and `rain.mp3` / thunder as in the three modules. See `weather.js` / `rain.js`.
@@ -241,14 +348,16 @@ Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `in
 
 ## UI (proto)
 
-Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water, bottom-right). Mode cursors cut/sow on the grass canvas.
+Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water + lot, bottom-right). Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+
+On the Backyard, Lot zones sit in **collapsed-by-default** groups (`DevGroup`): Street & sidewalk · Driveway · Apron · Pavement detail · Mown lawn. Mono summaries under the groups stay visible without opening anything.
 
 ---
 
 ## Animation loop (proto rAF)
 
 1. Gust → grass uniforms.
-2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; radiation sign `sync(view)`.
+2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign `sync(view)`.
 3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
 4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
@@ -286,6 +395,9 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Copying into grass `projectionMatrix` during the mirror pass (corrupts main projection — live uniform ref).
 - Solid trail foam on water (reads as a bright blob; use expanding crest rings).
 - `inspect()` falling back to `cellAtScreen` when `hoverUV` is null (shows plant card over pools).
+- Mow bands sized off the field width, or an even X/Z tone split (see §60 — three alternations up front, corduroy one way and nothing the other).
+- Retuning `speciesLook.wild` to green the backyard (Wild is every plot's fallback — it would green Nullarbor and Sinai scrub too).
+- Scaling the blade draw for a mow instead of cutting to a height (keeps Wild's 11:1 spread; reads as shorter scrub, not lawn).
 
 ---
 

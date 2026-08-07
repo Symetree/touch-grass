@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS, waterDepthJS, terrainStyleForView } from './terrain.js'
+import { BACKYARD_VIEW, worldInLawn } from '../game/lawn.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -69,7 +70,12 @@ export function createInputSystem({
       poolDepthForView(view),
     ) > 0.008
     if (onWater) G.setHoverUV(null, null)
-    else G.setHoverUV(state.cursorTrailUV.x, state.cursorTrailUV.y)
+    else {
+      const offLawn = view === BACKYARD_VIEW
+        && !worldInLawn(state.cursorWorldX, state.cursorWorldZ)
+      if (offLawn) G.setHoverUV(null, null)
+      else G.setHoverUV(state.cursorTrailUV.x, state.cursorTrailUV.y)
+    }
   }
 
   function updateCursorDirection() {

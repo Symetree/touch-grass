@@ -134,3 +134,11 @@
     font-family: 'Geist Variable', sans-serif;
     }
 }
+
+/* ?dev Hide UI (` / Scene panel) — FPS, perf, legacy toy chrome */
+body.tg-ui-hidden #fps-dev,
+body.tg-ui-hidden #perf-dev,
+body.tg-ui-hidden #three-toy-ui-root {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

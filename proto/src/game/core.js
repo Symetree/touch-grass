@@ -11,6 +11,9 @@ import {
   TRUNK, BRANCHES, CROWNS, MASTERY, trunkCost, branchCost, crownCost,
   BRANCH_GATE, CROWN_GATE, FREE_ALL_GATE,
 } from './mastery.js'
+import {
+  BACKYARD_VIEW, stampOffLawnDocks, getLawnFieldBounds,
+} from './lawn.js'
 
 export { CFG, UPGRADES, SPECIES, SP, PLOTS, AXES }
 export { TRUNK, BRANCHES, CROWNS, MASTERY }
@@ -376,9 +379,35 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // 0.78 -> 0.75, so the opening is very slightly leaner, not richer.
       f.cutAt[y*w + x] = t0 - (0.62 + nz*0.38) * SPECIES[0].growT * 1000
     }
+    // Backyard: paved zones blocked via dock (§60). Bounds may be unset
+    // until createScene / verify sets them — restampBackyardDocks covers that.
+    if (idx === BACKYARD_VIEW) stampOffLawnDocks(f)
     return f
   }
   const getField = i => (fields[i] ||= makeField(i))
+
+  /** Re-apply paved-zone docks then machine pads (dock is derived, not saved). */
+  function restampMachineDocksOn(f) {
+    for (const m of S.run.machines) {
+      if (!m.dock || m.f !== f.idx) continue
+      const r = BATTERY.dockR
+      for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
+        const cx = m.dock.x + ox, cy = m.dock.y + oy
+        if (cx < 0 || cy < 0 || cx >= f.w || cy >= f.h) continue
+        const j = cy * f.w + cx
+        f.dock[j] = 1; f.tier[j] = 0
+      }
+    }
+  }
+
+  function restampBackyardDocks() {
+    if (!getLawnFieldBounds()) return 0
+    const f = fields[BACKYARD_VIEW] || (ownsField(BACKYARD_VIEW) ? getField(BACKYARD_VIEW) : null)
+    if (!f) return 0
+    const blocked = stampOffLawnDocks(f)
+    restampMachineDocksOn(f)
+    return blocked
+  }
 
   // ── growth
   // One value, one timer. There is no ready/ripe split any more: grass grows to
@@ -536,6 +565,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   // Cutting takes the CROP, not the plant: the same species regrows for free.
   // Seed is only ever spent to change what a patch grows. (§17.2)
   function harvest(f, i, t, byHand, sx, sy) {
+    if (f.dock[i]) return 0
     const val = maturity(f, i, t)
     if (val < 0.02) return 0
     const ti = f.tier[i]
@@ -691,7 +721,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   // cutAt must reset for every cell under the stroke — otherwise the continuous
   // mow scar fades and blades snap back to full maturity with no gradual grow.
   function harvestWeighted(f, i, t, w, sx, sy) {
-    if (w <= 0.001) return 0
+    if (w <= 0.001 || f.dock[i]) return 0
     const val = maturity(f, i, t) * w
     // Always reset growth when this cell is in the stroke, even if payout is
     // tiny (bare / aftercut stubs) — visual height is driven by maturityFrac.
@@ -1204,11 +1234,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         m.x = Math.max(0, Math.min(f.w - 1, m.x))
         m.y = Math.max(0, Math.min(f.h - 1, m.y))
       }
-      // Docked ground is not in the save — it is derived from where the
-      // machines are, so re-stamp it rather than storing a second copy that
-      // could drift out of step with the machine list. (§47)
+      // Docked ground is not in the save — derived from Backyard paved zones
+      // (§60) and machine pads (§47). Stamp paved first, then machines.
+      restampBackyardDocks()
       for (const m of S.run.machines) {
-        if (!m.dock || !ownsField(m.f)) continue
+        if (!m.dock || !ownsField(m.f) || m.f === BACKYARD_VIEW) continue
         const f = getField(m.f), r = BATTERY.dockR
         for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
           const cx = m.dock.x + ox, cy = m.dock.y + oy
@@ -1467,6 +1497,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
     actions, save, load, applyOffline, resize, step, snapshot, stats, inspect, moteFrame,
     setUVBrush, setBrushing, isBrushing, setHoverUV, takeMowStamps,
     checkDiscoveries, discoveryProgress,
+    restampBackyardDocks,
     W: () => W, H: () => H,
   }
 }

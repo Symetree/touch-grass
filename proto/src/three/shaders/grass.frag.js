@@ -37,6 +37,9 @@ uniform float uPerfMode;
 uniform float uSpeciesGloss[SPECIES_COUNT];
 uniform vec3 uSpeciesTintMul[SPECIES_COUNT];
 uniform vec3 uSpeciesTintAdd[SPECIES_COUNT];
+// Mown backyard lawn (§60) — LAWN_MOW_TINT in speciesLook.js.
+uniform vec3 uLawnTintMul;
+uniform vec3 uLawnTintAdd;
 varying vec2 vUv;
 varying float vRandom;
 varying vec2 vWorldNormal;
@@ -45,6 +48,8 @@ varying float vMow;
 varying float vBladeHeight;
 varying vec3 vWorldPos;
 varying float vSpecies;
+varying float vMowAmt;
+varying float vMowTone;
 
 // Species tint — multiplies whatever weather/TOD already lerped onto the
 // Fescue baseline, so night/rain still read correctly on every species.
@@ -71,14 +76,21 @@ void main() {
   vec3 speciesTintAdd = uSpeciesTintAdd[speciesIdx];
   float speciesGloss = uSpeciesGloss[speciesIdx];
 
-  baseColor = applyTint(baseColor, speciesTintMul, speciesTintAdd);
-  midColor = applyTint(midColor, speciesTintMul, speciesTintAdd);
-  tipPale = applyTint(tipPale, speciesTintMul, speciesTintAdd);
-  tipBright = applyTint(tipBright, speciesTintMul, speciesTintAdd);
-  bentBase = applyTint(bentBase, speciesTintMul, speciesTintAdd);
-  bentMid = applyTint(bentMid, speciesTintMul, speciesTintAdd);
-  bentTipLo = applyTint(bentTipLo, speciesTintMul, speciesTintAdd);
-  bentTipHi = applyTint(bentTipHi, speciesTintMul, speciesTintAdd);
+  // The mow REPLACES the species tint rather than compounding with it: Wild's
+  // olive is exactly what makes a meadow read dry, and a kept lawn is the
+  // opposite. vMowAmt is 0 on every plot but the backyard, so this is a no-op
+  // there and Wild scrub is untouched.
+  vec3 tintMul = mix(speciesTintMul, uLawnTintMul, vMowAmt);
+  vec3 tintAdd = mix(speciesTintAdd, uLawnTintAdd, vMowAmt);
+
+  baseColor = applyTint(baseColor, tintMul, tintAdd);
+  midColor = applyTint(midColor, tintMul, tintAdd);
+  tipPale = applyTint(tipPale, tintMul, tintAdd);
+  tipBright = applyTint(tipBright, tintMul, tintAdd);
+  bentBase = applyTint(bentBase, tintMul, tintAdd);
+  bentMid = applyTint(bentMid, tintMul, tintAdd);
+  bentTipLo = applyTint(bentTipLo, tintMul, tintAdd);
+  bentTipHi = applyTint(bentTipHi, tintMul, tintAdd);
 
   float cursorBendAmt = pow(clamp(vCursorBend, 0.0, 1.0), 1.4);
   vec3 tipColor = mix(tipPale, tipBright, smoothstep(0.70, 1.0, vUv.y));
@@ -106,6 +118,11 @@ void main() {
   specular *= 1.0 - cursorBendAmt * 0.9;
   specular *= speciesGloss;
   col += uSpecColor * specular * (1.0 - uPerfMode);
+
+  // Cross-hatch band tone — per blade, not per fragment, so a band boundary
+  // never cuts a single blade in half. 1.0 off the backyard. Before the haze so
+  // the far field's bands wash out with everything else.
+  col *= vMowTone;
 
   float depthT = clamp((vWorldPos.z - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   float hazeMix = uPerfMode > 0.5

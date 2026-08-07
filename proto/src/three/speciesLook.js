@@ -38,3 +38,12 @@ const DEFAULT_LOOK = {
 
 export const SPECIES_LOOK = SPECIES.map((s) => ({ ...DEFAULT_LOOK, ...LOOK_BY_KEY[s.key] }))
 export const SPECIES_LOOK_COUNT = SPECIES_LOOK.length
+
+// Backyard mown lawn (§60). A groundskeeping treatment, not a species, so it
+// sits beside the table rather than in it: on plot 0 it replaces whatever tint
+// the cell's species carries. Cooler and greener than Wild's olive — the same
+// TOD-lerped palette underneath, only kept rather than gone over.
+export const LAWN_MOW_TINT = Object.freeze({
+  tintMul: [0.90, 1.07, 0.82],
+  tintAdd: [0.0, 0.018, 0.0],
+})

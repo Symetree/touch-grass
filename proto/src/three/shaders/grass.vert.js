@@ -1,5 +1,6 @@
 import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
 import { TERRAIN_GLSL } from '../terrain.js'
+import { LOT_GLSL } from '../../game/lot.js'
 
 // Grass vertex shader. Shape is the locked Fescue ribbon for every species;
 // per-species look (height lo/hi + lean + clump) is a data lookup from
@@ -10,6 +11,7 @@ export const grassVertexShader = /* glsl */`
 #define SPECIES_COUNT ${SPECIES_LOOK_COUNT}
 
 ${TERRAIN_GLSL}
+${LOT_GLSL}
 
 uniform float uTime;
 uniform float uGustFrontX;
@@ -59,10 +61,19 @@ varying float vMow;
 varying float vBladeHeight;
 varying vec3 vWorldPos;
 varying float vSpecies;
+varying float vMowAmt;
+varying float vMowTone;
 
 void main() {
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
+
+  // Suburban lot crop (§60): collapse off-LAWN blades (road/sidewalk/…)
+  // before wind/trail. Views 1–7 leave uLotActive at 0 → always LAWN.
+  if (!isPlayableGrass(vec2(instanceX, instanceZ))) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   // Planar reflection pass (brief-planar-reflection.md): cull blades far
   // from the waterline BEFORE wind/trail/gust work. Still pay the invocation;
@@ -117,6 +128,15 @@ void main() {
   float speciesLean = uSpeciesLean[speciesIdx];
   float speciesClump = uSpeciesClump[speciesIdx];
 
+  // Backyard mown lawn (§60). A kept sward is short and even, so the mow irons
+  // out the species' own tufting and flop before the height cut below. Views
+  // 1–7 hold uLotActive at 0, so Wild stays meadow scrub everywhere else.
+  float mow = uLotActive;
+  vMowAmt = mow;
+  vMowTone = mowTone(vec2(instanceX, instanceZ));
+  speciesClump *= 1.0 - mow * 0.9;
+  speciesLean = mix(speciesLean, 0.5, mow);
+
   vec3 pos = position;
   pos.x *= aWidth;
   // Remap the shared aHeight draw (0.4..1.2) into a per-species range.
@@ -143,6 +163,12 @@ void main() {
   float tuftNoise = mix(mix(n00, n10, tuftF.x), mix(n01, n11, tuftF.x), tuftF.y) * 2.0 - 1.0;
   float tuftPatch = tuftWave * 0.55 + tuftNoise * 0.45;
   bladeHeight *= 1.0 + speciesClump * tuftPatch;
+
+  // A mow cuts TO a height; it does not scale the draw. Collapse the species
+  // range into a narrow band at uMowHeight, keeping just enough of heightT that
+  // the sward is not a plateau. Scaling Wild's 0.10..1.15 instead would preserve
+  // its 11:1 spread and still read as scrub, only shorter.
+  bladeHeight = mix(bladeHeight, uMowHeight * (0.74 + 0.26 * heightT), mow);
 
   // Water edge raggedness (brief-water-swap.md). waterDepth is 0 wherever
   // uWaterLevel is off, so this is a no-op on Normandy and dry plots.
@@ -293,6 +319,16 @@ void main() {
   worldPos.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
   worldPos.x += ambWindX * uAmbientDirX;
   worldPos.z += ambWindX * uAmbientDirZ;
+
+  // Mow lay — the geometry half of the cross-hatch, and what keeps a band
+  // reading at this camera's grazing angle where a flat tone would not. Static,
+  // and added after wind so a gust rides over the lay instead of replacing it.
+  if (mow > 0.5) {
+    vec2 lay = mowLayDir(vec2(instanceX, instanceZ));
+    float layAmt = uMowLay * windStrength * bladeHeight * effectiveScale;
+    worldPos.x += lay.x * layAmt;
+    worldPos.z += lay.y * layAmt;
+  }
 
   // Rain impact tremor — independent per-blade raindrop hits
   // Each blade has its own tick schedule; ~15% of ticks fire as a hit

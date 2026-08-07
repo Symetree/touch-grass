@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid), **§58** (Everglades standing water + cursor-over-water), **§59** (Chernobyl radiation sign). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid), **§58** (Everglades standing water + cursor-over-water), **§59** (Chernobyl radiation sign), **§60** (Backyard suburban lot + mown lawn). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4742,3 +4742,75 @@ restrained (§18.5) — a single post in tall grass, not a themed overlay.
 No `climate` flag, no radiation counter, no collision with cut/sow. Caesia / Ashgrass
 rules are unchanged. Other plots get no equivalent prop from this section — plot
 dressing stays opt-in per place when it earns its keep.
+
+---
+
+## §60 — The Backyard is a suburban lot
+
+Plot 0 stops being an empty rectangle of meadow and becomes an American suburban
+section: lawn, concrete sidewalk and driveway, asphalt road. Presentation and
+planting geometry — climate, species, and economy are unchanged.
+
+### 60.1 Why it is there
+
+The Backyard is "where it starts. Small, plain, and yours already." A blank green
+field reads as *any* opening plot; a lot with a street edge reads as *home*. The
+paving is the landmark, the same role Chernobyl's radiation sign plays for plot 6 —
+place before plant card.
+
+### 60.2 Playable grass is not a rectangle
+
+Paved cells are docked. What remains plantable is every `LAWN` cell: front lawn,
+side yards, and the grass parkway between sidewalk and kerb. The driveway splits
+the lawn in two and that is intended. Cut / sow / mow scar / inspector are dead on
+pavement.
+
+**One zone function** — `groundKindAt` in `proto/src/game/lot.js` (`LOT_GLSL` +
+`groundKindAtJS`). Same pattern as `terrain.js`. Five consumers share it: dock
+stamp, grass crop, clover crop, input gate, ground fragment. A drift between the
+JS and GLSL copies would put grass on the road or make paving harvestable, silently.
+
+### 60.3 Layout (defaults)
+
+| Zone | Bounds | Material |
+|------|--------|----------|
+| Driveway | z −72→−48, x −70→ apron | Flat light-grey concrete, one continuous strip off-screen left |
+| Sidewalk | x 8→15 | Flat light-grey concrete, parallel to the street |
+| Parkway | x 15→25 | **Playable grass** buffer |
+| Kerb | x 25→26 | Thin concrete lip |
+| Road | x ≥ `roadEdgeX(z)` → 70 | Flat darker asphalt |
+| Apron | polyline (26, −73.4) → (25, −68.6) → (25, −48) | Asphalt bites the driveway; far corner chamfered; kerb depressed through the crossing |
+| Apron wing | (15, −72) → (24, −68.6) | Flare shaded `wingShade` (0.82×) |
+| Terrain amp | **0.1** | Nearly flat |
+
+No house prop on this lot. No cross-sidewalk grass band (that put grass through the
+driveway). Scored joints are shading only — hairline grooves via `fwidth`, not a
+tile grid. `jointInk` is **0.58** (a gap in the pour), not the near-black of a
+hand-traced reference line.
+
+### 60.4 Starting Wild is a kept lawn, not meadow scrub
+
+On plot 0 only, Wild cells render as a short, even, greener sward with a
+**cross-hatch mow pattern** — two perpendicular mower passes in world XZ. The
+pattern converges under the locked camera for free; there is no screen-space term.
+
+This is a groundskeeping treatment on `uLotActive`, **not** a species change.
+`speciesLook.wild` stays olive scrub for every other plot (Nullarbor / Sinai).
+Never retune that entry to green the backyard.
+
+| Piece | Rule |
+|-------|------|
+| Height | Cut *to* `mowHeight` (~0.34u), do not scale the blade draw |
+| Evenness | Clump and limp lean ironed out |
+| Colour | `LAWN_MOW_TINT` **replaces** the species tint on plot 0 |
+| Bands | Tone + tip lay; band width sized off the **near** edge (~3u), not the field |
+| Tone split | Lopsided (more on the lateral pass) — even weights read as stripes, not a hatch |
+
+`groundKindAt` never consults the mow — planting is unaffected.
+
+### 60.5 What this does not change
+
+- Plot climate stays empty (`{}`); hardiness / species economy unchanged.
+- Grid is still 134×75; paved cells are docked, not removed from the field.
+- Other plots get no equivalent lot dressing from this section.
+- Wild on views 1–7 is unchanged.

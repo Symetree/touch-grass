@@ -1,10 +1,12 @@
 import { TERRAIN_GLSL } from '../terrain.js'
+import { LOT_GLSL } from '../../game/lot.js'
 
 // Clover trefoil vertex shader.
 // Species 3 only — all other cells scale the plant to zero.
 // Leaflets stay horizontal in world XZ; no canvas ground-plane basis.
 export const cloverVertexShader = /* glsl */`
 ${TERRAIN_GLSL}
+${LOT_GLSL}
 
 uniform float uTime;
 uniform float uGustFrontX;
@@ -60,6 +62,12 @@ const float PETIOLE_BASE = PLANT_H / (1.0 + CLUSTER_ABOVE);
 void main() {
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
+
+  // Suburban lot crop (§60) — shared with grass.vert.
+  if (!isPlayableGrass(vec2(instanceX, instanceZ))) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   // Same near-shore cull as grass.vert — shared uReflectionPass / reach.
   if (uReflectionPass > 0.5) {

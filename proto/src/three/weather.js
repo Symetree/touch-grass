@@ -38,6 +38,43 @@ const EVERGLADES_SOIL_RAIN_NIGHT = {
   far:  new THREE.Color().setRGB(0.11, 0.085, 0.060),
 }
 
+// Nullarbor — rusty ochre limestone plain (reference: red earth, sparse scrub).
+// Brighter and more orange than Everglades peat; night/rain stay in the same hue.
+const NULLARBOR_SOIL_DAY = {
+  near: new THREE.Color().setRGB(0.48, 0.26, 0.13),
+  far:  new THREE.Color().setRGB(0.62, 0.34, 0.15),
+}
+const NULLARBOR_SOIL_NIGHT = {
+  near: new THREE.Color().setRGB(0.14, 0.08, 0.05),
+  far:  new THREE.Color().setRGB(0.20, 0.11, 0.06),
+}
+const NULLARBOR_SOIL_RAIN_DAY = {
+  near: new THREE.Color().setRGB(0.36, 0.20, 0.11),
+  far:  new THREE.Color().setRGB(0.46, 0.26, 0.13),
+}
+const NULLARBOR_SOIL_RAIN_NIGHT = {
+  near: new THREE.Color().setRGB(0.10, 0.06, 0.04),
+  far:  new THREE.Color().setRGB(0.15, 0.09, 0.055),
+}
+
+// Sinai — smooth darker sand (no rock mottling in the base palette).
+const SINAI_SOIL_DAY = {
+  near: new THREE.Color().setRGB(0.52, 0.42, 0.30),
+  far:  new THREE.Color().setRGB(0.58, 0.48, 0.34),
+}
+const SINAI_SOIL_NIGHT = {
+  near: new THREE.Color().setRGB(0.14, 0.11, 0.08),
+  far:  new THREE.Color().setRGB(0.18, 0.14, 0.10),
+}
+const SINAI_SOIL_RAIN_DAY = {
+  near: new THREE.Color().setRGB(0.40, 0.33, 0.24),
+  far:  new THREE.Color().setRGB(0.46, 0.38, 0.28),
+}
+const SINAI_SOIL_RAIN_NIGHT = {
+  near: new THREE.Color().setRGB(0.10, 0.08, 0.06),
+  far:  new THREE.Color().setRGB(0.13, 0.10, 0.07),
+}
+
 export const SUNNY_NIGHT = {
   sky:        new THREE.Color(3/255, 5/255, 12/255),
   groundNear: new THREE.Color(0x03050c),
@@ -223,6 +260,9 @@ export function createWeatherSystem({
   let duskT = 0.0
   let dawnTarget = 0.0
   let duskTarget = 0.0
+  // Plot-specific ground (Everglades / Nullarbor / Sinai) lives in
+  // applyWeather — re-run when the view changes or the last plot's soil sticks.
+  let lastSoilView = -2
   const TWILIGHT_EASE = 1.2
 
   let isRain            = false
@@ -353,6 +393,26 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
       _wSunny.lerpColors(EVERGLADES_SOIL_DAY.far, EVERGLADES_SOIL_NIGHT.far, t)
       _wRain.lerpColors(EVERGLADES_SOIL_RAIN_DAY.far, EVERGLADES_SOIL_RAIN_NIGHT.far, t)
+      groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+    }
+
+    // Nullarbor: rusty ochre plain — exposed red earth is the plot's identity.
+    if (getPlotView?.() === 3) {
+      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.near, NULLARBOR_SOIL_NIGHT.near, t)
+      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.near, NULLARBOR_SOIL_RAIN_NIGHT.near, t)
+      groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
+      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.far, NULLARBOR_SOIL_NIGHT.far, t)
+      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.far, NULLARBOR_SOIL_RAIN_NIGHT.far, t)
+      groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+    }
+
+    // Sinai: pale golden sand — desert floor, distinct from Nullarbor ochre.
+    if (getPlotView?.() === 5) {
+      _wSunny.lerpColors(SINAI_SOIL_DAY.near, SINAI_SOIL_NIGHT.near, t)
+      _wRain.lerpColors(SINAI_SOIL_RAIN_DAY.near, SINAI_SOIL_RAIN_NIGHT.near, t)
+      groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
+      _wSunny.lerpColors(SINAI_SOIL_DAY.far, SINAI_SOIL_NIGHT.far, t)
+      _wRain.lerpColors(SINAI_SOIL_RAIN_DAY.far, SINAI_SOIL_RAIN_NIGHT.far, t)
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
     }
 
@@ -688,6 +748,12 @@ export function createWeatherSystem({
 
     dawnTarget = cond.isDawn ? 1 : 0
     duskTarget = cond.isDusk ? 1 : 0
+
+    const view = getPlotView?.() ?? -1
+    if (view !== lastSoilView) {
+      lastSoilView = view
+      applyWeather()
+    }
   }
 
   return {

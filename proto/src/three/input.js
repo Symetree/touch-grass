@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS, waterDepthJS } from './terrain.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS, waterDepthJS, terrainStyleForView } from './terrain.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -125,14 +125,17 @@ export function createInputSystem({
     if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
       const G = getGame?.()
       const terrainAmp = terrainAmpForView(G?.S?.run?.view)
+      const terrainStyle = terrainStyleForView(G?.S?.run?.view)
       const waterLevel = waterLevelForView(G?.S?.run?.view)
       const poolDepth = poolDepthForView(G?.S?.run?.view)
       if (terrainAmp > 0) {
-        // Ground shader/grass.vert use the same height — three iterations
-        // converges for relief this gentle. With water on, JS returns the
-        // rendered surface (max(bed, waterLevel)).
-        for (let i = 0; i < 3; i++) {
-          groundPlane.constant = -terrainHeightJS(hitPoint.x, hitPoint.z, terrainAmp, waterLevel, poolDepth)
+        // Ground shader/grass.vert use the same height — iterate to converge
+        // on steep relief (Sinai amp 3 needs a few more passes).
+        const iters = terrainAmp > 1.5 ? 5 : 3
+        for (let i = 0; i < iters; i++) {
+          groundPlane.constant = -terrainHeightJS(
+            hitPoint.x, hitPoint.z, terrainAmp, waterLevel, poolDepth, terrainStyle,
+          )
           raycaster.ray.intersectPlane(groundPlane, hitPoint)
         }
       }

@@ -15,6 +15,7 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
 | `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
+| `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
 | `proto/src/three/mow.js` | Continuous mow HalfFloat ping-pong RT |
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
 | `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
@@ -221,6 +222,17 @@ Independent gates in `terrain.js` (other plots stay inert):
 
 ---
 
+## Chernobyl radiation sign
+
+Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `index.js`).
+
+- Mustard triangle + ISO trefoil (60° annular blades, central disc) on a canvas texture; square plane + alpha (no triangle UV warp).
+- Post matches sign yellow (`#c9a832`).
+- Placement: mid-X, nearer third of the field (`depthT ≈ 0.72`); Y from `terrainHeightJS`.
+- `sync(view)` toggles visibility; no economy / interaction hooks.
+
+---
+
 ## Rain weather system
 
 `rainT` (0 = dry, 1 = raining) with bilinear lerp across sunny/rain × day/night snapshots. Streaks, canopy tremor, rebound clips, and `rain.mp3` / thunder as in the three modules. See `weather.js` / `rain.js`.
@@ -236,7 +248,7 @@ Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terr
 ## Animation loop (proto rAF)
 
 1. Gust → grass uniforms.
-2. Plot TOD/weather sync + transitions; terrain/water uniforms for view.
+2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; radiation sign `sync(view)`.
 3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
 4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.

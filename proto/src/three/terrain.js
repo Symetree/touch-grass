@@ -1,19 +1,18 @@
 // Terrain + pooled water (brief-water-swap.md).
 //
 // Gates:
-//   uTerrainAmp  — bump / island height. Normandy ~1.5, Everglades ~0.8, others 0.
-//   uWaterLevel  — standing water plane. Everglades on (~0.03), independent of amp.
-//   uPoolDepth   — Everglades only: deepens hollows without raising peaks.
-//                  h = s*amp - poolDepth*max(-s,0). Normandy / dry plots: 0.
-//
-// Normandy: rolling swells + fall, NO channel.
-// Everglades: irregular medium-wavelength hollows; water pools where
-//   depth = max(0, uWaterLevel - terrainH). Blade cull gives grass islands.
+//   uTerrainAmp   — bump height. Every plot has a default; Everglades also uses
+//                   water + pool.
+//   uTerrainStyle — 0 Normandy rolls, 1 Everglades hollows, 2 Sinai dunes.
+//                   Water on forces style 1.
+//   uWaterLevel   — standing water plane. Everglades on (~0.03), independent of amp.
+//   uPoolDepth    — Everglades only: deepens hollows without raising peaks.
 //
 // terrainHeightJS MUST stay numerically identical to TERRAIN_GLSL's bed
 // (or rendered surface when waterLevel > 0 for the raycast). Touch both.
 export const TERRAIN_GLSL = /* glsl */`
 uniform float uTerrainAmp;
+uniform float uTerrainStyle;
 uniform float uWaterLevel;
 uniform float uPoolDepth;
 
@@ -26,7 +25,6 @@ float terrainNormandy(vec2 p) {
 }
 
 // Everglades — irregular medium-wavelength hollows, no directional fall.
-// Braided pools emerge from this + a water level; nothing authored as a path.
 float terrainEverglades(vec2 p) {
   float h = sin(p.x * 0.31 + 0.4) * cos(p.y * 0.27 - 1.1) * 0.45
           + sin(p.x * 0.17 - 2.0) * cos(p.y * 0.19 + 0.6) * 0.40
@@ -35,12 +33,34 @@ float terrainEverglades(vec2 p) {
   return h;
 }
 
-// The BED. grass.vert / clover.vert place blades on this.
-// Shape picks Everglades hollows when water is on, Normandy rolls otherwise.
-// Amp scales bumps; uPoolDepth only pulls hollows down (Everglades).
+// Sinai — sand-dune field. Keep crest/trough gentle so lee faces stay
+// plantable (high variance was making the backside uncuttable).
+float terrainSinai(vec2 p) {
+  float windX = p.x * 0.88 + p.y * 0.47;
+  float windZ = p.x * -0.47 + p.y * 0.88;
+  // Nearly symmetric primary dunes — no strong lee bias.
+  float d1 = sin(windX * 0.26 + 0.4);
+  float d2 = sin(windX * 0.40 - windZ * 0.06 + 1.7)
+           * (0.85 + 0.15 * cos(windZ * 0.10 + 0.5));
+  float bowl = sin(windZ * 0.14 + 0.9) * 0.30
+             + sin(windZ * 0.08 - windX * 0.03 + 2.1) * 0.18;
+  float rip = sin(windX * 0.85 + 0.2) * 0.025
+            + sin(windZ * 0.6 - 0.6) * 0.015;
+  // Lower shape weights → milder slopes at the same amp.
+  return d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip;
+}
+
+float terrainShape(vec2 p) {
+  float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
+  if (style > 1.5) return terrainSinai(p);
+  if (style > 0.5) return terrainEverglades(p);
+  return terrainNormandy(p);
+}
+
+// The BED. Amp scales bumps; uPoolDepth only pulls hollows down (Everglades).
 float terrainH(vec2 p) {
   if (uTerrainAmp <= 0.0) return 0.0;
-  float s = uWaterLevel > 0.0 ? terrainEverglades(p) : terrainNormandy(p);
+  float s = terrainShape(p);
   float h = s * uTerrainAmp;
   if (uWaterLevel > 0.0 && uPoolDepth > 0.0) {
     h -= uPoolDepth * max(-s, 0.0);
@@ -48,29 +68,45 @@ float terrainH(vec2 p) {
   return h;
 }
 
-// Standing-water depth. Cap at 0.8 — a foot deep; bed should show nearly
-// everywhere. Gated on uWaterLevel so Normandy (and every other plot) is 0.
 float waterDepth(vec2 p) {
   if (uWaterLevel <= 0.0) return 0.0;
   return min(0.8, max(0.0, uWaterLevel - terrainH(p)));
 }
 
-// Ground MESH display height: flat water surface where submerged, bed elsewhere.
 float terrainRenderedH(vec2 p) {
   float bed = terrainH(p);
   if (uWaterLevel <= 0.0) return bed;
   return max(bed, uWaterLevel);
 }
 
-// Analytic bed height gradient (∂h/∂x, ∂h/∂z) — same derivatives as
-// terrainNormal, returned unnormalized. Used by shoreline reflection
-// (brief-water-swap.md): shoreDist ≈ depth / |∇h|.
 vec2 terrainGradH(vec2 p) {
   if (uTerrainAmp <= 0.0) return vec2(0.0);
   float dhdx;
   float dhdz;
   float scale = uTerrainAmp;
-  if (uWaterLevel > 0.0) {
+  float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
+  if (style > 1.5) {
+    float wx = 0.88, wz = 0.47;
+    float windX = p.x * wx + p.y * wz;
+    float windZ = p.x * -wz + p.y * wx;
+    float d1_dwx = cos(windX * 0.26 + 0.4) * 0.26;
+    float th2 = windX * 0.40 - windZ * 0.06 + 1.7;
+    float s2 = sin(th2);
+    float c2 = cos(th2);
+    float lat = 0.85 + 0.15 * cos(windZ * 0.10 + 0.5);
+    float dlat_dwz = -0.15 * sin(windZ * 0.10 + 0.5) * 0.10;
+    float d2_dwx = c2 * 0.40 * lat;
+    float d2_dwz = c2 * (-0.06) * lat + s2 * dlat_dwz;
+    float bowl_dwx = cos(windZ * 0.08 - windX * 0.03 + 2.1) * (-0.03) * 0.18;
+    float bowl_dwz = cos(windZ * 0.14 + 0.9) * 0.14 * 0.30
+                   + cos(windZ * 0.08 - windX * 0.03 + 2.1) * 0.08 * 0.18;
+    float rip_dwx = cos(windX * 0.85 + 0.2) * 0.85 * 0.025;
+    float rip_dwz = cos(windZ * 0.6 - 0.6) * 0.6 * 0.015;
+    float dH_dwx = d1_dwx * 0.42 + d2_dwx * 0.22 + bowl_dwx * 0.22 + rip_dwx;
+    float dH_dwz = d2_dwz * 0.22 + bowl_dwz * 0.22 + rip_dwz;
+    dhdx = dH_dwx * wx + dH_dwz * (-wz);
+    dhdz = dH_dwx * wz + dH_dwz * wx;
+  } else if (style > 0.5) {
     dhdx = 0.31 * cos(p.x * 0.31 + 0.4) * cos(p.y * 0.27 - 1.1) * 0.45
          + 0.17 * cos(p.x * 0.17 - 2.0) * cos(p.y * 0.19 + 0.6) * 0.40
          + 0.52 * cos(p.x * 0.52 + p.y * 0.41 + 1.3) * 0.25
@@ -79,7 +115,6 @@ vec2 terrainGradH(vec2 p) {
          + -0.19 * sin(p.x * 0.17 - 2.0) * sin(p.y * 0.19 + 0.6) * 0.40
          + 0.41 * cos(p.x * 0.52 + p.y * 0.41 + 1.3) * 0.25
          + -0.11 * sin(p.x * 0.09 + 3.1) * sin(p.y * 0.11 - 0.7) * 0.30;
-    // Hollows: h = s*(amp+poolDepth). Peaks: h = s*amp.
     float s = terrainEverglades(p);
     if (s < 0.0) scale = uTerrainAmp + uPoolDepth;
   } else {
@@ -92,8 +127,6 @@ vec2 terrainGradH(vec2 p) {
   return vec2(dhdx, dhdz) * scale;
 }
 
-// Analytic normal of the BED (active shape). Water gets its own rippled
-// normal in the fragment shader.
 vec3 terrainNormal(vec2 p) {
   if (uTerrainAmp <= 0.0) return vec3(0.0, 1.0, 0.0);
   vec2 g = terrainGradH(p);
@@ -107,18 +140,40 @@ export const EVERGLADES_TERRAIN_AMP = 0.8
 export const EVERGLADES_WATER_LEVEL = 0.03
 export const EVERGLADES_POOL_DEPTH = 2.0
 
-// Dev-tunable. Normandy: amplitude only. Everglades: amp / water / poolDepth.
+// Per-plot amp defaults (index = PLOTS order).
+export const DEFAULT_PLOT_AMPS = [
+  0.7,  // backyard — gentle garden undulation
+  1.5,  // normandy — rolling pasture
+  EVERGLADES_TERRAIN_AMP, // everglades — low islands / hollows
+  0.35, // nullarbor — nearly flat limestone plain
+  1.1,  // svalbard — uneven tundra
+  2.0,  // sinai — dunes with readable lee shadow
+  0.9,  // chernobyl — forest floor
+  0.45, // tiangong — subtle lab undulation
+]
+
+/** 0 Normandy rolls · 1 Everglades hollows · 2 Sinai dunes */
+export function terrainStyleForView(view) {
+  if (view === 2) return 1
+  if (view === 5) return 2
+  return 0
+}
+
+// Dev-tunable. plotAmps[i] for every view; Everglades also water / poolDepth.
+// `amplitude` / `evergladesAmplitude` stay as aliases for older scripts.
 export const terrainState = {
-  amplitude: 1.5,
-  evergladesAmplitude: EVERGLADES_TERRAIN_AMP,
+  plotAmps: DEFAULT_PLOT_AMPS.slice(),
   evergladesWaterLevel: EVERGLADES_WATER_LEVEL,
   evergladesPoolDepth: EVERGLADES_POOL_DEPTH,
+  get amplitude() { return this.plotAmps[1] },
+  set amplitude(v) { this.plotAmps[1] = v },
+  get evergladesAmplitude() { return this.plotAmps[2] },
+  set evergladesAmplitude(v) { this.plotAmps[2] = v },
 }
 
 export function terrainAmpForView(view) {
-  if (view === 1) return terrainState.amplitude
-  if (view === 2) return terrainState.evergladesAmplitude
-  return 0
+  if (view == null || view < 0 || view >= terrainState.plotAmps.length) return 0
+  return terrainState.plotAmps[view]
 }
 
 export function waterLevelForView(view) {
@@ -131,16 +186,15 @@ export function poolDepthForView(view) {
   return terrainState.evergladesPoolDepth
 }
 
-/** Amp the slider should show/edit for this view (null if plot has no terrain). */
+/** Amp the slider should show/edit for this view (null if unknown plot). */
 export function editableAmpForView(view) {
-  if (view === 1) return terrainState.amplitude
-  if (view === 2) return terrainState.evergladesAmplitude
-  return null
+  if (view == null || view < 0 || view >= terrainState.plotAmps.length) return null
+  return terrainState.plotAmps[view]
 }
 
 export function setAmpForView(view, value) {
-  if (view === 1) terrainState.amplitude = value
-  else if (view === 2) terrainState.evergladesAmplitude = value
+  if (view == null || view < 0 || view >= terrainState.plotAmps.length) return
+  terrainState.plotAmps[view] = value
 }
 
 export function setWaterLevelForView(view, value) {
@@ -152,15 +206,27 @@ export function setPoolDepthForView(view, value) {
 }
 
 // Numeric mirror of terrainH / terrainRenderedH. When waterLevel > 0 the
-// raycast wants the visible surface (flat water over pools).
-export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0) {
+// raycast wants the visible surface (max(bed, waterLevel)).
+export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style = 0) {
   if (amp <= 0.0) return 0.0
+  const useStyle = waterLevel > 0.0 ? 1 : style
   let s
-  if (waterLevel > 0.0) {
+  if (useStyle === 1) {
     s = Math.sin(x * 0.31 + 0.4) * Math.cos(z * 0.27 - 1.1) * 0.45
       + Math.sin(x * 0.17 - 2.0) * Math.cos(z * 0.19 + 0.6) * 0.40
       + Math.sin(x * 0.52 + z * 0.41 + 1.3) * 0.25
       + Math.sin(x * 0.09 + 3.1) * Math.cos(z * 0.11 - 0.7) * 0.30
+  } else if (useStyle === 2) {
+    const windX = x * 0.88 + z * 0.47
+    const windZ = x * -0.47 + z * 0.88
+    const d1 = Math.sin(windX * 0.26 + 0.4)
+    const d2 = Math.sin(windX * 0.40 - windZ * 0.06 + 1.7)
+      * (0.85 + 0.15 * Math.cos(windZ * 0.10 + 0.5))
+    const bowl = Math.sin(windZ * 0.14 + 0.9) * 0.30
+      + Math.sin(windZ * 0.08 - windX * 0.03 + 2.1) * 0.18
+    const rip = Math.sin(windX * 0.85 + 0.2) * 0.025
+      + Math.sin(windZ * 0.6 - 0.6) * 0.015
+    s = d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip
   } else {
     s = Math.sin(x * 0.19 + 0.7) * Math.cos(z * 0.16 - 0.3) * 0.55
       + Math.sin(x * 0.071 - 1.1) * Math.cos(z * 0.058 + 2.2) * 0.45

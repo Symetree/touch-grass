@@ -39,6 +39,8 @@ uniform sampler2D uSowMap;
 uniform float uSowActive;
 uniform float uReflectionPass;
 uniform float uReflectReach;
+// Fraction of field area that keeps Wild (1 = full sward). Nullarbor ~0.28.
+uniform float uWildCover;
 uniform float uSpeciesHeightLo[SPECIES_COUNT];
 uniform float uSpeciesHeightHi[SPECIES_COUNT];
 uniform float uSpeciesLean[SPECIES_COUNT];
@@ -177,10 +179,41 @@ void main() {
   float densKeep = step(edgeProx * 0.35, aRandom);
   float waterCull = step(streamDepth, streamCullEdge) * densKeep;
 
+  // Sparse Wild cover (Nullarbor) — sown species are untouched. Multi-octave
+  // noise so scrub sits in irregular clumps (~uWildCover of the field).
+  float wildKeep = 1.0;
+  if (uWildCover < 0.999 && speciesIdx == 0) {
+    vec2 wp = vec2(instanceX, instanceZ);
+    vec2 c0 = floor(wp * 0.11); vec2 f0 = fract(wp * 0.11);
+    f0 = f0 * f0 * (3.0 - 2.0 * f0);
+    float a00 = fract(sin(dot(c0, vec2(127.1, 311.7))) * 43758.5);
+    float a10 = fract(sin(dot(c0 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+    float a01 = fract(sin(dot(c0 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float a11 = fract(sin(dot(c0 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+    float n0 = mix(mix(a00, a10, f0.x), mix(a01, a11, f0.x), f0.y);
+    vec2 c1 = floor(wp * 0.28); vec2 f1 = fract(wp * 0.28);
+    f1 = f1 * f1 * (3.0 - 2.0 * f1);
+    float b00n = fract(sin(dot(c1 + vec2(19.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+    float b10n = fract(sin(dot(c1 + vec2(20.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+    float b01n = fract(sin(dot(c1 + vec2(19.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+    float b11n = fract(sin(dot(c1 + vec2(20.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+    float n1 = mix(mix(b00n, b10n, f1.x), mix(b01n, b11n, f1.x), f1.y);
+    vec2 c2 = floor(wp * 0.55); vec2 f2 = fract(wp * 0.55);
+    f2 = f2 * f2 * (3.0 - 2.0 * f2);
+    float d00 = fract(sin(dot(c2 + vec2(3.0, 41.0), vec2(127.1, 311.7))) * 43758.5);
+    float d10 = fract(sin(dot(c2 + vec2(4.0, 41.0), vec2(127.1, 311.7))) * 43758.5);
+    float d01 = fract(sin(dot(c2 + vec2(3.0, 42.0), vec2(127.1, 311.7))) * 43758.5);
+    float d11 = fract(sin(dot(c2 + vec2(4.0, 42.0), vec2(127.1, 311.7))) * 43758.5);
+    float n2 = mix(mix(d00, d10, f2.x), mix(d01, d11, f2.x), f2.y);
+    float coverN = n0 * 0.55 + n1 * 0.30 + n2 * 0.15;
+    float thr = 1.0 - uWildCover;
+    wildKeep = smoothstep(thr - 0.05, thr + 0.12, coverN);
+  }
+
   // Collapse when the species height range is zero (Clover) — data-driven
   // analog of the old notClover gate. Also carries the water cull above,
   // since collapse is what actually zeroes transformed/effectiveScale.
-  float collapse = step(0.0001, heightHi) * waterCull;
+  float collapse = step(0.0001, heightHi) * waterCull * wildKeep;
   float effectiveHeightScale = growthFraction * collapse;
 
   pos.y = min(pos.y, bladeHeight * growthFraction);

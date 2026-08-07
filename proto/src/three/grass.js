@@ -230,6 +230,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       // Terrain amp + water level + pool depth (brief-water-swap.md).
       // Normandy: amp on, water/pool off. Everglades: all three. Others: 0.
       uTerrainAmp:      { value: 0.0 },
+      uTerrainStyle:    { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
       // Continuous sow map (same circle as mow) — plain step override for
@@ -240,6 +241,8 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uReflectionPass:  { value: 0.0 },
       // ~0.15 keeps ~34% of Everglades blades (amp 0.8) — near-waterline only.
       uReflectReach:    { value: 0.15 },
+      // Wild area fraction (1 = full). Nullarbor drops this for sparse scrub.
+      uWildCover:       { value: 1.0 },
       // Per-species look table (speciesLook.js) — indexed by vSpecies.
       // Height is a lo/hi remap of aHeight; clump is a spatial modulator
       // (Wild only). Lean feeds posture sine terms only.

@@ -67,9 +67,13 @@ export function SceneDevPanel({ camera, lookAt, viewRef }) {
   }, [])
 
   const view = viewRef.current
-  const terrainEditable = view === 1 || view === 2
+  const terrainEditable = view >= 0 && view < 8
   const isEverglades = view === 2
-  const amp = editableAmpForView(view) ?? terrainState.amplitude
+  const amp = editableAmpForView(view) ?? 0
+  const plotLabel = [
+    'Backyard', 'Normandy', 'Everglades', 'Nullarbor',
+    'Svalbard', 'Sinai', 'Chernobyl', 'Tiangong',
+  ][view] ?? '—'
 
   const fov = camera.fov
   const camY = camera.position.y
@@ -159,9 +163,9 @@ export function SceneDevPanel({ camera, lookAt, viewRef }) {
 
           <Separator />
 
-          <div className={terrainEditable ? '' : 'opacity-40'}>
+          <div>
             <div className="mb-1.5 text-[10px] text-muted-foreground">
-              Terrain{isEverglades ? ' · Everglades' : view === 1 ? ' · Normandy' : ' · inactive'}
+              Terrain · {plotLabel}
             </div>
             <div className="space-y-2">
               <DevSlider

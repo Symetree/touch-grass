@@ -17,7 +17,7 @@
 
 **Why the prototype is 2D on purpose:** its value is that the entire economy runs headlessly under Node and can be *measured*. A 3D rebuild would cost that and buy nothing for tuning. See §16.3.
 
-**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid), **§58** (Everglades standing water + cursor-over-water). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
+**Reading order for the design:** §1–2 (pillars and locked decisions) → **§17, §18, §19, §21, §24, §28, §29, §30** (the current model — these supersede large parts of §4–16) → **§32–§52** (the roster and economy as they actually stand) → **§53** (the engine decision and the merge plan), **§56** (aspect policy), **§57** (the cell/scar hybrid), **§58** (Everglades standing water + cursor-over-water), **§59** (Chernobyl radiation sign). **[`spec.md`](./spec.md) is the current state in ~350 generated lines — start there; this log is the reasoning.** → §20 (open questions). **§21 supersedes §18's effect system, §19.3's soil gate and §4.2's two-stage growth. §24 removes the climate kit and ground-altering. §29 replaces §21.2's continuous axes with flags. §30 records what the mastery tree actually shipped as, and reconciles the document with the code. §32 stops rarity selling income and is the rule everything after it obeys. §45–§46 are the current state of the roster.** Sections are append-only and later ones override earlier ones; where they conflict, the higher number wins.
 
 **The roster is 18 species across 8 plots** (§41 cut Mars, §45 added two). The reference workbook is generated from the core — `python3 proto/scripts/reference.py` — so it cannot disagree with the game.
 
@@ -4711,3 +4711,34 @@ Cells under water still exist in the sim (maturity, machines, sow state). The vi
 culls blades by depth; interaction simply refuses to treat the pool as grass. Economy
 balance for waterlogged plots is unchanged by this section — presentation and input
 only.
+
+---
+
+## §59 — Chernobyl radiation sign (plot dressing)
+
+A weathered yellow radiation warning sits in the Chernobyl field (plot index **6**).
+Presentation only — no climate, harvest, or interaction hooks.
+
+### 59.1 Why it is there
+
+Chernobyl's blurb and climate (`rad`, `fert`) already say "left alone for forty
+years." The sign is the one readable landmark that makes the plot *place* before you
+read the plant card: exclusion-zone vernacular, not a second UI chrome. Tone stays
+restrained (§18.5) — a single post in tall grass, not a themed overlay.
+
+### 59.2 What shipped
+
+| Piece | Detail |
+|-------|--------|
+| Module | `proto/src/three/radiationSign.js` |
+| Visibility | `sync(view)` — on only when `view === 6` |
+| Sign | Canvas texture: mustard triangle, black border, ISO trefoil (60° annular blades + hub) |
+| Mesh | Square plane + alpha (avoids warping the symbol on a triangle mesh) |
+| Post | Same yellow as the face (`#c9a832`) |
+| Placement | Mid-X, nearer third of the field (`depthT ≈ 0.72`); Y from terrain height |
+
+### 59.3 What this does not change
+
+No `climate` flag, no radiation counter, no collision with cut/sow. Caesia / Ashgrass
+rules are unchanged. Other plots get no equivalent prop from this section — plot
+dressing stays opt-in per place when it earns its keep.

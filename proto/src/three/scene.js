@@ -105,6 +105,8 @@ uniform float uAmbientDirZ;
 // Cursor water wake — up to 6 ring centers (xy=world xz, z=birth time, w=strength).
 uniform vec4 uWakeCenters[6];
 uniform float uWakeActive;
+// Nullarbor dry-soil grain (0 = off). Mottles ochre + sparse rock flecks.
+uniform float uGroundGrain;
 varying float vWorldZ;
 varying vec3 vNormal;
 varying vec3 vWorldPos;
@@ -165,12 +167,45 @@ void main() {
   float depthT = clamp((vWorldZ - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   vec3 col = mix(uGroundFar, uGroundNear, depthT);
 
-  // Terrain lighting — any plot with relief (Normandy or Everglades).
+  // Dry-plain grain — Nullarbor ochre (1) or Sinai smooth sand (2). Off at 0.
+  if (uGroundGrain > 1.5) {
+    // Sinai — even sand only. No brown rock patches.
+    vec2 gp = vWorldPos.xz;
+    float g = valueNoise(gp * 0.55) * 0.6
+            + valueNoise(gp * 1.3 + 3.0) * 0.4;
+    col *= mix(0.97, 1.03, g);
+  } else if (uGroundGrain > 0.5) {
+    vec2 gp = vWorldPos.xz;
+    float g = valueNoise(gp * 1.6) * 0.50
+            + valueNoise(gp * 3.8 + 5.0) * 0.32
+            + valueNoise(gp * 8.5 + 11.0) * 0.18;
+    vec3 burnt = col * vec3(0.78, 0.70, 0.62);
+    vec3 tan = col * vec3(1.14, 1.10, 0.98);
+    col = mix(burnt, tan, g);
+    float rock = smoothstep(0.88, 0.96, valueNoise(gp * 7.2 + 19.0))
+               * (0.55 + 0.45 * valueNoise(gp * 14.0 + 3.0));
+    col = mix(col, vec3(0.58, 0.52, 0.44), rock * 0.40);
+  }
+
+  // Terrain lighting. Sinai: soft wrap with enough lee darkening that
+  // dune crests read (not flat sand, not hard hill cliffs).
   if (uTerrainAmp > 0.0) {
     vec3 N = normalize(vNormal);
-    vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.6, uSunDir.y));
-    float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
-    col *= uLightMin + (1.0 - uLightMin) * ndotl;
+    if (uTerrainStyle > 1.5) {
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.75, uSunDir.y));
+      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
+      // Wrap keeps faces plantable-looking; floor still dark enough for form.
+      float wrap = ndotl * 0.55 + 0.45;
+      col *= mix(0.55, 1.15, wrap);
+      // Warm lee vs sunlit crest — classic dune read.
+      vec3 sunSand = col * vec3(1.08, 1.04, 0.96);
+      vec3 leeSand = col * vec3(0.72, 0.62, 0.48);
+      col = mix(leeSand, sunSand, smoothstep(0.25, 0.85, wrap));
+    } else {
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.6, uSunDir.y));
+      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
+      col *= uLightMin + (1.0 - uLightMin) * ndotl;
+    }
   }
 
   // Standing water (brief-water-swap.md) — gated on uWaterLevel, independent
@@ -343,6 +378,7 @@ export function createGround(fieldBounds) {
       uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },
       uRainFogStrength: { value: 0.0 },
       uTerrainAmp:      { value: 0.0 },
+      uTerrainStyle:    { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
       uSunDir:          { value: new THREE.Vector2(0.8, 0.6) },
@@ -365,6 +401,7 @@ export function createGround(fieldBounds) {
         value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -100, 0)),
       },
       uWakeActive:      { value: 0.0 },
+      uGroundGrain:     { value: 0.0 },
       uWaterSunDir:       { value: new THREE.Vector3(-0.15, 0.75, -0.64).normalize() },
       uWaterSpecColor:    { value: new THREE.Vector3(0.9, 0.95, 1.0) },
       uWaterSpecStrength: { value: 0.22 },

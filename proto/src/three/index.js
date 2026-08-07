@@ -23,7 +23,8 @@ import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS } from './terrain.js'
+import { createRadiationSign } from './radiationSign.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 
@@ -109,6 +110,7 @@ export function createScene(canvas, opts = {}) {
   })
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
+  const radiationSign = createRadiationSign({ scene, fieldBounds })
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
@@ -276,14 +278,26 @@ export function createScene(canvas, opts = {}) {
     // water level + pool depth (hollows only); others inert.
     const view = game ? game.S.run.view : -1
     const terrainAmp = terrainAmpForView(view)
+    const terrainStyle = terrainStyleForView(view)
     const waterLevel = waterLevelForView(view)
     const poolDepth = poolDepthForView(view)
     grassMaterial.uniforms.uTerrainAmp.value = terrainAmp
+    grassMaterial.uniforms.uTerrainStyle.value = terrainStyle
     grassMaterial.uniforms.uWaterLevel.value = waterLevel
     grassMaterial.uniforms.uPoolDepth.value = poolDepth
+    // Sparse Wild scrub: Nullarbor ~28%, Sinai rare desert tufts ~8%.
+    grassMaterial.uniforms.uWildCover.value =
+      view === 3 ? 0.28 : view === 5 ? 0.08 : 1.0
     groundMaterial.uniforms.uTerrainAmp.value = terrainAmp
+    groundMaterial.uniforms.uTerrainStyle.value = terrainStyle
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
     groundMaterial.uniforms.uPoolDepth.value = poolDepth
+    // 1 = Nullarbor ochre grain, 2 = Sinai sand grain.
+    groundMaterial.uniforms.uGroundGrain.value =
+      view === 3 ? 1.0 : view === 5 ? 2.0 : 0.0
+    // Clover does not belong on arid plots.
+    cloverSystem.mesh.visible = view !== 3 && view !== 5
+    radiationSign.sync(view)
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
     weatherSystem.updateTOD(safeDelta)
@@ -482,6 +496,7 @@ export function createScene(canvas, opts = {}) {
     sowSystem.dispose()
     fieldSystem.dispose()
     machineMarkers.dispose()
+    radiationSign.dispose()
     rainSystem.dispose()
     snowSystem.dispose()
     fireflySystem.dispose()

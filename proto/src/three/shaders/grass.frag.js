@@ -129,7 +129,6 @@ void main() {
   bentTipLo = applyTint(bentTipLo, tintMul, tintAdd);
   bentTipHi = applyTint(bentTipHi, tintMul, tintAdd);
 
-  float cursorBendAmt = pow(clamp(vCursorBend, 0.0, 1.0), 1.4);
   vec3 tipColor = mix(tipPale, tipBright, smoothstep(0.70, 1.0, vUv.y));
 
   vec3 col = baseColor;
@@ -141,8 +140,18 @@ void main() {
   bentCol = mix(bentCol, bentTipLo, smoothstep(0.70, 0.85, vUv.y));
   bentCol = mix(bentCol, bentTipHi, smoothstep(0.85, 1.00, vUv.y));
 
-  float bentBlend = cursorBendAmt * (1.0 - uPerfMode);
+  // depthT → 1 near camera, 0 at back of field (same as rain fog below).
+  float depthT = clamp((vWorldPos.z - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
+  float farT = 1.0 - depthT;
+
+  float cursorBendAmt = pow(clamp(vCursorBend, 0.0, 1.0), 1.4);
+  // Mown backyard: near — light bent (short blades); far — darker hover so the
+  // stroke reads through haze (vMowAmt is 0 on every other plot).
+  bentCol = mix(bentCol, col, vMowAmt * mix(0.35, 0.0, farT));
+  float bentBlend = cursorBendAmt * (1.0 - uPerfMode)
+    * mix(1.0, mix(0.65, 1.0, farT), vMowAmt);
   col = mix(col, bentCol, bentBlend);
+  col *= mix(1.0, 0.52, mix(0.35, 1.0, farT) * cursorBendAmt * vMowAmt * (1.0 - uPerfMode));
 
   float ao = smoothstep(0.0, 0.25, vUv.y);
   col *= (uAOMin + (1.0 - uAOMin) * ao);
@@ -161,7 +170,6 @@ void main() {
   // the far field's bands wash out with everything else.
   col *= vMowTone;
 
-  float depthT = clamp((vWorldPos.z - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   float hazeMix = uPerfMode > 0.5
     ? clamp(0.35 + depthT * 0.40, 0.0, 1.0)
     : clamp((0.55 - uHazeDensity * 0.30) + depthT * (0.45 - uHazeDensity * 0.10), 0.0, 1.0);

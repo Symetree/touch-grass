@@ -4853,3 +4853,38 @@ grid.
 - Grid is still 134×75; paved cells are docked, not removed from the field.
 - Other plots get no equivalent lot dressing from this section.
 - Wild on views 1–7 is unchanged.
+
+---
+
+## 61. Suburban lot removed — mown lawn kept
+
+The Backyard suburban lot (§60) was **surgically removed**, not reverted. Commit
+`dfbc871` shipped the mown cross-hatch and the paved lot together; reverting would
+have lost the one part worth keeping.
+
+**Removed:** sidewalk, verge, kerb, road, driveway, apron, scored joints, procedural
+concrete and asphalt, off-lawn dock stamps, zone dev sliders, and all lot verification
+scripts.
+
+**Kept:** full **134×75** grass field with the mown cross-hatch (`mowTone` /
+`uLotActive` on plot 0 only). Playable cells restored to **10,050** (§38 parity with
+every other plot). Machine dock pads unchanged.
+
+**Why:** six passes of procedural hard-surface material never read as real pavement;
+the cross-hatch worked first time because it is per-blade tone on ~185k instanced
+blades — the same reason grass and water read well. Evidence for what this renderer
+is actually good at: real geometry + per-instance variation, not flat-shaded zones.
+
+`pebbleField()` survives in `bedShade()` for Everglades water — it was shared with
+the deleted pour shaders and must not be removed.
+
+### 61.1 Mown-lawn cursor hover
+
+Short sward (`uMowHeight` ~0.34 u) made the default trail bend push (~2 u) turn
+FrontSide ribbons edge-on under the cursor — they vanished. Fixes are plot-0-only
+(`vMowAmt` / `uMowTrailScale`; 1.0 elsewhere):
+
+- **`grass.vert`** — trail push × `bladeHeight` × `uMowTrailScale` (default 0.5)
+- **`grass.frag`** — bent-colour mix depth-weighted: lighter near camera (readable
+  short blades), darker toward the back of the field so the stroke stays visible
+  through atmospheric haze

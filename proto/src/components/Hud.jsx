@@ -1,14 +1,12 @@
 import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { SeedPicker } from '@/components/SeedPicker'
 import { fmt } from '@/lib/fmt'
-import { Coins, Scissors, Sprout, Tractor, Pause, Play, Magnet,
+import { Coins, Tractor, Pause, Play, Magnet,
          Sun, Moon, CloudRain, CloudLightning, Snowflake, Sunrise, Sunset } from 'lucide-react'
 
 const PANEL = 'border-border/60 bg-card/90 backdrop-blur-md shadow-lg'
-const MODE_META = { cut: { icon: Scissors, label: 'Cut' }, sow: { icon: Sprout, label: 'Sow' } }
 
 // ISO / regional codes for flag-icons (https://flagicons.lipis.dev/)
 const FLAG_BY_PLOT = {
@@ -85,7 +83,7 @@ function SkyChip({ cond, plot }) {
   )
 }
 
-export function Hud({ snap, onArm, onMode, onPauseAll, onGather }) {
+export function Hud({ snap, onArm, onPauseAll, onGather }) {
   const pausedHere = snap.machines.filter((m) => m.f === snap.view && m.paused).length
   const allPaused = snap.machinesHere > 0 && pausedHere === snap.machinesHere
 
@@ -102,16 +100,6 @@ export function Hud({ snap, onArm, onMode, onPauseAll, onGather }) {
           )}
         </div>
         <div className="px-3.5 pb-2.5"><SkyChip cond={snap.cond} plot={snap.plot} /></div>
-        <Separator />
-        <div className="grid grid-cols-2 p-1">
-          {Object.entries(MODE_META).map(([key, { icon: Icon, label }]) => (
-            <button key={key} onClick={() => onMode(key)}
-              className={['flex items-center justify-center gap-1.5 rounded-sm py-1.5 text-[13px] transition',
-                snap.mode === key ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/40'].join(' ')}>
-              <Icon className="size-3.5" />{label}
-            </button>
-          ))}
-        </div>
       </Card>
 
       {snap.mode === 'sow' && (

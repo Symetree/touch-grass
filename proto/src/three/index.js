@@ -24,15 +24,11 @@ import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
-import { createBackyardProps } from './backyard.js'
 import { SVALBARD_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
 import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
-import {
-  setLawnFieldBounds, worldInLawn, BACKYARD_VIEW,
-} from '../game/lawn.js'
-import { syncLotUniforms, lotState } from '../game/lot.js'
+import { BACKYARD_VIEW, syncLotUniforms } from '../game/lot.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -52,7 +48,6 @@ export function createScene(canvas, opts = {}) {
   const { camera, lookAt } = createCamera()
 
   const fieldBounds = computeFieldBounds()
-  setLawnFieldBounds(fieldBounds)
   const xHalfAtZ = createXHalfAtZ(fieldBounds)
 
   const { ground, groundMaterial } = createGround(fieldBounds)
@@ -118,8 +113,6 @@ export function createScene(canvas, opts = {}) {
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
   const radiationSign = createRadiationSign({ scene, fieldBounds })
-  const backyardProps = createBackyardProps({ scene })
-  let lastLawnStampKey = ''
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
@@ -147,7 +140,6 @@ export function createScene(canvas, opts = {}) {
 
   const snowSystem = createSnowSystem({ scene, fieldBounds })
 
-  const uiRef = {}
   const weatherSystem = createWeatherSystem({
     grassMaterial, groundMaterial,
     rainMat: rainSystem.rainMat, clipMat: clipsSystem.clipMat,
@@ -159,9 +151,8 @@ export function createScene(canvas, opts = {}) {
     fireflyMaterial: fireflySystem.fireflyMaterial,
     fireflyGlowMat: fireflySystem.fireflyGlowMat,
     onAmbienceForTOD: (isNight) => audioSystem.onAmbienceForTOD(isNight),
-    onTODChanged: () => uiRef.current.updateBtnTOD(),
+    onTODChanged: () => {},
     onWeatherChanged: (isRain) => {
-      uiRef.current.updateBtnWeather()
       audioSystem.onWeatherChanged(isRain)
     },
     getPlotView: () => gameRef?.S?.run?.view ?? -1,
@@ -180,8 +171,7 @@ export function createScene(canvas, opts = {}) {
   })
   inputSystem.attach()
 
-  const uiSystem = createUISystem({ devMode, weather: weatherSystem })
-  uiRef.current = uiSystem
+  const uiSystem = createUISystem()
 
   // Ported but intentionally never mounted — see cursor.js's header comment.
   const customCursor = createCustomCursor({
@@ -203,7 +193,6 @@ export function createScene(canvas, opts = {}) {
     onSceneReady: () => {},
   })
 
-  uiSystem.updateBtnTOD()
   weatherSystem.applyWeather()
 
   if (devMode) {
@@ -337,23 +326,12 @@ export function createScene(canvas, opts = {}) {
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
     groundMaterial.uniforms.uPoolDepth.value = poolDepth
     syncLotUniforms(groundMaterial.uniforms, lotOn)
-    groundMaterial.uniforms.uHouseXZ.value.set(backyardProps.houseXZ.x, backyardProps.houseXZ.z)
-    groundMaterial.uniforms.uFenceLineZ.value = backyardProps.fenceZ
     // 1 = Nullarbor ochre, 2 = Sinai sand, 3 = Svalbard patchy snow.
     groundMaterial.uniforms.uGroundGrain.value =
       view === 3 ? 1.0 : view === 5 ? 2.0 : view === 4 ? 3.0 : 0.0
     // Clover does not belong on arid plots.
     cloverSystem.mesh.visible = view !== 3 && view !== 5
     radiationSign.sync(view)
-    backyardProps.sync(view)
-    // Off-lawn docks derived from lot zones — restamp when sliders move.
-    if (game) {
-      const lotKey = JSON.stringify(lotState)
-      if (lotKey !== lastLawnStampKey) {
-        lastLawnStampKey = lotKey
-        game.restampBackyardDocks()
-      }
-    }
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
     weatherSystem.updateTOD(safeDelta)
@@ -375,10 +353,7 @@ export function createScene(canvas, opts = {}) {
       waterLevel,
       poolDepth,
     ) > 0.008
-    // Backyard paved zones (§60) — same interaction gate as standing water.
-    const cursorOffLawn = cursorOnField && view === BACKYARD_VIEW
-      && !worldInLawn(inputSystem.state.cursorWorldX, inputSystem.state.cursorWorldZ)
-    const cursorBlocked = cursorOnWater || cursorOffLawn
+    const cursorBlocked = cursorOnWater
 
     trailSystem.updateIdleSkipTracking(cursorOnField)
     trailSystem.updateTrail()
@@ -390,7 +365,7 @@ export function createScene(canvas, opts = {}) {
     // Scar fires for either mode — cut or sow, the stroke should always
     // look like a continuous cut; sow's species change comes from uField
     // (smoothed at the boundary only by sowSystem's plain step override).
-    // Standing water / paved lot: no scar / no sow stroke.
+    // Standing water: no scar / no sow stroke.
     const cutting = (inputSystem.state.isMouseDown || inputSystem.state.isTouchMowing) && !cursorBlocked
     mowSystem.updateMow(safeDelta, inputSystem.state, cutting)
     sowSystem.updateSow(
@@ -557,7 +532,6 @@ export function createScene(canvas, opts = {}) {
     fieldSystem.dispose()
     machineMarkers.dispose()
     radiationSign.dispose()
-    backyardProps.dispose()
     rainSystem.dispose()
     snowSystem.dispose()
     fireflySystem.dispose()
@@ -570,6 +544,15 @@ export function createScene(canvas, opts = {}) {
     groundMaterial.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
+  }
+
+  if (devMode) {
+    window.__freezeScene = (t = 100) => {
+      grassMaterial.uniforms.uTime.value = t
+      groundMaterial.uniforms.uTime.value = t
+      const cu = cloverSystem.mesh?.material?.uniforms?.uTime
+      if (cu) cu.value = t
+    }
   }
 
   return {

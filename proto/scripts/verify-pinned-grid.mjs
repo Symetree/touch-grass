@@ -167,5 +167,16 @@ console.log('\n=== 5. Derived cellPx ===')
   assert(G.getField(0).w === FIELD_W, 'resize did not change fieldW')
 }
 
+console.log('\n=== 6. Backyard full field (§61) — no off-lawn docks ===')
+{
+  const G = createGame({ storage: null, width: 1600, height: 900 })
+  const f = G.getField(0)
+  const total = f.w * f.h
+  let playable = 0
+  for (let i = 0; i < total; i++) if (!f.dock[i]) playable++
+  assert(total === FIELD_W * FIELD_H, `plot 0 cells ${total} === ${FIELD_W * FIELD_H}`)
+  assert(playable === total, `plot 0 playable ${playable} === ${total} (no paved dock stamp)`)
+}
+
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL PASSED')
 process.exit(failures ? 1 : 0)

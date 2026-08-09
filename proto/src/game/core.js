@@ -12,8 +12,8 @@ import {
   BRANCH_GATE, CROWN_GATE, FREE_ALL_GATE,
 } from './mastery.js'
 import {
-  BACKYARD_VIEW, stampOffLawnDocks, getLawnFieldBounds,
-} from './lawn.js'
+  BACKYARD_VIEW,
+} from './lot.js'
 
 export { CFG, UPGRADES, SPECIES, SP, PLOTS, AXES }
 export { TRUNK, BRANCHES, CROWNS, MASTERY }
@@ -67,7 +67,7 @@ function vnoise(x, y) {
 }
 
 // ─── Engine ──────────────────────────────────────────────────────────────────
-export function createGame({ storage = null, width = 1600, height = 900 } = {}) {
+export function createGame({ storage = null, width = 1600, height = 900, devMode = false } = {}) {
   const store = storage
   let S = freshState()
   let fields = {}
@@ -126,6 +126,18 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   //    they work offline for free and survive save/load trivially (§19.4)
   // Dev overrides (?dev panel) freeze phase/weather per plot; not saved.
   const forceClock = {} // idx -> { phase?: number, weather?: string }
+
+  function seedDevClockDefaults() {
+    if (!devMode) return
+    for (let i = 0; i < PLOTS.length; i++) {
+      const p = PLOTS[i]
+      forceClock[i] = {
+        phase: p.daylight * 0.45,
+        weather: p.airless ? 'none' : 'clear',
+      }
+    }
+  }
+  seedDevClockDefaults()
 
   function plotPhase(idx, t = now) {
     const forced = forceClock[idx]
@@ -379,14 +391,11 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       // 0.78 -> 0.75, so the opening is very slightly leaner, not richer.
       f.cutAt[y*w + x] = t0 - (0.62 + nz*0.38) * SPECIES[0].growT * 1000
     }
-    // Backyard: paved zones blocked via dock (§60). Bounds may be unset
-    // until createScene / verify sets them — restampBackyardDocks covers that.
-    if (idx === BACKYARD_VIEW) stampOffLawnDocks(f)
     return f
   }
   const getField = i => (fields[i] ||= makeField(i))
 
-  /** Re-apply paved-zone docks then machine pads (dock is derived, not saved). */
+  /** Re-apply machine pad docks (dock is derived, not saved). */
   function restampMachineDocksOn(f) {
     for (const m of S.run.machines) {
       if (!m.dock || m.f !== f.idx) continue
@@ -401,12 +410,10 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
   }
 
   function restampBackyardDocks() {
-    if (!getLawnFieldBounds()) return 0
     const f = fields[BACKYARD_VIEW] || (ownsField(BACKYARD_VIEW) ? getField(BACKYARD_VIEW) : null)
     if (!f) return 0
-    const blocked = stampOffLawnDocks(f)
     restampMachineDocksOn(f)
-    return blocked
+    return 0
   }
 
   // ── growth
@@ -1132,6 +1139,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
       computeFieldDims(); syncCellPx(); getField(0)
       camY = 0; turn = 0; motes.length = 0; mouse.down = false; mode = 'cut'
       for (const k of Object.keys(forceClock)) delete forceClock[k]
+      seedDevClockDefaults()
     },
     setCfg(k, v) { CFG[k] = v },
     // ── ?dev cheats — not persisted
@@ -1234,8 +1242,7 @@ export function createGame({ storage = null, width = 1600, height = 900 } = {}) 
         m.x = Math.max(0, Math.min(f.w - 1, m.x))
         m.y = Math.max(0, Math.min(f.h - 1, m.y))
       }
-      // Docked ground is not in the save — derived from Backyard paved zones
-      // (§60) and machine pads (§47). Stamp paved first, then machines.
+      // Docked ground is not in the save — derived from machine pads (§47).
       restampBackyardDocks()
       for (const m of S.run.machines) {
         if (!m.dock || !ownsField(m.f) || m.f === BACKYARD_VIEW) continue

@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { CFG } from '@/game/config'
-import { Coins, ChevronDown, ChevronUp, Sprout } from 'lucide-react'
+import { Coins, ChevronDown, ChevronUp, Sprout, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 
 const PANEL = 'border-border/60 bg-card/90 backdrop-blur-md shadow-lg'
@@ -28,6 +28,7 @@ const WEATHER = [
  */
 export function DevCheats({ snap, actions }) {
   const [open, setOpen] = useState(true)
+  const [resetArmed, setResetArmed] = useState(false)
   if (!snap || !actions) return null
   const forced = snap.force
   const phase = snap.cond.phase
@@ -118,6 +119,22 @@ export function DevCheats({ snap, actions }) {
               })
             }}>
             <Sprout className="size-3 text-emerald-400" />Unlock all
+          </Button>
+
+          <Separator className="my-3" />
+
+          <Button size="sm" variant={resetArmed ? 'destructive' : 'secondary'} className={`${BTN} w-full gap-1`}
+            onClick={() => {
+              if (!resetArmed) {
+                setResetArmed(true)
+                setTimeout(() => setResetArmed(false), 3000)
+                return
+              }
+              actions.reset()
+              setResetArmed(false)
+              toast('Reset', { description: 'Back to the Backyard.' })
+            }}>
+            <RotateCcw className="size-3" />{resetArmed ? 'Sure?' : 'Reset save'}
           </Button>
         </div>
       )}

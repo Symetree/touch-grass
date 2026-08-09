@@ -756,6 +756,10 @@ export function createWeatherSystem({
     groundMaterial.uniforms.uLightMin.value = u.uLightMin.value
 
     u.uHazeDensity.value = r
+    if (groundMaterial.uniforms.uHazeColor) {
+      groundMaterial.uniforms.uHazeColor.value.copy(u.uHazeColor.value)
+      groundMaterial.uniforms.uHazeDensity.value = r
+    }
 
     // Rain fog — bleaches far field; sunny strength = 0, rain strength lerps day↔night
     _wVecSunny.lerpVectors(SUNNY_DAY.hazeColor, SUNNY_NIGHT.hazeColor, t)

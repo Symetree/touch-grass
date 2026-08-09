@@ -7,13 +7,13 @@ import { Shop } from '@/components/Shop'
 import { Research } from '@/components/Research'
 import { CellInspector } from '@/components/CellInspector'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
-import { ShoppingBag, FlaskConical, RotateCcw, ChevronUp, ChevronDown, Coins } from 'lucide-react'
+import { ShoppingBag, FlaskConical, ChevronUp, ChevronDown, Coins } from 'lucide-react'
 import { DevCheats } from '@/components/DevCheats'
+import { ModeBar, syncModeBarNight } from '@/components/ModeBar'
 import { isUiHidden, subscribeUiHidden, toggleUiHidden } from '@/lib/uiHide'
 
 // Three.js grass is the default field view. `?dev` still gates TOD/weather
@@ -28,7 +28,6 @@ export default function App() {
   const [snap, setSnap] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
   const [researchOpen, setResearchOpen] = useState(false)
-  const [resetArmed, setResetArmed] = useState(false)
   const [uiHidden, setUiHidden] = useState(() => isUiHidden())
 
   useEffect(() => subscribeUiHidden(setUiHidden), [])
@@ -66,7 +65,12 @@ export default function App() {
   }, [sync])
 
   useEffect(() => {
-    const G = createGame({ storage: window.localStorage, width: innerWidth, height: innerHeight })
+    const G = createGame({
+      storage: window.localStorage,
+      width: innerWidth,
+      height: innerHeight,
+      devMode: SCENE_DEV_MODE,
+    })
     gameRef.current = G
     window.__G = G
     // Field brush is owned by the 3D UV path — never set mouse.down for cuts.
@@ -223,6 +227,7 @@ export default function App() {
     clearForceClock: wrap(act.clearForceClock),
     addCoins: wrap(act.addCoins),
     unlockAllSpecies: wrap(act.unlockAllSpecies),
+    reset: wrap(act.reset),
   }
   const cursor = snap?.mode === 'sow' ? 'cursor-cell' : 'cursor-crosshair'
 
@@ -241,9 +246,14 @@ export default function App() {
           <>
             <Hud snap={snap}
               onArm={(i) => { act.armSeed(i); sync() }}
-              onMode={(m) => { act.setMode(m); sync() }}
               onPauseAll={(p) => { act.pauseAllHere(p); sync() }}
               onGather={() => { act.gatherMachinesHere(); sync() }} />
+
+            <ModeBar
+              mode={snap.mode}
+              cond={snap.cond}
+              onMode={(m) => { act.setMode(m); sync() }}
+            />
 
             <div className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-lg border border-border/60 bg-card/90 p-1 shadow-lg backdrop-blur-md">
               <Button size="sm" variant="default" className="h-7 gap-1.5 px-2.5" onClick={() => setShopOpen(true)}>
@@ -253,15 +263,6 @@ export default function App() {
               <Button size="sm" variant="secondary" className="h-7 gap-1.5 px-2.5" onClick={() => setResearchOpen(true)}>
                 <FlaskConical className="size-3.5" /> Research
                 <kbd className="ml-0.5 rounded bg-black/25 px-1 text-[9px] opacity-70">R</kbd>
-              </Button>
-              <Separator orientation="vertical" className="mx-0.5 !h-5" />
-              <Button size="sm" variant={resetArmed ? 'destructive' : 'ghost'} className="h-7 gap-1.5 px-2.5"
-                onClick={() => {
-                  if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 3000); return }
-                  act.reset(); setResetArmed(false); sync()
-                  toast('Reset', { description: 'Back to the Backyard.' })
-                }}>
-                <RotateCcw className="size-3.5" /> {resetArmed ? 'Sure?' : 'Reset'}
               </Button>
             </div>
 

@@ -63,16 +63,6 @@ void main() {
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
 
-  // Suburban lot crop (§60) — shared with grass.vert.
-  if (!isPlayableGrass(vec2(instanceX, instanceZ))) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-  if (lawnEdgeCull(vec2(instanceX, instanceZ)) > 0.5) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
   // Same near-shore cull as grass.vert — shared uReflectionPass / reach.
   if (uReflectionPass > 0.5) {
     float bedH = terrainH(vec2(instanceX, instanceZ));

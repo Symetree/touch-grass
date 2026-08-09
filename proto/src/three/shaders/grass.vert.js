@@ -72,17 +72,6 @@ void main() {
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
 
-  // Suburban lot crop (§60): collapse off-LAWN blades (road/sidewalk/…)
-  // before wind/trail. Views 1–7 leave uLotActive at 0 → always LAWN.
-  if (!isPlayableGrass(vec2(instanceX, instanceZ))) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-  if (lawnEdgeCull(vec2(instanceX, instanceZ)) > 0.5) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    return;
-  }
-
   // Planar reflection pass (brief-planar-reflection.md): cull blades far
   // from the waterline BEFORE wind/trail/gust work. Still pay the invocation;
   // only near-shore blades do real vertex work (~34% at uReflectReach 0.15).
@@ -340,7 +329,10 @@ void main() {
   float trailIntensity = trailSample.b;
   vec2 trailDir = trailSample.rg * 2.0 - 1.0;
 
-  float push = trailIntensity * windStrength * uTrailStrengthX * 2.5 * effectiveScale;
+  // Scale lateral bend by blade height — push was tuned for ~1u meadow blades;
+  // on the mown sward (~0.34u) the same offset turns FrontSide ribbons
+  // edge-on and they vanish under the cursor. uMowTrailScale is 1.0 off plot 0.
+  float push = trailIntensity * windStrength * uTrailStrengthX * 2.5 * effectiveScale * bladeHeight * uMowTrailScale;
   transformed.x += trailDir.x * push;
   transformed.z += trailDir.y * push;
 

@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { SceneDevPanel } from '@/components/SceneDevPanel.jsx'
 
 // FPS/perf + scene (camera/terrain) dev panels — gated by ?dev.
-// Scene tuners are a React/shadcn Card (matches DevCheats); FPS stays DOM.
+// Perf counters render inside SceneDevPanel; timing updated from the render loop.
 export function createDevPanels({
   devMode, renderer, camera, lookAt,
   grassSystem,
@@ -24,16 +24,15 @@ export function createDevPanels({
   root.id = 'three-dev-panels-root'
   document.body.appendChild(root)
 
-  const fpsEl = document.createElement('div')
-  fpsEl.id = 'fps-dev'
-  fpsEl.style.display = 'block'
-  root.appendChild(fpsEl)
-
-  const perfEl = document.createElement('div')
-  perfEl.id = 'perf-dev'
-  perfEl.style.display = 'block'
-  perfEl.textContent = 'perf…'
-  root.appendChild(perfEl)
+  const perfRef = {
+    current: {
+      frameMs: 0,
+      instantFps: 0,
+      avgFps: 0,
+      jsMs: 0,
+      gpuMs: 0,
+    },
+  }
 
   // Combined camera + terrain panel (right). viewRef updated each tick.
   const viewRef = { current: 1 }
@@ -41,7 +40,7 @@ export function createDevPanels({
   panelHost.id = 'scene-dev-panel-host'
   root.appendChild(panelHost)
   const reactRoot = createRoot(panelHost)
-  reactRoot.render(createElement(SceneDevPanel, { camera, lookAt, viewRef }))
+  reactRoot.render(createElement(SceneDevPanel, { camera, lookAt, viewRef, perfRef }))
 
   let fpsFrames = 0
   let fpsIntervalStart = performance.now()
@@ -85,7 +84,7 @@ export function createDevPanels({
     fpsFrames++
     const fpsNow = performance.now()
     if (fpsNow - fpsIntervalStart >= 1000) {
-      fpsEl.textContent = Math.round(fpsFrames * 1000 / (fpsNow - fpsIntervalStart)) + ' FPS'
+      perfRef.current.avgFps = Math.round(fpsFrames * 1000 / (fpsNow - fpsIntervalStart))
       fpsFrames = 0
       fpsIntervalStart = fpsNow
     }
@@ -97,10 +96,10 @@ export function createDevPanels({
 
   function finishPerfDiag(preRender, frameStart) {
     const jsMs = performance.now() - frameStart
-    perfEl.innerHTML = [
-      `frame: ${frameMs.toFixed(1)}ms  fps: ${frameMs > 0 ? (1000 / frameMs).toFixed(0) : '—'}`,
-      `js: ${jsMs.toFixed(2)}ms  gpu: ${gpuMs.toFixed(2)}ms`,
-    ].join('<br>')
+    perfRef.current.frameMs = frameMs
+    perfRef.current.instantFps = frameMs > 0 ? Math.round(1000 / frameMs) : 0
+    perfRef.current.jsMs = jsMs
+    perfRef.current.gpuMs = gpuMs
   }
 
   function logPerfDiagnostics(label, scene) {

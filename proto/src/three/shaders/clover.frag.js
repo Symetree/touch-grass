@@ -23,6 +23,7 @@ uniform float uHazeDensity;
 uniform vec3  uRainFogColor;
 uniform float uRainFogStrength;
 uniform float uPerfMode;
+uniform float uNoHaze;
 
 varying vec2 vUv;
 varying float vRandom;
@@ -74,6 +75,7 @@ void main() {
   float hazeMix = uPerfMode > 0.5
     ? clamp(0.35 + depthT * 0.40, 0.0, 1.0)
     : clamp((0.55 - uHazeDensity * 0.30) + depthT * (0.45 - uHazeDensity * 0.10), 0.0, 1.0);
+  if (uNoHaze > 0.5) hazeMix = 1.0;
   col = mix(uHazeColor, col, hazeMix);
 
   float rainFog = uRainFogStrength * pow(clamp(1.0 - depthT, 0.0, 1.0), 1.8)

@@ -12,8 +12,51 @@ export const CAM_LOOK_Z = -29
 export const CAM_INTRO_END_FOV = 35
 export const FIELD_REFERENCE_ASPECT = 16 / 9
 
+// Tiangong (view 7) — FOV only. Pose matches the locked intro camera; field
+// bounds / economy stay on CAM_INTRO_END_FOV via computeFieldBounds().
+export const TIANGONG_VIEW = 7
+export const TIANGONG_FOV_DEFAULT = 35
+export const TIANGONG_CAM_DEFAULTS = Object.freeze({
+  fov: TIANGONG_FOV_DEFAULT,
+  camY: CAM_INTRO_END_Y,
+  camZ: CAM_INTRO_END_Z,
+  lookY: CAM_LOOK_Y,
+  lookZ: CAM_LOOK_Z,
+})
+export const tiangongCamState = { ...TIANGONG_CAM_DEFAULTS }
+
+/** Per-view camera FOV. Everything except Tiangong stays at 35. */
+export function fovForView(view) {
+  return view === TIANGONG_VIEW ? tiangongCamState.fov : CAM_INTRO_END_FOV
+}
+
+/** Per-view camera pose. Other plots keep the locked intro pose. */
+export function camPoseForView(view) {
+  if (view === TIANGONG_VIEW) {
+    const s = tiangongCamState
+    return {
+      camY: s.camY,
+      camZ: s.camZ,
+      lookY: s.lookY,
+      lookZ: s.lookZ,
+    }
+  }
+  return {
+    camY: CAM_INTRO_END_Y,
+    camZ: CAM_INTRO_END_Z,
+    lookY: CAM_LOOK_Y,
+    lookZ: CAM_LOOK_Z,
+  }
+}
+
 export function createRenderer(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
+  // stencil:true so Tiangong's Earth aperture mask can clip three-globe
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    stencil: true,
+  })
   return renderer
 }
 
@@ -59,10 +102,22 @@ varying vec3 vWorldPos;
 
 void main() {
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  // terrainRenderedH = bed, or flat uWaterLevel where submerged.
-  worldPos.y += terrainRenderedH(worldPos.xz);
-  vNormal = terrainNormal(worldPos.xz);
-  vWorldZ = worldPos.z;
+  float restX = worldPos.x;
+  float restZ = worldPos.z;
+  // Tube keep in rest frame before spin (spin preserves on-cylinder points).
+  float bed = terrainRenderedH(vec2(restX, restZ));
+  vec3 N0 = terrainNormal(vec2(restX, restZ));
+  if (uCylRadius > 0.0) {
+    vec2 spun = cylSpinXY(restX, bed);
+    worldPos.x = spun.x;
+    worldPos.y = spun.y;
+    vec2 Ns = cylSpinVec(N0.x, N0.y);
+    vNormal = normalize(vec3(Ns.x, Ns.y, N0.z));
+  } else {
+    worldPos.y += bed;
+    vNormal = N0;
+  }
+  vWorldZ = restZ;
   vWorldPos = worldPos.xyz;
   gl_Position = projectionMatrix * viewMatrix * worldPos;
 }
@@ -170,6 +225,16 @@ vec3 bedShade(vec2 p, vec3 bankCol) {
 }
 
 void main() {
+  // Tiangong — only the curved tube bed (no flat |x|≥R shelf, no far floor).
+  // After spin, on-tube verts keep radial ≈ R; coarse 128×128 tris chord
+  // inside (radial < R). Near openZ those chords paint black rectangles
+  // across the window lip — discard aperture-side chord interiors.
+  if (uCylRadius > 0.0) {
+    float radial = length(vec2(vWorldPos.x, vWorldPos.y - uCylAxisY));
+    if (vWorldZ < uCylOpenZ || radial > uCylRadius * 1.02) discard;
+    if (vWorldZ < uCylOpenZ + 1.4 && radial < uCylRadius * 0.982) discard;
+  }
+
   float depthT = clamp((vWorldZ - uFieldMinZ) / (uFieldMaxZ - uFieldMinZ), 0.0, 1.0);
   vec3 col = mix(uGroundFar, uGroundNear, depthT);
   float snowMask = 0.0;
@@ -222,9 +287,14 @@ void main() {
   }
 
   // Terrain lighting. Svalbard: cool snow shadows. Sinai: warm dune lee.
-  if (uTerrainAmp > 0.0) {
+  // Cylinder (uCylRadius) needs normals even with amp 0.
+  if (uTerrainAmp > 0.0 || uCylRadius > 0.0) {
     vec3 N = normalize(vNormal);
-    if (uTerrainStyle > 2.5) {
+    if (uCylRadius > 0.0 || uTerrainStyle > 3.5) {
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.6, uSunDir.y));
+      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
+      col *= uLightMin + (1.0 - uLightMin) * ndotl;
+    } else if (uTerrainStyle > 2.5) {
       vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.78, uSunDir.y));
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       float soilWrap = ndotl * 0.46 + 0.54;
@@ -440,6 +510,10 @@ export function createGround(fieldBounds) {
       uHazeDensity:     { value: 0.0 },
       uTerrainAmp:      { value: 0.0 },
       uTerrainStyle:    { value: 0.0 },
+      uCylRadius:       { value: 0.0 },
+      uCylAxisY:        { value: 0.0 },
+      uCylOpenZ:        { value: -1e6 },
+      uCylSpin:         { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
       uSunDir:          { value: new THREE.Vector2(0.8, 0.6) },

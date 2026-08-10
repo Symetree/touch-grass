@@ -8,6 +8,8 @@ import {
 } from './scene.js'
 import { REFLECTION_LAYER } from './waterMirror.js'
 import { lotUniforms } from '../game/lot.js'
+import { trayUniforms } from '../game/tiangong.js'
+import { TIANGONG_CYL_AXIS_Y_DEFAULT } from './terrain.js'
 
 // Blade counts, segment counts and every geometry constant below move across
 // unchanged from index.html. NEAR_COUNT/FAR_COUNT/VERY_FAR_COUNT are
@@ -131,20 +133,24 @@ export function buildGrassGeometry(segments) {
   return geo
 }
 
-export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ) {
+export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ, cylRadius = 0) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
   const geo = mesh.geometry
   const aHeight = new Float32Array(count)
   const aWidth  = new Float32Array(count)
   const aLean   = new Float32Array(count)
   const aRandom = new Float32Array(count)
+  const aCylTheta = new Float32Array(count)
   geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(aHeight, 1))
   geo.setAttribute('aWidth',  new THREE.InstancedBufferAttribute(aWidth, 1))
   geo.setAttribute('aLean',   new THREE.InstancedBufferAttribute(aLean, 1))
   geo.setAttribute('aRandom', new THREE.InstancedBufferAttribute(aRandom, 1))
+  geo.setAttribute('aCylTheta', new THREE.InstancedBufferAttribute(aCylTheta, 1))
 
   const fieldCenterX = (fieldMinX + fieldMaxX) / 2
   const dummy = new THREE.Object3D()
+  // Full tube: θ ∈ [0, 2π). θ=0 at the trough; equal blades per arc length.
+  const useTube = cylRadius > 0
 
   for (let n = 0; n < count; n++) {
     const zT  = tier === 'near'
@@ -154,7 +160,14 @@ export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ) {
       : Math.pow(Math.random(), 1.8) * 0.98
     const z   = fieldMinZ + zT * (fieldMaxZ - fieldMinZ)
     const xHalf = xHalfAtZ(z)
-    const x = fieldCenterX + (Math.random() * 2 - 1) * xHalf
+    let x
+    let theta = 0
+    if (useTube) {
+      theta = Math.random() * Math.PI * 2
+      x = fieldCenterX + cylRadius * Math.sin(theta)
+    } else {
+      x = fieldCenterX + (Math.random() * 2 - 1) * xHalf
+    }
     const depthT  = (z - fieldMinZ) / (fieldMaxZ - fieldMinZ)
     const height  = 0.4 + Math.random() * 0.8
     const lean    = -0.25 + Math.random() * 0.7
@@ -165,6 +178,7 @@ export function populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ) {
     aLean[n]   = lean
     aRandom[n] = random
     aWidth[n]  = width
+    aCylTheta[n] = theta
     dummy.position.set(x, 0, z)
     dummy.rotation.set(0, 0, 0)
     dummy.updateMatrix()
@@ -210,6 +224,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uFieldInvD:       { value: 1.0 / (fieldMaxZ - fieldMinZ) },
       uFieldMaxZ:       { value: fieldMaxZ },
       ...lotUniforms(false),
+      ...trayUniforms(false),
       uBaseColor:       { value: new THREE.Vector3(58 / 255, 100 / 255, 40 / 255) },
       uMidColor:        { value: new THREE.Vector3(78 / 255, 130 / 255, 48 / 255) },
       uTipPale:         { value: new THREE.Vector3(168 / 255, 216 / 255, 96 / 255) },
@@ -224,6 +239,8 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uBentTipHi:       { value: new THREE.Color(90 / 255, 152 / 255, 58 / 255) },
       uHazeColor:       { value: new THREE.Vector3(0.13, 0.22, 0.09) },
       uHazeDensity:     { value: 0.0 },
+      // Tiangong vacuum — force hazeMix to 1 (no atmospheric perspective).
+      uNoHaze:          { value: 0.0 },
       uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },
       uRainFogStrength: { value: 0.0 },
       uPerfMode:        { value: 0.0 },
@@ -233,6 +250,11 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       // Normandy: amp on, water/pool off. Everglades: all three. Others: 0.
       uTerrainAmp:      { value: 0.0 },
       uTerrainStyle:    { value: 0.0 },
+      uCylRadius:       { value: 0.0 },
+      uCylAxisY:        { value: 0.0 },
+      uCylOpenZ:        { value: -1e6 },
+      uCylSpin:         { value: 0.0 },
+      uAlignToTerrain:  { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
       // Continuous sow map (same circle as mow) — plain step override for
@@ -288,13 +310,17 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
 
 export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
   const { grassMaterial, grassMaterialFar, grassMaterialVeryFar } = materials
+  let placementCylRadius = 0
+  // Bump when tube placement semantics change so same-R HMR still repopulates.
+  const TUBE_PLACEMENT_REV = 2
+  let placementRev = 0
 
   function buildGrassNearMesh(count, segments) {
     const mesh = new THREE.InstancedMesh(buildGrassGeometry(segments), grassMaterial, count)
     mesh.frustumCulled = false
     mesh.matrixAutoUpdate = false
     mesh.updateMatrixWorld(true)
-    populateGrassMesh(mesh, count, 'near', fieldBounds, xHalfAtZ)
+    populateGrassMesh(mesh, count, 'near', fieldBounds, xHalfAtZ, placementCylRadius)
     return mesh
   }
 
@@ -303,7 +329,7 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
     mesh.frustumCulled = false
     mesh.matrixAutoUpdate = false
     mesh.updateMatrixWorld(true)
-    populateGrassMesh(mesh, count, 'far', fieldBounds, xHalfAtZ)
+    populateGrassMesh(mesh, count, 'far', fieldBounds, xHalfAtZ, placementCylRadius)
     return mesh
   }
 
@@ -312,7 +338,7 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
     mesh.frustumCulled = false
     mesh.matrixAutoUpdate = false
     mesh.updateMatrixWorld(true)
-    populateGrassMesh(mesh, count, 'veryFar', fieldBounds, xHalfAtZ)
+    populateGrassMesh(mesh, count, 'veryFar', fieldBounds, xHalfAtZ, placementCylRadius)
     return mesh
   }
 
@@ -331,10 +357,16 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
     const cz = (fieldMinZ + fieldMaxZ) * 0.5
     const rx = (fieldMaxX - fieldMinX) * 0.5
     const rz = (fieldMaxZ - fieldMinZ) * 0.5
-    const maxH = 1.2 // tallest blade
+    // Flat plots: low meadow. Tube: full circle around the axis.
+    let cy = 0.6
+    let rExtra = 1.2
+    if (placementCylRadius > 0) {
+      cy = TIANGONG_CYL_AXIS_Y_DEFAULT
+      rExtra = placementCylRadius + 2.0
+    }
     const sphere = new THREE.Sphere(
-      new THREE.Vector3(cx, maxH * 0.5, cz),
-      Math.sqrt(rx * rx + rz * rz + maxH * maxH)
+      new THREE.Vector3(cx, cy, cz),
+      Math.sqrt(rx * rx + rz * rz + rExtra * rExtra)
     )
     grassFieldSphere = sphere.clone()
     for (const m of [near, far, veryFar]) {
@@ -354,7 +386,7 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
       scene.add(mesh)
       return mesh
     }
-    populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ)
+    populateGrassMesh(mesh, count, tier, fieldBounds, xHalfAtZ, placementCylRadius)
     mesh.count = count
     return mesh
   }
@@ -391,7 +423,22 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
     grassVeryFar = repopulateGrassTier(
       grassVeryFar, vfarCount, 'veryFar', (c) => buildGrassVeryFarMesh(c)
     )
+    setGrassBoundingSpheres(grassNear, grassFar, grassVeryFar)
     return { grassNear, grassFar, grassVeryFar }
+  }
+
+  /** Tiangong: full-circle tube placement (~2× blades). Other plots: flat XZ. */
+  function setPlacementCylRadius(radius) {
+    const next = radius > 0 ? radius : 0
+    const wantRev = next > 0 ? TUBE_PLACEMENT_REV : 0
+    if (Math.abs(next - placementCylRadius) < 1e-4 && placementRev === wantRev) return
+    placementCylRadius = next
+    placementRev = wantRev
+    if (next > 0) {
+      populateGrassInstances(NEAR_COUNT * 2, FAR_COUNT * 2, VERY_FAR_COUNT * 2)
+    } else {
+      populateGrassInstances()
+    }
   }
 
   return {
@@ -399,6 +446,7 @@ export function createGrassSystem({ scene, fieldBounds, xHalfAtZ, materials }) {
     get grassFar() { return grassFar },
     get grassVeryFar() { return grassVeryFar },
     populateGrassInstances,
+    setPlacementCylRadius,
     dispose() {
       for (const m of [grassNear, grassFar, grassVeryFar]) {
         if (m.parent) m.parent.remove(m)

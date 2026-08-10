@@ -34,6 +34,7 @@ uniform float uHazeDensity;
 uniform vec3  uRainFogColor;
 uniform float uRainFogStrength;
 uniform float uPerfMode;
+uniform float uNoHaze;
 uniform float uSpeciesGloss[SPECIES_COUNT];
 uniform vec3 uSpeciesTintMul[SPECIES_COUNT];
 uniform vec3 uSpeciesTintAdd[SPECIES_COUNT];
@@ -173,6 +174,8 @@ void main() {
   float hazeMix = uPerfMode > 0.5
     ? clamp(0.35 + depthT * 0.40, 0.0, 1.0)
     : clamp((0.55 - uHazeDensity * 0.30) + depthT * (0.45 - uHazeDensity * 0.10), 0.0, 1.0);
+  // Tiangong is airless — no atmospheric perspective (far stays as crisp as near).
+  if (uNoHaze > 0.5) hazeMix = 1.0;
   col = mix(uHazeColor, col, hazeMix);
 
   // Rain fog: bleaches far field to grey-white veil (depthT=0 is far)
@@ -199,6 +202,15 @@ void main() {
     col = mix(col, wetColor, submerged);
     float lineBand = 1.0 - smoothstep(0.0, 0.05, abs(vWorldPos.y - waterY));
     col += vec3(0.75, 0.9, 1.0) * lineBand * 0.35;
+  }
+
+  // Tiangong: porthole key — darker deep in the tube, brighter + cool near openZ
+  // (Earthshine from the window, not a warm sun).
+  if (uCylRadius > 0.0) {
+    float winLit = 1.0 - smoothstep(uCylOpenZ + 2.0, uCylOpenZ + 34.0, vWorldPos.z);
+    col *= mix(0.52, 1.18, winLit);
+    vec3 earthShine = vec3(0.78, 0.92, 1.22);
+    col = mix(col, col * earthShine + vec3(0.01, 0.03, 0.07) * winLit, winLit * 0.62);
   }
 
   gl_FragColor = vec4(col, 1.0);

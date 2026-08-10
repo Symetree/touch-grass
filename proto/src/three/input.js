@@ -1,5 +1,8 @@
 import * as THREE from 'three'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, terrainHeightJS, waterDepthJS, terrainStyleForView } from './terrain.js'
+import {
+  terrainAmpForView, waterLevelForView, poolDepthForView,
+  terrainHeightJS, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView,
+} from './terrain.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -15,10 +18,69 @@ export function createInputSystem({
 }) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
 
-  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   const raycaster = new THREE.Raycaster()
   const mouseNdc = new THREE.Vector2()
   const hitPoint = new THREE.Vector3()
+  const _origin = new THREE.Vector3()
+  const _dir = new THREE.Vector3()
+
+  /**
+   * March the camera ray against terrainHeightJS until ray.y crosses the bed,
+   * then bisect. Replaces the flat y=0 plane (and the old iterative-plane
+   * refine) so raised ground — Normandy, Everglades, Tiangong cylinder —
+   * lands the cursor where you point.
+   */
+  function intersectTerrain(ray, amp, waterLevel, poolDepth, style, cylRadius, cylAxisY, out) {
+    _origin.copy(ray.origin)
+    _dir.copy(ray.direction)
+    // Looking upward never hits a bed below the camera.
+    if (_dir.y >= -1e-5) return false
+
+    const tMax = 220
+    const steps = 56
+    const dt = tMax / steps
+    let prevT = 0
+    let prevAbove = true
+    let crossed = false
+    let lo = 0
+    let hi = 0
+
+    for (let i = 1; i <= steps; i++) {
+      const t = i * dt
+      const x = _origin.x + _dir.x * t
+      const y = _origin.y + _dir.y * t
+      const z = _origin.z + _dir.z * t
+      const h = terrainHeightJS(x, z, amp, waterLevel, poolDepth, style, cylRadius, cylAxisY)
+      const above = y > h
+      if (prevAbove && !above) {
+        lo = prevT
+        hi = t
+        crossed = true
+        break
+      }
+      prevT = t
+      prevAbove = above
+      if (y < -5) break
+    }
+    if (!crossed) return false
+
+    for (let b = 0; b < 10; b++) {
+      const mid = (lo + hi) * 0.5
+      const x = _origin.x + _dir.x * mid
+      const y = _origin.y + _dir.y * mid
+      const z = _origin.z + _dir.z * mid
+      const h = terrainHeightJS(x, z, amp, waterLevel, poolDepth, style, cylRadius, cylAxisY)
+      if (y > h) lo = mid
+      else hi = mid
+    }
+    const tHit = (lo + hi) * 0.5
+    out.set(
+      _origin.x + _dir.x * tHit,
+      _origin.y + _dir.y * tHit,
+      _origin.z + _dir.z * tHit,
+    )
+    return true
+  }
 
   const state = {
     cursorTrailUV: { x: -10, y: -10 },
@@ -119,26 +181,18 @@ export function createInputSystem({
     mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
     raycaster.setFromCamera(mouseNdc, camera)
-    // Must reset every call — a refined constant left over from a Normandy
-    // frame would otherwise corrupt the next frame's flat-plot guess.
-    groundPlane.constant = 0
-    if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
-      const G = getGame?.()
-      const terrainAmp = terrainAmpForView(G?.S?.run?.view)
-      const terrainStyle = terrainStyleForView(G?.S?.run?.view)
-      const waterLevel = waterLevelForView(G?.S?.run?.view)
-      const poolDepth = poolDepthForView(G?.S?.run?.view)
-      if (terrainAmp > 0) {
-        // Ground shader/grass.vert use the same height — iterate to converge
-        // on steep relief (Sinai amp 3 needs a few more passes).
-        const iters = terrainAmp > 1.5 ? 5 : 3
-        for (let i = 0; i < iters; i++) {
-          groundPlane.constant = -terrainHeightJS(
-            hitPoint.x, hitPoint.z, terrainAmp, waterLevel, poolDepth, terrainStyle,
-          )
-          raycaster.ray.intersectPlane(groundPlane, hitPoint)
-        }
-      }
+    const G = getGame?.()
+    const view = G?.S?.run?.view
+    const terrainAmp = terrainAmpForView(view)
+    const terrainStyle = terrainStyleForView(view)
+    const waterLevel = waterLevelForView(view)
+    const poolDepth = poolDepthForView(view)
+    const cylRadius = cylRadiusForView(view)
+    const cylAxisY = cylAxisYForView(view)
+    const cylOpenZ = cylOpenZForView(view)
+    if (intersectTerrain(
+      raycaster.ray, terrainAmp, waterLevel, poolDepth, terrainStyle, cylRadius, cylAxisY, hitPoint,
+    ) && hitPoint.z >= cylOpenZ && (cylRadius <= 0 || Math.abs(hitPoint.x) < cylRadius * 0.998)) {
       state.cursorWorldX = hitPoint.x
       state.cursorWorldZ = hitPoint.z
       state.cursorTrailUV.x = (hitPoint.x - fieldMinX) / (fieldMaxX - fieldMinX)

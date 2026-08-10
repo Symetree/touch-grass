@@ -1,6 +1,7 @@
 import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
 import { TERRAIN_GLSL } from '../terrain.js'
 import { LOT_GLSL } from '../../game/lot.js'
+import { TRAY_GLSL } from '../../game/tiangong.js'
 
 // Grass vertex shader. Shape is the locked Fescue ribbon for every species;
 // per-species look (height lo/hi + lean + clump) is a data lookup from
@@ -12,6 +13,7 @@ export const grassVertexShader = /* glsl */`
 
 ${TERRAIN_GLSL}
 ${LOT_GLSL}
+${TRAY_GLSL}
 
 uniform float uTime;
 uniform float uGustFrontX;
@@ -47,6 +49,7 @@ uniform float uWildCover;
 uniform float uWildMode;
 uniform float uWildHeightScale;
 uniform float uWildClumpBoost;
+uniform float uAlignToTerrain;
 uniform float uSpeciesHeightLo[SPECIES_COUNT];
 uniform float uSpeciesHeightHi[SPECIES_COUNT];
 uniform float uSpeciesLean[SPECIES_COUNT];
@@ -56,6 +59,8 @@ attribute float aHeight;
 attribute float aWidth;
 attribute float aLean;
 attribute float aRandom;
+// Rest-frame angle on the Tiangong tube (0 = trough). Unused when flat.
+attribute float aCylTheta;
 
 varying vec2 vUv;
 varying float vRandom;
@@ -236,10 +241,15 @@ void main() {
   bladeHeight *= mix(0.22, 1.0, bankTaper);
   pos.y *= bladeHeight;
 
-  // Posture only — species lean factor scales the angle fed into each sine,
-  // same two terms the brief names, nothing else. Never vWorldNormal.
-  pos.x += sin(aLean * speciesLean * uv.y * 0.4) * aHeight * 0.25;
-  pos.x += sin(aLean * speciesLean * pow(uv.y, 0.7)) * aHeight * 0.65;
+  // uLeanScale: 1 = normal posture (other plots + Tiangong default).
+  float L = aLean * speciesLean * uLeanScale;
+  pos.x += sin(L * uv.y * 0.4) * aHeight * 0.25;
+  pos.x += sin(L * pow(uv.y, 0.7)) * aHeight * 0.65;
+  // Optional out-of-plane splay when lean is dialed up in the Scene panel.
+  if (uLeanScale > 1.2) {
+    float az = aRandom * 6.2832;
+    pos.z += sin(L * pow(uv.y, 0.7)) * aHeight * 0.65 * sin(az);
+  }
 
   // Scar only shortens; regrowth is maturity (cutAt → growT). mix keeps a
   // visible stub while hot even if the field tex has not refreshed yet.
@@ -311,7 +321,8 @@ void main() {
   // Collapse when the species height range is zero (Clover) — data-driven
   // analog of the old notClover gate. Also carries the water cull above,
   // since collapse is what actually zeroes transformed/effectiveScale.
-  float collapse = step(0.0001, heightHi) * waterCull * wildKeep;
+  // Tray gaps: visual cull only — cells stay playable.
+  float collapse = step(0.0001, heightHi) * waterCull * wildKeep * trayKeep(vec2(instanceX, instanceZ), aCylTheta) * cylTubeKeep(vec2(instanceX, instanceZ));
   float effectiveHeightScale = growthFraction * collapse;
 
   pos.y = min(pos.y, bladeHeight * growthFraction);
@@ -387,13 +398,44 @@ void main() {
   // Ambient displacement — always in fixed ambient direction, independent of gust
   float ambWindX = (ambientBreeze + ambientX) * windStrength * aHeight * effectiveScale;
 
-  vec4 worldPos = instanceMatrix * vec4(transformed, 1.0);
-  // Terrain lift at instance base — rigid (no shear). No-op when amp is 0.
-  worldPos.y += terrainH(vec2(instanceX, instanceZ));
-  worldPos.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;
-  worldPos.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
-  worldPos.x += ambWindX * uAmbientDirX;
-  worldPos.z += ambWindX * uAmbientDirZ;
+  // Optional surface-align on the cylinder wall (dev toggle).
+  // Continuous frame — never hard-flip N/T (that twitched along the trough
+  // as blades spun through N.y=0 / T.y=0). N = (−sin, |cos|) matches the
+  // old lower-half heightfield and keeps tips screen-up on the upper arc.
+  vec4 localPos = vec4(transformed, 1.0);
+  vec3 worldPos3;
+  if (uCylRadius > 0.0) {
+    float fieldCenterX = uFieldMinX + 0.5 / uFieldInvW;
+    float th = aCylTheta + uCylSpin;
+    float R = uCylRadius;
+    float sTh = sin(th);
+    float cTh = cos(th);
+    float acTh = abs(cTh);
+    vec2 foot = vec2(
+      fieldCenterX + R * sTh,
+      uCylAxisY - R * cTh
+    );
+    // Unit: s² + |c|² = 1. T ⟂ N and continuous in θ.
+    vec2 N = vec2(-sTh, acTh);
+    vec2 T = vec2(acTh, sTh);
+    vec2 blade = vec2(localPos.x, localPos.y);
+    if (uAlignToTerrain > 0.5) {
+      float px = blade.x;
+      float py = blade.y;
+      blade.x = T.x * px + N.x * py;
+      blade.y = T.y * px + N.y * py;
+    }
+    worldPos3 = vec3(foot.x + blade.x, foot.y + blade.y, instanceZ + localPos.z);
+  } else {
+    float bed = terrainH(vec2(instanceX, instanceZ));
+    vec4 wp = instanceMatrix * localPos;
+    wp.y += bed;
+    worldPos3 = wp.xyz;
+  }
+  worldPos3.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;
+  worldPos3.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
+  worldPos3.x += ambWindX * uAmbientDirX;
+  worldPos3.z += ambWindX * uAmbientDirZ;
 
   // Mow lay — the geometry half of the cross-hatch, and what keeps a band
   // reading at this camera's grazing angle where a flat tone would not. Static,
@@ -401,8 +443,8 @@ void main() {
   if (mow > 0.5) {
     vec2 lay = mowLayDir(vec2(instanceX, instanceZ));
     float layAmt = uMowLay * windStrength * bladeHeight * effectiveScale;
-    worldPos.x += lay.x * layAmt;
-    worldPos.z += lay.y * layAmt;
+    worldPos3.x += lay.x * layAmt;
+    worldPos3.z += lay.y * layAmt;
   }
 
   // Rain impact tremor — independent per-blade raindrop hits
@@ -418,9 +460,11 @@ void main() {
     float impact    = isHit * exp(-tickFrac * 2.5) * (1.0 - exp(-tickFrac * 4.0));
     float impactAngle = aRandom * 6.2832;
     float impactDisp  = impact * uHazeDensity * 0.38 * aHeight * windStrength;
-    worldPos.x += impactDisp * cos(impactAngle);
-    worldPos.z += impactDisp * sin(impactAngle);
+    worldPos3.x += impactDisp * cos(impactAngle);
+    worldPos3.z += impactDisp * sin(impactAngle);
   }
+
+  vec4 worldPos = vec4(worldPos3, 1.0);
 
   vWorldPos = worldPos.xyz;
 

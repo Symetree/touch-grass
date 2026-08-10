@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {
   createRenderer, updateRendererSize, createCamera, createGround,
+  fovForView, camPoseForView, TIANGONG_VIEW,
 } from './scene.js'
 import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
@@ -24,11 +25,14 @@ import { createDevPanels } from './devPanels.js'
 import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
+import { createEarthWindow } from './earthWindow.js'
+import { createTiangongDeck } from './tiangongDeck.js'
 import { SVALBARD_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView } from './terrain.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 import { BACKYARD_VIEW, syncLotUniforms } from '../game/lot.js'
+import { syncTrayUniforms, trayState } from '../game/tiangong.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -113,6 +117,8 @@ export function createScene(canvas, opts = {}) {
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
   const radiationSign = createRadiationSign({ scene, fieldBounds })
+  const earthWindow = createEarthWindow({ scene, renderer })
+  const tiangongDeck = createTiangongDeck({ scene, fieldBounds })
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
@@ -217,6 +223,11 @@ export function createScene(canvas, opts = {}) {
   let lastWakeZ = 0
   let lastWakeT = -99
 
+  // Plot FOV + pose ease — snap reads as a glitch; ~400 ms smoothstep is enough.
+  const FOV_EASE_MS = 400
+  let fovEase = null // { from, to, t0 }
+  let poseEase = null // { from: {camY,camZ,lookY,lookZ}, to, t0 }
+
   // `game` is the createGame() engine App.jsx already drives — passed in
   // fresh every frame rather than at construction, since GrassCanvas mounts
   // (and creates this scene) before App.jsx's own effect has created it.
@@ -264,7 +275,6 @@ export function createScene(canvas, opts = {}) {
     // Shore reflection band sways with the same ambient wind as the grass.
     groundMaterial.uniforms.uAmbientDirX.value = grassMaterial.uniforms.uAmbientDirX.value
     groundMaterial.uniforms.uAmbientDirZ.value = grassMaterial.uniforms.uAmbientDirZ.value
-    groundMaterial.uniforms.uAmbientStrength.value = grassMaterial.uniforms.uAmbientStrength.value
 
     // Plot clock owns sky — sync before TOD/rain lerps so the same frame
     // can start a transition and advance it.
@@ -279,12 +289,41 @@ export function createScene(canvas, opts = {}) {
     const terrainStyle = terrainStyleForView(view)
     const waterLevel = waterLevelForView(view)
     const poolDepth = poolDepthForView(view)
+    const cylRadius = cylRadiusForView(view)
+    const cylAxisY = cylAxisYForView(view)
+    const cylOpenZ = cylOpenZForView(view)
     const lotOn = view === BACKYARD_VIEW
+    const tiangong = view === TIANGONG_VIEW
+    // Tiangong is airless — no ambient sway. Cursor trail stays (mechanical).
+    grassMaterial.uniforms.uAmbientStrength.value = tiangong ? 0.0 : 0.18
+    groundMaterial.uniforms.uAmbientStrength.value = grassMaterial.uniforms.uAmbientStrength.value
+    grassMaterial.uniforms.uNoHaze.value = tiangong ? 1.0 : 0.0
     grassMaterial.uniforms.uTerrainAmp.value = terrainAmp
     grassMaterial.uniforms.uTerrainStyle.value = terrainStyle
+    grassMaterial.uniforms.uCylRadius.value = cylRadius
+    grassMaterial.uniforms.uCylAxisY.value = cylAxisY
+    grassMaterial.uniforms.uCylOpenZ.value = cylOpenZ
+    grassMaterial.uniforms.uCylSpin.value = tiangong
+      ? elapsed * trayState.spinSpeed
+      : 0.0
     grassMaterial.uniforms.uWaterLevel.value = waterLevel
     grassMaterial.uniforms.uPoolDepth.value = poolDepth
+    // Tube arc placement when R changes (incl. enter/leave Tiangong).
+    grassSystem.setPlacementCylRadius(cylRadius)
+    // Aligned wall blades go edge-on under FrontSide and vanish — DoubleSide
+    // on Tiangong keeps the tube walls filled (set every frame; mirror pass
+    // may temporarily flip side and restore).
+    const grassSide = tiangong ? THREE.DoubleSide : THREE.FrontSide
+    for (const mat of [grassMaterial, grassMaterialFar, grassMaterialVeryFar]) {
+      mat.side = grassSide
+    }
+    for (const mesh of [
+      grassSystem.grassNear, grassSystem.grassFar, grassSystem.grassVeryFar,
+    ]) {
+      if (mesh?.material) mesh.material.side = grassSide
+    }
     syncLotUniforms(grassMaterial.uniforms, lotOn)
+    syncTrayUniforms(grassMaterial.uniforms, tiangong, tiangong ? 0.4 : 0)
     // Wild cover: Nullarbor ~28%, Sinai ~8%, Svalbard tussock slumps ~38%.
     grassMaterial.uniforms.uWildCover.value =
       view === 3 ? 0.28 : view === 5 ? 0.08 : view === 4 ? 0.38 : 1.0
@@ -323,21 +362,39 @@ export function createScene(canvas, opts = {}) {
     )
     groundMaterial.uniforms.uTerrainAmp.value = terrainAmp
     groundMaterial.uniforms.uTerrainStyle.value = terrainStyle
+    groundMaterial.uniforms.uCylRadius.value = cylRadius
+    groundMaterial.uniforms.uCylAxisY.value = cylAxisY
+    groundMaterial.uniforms.uCylOpenZ.value = cylOpenZ
+    groundMaterial.uniforms.uCylSpin.value = grassMaterial.uniforms.uCylSpin.value
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
     groundMaterial.uniforms.uPoolDepth.value = poolDepth
     syncLotUniforms(groundMaterial.uniforms, lotOn)
     // 1 = Nullarbor ochre, 2 = Sinai sand, 3 = Svalbard patchy snow.
     groundMaterial.uniforms.uGroundGrain.value =
       view === 3 ? 1.0 : view === 5 ? 2.0 : view === 4 ? 3.0 : 0.0
-    // Clover does not belong on arid plots.
-    cloverSystem.mesh.visible = view !== 3 && view !== 5
+    // Clover does not belong on arid plots or the sealed lab.
+    cloverSystem.mesh.visible = view !== 3 && view !== 5 && view !== TIANGONG_VIEW
     radiationSign.sync(view)
+    earthWindow.sync(view)
+    const cylSpin = grassMaterial.uniforms.uCylSpin.value
+    tiangongDeck.sync(view, cylSpin)
+    if (tiangong && game) {
+      earthWindow.update(game.conditions(view).phase)
+      tiangongDeck.update(cylSpin)
+    }
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
     weatherSystem.updateTOD(safeDelta)
     weatherSystem.updateTwilight(safeDelta)
     weatherSystem.updateRainTransition(() => audioSystem.onRainTransitionEnd())
     weatherSystem.updateFireflyFade(safeDelta)
+
+    // Tray beds — rich brown soil, Earthshine-lit near the porthole (far Z),
+    // darker toward the camera (near Z). depthT mixes Far→Near along field Z.
+    if (tiangong) {
+      groundMaterial.uniforms.uGroundFar.value.setRGB(0.16, 0.10, 0.06)
+      groundMaterial.uniforms.uGroundNear.value.setRGB(0.045, 0.03, 0.02)
+    }
 
     inputSystem.updateCursorDirection()
     // updateCustomCursorScale() skipped every frame — cursor.js unmounted.
@@ -382,6 +439,39 @@ export function createScene(canvas, opts = {}) {
         mowSystem.clearResidual()
         sowSystem.clearResidual()
         inputSystem.state.prevMowUV.set(-10, -10)
+        const targetFov = fovForView(game.S.run.view)
+        if (Math.abs(camera.fov - targetFov) > 0.05) {
+          fovEase = { from: camera.fov, to: targetFov, t0: performance.now() }
+        } else {
+          camera.fov = targetFov
+          camera.updateProjectionMatrix()
+          fovEase = null
+        }
+        const targetPose = camPoseForView(game.S.run.view)
+        const poseDelta =
+          Math.abs(camera.position.y - targetPose.camY) +
+          Math.abs(camera.position.z - targetPose.camZ) +
+          Math.abs(lookAt.y - targetPose.lookY) +
+          Math.abs(lookAt.z - targetPose.lookZ)
+        if (poseDelta > 0.05) {
+          poseEase = {
+            from: {
+              camY: camera.position.y,
+              camZ: camera.position.z,
+              lookY: lookAt.y,
+              lookZ: lookAt.z,
+            },
+            to: targetPose,
+            t0: performance.now(),
+          }
+        } else {
+          camera.position.y = targetPose.camY
+          camera.position.z = targetPose.camZ
+          lookAt.y = targetPose.lookY
+          lookAt.z = targetPose.lookZ
+          camera.lookAt(lookAt)
+          poseEase = null
+        }
       }
       // Markers first so a stamp/WebGL hiccup cannot freeze machine motion.
       machineMarkers.update(game)
@@ -470,6 +560,26 @@ export function createScene(canvas, opts = {}) {
 
     audioSystem.updateRainMusicGain(weatherSystem.rainT, weatherSystem.rainTransitioning)
 
+    // Per-view FOV + pose ease (Tiangong FOV 25; pose stays on locked intro).
+    if (fovEase) {
+      const u = Math.min(1, (performance.now() - fovEase.t0) / FOV_EASE_MS)
+      const s = u * u * (3 - 2 * u)
+      camera.fov = fovEase.from + (fovEase.to - fovEase.from) * s
+      camera.updateProjectionMatrix()
+      if (u >= 1) fovEase = null
+    }
+    if (poseEase) {
+      const u = Math.min(1, (performance.now() - poseEase.t0) / FOV_EASE_MS)
+      const s = u * u * (3 - 2 * u)
+      const { from, to } = poseEase
+      camera.position.y = from.camY + (to.camY - from.camY) * s
+      camera.position.z = from.camZ + (to.camZ - from.camZ) * s
+      lookAt.y = from.lookY + (to.lookY - from.lookY) * s
+      lookAt.z = from.lookZ + (to.lookZ - from.lookZ) * s
+      camera.lookAt(lookAt)
+      if (u >= 1) poseEase = null
+    }
+
     // Grass meshes are static identity — skip their per-frame matrixWorld walks.
     camera.updateMatrixWorld()
     grassMaterial.uniforms.projectionMatrix.value.copy(camera.projectionMatrix)
@@ -532,6 +642,8 @@ export function createScene(canvas, opts = {}) {
     fieldSystem.dispose()
     machineMarkers.dispose()
     radiationSign.dispose()
+    earthWindow.dispose()
+    tiangongDeck.dispose()
     rainSystem.dispose()
     snowSystem.dispose()
     fireflySystem.dispose()
@@ -553,6 +665,8 @@ export function createScene(canvas, opts = {}) {
       const cu = cloverSystem.mesh?.material?.uniforms?.uTime
       if (cu) cu.value = t
     }
+    // Screenshot / FOV harness — camera + locked field bounds (FOV 35).
+    window.__scene = { camera, fieldBounds, renderer, grassMaterial, groundMaterial, earthWindow, tiangongDeck }
   }
 
   return {

@@ -14,6 +14,10 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/game/config.js` | Tunables; **`FIELD_W` / `FIELD_H` pinned grid** |
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
+| `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (stencil aperture) |
+| `proto/src/three/tiangongDeck.js` | Tray-gap deck liner (charcoal ribs) |
+| `proto/src/game/tiangong.js` | Tray pitch/gap/spin uniforms + GLSL keep |
+| `proto/public/assets/earth/` | Blue Marble, topology bump, clouds (offline) |
 | `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
 | `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
 | `proto/src/game/lot.js` | Backyard mown lawn — `LOT_GLSL`, mow tunables, `uLotActive` gate |
@@ -27,6 +31,8 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `.cursor/brief-grid.md` | Pin-grid brief (landed) |
 | `.cursor/brief-water-swap.md` | Everglades water + Normandy terrain gates (landed) |
 | `.cursor/brief-planar-reflection.md` | Real planar mirror (landed) |
+| `.cursor/brief-tiangong-cylinder.md` | View-7 cylindrical lab (landed) |
+| `.cursor/brief-tiangong-window.md` | Earth through end window via three-globe (landed) |
 | `.cursor/brief-aspect.md` | Aspect / safe-area brief (next; assumes pinned grid) |
 | `.cursor/gdd.md` | Game design doc |
 
@@ -322,14 +328,35 @@ Verify: `node scripts/verify-pinned-grid.mjs` · `node scripts/verify-lot-remova
 
 ## UI (proto)
 
-Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water + mown lawn on Backyard, bottom-right). Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water + **Lab · cylinder** on Tiangong + mown lawn on Backyard, bottom-right). Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+
+---
+
+## Tiangong (view 7) — orbital grass lab
+
+Cylindrical module: grass on the inner wall in tray patches, charcoal deck in the gaps, Cupola-style end window looking at Earth.
+
+| | Default |
+|---|--------|
+| Cylinder R / axis Y / open Z | **15** / **13** / **−48** |
+| FOV | **35** (pose locked; FOV-only override) |
+| Earth Z / R / Off X / Off Y | **−71** / **30** / **9** / **−37** |
+| Earth spin | **0.0004** rad/frame (`earthState.spin`) |
+
+**Earth** — `three-globe` Object3D in the shared scene (not the globe.gl DOM widget). Blue Marble + bump + clouds; atmosphere limb with scaled `hollowRadius`; stencil-clipped to the circular aperture. World-space (not tube-spin parented). Bundled under `proto/public/assets/earth/`.
+
+**Lighting** — cool Earthshine near `openZ` on grass (`grass.frag`), deck ribs, and brown tray-bed soil (`uGroundFar` brighter at porthole, `uGroundNear` darker toward camera). Cupola interior metal lit cooler than the outer hull.
+
+**Dev (Lab · cylinder)** — cyl R / axis Y / open Z / tube spin / trays / Earth Z·R·Off X·Y / **E.spin**.
+
+Do **not** mount `globe.gl`'s own renderer. Do **not** set atmosphere `hollowRadius` without × scale (halo vanishes). Three.js enables stencil test only when `material.stencilWrite === true`.
 
 ---
 
 ## Animation loop (proto rAF)
 
 1. Gust → grass uniforms.
-2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign `sync(view)`.
+2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign / earth window / Tiangong deck `sync(view)`.
 3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
 4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
@@ -371,6 +398,10 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Retuning `speciesLook.wild` to green the backyard (Wild is every plot's fallback — it would green Nullarbor and Sinai scrub too).
 - Scaling the blade draw for a mow instead of cutting to a height (keeps Wild's 11:1 spread; reads as shorter scrub, not lawn).
 - Boosting Chernobyl/Svalbard clump with symmetric `tuftPatch` dips (negative multiplier zeroes whole patches → circular bald spots). Use asymmetric clump or a height floor on view 6.
+- Mounting `globe.gl`'s own canvas/renderer inside Tiangong (fights locked camera + shared depth). Use `three-globe` as an Object3D.
+- Atmosphere `hollowRadius` left at unscaled 100 while the globe Object3D is scaled (angular discard eats the limb glow).
+- Stencil Equal on Earth materials with `stencilWrite: false` (Three.js never enables `GL_STENCIL_TEST`).
+- Radial stroke scratches on the Cupola metal canvas map (read as spokes around the porthole; refs don't have them).
 
 ---
 

@@ -1,10 +1,17 @@
-// Terrain + pooled water (brief-water-swap.md).
+// Terrain + pooled water (brief-water-swap.md) + Tiangong cylinder (style 4).
 //
 // Gates:
 //   uTerrainAmp   — bump height. Every plot has a default; Everglades also uses
-//                   water + pool.
-//   uTerrainStyle — 0 Normandy rolls, 1 Everglades hollows, 2 Sinai dunes,
-//                   3 Svalbard tussocks. Water on forces style 1.
+//                   water + pool. Tiangong amp is 0 — cylinder is not noise.
+//   uTerrainStyle — 0 Normandy, 1 Everglades, 2 Sinai, 3 Svalbard, 4 Tiangong
+//                   cylinder. Water on forces style 1.
+//   uCylRadius    — Tiangong only (>0). Cylinder path runs BEFORE amp early-outs.
+//   uCylAxisY     — cylinder axis height (circle center). Floor:
+//                   y = axisY − sqrt(R² − x²). Default places the center on the
+//                   top edge of the Tiangong frame (camera untouched).
+//   uCylOpenZ     — far cut of the tube (world Z). Grass/ground past the
+//                   opening (z < openZ) are culled. Full circumference is kept.
+//   uCylSpin      — radians; rotates beds around the tube axis (Tiangong).
 //   uWaterLevel   — standing water plane. Everglades on (~0.03), independent of amp.
 //   uPoolDepth    — Everglades only: deepens hollows without raising peaks.
 //
@@ -15,6 +22,36 @@ uniform float uTerrainAmp;
 uniform float uTerrainStyle;
 uniform float uWaterLevel;
 uniform float uPoolDepth;
+uniform float uCylRadius;
+uniform float uCylAxisY;
+uniform float uCylOpenZ;
+uniform float uCylSpin;
+
+// 1 on the tube segment (camera side of the opening). Full circle — no |x| cull.
+float cylTubeKeep(vec2 p) {
+  if (uCylRadius <= 0.0) return 1.0;
+  if (p.y < uCylOpenZ) return 0.0;
+  return 1.0;
+}
+
+// Rotate a cross-section point (x, y) around the cylinder axis at (0, axisY).
+vec2 cylSpinXY(float x, float y) {
+  float lx = x;
+  float ly = y - uCylAxisY;
+  float cs = cos(uCylSpin);
+  float sn = sin(uCylSpin);
+  return vec2(
+    cs * lx - sn * ly,
+    uCylAxisY + sn * lx + cs * ly
+  );
+}
+
+// Rotate a cross-section vector (e.g. normal) by the same spin.
+vec2 cylSpinVec(float vx, float vy) {
+  float cs = cos(uCylSpin);
+  float sn = sin(uCylSpin);
+  return vec2(cs * vx - sn * vy, sn * vx + cs * vy);
+}
 
 // Normandy — rolling swells + overall fall. No channel groove.
 float terrainNormandy(vec2 p) {
@@ -82,16 +119,28 @@ float terrainSvalbard(vec2 p) {
   return h;
 }
 
+// Tiangong — cylinder floor, axis along Z at y = uCylAxisY.
+// y = axisY − sqrt(R² − x²). (Legacy trough-at-0 was axisY = R.)
+float terrainCylinder(vec2 p) {
+  float R = uCylRadius;
+  float axisY = uCylAxisY;
+  float ax = abs(p.x);
+  if (ax >= R) return axisY;
+  return axisY - sqrt(max(R * R - p.x * p.x, 0.0));
+}
+
 float terrainShape(vec2 p) {
   float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
+  if (style > 3.5) return 0.0; // cylinder is closed-form in terrainH, not noise
   if (style > 2.5) return terrainSvalbard(p);
   if (style > 1.5) return terrainSinai(p);
   if (style > 0.5) return terrainEverglades(p);
   return terrainNormandy(p);
 }
 
-// The BED. Amp scales bumps; uPoolDepth only pulls hollows down (Everglades).
+// The BED. Cylinder path BEFORE amp early-out (Tiangong amp is 0).
 float terrainH(vec2 p) {
+  if (uCylRadius > 0.0) return terrainCylinder(p);
   if (uTerrainAmp <= 0.0) return 0.0;
   float s = terrainShape(p);
   float h = s * uTerrainAmp;
@@ -113,6 +162,13 @@ float terrainRenderedH(vec2 p) {
 }
 
 vec2 terrainGradH(vec2 p) {
+  // Analytical cylinder gradient — dy/dx = x / sqrt(R² − x²), dy/dz = 0.
+  if (uCylRadius > 0.0) {
+    float R = uCylRadius;
+    float inside = R * R - p.x * p.x;
+    if (inside <= 1e-6) return vec2(sign(p.x) * 1e3, 0.0);
+    return vec2(p.x / sqrt(inside), 0.0);
+  }
   if (uTerrainAmp <= 0.0) return vec2(0.0);
   float dhdx;
   float dhdz;
@@ -165,6 +221,11 @@ vec2 terrainGradH(vec2 p) {
 }
 
 vec3 terrainNormal(vec2 p) {
+  if (uCylRadius > 0.0) {
+    // N = normalize(−dy/dx, 1, 0) — closed form; numerical would flatten the wall.
+    vec2 g = terrainGradH(p);
+    return normalize(vec3(-g.x, 1.0, 0.0));
+  }
   if (uTerrainAmp <= 0.0) return vec3(0.0, 1.0, 0.0);
   vec2 g = terrainGradH(p);
   return normalize(vec3(-g.x, 1.0, -g.y));
@@ -186,14 +247,20 @@ export const DEFAULT_PLOT_AMPS = [
   0.62, // svalbard — knee-high tussocks
   2.0,  // sinai — dunes with readable lee shadow
   0.4,  // chernobyl — flat overgrown plain
-  0.45, // tiangong — subtle lab undulation
+  0,    // tiangong — cylinder via uCylRadius, not noise amp
 ]
 
-/** 0 Normandy rolls · 1 Everglades hollows · 2 Sinai dunes · 3 Svalbard tussocks */
+// Tiangong cylinder defaults (dev-tunable via Scene panel).
+export const TIANGONG_CYL_RADIUS_DEFAULT = 15
+export const TIANGONG_CYL_AXIS_Y_DEFAULT = 13
+export const TIANGONG_CYL_OPEN_Z_DEFAULT = -48
+
+/** 0 Normandy · 1 Everglades · 2 Sinai · 3 Svalbard · 4 Tiangong cylinder */
 export function terrainStyleForView(view) {
   if (view === 2) return 1
   if (view === 4) return 3
   if (view === 5) return 2
+  if (view === 7) return 4
   return 0
 }
 
@@ -203,10 +270,40 @@ export const terrainState = {
   plotAmps: DEFAULT_PLOT_AMPS.slice(),
   evergladesWaterLevel: EVERGLADES_WATER_LEVEL,
   evergladesPoolDepth: EVERGLADES_POOL_DEPTH,
+  cylRadius: TIANGONG_CYL_RADIUS_DEFAULT,
+  cylAxisY: TIANGONG_CYL_AXIS_Y_DEFAULT,
+  cylOpenZ: TIANGONG_CYL_OPEN_Z_DEFAULT,
   get amplitude() { return this.plotAmps[1] },
   set amplitude(v) { this.plotAmps[1] = v },
   get evergladesAmplitude() { return this.plotAmps[2] },
   set evergladesAmplitude(v) { this.plotAmps[2] = v },
+}
+
+/** Cylinder radius for view 7; 0 elsewhere (off). */
+export function cylRadiusForView(view) {
+  return view === 7 ? terrainState.cylRadius : 0
+}
+
+export function setCylRadius(value) {
+  terrainState.cylRadius = value
+}
+
+/** Axis height for view 7; 0 elsewhere (unused when radius is 0). */
+export function cylAxisYForView(view) {
+  return view === 7 ? terrainState.cylAxisY : 0
+}
+
+export function setCylAxisY(value) {
+  terrainState.cylAxisY = value
+}
+
+/** Opening plane Z for view 7; unused when radius is 0. */
+export function cylOpenZForView(view) {
+  return view === 7 ? terrainState.cylOpenZ : -1e6
+}
+
+export function setCylOpenZ(value) {
+  terrainState.cylOpenZ = value
 }
 
 export function terrainAmpForView(view) {
@@ -278,9 +375,19 @@ export function terrainSvalbardShapeJS(x, z) {
   return h
 }
 
+/** Numeric mirror of terrainCylinder — keep identical to TERRAIN_GLSL. */
+export function terrainCylinderJS(x, cylRadius, cylAxisY = cylRadius) {
+  const R = cylRadius
+  const axisY = cylAxisY
+  const ax = Math.abs(x)
+  if (ax >= R) return axisY
+  return axisY - Math.sqrt(Math.max(R * R - x * x, 0))
+}
+
 // Numeric mirror of terrainH / terrainRenderedH. When waterLevel > 0 the
 // raycast wants the visible surface (max(bed, waterLevel)).
-export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style = 0) {
+export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style = 0, cylRadius = 0, cylAxisY = 0) {
+  if (cylRadius > 0) return terrainCylinderJS(x, cylRadius, cylAxisY)
   if (amp <= 0.0) return 0.0
   const useStyle = waterLevel > 0.0 ? 1 : style
   let s

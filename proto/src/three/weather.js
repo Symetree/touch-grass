@@ -508,6 +508,10 @@ export function createWeatherSystem({
       _wRain.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
       _wFinal.lerpColors(_wSunny, _wRain, r)
     }
+    // Tiangong — void beyond the grow bed must read black, not dark-green sky.
+    if (getPlotView?.() === 7) {
+      _wFinal.setRGB(0, 0, 0)
+    }
     renderer.setClearColor(_wFinal)
     // uWaterSkyColor is an authored water-reflection sky (brief-water-swap.md),
     // not the clear colour — leave it alone here.

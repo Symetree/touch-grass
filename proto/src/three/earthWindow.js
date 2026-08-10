@@ -93,14 +93,14 @@ const DAY_NIGHT_FRAG = /* glsl */`
     vec3 day = texture2D(dayTexture, vUv).rgb;
     vec3 night = texture2D(nightTexture, vUv).rgb;
 
-    // Grade day map: deep navy ocean, muted earthy land.
+    // Grade day map: soft navy ocean (~#2D4A8E), dusty earthy land.
     float dayLuma = dot(day, vec3(0.3, 0.59, 0.11));
     float blueDom = day.b - max(day.r, day.g);
     float ocean = smoothstep(0.015, 0.11, blueDom);
-    vec3 oceanCol = mix(day, vec3(0.04, 0.11, 0.26), 0.55);
-    oceanCol *= vec3(0.75, 0.82, 1.05);
-    vec3 landCol = mix(day, vec3(dayLuma) * vec3(1.02, 0.96, 0.82), 0.28);
-    landCol *= vec3(0.9, 0.86, 0.72);
+    vec3 oceanCol = mix(day, vec3(0.176, 0.290, 0.557), 0.58);
+    oceanCol *= vec3(0.88, 0.92, 0.98);
+    vec3 landCol = mix(day, vec3(dayLuma) * vec3(1.0, 0.97, 0.88), 0.22);
+    landCol *= vec3(0.92, 0.9, 0.84);
     day = mix(landCol, oceanCol, ocean);
 
     // City lights.

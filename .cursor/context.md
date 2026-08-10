@@ -351,7 +351,7 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 | Day / night maps | `earth-day.jpg` / `earth-night.jpg` (three-globe CDN set, offline) |
 | Sun | **One world-space** direction shared by marble + clouds. Earth mesh is **−π/2 Y**; clouds are **parented to that mesh**. Drift clouds with **UV offset** (mesh spin desynced terminators). |
 | Terminator | Wide single-phase blend + soft peach dusk (no stacked orange lobes — those read as a streak / double edge). |
-| Day grade | Deep navy oceans, muted earthy land. |
+| Day grade | Soft navy oceans (~`#2D4A8E`), dusty muted land. |
 | City lights | Night map cities are cool gray — boost by **luma**, reject blue ocean wash; soft-compress dense clusters so they stay gold, not white. |
 | Clouds | Opacity **0.72**. Density gradient from the texture (bright=thick, grey=thin). Night charcoal silhouettes stay visible. No emboss/fake thickness. Never `fract()` cloud UVs (breaks mipmaps → vertical streak); use `RepeatWrapping`. |
 | Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |

@@ -14,11 +14,11 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/game/config.js` | Tunables; **`FIELD_W` / `FIELD_H` pinned grid** |
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
-| `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (stencil aperture, day/night, clouds) |
+| `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (Blue Marble, clouds, stencil) |
 | `proto/src/three/tiangongDeck.js` | Tray-gap deck liner (charcoal ribs) |
 | `proto/src/three/cylBrush.js` | Cylinder mow/sow stroke: shortest-arc U + wrap split |
 | `proto/src/game/tiangong.js` | Tray pitch/gap/spin uniforms + GLSL keep |
-| `proto/public/assets/earth/` | Day/night maps, Blue Marble, topology, clouds (offline) |
+| `proto/public/assets/earth/` | Blue Marble, topology bump, clouds (offline) |
 | `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
 | `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
 | `proto/src/game/lot.js` | Backyard mown lawn — `LOT_GLSL`, mow tunables, `uLotActive` gate |
@@ -348,12 +348,9 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 
 | | |
 |---|---|
-| Day / night maps | `earth-day.jpg` / `earth-night.jpg` (three-globe CDN set, offline) |
-| Sun | **One world-space** direction shared by marble + clouds. Earth mesh is **−π/2 Y**; clouds are **parented to that mesh**. Drift clouds with **UV offset** (mesh spin desynced terminators). |
-| Terminator | Wide single-phase blend + soft peach dusk (no stacked orange lobes — those read as a streak / double edge). |
-| Day grade | Soft navy oceans (~`#2D4A8E`), dusty muted land. |
-| City lights | Night map cities are cool gray — boost by **luma**, reject blue ocean wash; soft-compress dense clusters so they stay gold, not white. |
-| Clouds | Opacity **0.72**. Density gradient from the texture (bright=thick, grey=thin). Night charcoal silhouettes stay visible. No emboss/fake thickness. Never `fract()` cloud UVs (breaks mipmaps → vertical streak); use `RepeatWrapping`. |
+| Terrain | Blue Marble + topology bump (`earth-blue-marble.jpg` / `earth-topology.png`) — same as [globe.gl clouds](https://github.com/vasturiano/globe.gl/tree/master/example/clouds). |
+| Sun | Globe `DirectionalLight` tracks a geographic sun (Phong terminator). Earth mesh is **−π/2 Y**; clouds are **parented to that mesh**. |
+| Clouds | `MeshPhongMaterial` + `clouds.png` (turban/webgl-earth white+alpha). Alt **0.004**, drift **−0.006** deg/frame on local Y. |
 | Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |
 | Limb / space | Soft sky-blue atmosphere; starfield + dark plate behind Earth. |
 

@@ -60,128 +60,18 @@ const JUNCTION_LEN = 1.05
 /** Inner clear aperture (matches glow ring) — stencil disc radius in unit-cyl space. */
 const APERTURE_R = 0.875
 
-const DAY_IMG = '/assets/earth/earth-day.jpg'
-const NIGHT_IMG = '/assets/earth/earth-night.jpg'
+const MARBLE_IMG = '/assets/earth/earth-blue-marble.jpg'
+const TOPOLOGY_IMG = '/assets/earth/earth-topology.png'
 const CLOUDS_IMG = '/assets/earth/clouds.png'
 const CLOUDS_ALT = 0.004
 const CLOUDS_ROTATION_SPEED = -0.006 // deg/frame (globe.gl clouds example)
 
 /**
- * Day/night — shared WORLD-space sun for marble + clouds.
- * three-globe's earth mesh is pre-rotated −π/2 Y; clouds must not light in a
- * different local frame (that read as two terminators).
+ * Terrain matches https://globe.gl/example/clouds/ — Blue Marble + topology
+ * bump via three-globe Phong. DirectionalLight tracks a geographic sun so the
+ * lit hemisphere sweeps; clouds are MeshPhong + clouds.png parented under the
+ * −π/2 earth mesh.
  */
-const DAY_NIGHT_VERT = /* glsl */`
-  varying vec3 vWorldNormal;
-  varying vec2 vUv;
-  void main() {
-    vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`
-
-const DAY_NIGHT_FRAG = /* glsl */`
-  uniform sampler2D dayTexture;
-  uniform sampler2D nightTexture;
-  uniform vec3 sunDirection; // world-space, unit length
-  varying vec3 vWorldNormal;
-  varying vec2 vUv;
-
-  void main() {
-    float intensity = dot(normalize(vWorldNormal), normalize(sunDirection));
-    vec3 day = texture2D(dayTexture, vUv).rgb;
-    vec3 night = texture2D(nightTexture, vUv).rgb;
-
-    // Grade day map: soft navy ocean (~#2D4A8E), dusty earthy land.
-    float dayLuma = dot(day, vec3(0.3, 0.59, 0.11));
-    float blueDom = day.b - max(day.r, day.g);
-    float ocean = smoothstep(0.015, 0.11, blueDom);
-    vec3 oceanCol = mix(day, vec3(0.176, 0.290, 0.557), 0.58);
-    oceanCol *= vec3(0.88, 0.92, 0.98);
-    vec3 landCol = mix(day, vec3(dayLuma) * vec3(1.0, 0.97, 0.88), 0.22);
-    landCol *= vec3(0.92, 0.9, 0.84);
-    day = mix(landCol, oceanCol, ocean);
-
-    // City lights.
-    float luma = dot(night, vec3(0.3, 0.59, 0.11));
-    float blueWash = night.b - max(night.r, night.g);
-    float city = smoothstep(0.08, 0.28, luma) * (1.0 - smoothstep(0.01, 0.08, blueWash));
-    float cityGain = city / (1.0 + city * 1.6);
-    night += vec3(1.45, 1.05, 0.42) * cityGain * 3.4;
-    night += night * cityGain * 1.5;
-
-    // One wide smooth terminator — no stacked glow lobes (those read as a streak).
-    float phase = smoothstep(-0.2, 0.22, intensity);
-    vec3 color = mix(night, day, phase);
-    color += vec3(1.35, 0.95, 0.38) * cityGain * (1.0 - phase) * 1.5;
-
-    // Gentle peach dusk only — peaks mid-band, low saturation.
-    float dusk = 1.0 - abs(2.0 * phase - 1.0);
-    dusk = pow(smoothstep(0.15, 0.95, dusk), 1.35);
-    color *= mix(vec3(1.0), vec3(1.06, 0.9, 0.78), dusk * 0.55);
-    color += vec3(0.12, 0.05, 0.015) * dusk * dayLuma * 0.35;
-
-    gl_FragColor = vec4(color, 1.0);
-  }
-`
-
-/** Clouds: textured volume + one soft dusk blend (matches marble). */
-const CLOUD_VERT = /* glsl */`
-  varying vec3 vWorldNormal;
-  varying vec2 vUv;
-  void main() {
-    vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`
-
-const CLOUD_FRAG = /* glsl */`
-  uniform sampler2D cloudMap;
-  uniform vec3 sunDirection;
-  uniform float uOpacity;
-  uniform float uCloudOffset;
-  varying vec3 vWorldNormal;
-  varying vec2 vUv;
-
-  void main() {
-    // No fract() — RepeatWrapping only (fract → mip streak).
-    vec2 uv = vec2(vUv.x + uCloudOffset, vUv.y);
-    vec4 cloudTex = texture2D(cloudMap, uv);
-    // Texture gradient = density: bright = thick decks, grey = thin veil.
-    float density = max(cloudTex.r, max(cloudTex.g, cloudTex.b));
-    float intensity = dot(normalize(vWorldNormal), normalize(sunDirection));
-
-    // Same wide single-phase blend as marble.
-    float phase = smoothstep(-0.2, 0.22, intensity);
-
-    // Day: map density to soft white→grey (no emboss / fake thickness).
-    vec3 dayThick = vec3(0.96, 0.97, 0.99);
-    vec3 dayThin  = vec3(0.62, 0.66, 0.72);
-    vec3 dayCol = mix(dayThin, dayThick, smoothstep(0.08, 0.85, density));
-    dayCol = mix(cloudTex.rgb, dayCol, 0.55);
-
-    // Night: denser = lighter charcoal, thin = soft veil — readable but not bright.
-    vec3 nightThick = vec3(0.15, 0.14, 0.17);
-    vec3 nightThin  = vec3(0.055, 0.05, 0.065);
-    vec3 nightCol = mix(nightThin, nightThick, smoothstep(0.08, 0.85, density));
-    nightCol = mix(nightCol, cloudTex.rgb * 0.22, 0.3);
-
-    vec3 col = mix(nightCol, dayCol, phase);
-
-    // Soft peach dusk — no hard orange streak.
-    float dusk = 1.0 - abs(2.0 * phase - 1.0);
-    dusk = pow(smoothstep(0.15, 0.95, dusk), 1.35) * density;
-    col *= mix(vec3(1.0), vec3(1.08, 0.88, 0.72), dusk * 0.65);
-    col += vec3(0.14, 0.06, 0.02) * dusk * 0.35;
-
-    // Alpha follows density — night visible, slightly under day.
-    float alpha = smoothstep(0.04, 0.7, density) * uOpacity * mix(0.62, 0.9, phase);
-    if (alpha < 0.012) discard;
-    gl_FragColor = vec4(col, alpha);
-  }
-`
 
 /**
  * Geographic sun [lng, lat] from plot phase.
@@ -556,12 +446,12 @@ export function createEarthWindow({ scene, renderer, camera }) {
   }
   assembly.add(bolts)
 
-  // --- Globe (three-globe) + day/night + clouds ---
-  // Brighter fill than default so Blue Marble fills the aperture like the demo.
-  const ambient = new THREE.AmbientLight(0xffffff, 0.35)
-  const sun = new THREE.DirectionalLight(0xfff2e0, 2.6)
+  // --- Globe (three-globe) + Blue Marble + clouds ---
+  // Strong key light so the day hemisphere matches globe.gl demo punch.
+  const ambient = new THREE.AmbientLight(0xffffff, 0.4)
+  const sun = new THREE.DirectionalLight(0xfff5e8, 4.2)
   sun.position.set(1, 0.4, 1).multiplyScalar(100)
-  const fill = new THREE.DirectionalLight(0x6080c0, 0.35)
+  const fill = new THREE.DirectionalLight(0x6080c0, 0.28)
   fill.position.set(-1, -0.2, 0.4).multiplyScalar(80)
   globeRoot.add(ambient, sun, fill)
 
@@ -577,13 +467,13 @@ export function createEarthWindow({ scene, renderer, camera }) {
   const _toPorthole = new THREE.Vector3()
   let dayFacingRaw = 0.65
   let dayFacing = 0.65
-  let dayNightMat = null
-  let cloudsMat = null
   let clouds = null
   let earthMesh = null
-  let cloudOffset = 0
 
+  // Same terrain stack as https://globe.gl/example/clouds/
   const globe = new ThreeGlobe({ animateIn: false })
+    .globeImageUrl(MARBLE_IMG)
+    .bumpImageUrl(TOPOLOGY_IMG)
     .showAtmosphere(true)
     // Soft sky-blue limb (between pale #c5e6ff and saturated #3d8fff)
     .atmosphereColor('#7eb8f0')
@@ -591,15 +481,8 @@ export function createEarthWindow({ scene, renderer, camera }) {
   globe.renderOrder = GLOBE_RENDER_ORDER
   globeRoot.add(globe)
 
-  function applyDayNightMaterial() {
-    if (!dayNightMat || !globe.globeMaterial) return
-    globe.globeMaterial(dayNightMat)
-    prepareGlobeMeshes(globe, clipPlanes)
-  }
-
   function boostGlobeLook() {
     prepareGlobeMeshes(globe, clipPlanes)
-    if (dayNightMat) applyDayNightMaterial()
     // three-globe GlowMesh matches the reference limb. When we scale the
     // Object3D, hollowRadius must track view-space radius or the angular
     // discard eats the halo. Keep hollow ≥ Earth so glow stays OUTSIDE the
@@ -643,9 +526,8 @@ export function createEarthWindow({ scene, renderer, camera }) {
     // Geometric lit fraction of the facing disc (_sunDir is world-space from syncSun).
     const cosPhase = THREE.MathUtils.clamp(_toPorthole.dot(_sunDir), -1, 1)
     const geoLit = 0.5 * (1 + cosPhase)
-    // Marble shader night-biases the terminator — measured porthole day% runs
-    // ~0.12–0.15 below pure geometry.
-    const visualLit = THREE.MathUtils.clamp(geoLit - 0.11, 0, 1)
+    // Phong night-side still has some ambient — bias so lab Earthshine trails.
+    const visualLit = THREE.MathUtils.clamp(geoLit - 0.08, 0, 1)
     dayFacingRaw += (visualLit - dayFacingRaw) * 0.05
     // Majority gate: keep the lab bright until night clearly dominates the
     // porthole (and dark until day does). Stops mid-terminator leading.
@@ -655,13 +537,13 @@ export function createEarthWindow({ scene, renderer, camera }) {
       : 1 - (nightAmt - 0.45) / (0.60 - 0.45)
     dayFacing += (gated - dayFacing) * 0.08
     applyCupolaEarthshine(dayFacing)
-    ambient.intensity = 0.14 + 0.18 * dayFacing
+    ambient.intensity = 0.22 + 0.28 * dayFacing
   }
 
   function findEarthMesh() {
     earthMesh = null
     globe.traverse((o) => {
-      if (o.isMesh && o.material?.uniforms?.dayTexture) earthMesh = o
+      if (o.__globeObjType === 'globe') earthMesh = o
     })
     return earthMesh
   }
@@ -680,71 +562,27 @@ export function createEarthWindow({ scene, renderer, camera }) {
     if (!earthMesh) findEarthMesh()
     const frame = earthMesh || globe
     frame.updateMatrixWorld(true)
-    // One world-space sun for marble + clouds — kills the dual-terminator.
+    // World-space sun for Phong marble + clouds DirectionalLight.
     _sunDir.copy(_sunObj).transformDirection(frame.matrixWorld)
-    if (dayNightMat?.uniforms?.sunDirection) {
-      dayNightMat.uniforms.sunDirection.value.copy(_sunDir)
-    }
-    if (cloudsMat?.uniforms?.sunDirection) {
-      cloudsMat.uniforms.sunDirection.value.copy(_sunDir)
-    }
     sun.position.copy(_sunDir).multiplyScalar(120)
   }
 
   const loader = new THREE.TextureLoader()
-  Promise.all([
-    loader.loadAsync(DAY_IMG),
-    loader.loadAsync(NIGHT_IMG),
-  ]).then(([day, night]) => {
-    day.colorSpace = THREE.SRGBColorSpace
-    // Keep night in raw texel space so dim city pinpoints aren't crushed by
-    // sRGB→linear before we boost them.
-    night.colorSpace = THREE.NoColorSpace
-    day.anisotropy = 4
-    night.anisotropy = 4
-    dayNightMat = new THREE.ShaderMaterial({
-      uniforms: {
-        dayTexture: { value: day },
-        nightTexture: { value: night },
-        sunDirection: { value: new THREE.Vector3(1, 0.2, 0.1).normalize() },
-      },
-      vertexShader: DAY_NIGHT_VERT,
-      fragmentShader: DAY_NIGHT_FRAG,
-    })
-    applyApertureStencil(dayNightMat, clipPlanes, { clip: true })
-    applyDayNightMaterial()
-    boostGlobeLook()
-    disposables.push(day, night, dayNightMat)
-  })
 
   globe.onGlobeReady(() => {
     boostGlobeLook()
-    if (dayNightMat) applyDayNightMaterial()
 
     const baseR = globe.getGlobeRadius()
-    // Same construction as https://globe.gl/example/clouds/
-    // Parent under the earth mesh (−π/2 Y) so cloud sphere shares its frame.
+    // Same construction as https://globe.gl/example/clouds/ — MeshPhong +
+    // clouds.png (white + alpha). Parent under the earth mesh (−π/2 Y) so UVs
+    // stay locked to the marble; drift with local Y rotation.
     loader.load(CLOUDS_IMG, (cloudsTexture) => {
       cloudsTexture.colorSpace = THREE.SRGBColorSpace
-      cloudsTexture.wrapS = THREE.RepeatWrapping
-      cloudsTexture.wrapT = THREE.ClampToEdgeWrapping
       cloudsTexture.anisotropy = 4
-      // Avoid seam sparkle from minification across the date line.
-      cloudsTexture.minFilter = THREE.LinearMipmapLinearFilter
-      cloudsTexture.generateMipmaps = true
-      cloudsTexture.needsUpdate = true
-      cloudsMat = new THREE.ShaderMaterial({
-        uniforms: {
-          cloudMap: { value: cloudsTexture },
-          sunDirection: { value: new THREE.Vector3(1, 0.2, 0.1).normalize() },
-          uOpacity: { value: 0.72 },
-          uCloudOffset: { value: 0 },
-        },
-        vertexShader: CLOUD_VERT,
-        fragmentShader: CLOUD_FRAG,
+      const cloudsMat = new THREE.MeshPhongMaterial({
+        map: cloudsTexture,
         transparent: true,
         depthWrite: false,
-        toneMapped: false,
       })
       applyApertureStencil(cloudsMat, clipPlanes)
       clouds = new THREE.Mesh(
@@ -831,20 +669,16 @@ export function createEarthWindow({ scene, renderer, camera }) {
     applyGlobePose()
     // Re-apply if three-globe swapped materials after texture load
     prepareGlobeMeshes(globe, clipPlanes)
-    if (dayNightMat && globe.globeMaterial?.() !== dayNightMat) {
-      applyDayNightMaterial()
-    }
     const hollow = (globe.getGlobeRadius?.() || 100) * globe.scale.x * 1.01
     globe.traverse((o) => {
       if (o.__globeObjType === 'atmosphere' && o.material?.uniforms?.hollowRadius) {
         o.material.uniforms.hollowRadius.value = hollow
       }
     })
-    // Spin earth; drift clouds via UV (mesh spin desynced terminators).
+    // Spin earth; drift clouds like globe.gl example (local Y deg/frame).
     globe.rotation.y += earthState.spin
-    if (cloudsMat?.uniforms?.uCloudOffset) {
-      cloudOffset = (cloudOffset + CLOUDS_ROTATION_SPEED / 360) % 1
-      cloudsMat.uniforms.uCloudOffset.value = cloudOffset
+    if (clouds) {
+      clouds.rotation.y += CLOUDS_ROTATION_SPEED * Math.PI / 180
     }
     syncSun(phase)
     refreshDayFacing()

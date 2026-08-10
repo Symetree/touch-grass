@@ -121,5 +121,6 @@ Optional later: a second night-lights texture blended in on the dark side.
 Day/night terminator with offline `earth-day.jpg` / `earth-night.jpg`, city-light luma
 boost, density-graded clouds (night silhouettes visible), one world-space sun (clouds
 parented under the −π/2 earth mesh; UV drift not mesh spin), soft peach dusk, porthole
-Earthshine driving lab brightness + Tiangong grass TOD, no fireflies on view 7. Full
+Earthshine driving lab brightness + Tiangong grass TOD, no fireflies on view 7. Day
+grade: soft navy oceans (~`#2D4A8E`) + dusty muted land (not electric/pastel). Full
 notes in `.cursor/context.md` § Tiangong.

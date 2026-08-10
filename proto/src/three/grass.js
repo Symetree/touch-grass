@@ -277,6 +277,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uWildPatchBrownAdd: { value: new THREE.Vector3(0, 0, 0) },
       uWildPatchGreenMul: { value: new THREE.Vector3(1, 1, 1) },
       uWildPatchGreenAdd: { value: new THREE.Vector3(0, 0, 0) },
+      uEarthDayFacing:  { value: 1.0 },
       // Per-species look table (speciesLook.js) — indexed by vSpecies.
       // Height is a lo/hi remap of aHeight; clump is a spatial modulator
       // (Wild only). Lean feeds posture sine terms only.

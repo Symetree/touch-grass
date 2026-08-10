@@ -234,7 +234,13 @@ void main() {
   float ambientBreeze = ambientLean
                       * (0.85 + sin(ambientScroll * 0.04 + t * 0.22 + rPhase * 0.3) * 0.15);
 
-  float ambWind = (ambientBreeze + ambientX) * windMask * heightProxy * live;
+  float ambWind = (ambientBreeze + ambientX * uAmbientStrength) * windMask * heightProxy * live;
+  // Tiangong vacuum — no air motion (clover hidden there, but keep consistent).
+  if (uCylRadius > 0.0) {
+    gustDispX = 0.0;
+    gustDispZ = 0.0;
+    ambWind = 0.0;
+  }
 
   vec4 worldPos = instanceMatrix * vec4(transformed, 1.0);
   // Normandy terrain spike — see grass.vert.js. Not in the brief's consumer

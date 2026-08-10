@@ -115,3 +115,11 @@ Optional later: a second night-lights texture blended in on the dark side.
 - Screenshot at both halves of the cycle.
 - Final z and radius.
 - Whether the rim glow needed `three-globe` or a shader term was enough.
+
+## Landed follow-ups (post-ship)
+
+Day/night terminator with offline `earth-day.jpg` / `earth-night.jpg`, city-light luma
+boost, density-graded clouds (night silhouettes visible), one world-space sun (clouds
+parented under the −π/2 earth mesh; UV drift not mesh spin), soft peach dusk, porthole
+Earthshine driving lab brightness + Tiangong grass TOD, no fireflies on view 7. Full
+notes in `.cursor/context.md` § Tiangong.

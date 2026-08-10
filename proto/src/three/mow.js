@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { trailVertShader, mowFragShader } from './shaders/trail.js'
 import { MAP_TEX_SIZE } from './trail.js'
+import { brushStrokeSegments } from './cylBrush.js'
 
 /**
  * Continuous mow ping-pong RT — stamps a hard circle matching the trail brush
@@ -117,21 +118,35 @@ export function createMowSystem({
       const endV = input.cursorTrailUV.y
       const startU = input.prevMowUV.x
       const startV = input.prevMowUV.y
-      const brush = mowMaterial.uniforms.uBrushSize.value
-      const distWorld = Math.hypot((endU - startU) * fieldW, (endV - startV) * fieldD)
-      const stepLenWorld = brush * 0.25 * Math.min(fieldW, fieldD)
-      const steps = Math.min(48, Math.max(1, Math.ceil(distWorld / Math.max(1e-6, stepLenWorld))))
-
-      for (let i = 1; i <= steps; i++) {
-        const t0 = (i - 1) / steps
-        const t1 = i / steps
-        const u0 = startU + (endU - startU) * t0
-        const v0 = startV + (endV - startV) * t0
-        const u1 = startU + (endU - startU) * t1
-        const v1 = startV + (endV - startV) * t1
-        renderMowPass(u1, v1, u0, v0, true, false)
+      // Skip invalid prev (cleared / off-field sentinel).
+      if (startU < -1 || startV < -1) {
+        renderMowPass(endU, endV, endU, endV, true, false)
+        markMow()
+      } else {
+        const wrapU = (grassMaterial.uniforms.uCylRadius?.value ?? 0) > 0
+        const brush = mowMaterial.uniforms.uBrushSize.value
+        const stepLenWorld = brush * 0.25 * Math.min(fieldW, fieldD)
+        for (const seg of brushStrokeSegments(startU, startV, endU, endV, { wrapU })) {
+          const distWorld = Math.hypot(
+            (seg.u1 - seg.u0) * fieldW,
+            (seg.v1 - seg.v0) * fieldD,
+          )
+          const steps = Math.min(
+            48,
+            Math.max(1, Math.ceil(distWorld / Math.max(1e-6, stepLenWorld))),
+          )
+          for (let i = 1; i <= steps; i++) {
+            const t0 = (i - 1) / steps
+            const t1 = i / steps
+            const u0 = seg.u0 + (seg.u1 - seg.u0) * t0
+            const v0 = seg.v0 + (seg.v1 - seg.v0) * t0
+            const u1 = seg.u0 + (seg.u1 - seg.u0) * t1
+            const v1 = seg.v0 + (seg.v1 - seg.v0) * t1
+            renderMowPass(u1, v1, u0, v0, true, false)
+          }
+        }
+        markMow()
       }
-      markMow()
     }
 
     grassMaterial.uniforms.uMowActive.value = mowHasActive ? 1.0 : 0.0

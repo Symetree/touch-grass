@@ -3,6 +3,7 @@ import {
   terrainAmpForView, waterLevelForView, poolDepthForView,
   terrainHeightJS, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView,
 } from './terrain.js'
+import { shortestDu } from './cylBrush.js'
 
 /**
  * Pointer/touch → cursorTrailUV plumbing, mouse-down/two-finger mow
@@ -89,11 +90,14 @@ export function createInputSystem({
     mouseScreenY: 0,
     isMouseDown: false,
     isTouchMowing: false,
+    // World-space ray hit (spun tube surface) — clips / FX spawn here.
     cursorWorldX: 0,
+    cursorWorldY: 0,
     cursorWorldZ: -50,
     // Raw smoothed cursor speed (pre-clamp) — audio.js's cutDragGain block
     // reads this directly, mirroring index.html's shared top-level var.
     smoothSpeed: 0,
+    _hitValid: false,
   }
 
   let touch0PrevX = 0
@@ -107,6 +111,9 @@ export function createInputSystem({
   let prevCursorWorldZ = -50
   let smoothDirX = 0
   let smoothDirZ = 0
+  // Set by pointer/touch move; cleared after refreshCylTrailUV. Distinguishes
+  // real cursor motion (stroke) from spin-only UV drift (point stamp).
+  let pointerMoved = false
 
   function syncGamePointer(clientX, clientY) {
     const G = getGame?.()
@@ -167,10 +174,70 @@ export function createInputSystem({
     state.cursorTrailUV.x = -10
     state.cursorTrailUV.y = -10
     state.cursorWorldX = 0
+    state.cursorWorldY = 0
     state.cursorWorldZ = -50
+    state._hitValid = false
     prevCursorWorldX = 0
     prevCursorWorldZ = -50
     getGame?.()?.setHoverUV(null, null)
+  }
+
+  /** Rest-frame θ from a world hit on the spun tube (matches grass aCylTheta). */
+  function restThFromWorldHit(wx, wy, cylRadius, cylAxisY, spin) {
+    const centerX = (fieldMinX + fieldMaxX) * 0.5
+    const ly = wy - cylAxisY
+    let worldTh = Math.atan2(wx - centerX, -ly)
+    const TAU = Math.PI * 2
+    let restTh = worldTh - spin
+    restTh = ((restTh % TAU) + TAU) % TAU
+    return restTh
+  }
+
+  function writeTrailUVFromWorld(wx, wy, wz, cylRadius, cylAxisY) {
+    if (cylRadius > 0) {
+      const spin = grassMaterial.uniforms.uCylSpin?.value ?? 0
+      const restTh = restThFromWorldHit(wx, wy, cylRadius, cylAxisY, spin)
+      // Arc-length U — same space grass.vert uses for field/mow/trail.
+      state.cursorTrailUV.x = restTh / (Math.PI * 2)
+      state.cursorTrailUV.y = (wz - fieldMinZ) / (fieldMaxZ - fieldMinZ)
+    } else {
+      state.cursorTrailUV.x = (wx - fieldMinX) / (fieldMaxX - fieldMinX)
+      state.cursorTrailUV.y = (wz - fieldMinZ) / (fieldMaxZ - fieldMinZ)
+    }
+    trailMaterial.uniforms.uMouse.value.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
+  }
+
+  /**
+   * Re-derive trail/mow UV from the last world hit with the current tube spin.
+   * Call each frame AFTER uCylSpin updates — otherwise scars/hover drift while
+   * the pointer is still and the beds keep rotating.
+   *
+   * When the pointer has not moved, UV change is spin-only: sync prevMowUV
+   * so we point-stamp the blade under the cursor instead of stroking a long
+   * arc through every bed that spun past.
+   */
+  function refreshCylTrailUV() {
+    const G = getGame?.()
+    const view = G?.S?.run?.view
+    const cylRadius = cylRadiusForView(view)
+    if (cylRadius <= 0 || !state._hitValid) {
+      pointerMoved = false
+      return
+    }
+    writeTrailUVFromWorld(
+      state.cursorWorldX, state.cursorWorldY, state.cursorWorldZ,
+      cylRadius, cylAxisYForView(view),
+    )
+    // Spin-only: keep prev glued so we point-stamp. Also treat a huge U jump
+    // (seam / hit regain) as discontinuous even if the pointer twitched.
+    const cutting = state.isMouseDown || state.isTouchMowing
+    const jumpU = Math.abs(shortestDu(state.prevMowUV.x, state.cursorTrailUV.x))
+    if (cutting && (!pointerMoved || jumpU > 0.2)) {
+      state.prevMowUV.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
+    }
+    pointerMoved = false
+    // Hover uses the same rest UV — keep inspector locked under the cursor.
+    syncGamePointer(state.mouseScreenX, state.mouseScreenY)
   }
 
   function updateMouseFromEvent(clientX, clientY) {
@@ -192,12 +259,16 @@ export function createInputSystem({
     const cylOpenZ = cylOpenZForView(view)
     if (intersectTerrain(
       raycaster.ray, terrainAmp, waterLevel, poolDepth, terrainStyle, cylRadius, cylAxisY, hitPoint,
-    ) && hitPoint.z >= cylOpenZ && (cylRadius <= 0 || Math.abs(hitPoint.x) < cylRadius * 0.998)) {
+    ) && hitPoint.z >= cylOpenZ && (cylRadius <= 0 || Math.abs(hitPoint.x - (fieldMinX + fieldMaxX) * 0.5) < cylRadius * 0.998)) {
+      // Keep WORLD hit for clips/FX; UV is rest-frame θ (grass fieldUV).
       state.cursorWorldX = hitPoint.x
+      state.cursorWorldY = hitPoint.y
       state.cursorWorldZ = hitPoint.z
-      state.cursorTrailUV.x = (hitPoint.x - fieldMinX) / (fieldMaxX - fieldMinX)
-      state.cursorTrailUV.y = (hitPoint.z - fieldMinZ) / (fieldMaxZ - fieldMinZ)
-      trailMaterial.uniforms.uMouse.value.set(state.cursorTrailUV.x, state.cursorTrailUV.y)
+      state._hitValid = true
+      pointerMoved = true
+      writeTrailUVFromWorld(hitPoint.x, hitPoint.y, hitPoint.z, cylRadius, cylAxisY)
+    } else {
+      state._hitValid = false
     }
     syncGamePointer(clientX, clientY)
   }
@@ -375,6 +446,7 @@ export function createInputSystem({
     dispose,
     updateCursorDirection,
     clearCursorTrail,
+    refreshCylTrailUV,
   }
 }
 

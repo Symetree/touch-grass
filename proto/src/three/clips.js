@@ -16,8 +16,9 @@ const CLOVER_SPECIES    = 3
  * uTipPale/uTipBright/uAOMin onto clipMat — the exact same uniform *objects*
  * (not copies), matching index.html so weather changes stay in sync for free.
  */
-export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, getBrushSizeWorld }) {
+export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, getBrushSizeWorld, getMicroG }) {
   const { fieldMinX, fieldMaxX } = fieldBounds
+  const microG = () => !!getMicroG?.()
 
   const clipBladeGeo = new THREE.PlaneGeometry(1, 1, 1, 3)
   clipBladeGeo.translate(0, 0.5, 0)
@@ -155,6 +156,9 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     isRain: false,
     isSplash: false,
     shape: 0, gravity: 5.5,
+    maxAgeBoost: 1, drag: 0.98,
+    // Kill / clamp floor — 0 on flat plots; tube trough is below y=0.
+    floorY: 0,
   }))
   let clipIdx = 0
   const activeClips = []
@@ -168,7 +172,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     if (ai >= 0) activeClips.splice(ai, 1)
   }
 
-  function spawnClips(wx, wz, fraction, species) {
+  function spawnClips(wx, wz, fraction, species, baseY) {
     const brushRadius = getBrushSizeWorld() * (fieldMaxX - fieldMinX)
     const isClover = species === CLOVER_SPECIES
     // Clover pieces are visually broader than blades, so use fewer particles.
@@ -176,6 +180,11 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     const count = isClover
       ? (3 + Math.floor(Math.random() * 2)) * 4
       : Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
+    const lowG = microG()
+    const spawnY0 = baseY != null ? baseY : null
+    // Tube bed can sit below world y=0 (trough). A hard floor at 0 instantly
+    // kills those clips — use the spawn surface instead.
+    const floorY = spawnY0 != null ? spawnY0 - 0.25 : 0
 
     for (let i = 0; i < count; i++) {
       const idx = clipIdx % clipPoolMax
@@ -189,6 +198,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.active  = true
       c.isRain  = false
       c.isSplash = false
+      c.floorY  = floorY
       if (!wasActive) activeClips.push(idx)
       c.x       = wx + Math.cos(angle) * r
       c.z       = wz + Math.sin(angle) * r
@@ -215,22 +225,33 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
         c.lean    = (Math.random() - 0.5) * 0.5
         c.gravity = 5.5
       }
-      c.y = c.height
+      // Tiangong micro-g — float, tumble, linger (vacuum, almost no settle).
+      if (lowG) {
+        c.gravity *= 0.06
+        c.maxAgeBoost = 2.8
+        c.drag = 0.997
+      } else {
+        c.maxAgeBoost = 1
+        c.drag = 0.98
+      }
+      // Optional world Y (cylinder foot); else legacy height-above-flat-bed.
+      c.y = spawnY0 != null ? spawnY0 + Math.random() * 0.08 : c.height
 
-      c.velX    = (Math.random() - 0.5) * 2.5
-      c.velY    = 0.8 + Math.random() * 1.5
-      c.velZ    = (Math.random() - 0.5) * 2.5
+      c.velX    = (Math.random() - 0.5) * (lowG ? 1.4 : 2.5)
+      c.velY    = (0.8 + Math.random() * 1.5) * (lowG ? 0.55 : 1.0)
+      c.velZ    = (Math.random() - 0.5) * (lowG ? 1.4 : 2.5)
 
       c.tiltX   = (Math.random() - 0.5) * 1.2
       c.tiltZ   = (Math.random() - 0.5) * 1.2
       c.rotY    = Math.random() * Math.PI * 2
       // Flat leaflets tumble harder than a stiff stem or blade.
       c.rotVelY = (Math.random() - 0.5) * (c.shape === SHAPE_CLOVER_LEAF ? 9 : 6)
+      if (lowG) c.rotVelY *= 0.55
 
       c.age     = 0
-      c.maxAge  = c.shape === SHAPE_CLOVER_LEAF
+      c.maxAge  = (c.shape === SHAPE_CLOVER_LEAF
         ? 0.8 + Math.random() * 0.7
-        : 0.6 + Math.random() * 0.6
+        : 0.6 + Math.random() * 0.6) * (c.maxAgeBoost || 1)
     }
   }
 
@@ -312,7 +333,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       const c = clips[i]
 
       c.age += delta
-      const floorY = c.isSplash ? 0.02 : 0
+      const floorY = c.isSplash ? 0.02 : (c.floorY ?? 0)
       if (c.age >= c.maxAge || c.y < floorY) {
         c.active = false
         activeClips.splice(ai, 1)
@@ -324,8 +345,10 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.y     += c.velY  * delta
       c.z     += c.velZ  * delta
       c.rotY  += c.rotVelY * delta
-      c.velX  *= 0.98
-      c.velZ  *= 0.98
+      const drag = c.drag || 0.98
+      c.velX  *= drag
+      c.velZ  *= drag
+      if (microG()) c.velY *= 0.999
     }
 
     const n = activeClips.length
@@ -344,7 +367,8 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       clipIsRainArr[slot] = c.isSplash ? 2.0 : (c.isRain ? 1.0 : 0.0)
       clipShapeArr[slot]  = c.shape
 
-      _cd.position.set(c.x, Math.max(c.isSplash ? 0.02 : 0, c.y), c.z)
+      const floorY = c.isSplash ? 0.02 : (c.floorY ?? 0)
+      _cd.position.set(c.x, Math.max(floorY, c.y), c.z)
       _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
       _cd.scale.setScalar(1)
       _cd.updateMatrix()

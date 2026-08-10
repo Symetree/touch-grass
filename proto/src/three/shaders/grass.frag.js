@@ -49,6 +49,7 @@ uniform vec3 uWildPatchBrownMul;
 uniform vec3 uWildPatchBrownAdd;
 uniform vec3 uWildPatchGreenMul;
 uniform vec3 uWildPatchGreenAdd;
+uniform float uEarthDayFacing;
 varying vec2 vUv;
 varying float vRandom;
 varying vec2 vWorldNormal;
@@ -81,6 +82,8 @@ float wildPatchNoise(vec2 xz, float scale, vec2 seed) {
 
 void main() {
   float randVar = (vRandom - 0.5) * 2.0 * (10.0 / 255.0);
+  // Tiangong lab crop — flatten per-blade colour noise for an even sward.
+  if (uCylRadius > 0.0) randVar *= 0.12;
 
   vec3 baseColor = uBaseColor + vec3(randVar);
   vec3 midColor  = uMidColor;
@@ -119,6 +122,12 @@ void main() {
       tintMul = mix(tintMul, uWildPatchGreenMul, greenW);
       tintAdd = mix(tintAdd, uWildPatchGreenAdd, greenW);
     }
+  }
+  // Tiangong — even crop tint; slight cool shift, not teal.
+  if (uCylRadius > 0.0) {
+    tintMul = vec3(0.96, 1.04, 0.98);
+    tintAdd = vec3(-0.01, 0.012, 0.008);
+    speciesGloss = mix(speciesGloss, 0.85, 0.5);
   }
 
   baseColor = applyTint(baseColor, tintMul, tintAdd);
@@ -204,13 +213,16 @@ void main() {
     col += vec3(0.75, 0.9, 1.0) * lineBand * 0.35;
   }
 
-  // Tiangong: porthole key — darker deep in the tube, brighter + cool near openZ
-  // (Earthshine from the window, not a warm sun).
+  // Tiangong: porthole key — darker deep in the tube, brighter near openZ.
+  // Scaled by Earth day-side facing the window (Earthshine).
   if (uCylRadius > 0.0) {
     float winLit = 1.0 - smoothstep(uCylOpenZ + 2.0, uCylOpenZ + 34.0, vWorldPos.z);
-    col *= mix(0.52, 1.18, winLit);
-    vec3 earthShine = vec3(0.78, 0.92, 1.22);
-    col = mix(col, col * earthShine + vec3(0.01, 0.03, 0.07) * winLit, winLit * 0.62);
+    float dayF = clamp(uEarthDayFacing, 0.0, 1.0);
+    float brightHi = mix(0.82, 1.14, dayF);
+    float brightLo = mix(0.42, 0.52, dayF);
+    col *= mix(brightLo, brightHi, winLit);
+    vec3 earthShine = vec3(0.88, 0.96, 1.04);
+    col = mix(col, col * earthShine + vec3(0.01, 0.02, 0.03) * winLit, winLit * 0.4 * dayF);
   }
 
   gl_FragColor = vec4(col, 1.0);

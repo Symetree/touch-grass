@@ -32,7 +32,7 @@ import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, t
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 import { BACKYARD_VIEW, syncLotUniforms } from '../game/lot.js'
-import { syncTrayUniforms, trayState } from '../game/tiangong.js'
+import { syncTrayUniforms, trayState, TRAY_GAP_PAD } from '../game/tiangong.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -77,8 +77,22 @@ export function createScene(canvas, opts = {}) {
   // needs trail.js's brush size, field.js's onCut needs clips.js + audio.js,
   // and weather.js's callbacks need ui.js, which itself needs weather.js.
   let clipsSystem
-  function onCut(worldX, worldZ, species) {
-    clipsSystem.spawnClips(worldX, worldZ, 1.0, species)
+  let inputSystem
+  function onCut(restX, restZ, species) {
+    // Tiangong: always burst at the ray hit so particles match the cursor
+    // (cell centers in θ-UV are not world XZ).
+    if (
+      (gameRef?.S?.run?.view ?? -1) === TIANGONG_VIEW &&
+      inputSystem?.state?._hitValid
+    ) {
+      const s = inputSystem.state
+      clipsSystem.spawnClips(
+        s.cursorWorldX, s.cursorWorldZ, 1.0, species, s.cursorWorldY + 0.08,
+      )
+      audioSystem.fireCutSnip()
+      return
+    }
+    clipsSystem.spawnClips(restX, restZ, 1.0, species)
     audioSystem.fireCutSnip()
   }
 
@@ -117,12 +131,13 @@ export function createScene(canvas, opts = {}) {
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
   const radiationSign = createRadiationSign({ scene, fieldBounds })
-  const earthWindow = createEarthWindow({ scene, renderer })
+  const earthWindow = createEarthWindow({ scene, renderer, camera })
   const tiangongDeck = createTiangongDeck({ scene, fieldBounds })
 
   clipsSystem = createClipsSystem({
     scene, camera, grassMaterial, fieldBounds,
     getBrushSizeWorld: () => brushSizeUV(),
+    getMicroG: () => (gameRef?.S?.run?.view ?? -1) === TIANGONG_VIEW,
   })
 
   const grassSystem = createGrassSystem({
@@ -167,7 +182,7 @@ export function createScene(canvas, opts = {}) {
   audioSystem.setIsNightGetter(() => weatherSystem.isNight)
   audioSystem.setIsRainGetter(() => weatherSystem.isRain)
 
-  const inputSystem = createInputSystem({
+  inputSystem = createInputSystem({
     canvas, camera, fieldBounds,
     trailMaterial: trailSystem.trailMaterial,
     grassMaterial,
@@ -294,8 +309,12 @@ export function createScene(canvas, opts = {}) {
     const cylOpenZ = cylOpenZForView(view)
     const lotOn = view === BACKYARD_VIEW
     const tiangong = view === TIANGONG_VIEW
-    // Tiangong is airless — no ambient sway. Cursor trail stays (mechanical).
+    // Tiangong is vacuum — no ambient/gust air motion. Cursor trail stays (mechanical).
     grassMaterial.uniforms.uAmbientStrength.value = tiangong ? 0.0 : 0.18
+    if (tiangong) {
+      grassMaterial.uniforms.uGustBlend.value = 0
+      grassMaterial.uniforms.uGustStrength.value = 0
+    }
     groundMaterial.uniforms.uAmbientStrength.value = grassMaterial.uniforms.uAmbientStrength.value
     grassMaterial.uniforms.uNoHaze.value = tiangong ? 1.0 : 0.0
     grassMaterial.uniforms.uTerrainAmp.value = terrainAmp
@@ -323,7 +342,7 @@ export function createScene(canvas, opts = {}) {
       if (mesh?.material) mesh.material.side = grassSide
     }
     syncLotUniforms(grassMaterial.uniforms, lotOn)
-    syncTrayUniforms(grassMaterial.uniforms, tiangong, tiangong ? 0.4 : 0)
+    syncTrayUniforms(grassMaterial.uniforms, tiangong, tiangong ? TRAY_GAP_PAD : 0)
     // Wild cover: Nullarbor ~28%, Sinai ~8%, Svalbard tussock slumps ~38%.
     grassMaterial.uniforms.uWildCover.value =
       view === 3 ? 0.28 : view === 5 ? 0.08 : view === 4 ? 0.38 : 1.0
@@ -374,13 +393,23 @@ export function createScene(canvas, opts = {}) {
       view === 3 ? 1.0 : view === 5 ? 2.0 : view === 4 ? 3.0 : 0.0
     // Clover does not belong on arid plots or the sealed lab.
     cloverSystem.mesh.visible = view !== 3 && view !== 5 && view !== TIANGONG_VIEW
+    // Vacuum lab — fireflies never fade in / spawn (not merely hidden).
+    if (tiangong) {
+      weatherSystem.fireflyFadeTRef.value = 0
+      fireflySystem.fireflyMaterial.uniforms.uVisible.value = 0
+      fireflySystem.fireflyGlowMat.uniforms.uVisible.value = 0
+      fireflySystem.fireflyGlowMat.uniforms.uGlowIntensity.value = 0
+    }
     radiationSign.sync(view)
     earthWindow.sync(view)
     const cylSpin = grassMaterial.uniforms.uCylSpin.value
     tiangongDeck.sync(view, cylSpin)
     if (tiangong && game) {
       earthWindow.update(game.conditions(view).phase)
-      tiangongDeck.update(cylSpin)
+      const dayF = earthWindow.dayFacing
+      weatherSystem.driveTodFromEarthshine(dayF)
+      grassMaterial.uniforms.uEarthDayFacing.value = dayF
+      tiangongDeck.update(cylSpin, dayF)
     }
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
@@ -390,12 +419,24 @@ export function createScene(canvas, opts = {}) {
     weatherSystem.updateFireflyFade(safeDelta)
 
     // Tray beds — rich brown soil, Earthshine-lit near the porthole (far Z),
-    // darker toward the camera (near Z). depthT mixes Far→Near along field Z.
+    // darker toward the camera (near Z). Dims when night faces the window.
     if (tiangong) {
-      groundMaterial.uniforms.uGroundFar.value.setRGB(0.16, 0.10, 0.06)
-      groundMaterial.uniforms.uGroundNear.value.setRGB(0.045, 0.03, 0.02)
+      const d = earthWindow.dayFacing
+      groundMaterial.uniforms.uGroundFar.value.setRGB(
+        0.07 + 0.09 * d,
+        0.045 + 0.055 * d,
+        0.03 + 0.03 * d,
+      )
+      groundMaterial.uniforms.uGroundNear.value.setRGB(
+        0.028 + 0.017 * d,
+        0.02 + 0.01 * d,
+        0.014 + 0.006 * d,
+      )
     }
 
+    // Tube keeps spinning between pointer events — re-derive rest-frame UV
+    // from the last world hit so trail/mow/brush stay under the cursor.
+    inputSystem.refreshCylTrailUV()
     inputSystem.updateCursorDirection()
     // updateCustomCursorScale() skipped every frame — cursor.js unmounted.
 
@@ -496,7 +537,15 @@ export function createScene(canvas, opts = {}) {
     audioSystem.updateCutDrag(inputSystem.state, inputSystem.state.smoothSpeed, cursorBlocked)
     audioSystem.updateAudioFromTrail(inputSystem.state, {
       rainT: weatherSystem.rainT,
-      mowCellCut: (wx, wz) => (game ? fieldSystem.mowCellCut(game, wx, wz) : false),
+      // Field cells are rest-frame XZ; on Tiangong cursorWorld is spun.
+      mowCellCut: (_wx, _wz) => {
+        if (!game) return false
+        const { fieldMinX: fMinX, fieldMaxX: fMaxX, fieldMinZ: fMinZ, fieldMaxZ: fMaxZ } = fieldBounds
+        const uv = inputSystem.state.cursorTrailUV
+        const restX = fMinX + uv.x * (fMaxX - fMinX)
+        const restZ = fMinZ + uv.y * (fMaxZ - fMinZ)
+        return fieldSystem.mowCellCut(game, restX, restZ)
+      },
       onWater: cursorBlocked,
     })
 
@@ -534,24 +583,25 @@ export function createScene(canvas, opts = {}) {
       groundMaterial.uniforms.uWakeActive.value = wakeOn
     }
 
-    fireflySystem.updateFireflies(
-      safeDelta,
-      elapsed,
-      gustState.uniformState.springPos,
-      gustState.uniformState.currentDirX,
-      gustState.uniformState.currentDirZ,
-      inputSystem.state.cursorWorldX,
-      inputSystem.state.cursorWorldZ,
-      audioSystem.smoothVelocity,
-      cursorOnField,
-      weatherSystem.rainT,
-      weatherSystem.isNight,
-      weatherSystem.fireflyFadeTRef
-    )
+    if (!tiangong) {
+      fireflySystem.updateFireflies(
+        safeDelta,
+        elapsed,
+        gustState.uniformState.springPos,
+        gustState.uniformState.currentDirX,
+        gustState.uniformState.currentDirZ,
+        inputSystem.state.cursorWorldX,
+        inputSystem.state.cursorWorldZ,
+        audioSystem.smoothVelocity,
+        cursorOnField,
+        weatherSystem.rainT,
+        weatherSystem.isNight,
+        weatherSystem.fireflyFadeTRef
+      )
+      fireflySystem.updateFireflyGlowInstances(safeDelta, weatherSystem.fireflyFadeT, weatherSystem.isNight)
+    }
 
     clipsSystem.updateClips(safeDelta)
-
-    fireflySystem.updateFireflyGlowInstances(safeDelta, weatherSystem.fireflyFadeT, weatherSystem.isNight)
 
     if (weatherSystem.rainT > 0) {
       if (weatherSystem.isSnow) snowSystem.updateSnow(safeDelta, weatherSystem.rainT)

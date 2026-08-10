@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { brushStrokeSegments, shortestDu } from './cylBrush.js'
+import { cylRadiusForView } from './terrain.js'
 
 /**
  * The step 1 bridge: core.js owns grass maturity, this module reads it into
@@ -190,7 +192,16 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       }
       cutAtBefore.set(f.cutAt)
     }
-    G.applyBrushUV(prevMowUV.x, prevMowUV.y, cursorTrailUV.x, cursorTrailUV.y)
+    const wrapU = cylRadiusForView(G.S.run.view) > 0
+    if (prevMowUV.x < -1 || prevMowUV.y < -1) {
+      G.applyBrushUV(cursorTrailUV.x, cursorTrailUV.y, cursorTrailUV.x, cursorTrailUV.y)
+    } else {
+      for (const seg of brushStrokeSegments(
+        prevMowUV.x, prevMowUV.y, cursorTrailUV.x, cursorTrailUV.y, { wrapU },
+      )) {
+        G.applyBrushUV(seg.u0, seg.v0, seg.u1, seg.v1)
+      }
+    }
     prevMowUV.set(cursorTrailUV.x, cursorTrailUV.y)
     if (!cuttingMode) {
       // Sow changes tier — refill this frame so the new species reads under
@@ -205,10 +216,24 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       f._fxAt = new Float64Array(f.cutAt.length).fill(-Infinity)
     }
     const fxAt = f._fxAt, now = G.now
-    let fired = 0
-    for (let i = 0; i < cutAtBefore.length && fired < MAX_CUT_FX_PER_FRAME; i++) {
+    // Prefer cells nearest the cursor so FX aren't stolen by left-side
+    // indices when a wide stroke (or spin remnant) cuts many cells.
+    const cursorU = cursorTrailUV.x
+    const cursorV = cursorTrailUV.y
+    const candidates = []
+    for (let i = 0; i < cutAtBefore.length; i++) {
       if (f.cutAt[i] === cutAtBefore[i]) continue
       if (now - fxAt[i] < FX_COOLDOWN_MS) continue
+      const cx = ((i % f.w) + 0.5) / f.w
+      const cy = (((i / f.w) | 0) + 0.5) / f.h
+      const du = wrapU ? shortestDu(cursorU, cx) : cx - cursorU
+      const dv = cy - cursorV
+      candidates.push({ i, d2: du * du + dv * dv })
+    }
+    candidates.sort((a, b) => a.d2 - b.d2)
+    let fired = 0
+    for (let k = 0; k < candidates.length && fired < MAX_CUT_FX_PER_FRAME; k++) {
+      const i = candidates[k].i
       fxAt[i] = now
       const { worldX, worldZ } = cellCenterWorld(f, i)
       // Species drives clip shape — clover sheds leaflets, not blades.

@@ -101,6 +101,11 @@ void main() {
     (instanceX - uFieldMinX) * uFieldInvW,
     (instanceZ - uFieldMinZ) * uFieldInvD
   );
+  // Tube: sample field/mow/trail by rest θ (arc length), not R·sin(θ).
+  // Sin-space crushed brush size at the walls and left the trough starved.
+  if (uCylRadius > 0.0) {
+    fieldUV.x = fract(aCylTheta / 6.28318530718);
+  }
   // core.js owns regrowth: R is maturityFrac(f, i, now) (0..1, per-species
   // growth rate already folded in), B is the dock flag — docked ground
   // grows nothing regardless of what R says (§47).
@@ -223,6 +228,12 @@ void main() {
   // its 11:1 spread and still read as scrub, only shorter.
   bladeHeight = mix(bladeHeight, uMowHeight * (0.74 + 0.26 * heightT), mow);
 
+  // Tiangong lab crop — even canopy (compress height + kill clump spread).
+  if (uCylRadius > 0.0) {
+    float meanH = mix(heightLo, heightHi, 0.58);
+    bladeHeight = mix(bladeHeight, meanH, 0.78);
+  }
+
   // Water edge raggedness (brief-water-swap.md). waterDepth is 0 wherever
   // uWaterLevel is off, so this is a no-op on Normandy and dry plots.
   // Cull threshold is shallow — Everglades pools are foot-deep; any real
@@ -243,6 +254,8 @@ void main() {
 
   // uLeanScale: 1 = normal posture (other plots + Tiangong default).
   float L = aLean * speciesLean * uLeanScale;
+  // Lab trays — upright uniform blades, not meadow flop.
+  if (uCylRadius > 0.0) L *= 0.22;
   pos.x += sin(L * uv.y * 0.4) * aHeight * 0.25;
   pos.x += sin(L * pow(uv.y, 0.7)) * aHeight * 0.65;
   // Optional out-of-plane splay when lean is dialed up in the Scene panel.
@@ -395,8 +408,16 @@ void main() {
                       * (0.85 + sin(ambientScroll * 0.04 + t * 0.22 + rPhase * 0.3) * 0.15);
 
   // Gust displacement — rotates with gust direction
-  // Ambient displacement — always in fixed ambient direction, independent of gust
-  float ambWindX = (ambientBreeze + ambientX) * windStrength * aHeight * effectiveScale;
+  // Ambient displacement — always in fixed ambient direction, independent of gust.
+  // ambientX must be gated by strength (was leaking idle sway at strength 0).
+  float ambWindX = (ambientBreeze + ambientX * uAmbientStrength)
+                 * windStrength * aHeight * effectiveScale;
+  // Tiangong is vacuum — no air motion at all.
+  if (uCylRadius > 0.0) {
+    gustDispX = 0.0;
+    gustDispZ = 0.0;
+    ambWindX = 0.0;
+  }
 
   // Optional surface-align on the cylinder wall (dev toggle).
   // Continuous frame — never hard-flip N/T (that twitched along the trough

@@ -474,6 +474,8 @@ export function createFireflySystem({ scene, camera, fieldBounds }) {
   }
 
   return {
+    fireflies,
+    fireflyGlowMesh,
     fireflyMaterial,
     fireflyGlowMat,
     reinitFireflies,

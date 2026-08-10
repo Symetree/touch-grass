@@ -151,6 +151,34 @@ const SVALBARD_GRASS_RAIN_NIGHT = {
   bentTipHi:  new THREE.Color(62/255, 68/255, 82/255),
 }
 
+// Tiangong — uniform lab crop; natural green, slightly cooler than fescue (not teal).
+const TIANGONG_GRASS_DAY = {
+  baseColor:  new THREE.Color().setRGB(48/255, 98/255, 52/255),
+  midColor:   new THREE.Color().setRGB(62/255, 128/255, 58/255),
+  tipPale:    new THREE.Color().setRGB(128/255, 188/255, 108/255),
+  tipBright:  new THREE.Color().setRGB(148/255, 204/255, 118/255),
+  specColor:  new THREE.Vector3(0.82, 0.96, 0.78),
+  lightMin:   0.58,
+  aoMin:      0.36,
+  bentBase:   new THREE.Color(40/255, 82/255, 42/255),
+  bentMid:    new THREE.Color(52/255, 108/255, 50/255),
+  bentTipLo:  new THREE.Color(108/255, 168/255, 92/255),
+  bentTipHi:  new THREE.Color(128/255, 186/255, 104/255),
+}
+const TIANGONG_GRASS_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(28/255, 52/255, 32/255),
+  midColor:   new THREE.Color().setRGB(36/255, 68/255, 40/255),
+  tipPale:    new THREE.Color().setRGB(64/255, 98/255, 68/255),
+  tipBright:  new THREE.Color().setRGB(76/255, 112/255, 78/255),
+  specColor:  new THREE.Vector3(0.4, 0.55, 0.48),
+  lightMin:   0.42,
+  aoMin:      0.22,
+  bentBase:   new THREE.Color(22/255, 42/255, 26/255),
+  bentMid:    new THREE.Color(30/255, 56/255, 34/255),
+  bentTipLo:  new THREE.Color(52/255, 82/255, 56/255),
+  bentTipHi:  new THREE.Color(62/255, 96/255, 66/255),
+}
+
 // Chernobyl — rust-red overgrown sward (reference: waist-high dead grass).
 const CHERNOBYL_GRASS_DAY = {
   sky:        new THREE.Color().setRGB(0.62, 0.58, 0.56),
@@ -742,6 +770,28 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
     }
 
+    // Tiangong: cool blue-green lab crop (uniform trays, not warm fescue).
+    if (getPlotView?.() === 7) {
+      _wFinal.lerpColors(TIANGONG_GRASS_DAY.baseColor, TIANGONG_GRASS_NIGHT.baseColor, t)
+      u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+      _wFinal.lerpColors(TIANGONG_GRASS_DAY.midColor, TIANGONG_GRASS_NIGHT.midColor, t)
+      u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+      _wFinal.lerpColors(TIANGONG_GRASS_DAY.tipPale, TIANGONG_GRASS_NIGHT.tipPale, t)
+      u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+      _wFinal.lerpColors(TIANGONG_GRASS_DAY.tipBright, TIANGONG_GRASS_NIGHT.tipBright, t)
+      u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+      u.uSpecColor.value.lerpVectors(TIANGONG_GRASS_DAY.specColor, TIANGONG_GRASS_NIGHT.specColor, t)
+      u.uBentBase.value.lerpColors(TIANGONG_GRASS_DAY.bentBase, TIANGONG_GRASS_NIGHT.bentBase, t)
+      u.uBentMid.value.lerpColors(TIANGONG_GRASS_DAY.bentMid, TIANGONG_GRASS_NIGHT.bentMid, t)
+      u.uBentTipLo.value.lerpColors(TIANGONG_GRASS_DAY.bentTipLo, TIANGONG_GRASS_NIGHT.bentTipLo, t)
+      u.uBentTipHi.value.lerpColors(TIANGONG_GRASS_DAY.bentTipHi, TIANGONG_GRASS_NIGHT.bentTipHi, t)
+      u.uLightMin.value = TIANGONG_GRASS_DAY.lightMin
+        + (TIANGONG_GRASS_NIGHT.lightMin - TIANGONG_GRASS_DAY.lightMin) * t
+      u.uAOMin.value = TIANGONG_GRASS_DAY.aoMin
+        + (TIANGONG_GRASS_NIGHT.aoMin - TIANGONG_GRASS_DAY.aoMin) * t
+      groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
+    }
+
     _wSunSunny.lerpVectors(SUNNY_DAY.sunDir, SUNNY_NIGHT.sunDir, t)
     _wSunRain.lerpVectors(RAIN_DAY.sunDir, RAIN_NIGHT.sunDir, t)
     u.uSunDir.value.lerpVectors(_wSunSunny, _wSunRain, r)
@@ -944,9 +994,11 @@ export function createWeatherSystem({
   }
 
   // Per-frame firefly fade — deep night only. Dawn/dusk clear the field
-  // even when the clock still counts that window as night.
+  // even when the clock still counts that window as night. Tiangong (view 7)
+  // never gets fireflies (vacuum lab).
   function updateFireflyFade(safeDelta) {
-    const wantFireflies = isNight && dawnTarget === 0 && duskTarget === 0
+    const onTiangong = getPlotView?.() === 7
+    const wantFireflies = !onTiangong && isNight && dawnTarget === 0 && duskTarget === 0
     if (wantFireflies) {
       if (fireflyDelay > 0) {
         fireflyDelay -= safeDelta
@@ -956,6 +1008,7 @@ export function createWeatherSystem({
     } else {
       fireflyDelay = 0
       fireflyFadeTRef.value = Math.max(0.0, fireflyFadeTRef.value - safeDelta / 3.0)
+      if (onTiangong) fireflyFadeTRef.value = 0
     }
     fireflyMaterial.uniforms.uVisible.value = fireflyFadeTRef.value
     fireflyGlowMat.uniforms.uGlowIntensity.value = fireflyFadeTRef.value
@@ -1003,7 +1056,7 @@ export function createWeatherSystem({
       applyWeather()
     }
 
-    if (wantNight !== isNight) {
+    if (getPlotView?.() !== 7 && wantNight !== isNight) {
       isNight = wantNight
       applyTOD()
     }
@@ -1016,6 +1069,18 @@ export function createWeatherSystem({
       lastSoilView = view
       applyWeather()
     }
+  }
+
+  /** Tiangong: drive grass TOD from Earth day-side facing the porthole (1=day). */
+  function driveTodFromEarthshine(dayFacing) {
+    if (getPlotView?.() !== 7) return
+    // dayFacing is already majority-gated in earthWindow.
+    const t = 1 - Math.max(0, Math.min(1, dayFacing))
+    if (Math.abs(t - todT) < 0.004 && !todTransitioning) return
+    todTransitioning = false
+    todT = t
+    isNight = t > 0.55
+    applyWeather()
   }
 
   return {
@@ -1038,6 +1103,7 @@ export function createWeatherSystem({
     toggleTOD,
     applyTOD,
     syncFromPlot,
+    driveTodFromEarthshine,
     updateTOD,
     updateTwilight,
     updateRainTransition,

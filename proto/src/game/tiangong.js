@@ -7,10 +7,10 @@ export const TRAY_DEFAULTS = Object.freeze({
   // World-XZ cull — drapes on the cylinder via terrainH (no special UV warp).
   // pitchZ larger → fewer horizontal gap lines (gapZ thickness unchanged).
   pitchZ: 12.0,
-  gapZ: 1.4,
+  gapZ: 1.1,
   pitchX: 3.5,
-  // Slightly wider than before so blades don't spill onto the deck ribs.
-  gapX: 1.05,
+  // Narrow ribs → wider grass beds (rib ≈ gapX + 2·pad along arc).
+  gapX: 0.7,
   // Match other plots — no exaggerated lean / out-of-plane splay.
   leanScale: 1.0,
   // Surface-aligned on the cylinder so wall beds read as tube, not flat
@@ -19,6 +19,9 @@ export const TRAY_DEFAULTS = Object.freeze({
   // rad/s around the tube axis — patches orbit the circle (~40s / rev at 0.15).
   spinSpeed: 0.02,
 })
+
+/** Inset grass from both bed edges so blades don't overhang ribs (world units). */
+export const TRAY_GAP_PAD = 0.22
 
 /** Dev-tunable copy. */
 export const trayState = { ...TRAY_DEFAULTS }
@@ -35,8 +38,9 @@ export function setTrayBounds(partial) {
 }
 
 /**
- * Shared GLSL — inject into grass.vert. When uTrayActive < 0.5, trayKeep = 1.
- * Gap strips sit at the start of each pitch period (fract < gap/pitch).
+ * Shared GLSL — inject into grass.vert / deck. When uTrayActive < 0.5, trayKeep = 1.
+ * Structural gap at the start of each pitch; uTrayGapPad insets grass equally
+ * from both bed edges (avoids a one-sided void to the left of each patch).
  */
 export const TRAY_GLSL = /* glsl */`
 uniform float uTrayActive;
@@ -56,14 +60,25 @@ float trayKeep(vec2 p, float cylTheta) {
   }
   float px = max(uTrayPitchX, 0.5);
   float fx = fract(alongX / px);
-  // Pad pulls grass back from deck ribs (blade width / lean overhang).
-  float gx = clamp((uTrayGapX + uTrayGapPad) / px, 0.0, 0.9);
-  if (fx < gx) return 0.0;
+  float gap = clamp(uTrayGapX / px, 0.0, 0.9);
+  float pad = max(uTrayGapPad / px, 0.0);
+  // Rib gap at period start.
+  if (fx < gap) return 0.0;
+  // Symmetric grass inset: left of bed (after gap) and right of bed (before next gap).
+  if (pad > 1e-5) {
+    if (fx < gap + pad) return 0.0;
+    if (fx > 1.0 - pad) return 0.0;
+  }
   if (uTrayGapZ > 0.001) {
     float pz = max(uTrayPitchZ, 0.5);
     float fz = fract(p.y / pz);
-    float gz = clamp((uTrayGapZ + uTrayGapPad * 0.5) / pz, 0.0, 0.9);
-    if (fz < gz) return 0.0;
+    float gapz = clamp(uTrayGapZ / pz, 0.0, 0.9);
+    float padz = max(uTrayGapPad * 0.5 / pz, 0.0);
+    if (fz < gapz) return 0.0;
+    if (padz > 1e-5) {
+      if (fz < gapz + padz) return 0.0;
+      if (fz > 1.0 - padz) return 0.0;
+    }
   }
   return 1.0;
 }

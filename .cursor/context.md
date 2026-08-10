@@ -14,10 +14,11 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/game/config.js` | Tunables; **`FIELD_W` / `FIELD_H` pinned grid** |
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
-| `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (stencil aperture) |
+| `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (stencil aperture, day/night, clouds) |
 | `proto/src/three/tiangongDeck.js` | Tray-gap deck liner (charcoal ribs) |
+| `proto/src/three/cylBrush.js` | Cylinder mow/sow stroke: shortest-arc U + wrap split |
 | `proto/src/game/tiangong.js` | Tray pitch/gap/spin uniforms + GLSL keep |
-| `proto/public/assets/earth/` | Blue Marble, topology bump, clouds (offline) |
+| `proto/public/assets/earth/` | Day/night maps, Blue Marble, topology, clouds (offline) |
 | `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
 | `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
 | `proto/src/game/lot.js` | Backyard mown lawn — `LOT_GLSL`, mow tunables, `uLotActive` gate |
@@ -343,9 +344,28 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 | Earth Z / R / Off X / Off Y | **−71** / **30** / **9** / **−37** |
 | Earth spin | **0.0004** rad/frame (`earthState.spin`) |
 
-**Earth** — `three-globe` Object3D in the shared scene (not the globe.gl DOM widget). Blue Marble + bump + clouds; atmosphere limb with scaled `hollowRadius`; stencil-clipped to the circular aperture. World-space (not tube-spin parented). Bundled under `proto/public/assets/earth/`.
+**Earth** (`earthWindow.js` + `proto/public/assets/earth/`) — `three-globe` Object3D, stencil-clipped to the Cupola aperture.
 
-**Lighting** — cool Earthshine near `openZ` on grass (`grass.frag`), deck ribs, and brown tray-bed soil (`uGroundFar` brighter at porthole, `uGroundNear` darker toward camera). Cupola interior metal lit cooler than the outer hull.
+| | |
+|---|---|
+| Day / night maps | `earth-day.jpg` / `earth-night.jpg` (three-globe CDN set, offline) |
+| Sun | **One world-space** direction shared by marble + clouds. Earth mesh is **−π/2 Y**; clouds are **parented to that mesh**. Drift clouds with **UV offset** (mesh spin desynced terminators). |
+| Terminator | Wide single-phase blend + soft peach dusk (no stacked orange lobes — those read as a streak / double edge). |
+| Day grade | Deep navy oceans, muted earthy land. |
+| City lights | Night map cities are cool gray — boost by **luma**, reject blue ocean wash; soft-compress dense clusters so they stay gold, not white. |
+| Clouds | Opacity **0.72**. Density gradient from the texture (bright=thick, grey=thin). Night charcoal silhouettes stay visible. No emboss/fake thickness. Never `fract()` cloud UVs (breaks mipmaps → vertical streak); use `RepeatWrapping`. |
+| Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |
+| Limb / space | Soft sky-blue atmosphere; starfield + dark plate behind Earth. |
+
+**Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`).
+
+**Deck ribs** (`tiangongDeck.js`) — tray-gap liner grading from Cupola rim charcoal at `openZ` to slightly darker toward camera. Layered channel/bevel, discrete lip bolts, channel hose + blue conduit. **Segmented light strips on vertical (A) ribs** — bright trough core, gaps at Z-bands; very tight faint capsule bloom (~0.28 m) from the segment including tips.
+
+**Lab crop** — Tiangong-only natural green palette (slightly cooler than fescue, not teal); height/lean compressed for even trays.
+
+**Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear (weather fade gated off for view 7 + sim skipped — not mesh-hidden). Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts).
+
+**Cursor / trail** — tube UV is rest **θ / 2π** (arc length), matching grass `fieldUV` — not `R·sin(θ)` (that crushed wall brush size and left the trough particle-starved). Each frame after `uCylSpin`, `refreshCylTrailUV()` re-derives UV; spin-only drift syncs `prevMowUV` so holding still point-stamps instead of stroking a long arc. Mow/sow/brush strokes use **shortest-arc U** (`cylBrush.js`) and split at the 0/1 seam — a linear lerp across the wrap was cutting the entire ring. Cut clips spawn at the ray hit.
 
 **Dev (Lab · cylinder)** — cyl R / axis Y / open Z / tube spin / trays / Earth Z·R·Off X·Y / **E.spin**.
 
@@ -357,7 +377,7 @@ Do **not** mount `globe.gl`'s own renderer. Do **not** set atmosphere `hollowRad
 
 1. Gust → grass uniforms.
 2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign / earth window / Tiangong deck `sync(view)`.
-3. Trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
+3. After `uCylSpin`: `refreshCylTrailUV()` → trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
 4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
 
@@ -402,6 +422,11 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Atmosphere `hollowRadius` left at unscaled 100 while the globe Object3D is scaled (angular discard eats the limb glow).
 - Stencil Equal on Earth materials with `stencilWrite: false` (Three.js never enables `GL_STENCIL_TEST`).
 - Radial stroke scratches on the Cupola metal canvas map (read as spokes around the porthole; refs don't have them).
+- Lighting clouds in a different object frame than the earth mesh (three-globe mesh is −π/2 Y) — reads as two terminators. Parent clouds to the earth mesh; one world-space sun.
+- `fract()` on cloud UVs for drift (mipmap streak on the wrap). Offset + `RepeatWrapping` only.
+- Stacked orange terminator lobes / glow on marble+clouds (harsh streak + double edge). One wide phase + soft peach dusk.
+- Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.
+- Hiding fireflies with `mesh.visible = false` on Tiangong — gate fade/sim so they never appear instead.
 
 ---
 

@@ -61,17 +61,23 @@ const JUNCTION_LEN = 1.05
 const APERTURE_R = 0.875
 
 const MARBLE_IMG = '/assets/earth/earth-blue-marble.jpg'
-const TOPOLOGY_IMG = '/assets/earth/earth-topology.png'
+const BUMP_IMG = '/assets/earth/earth-topology.png'
+const NIGHT_IMG = '/assets/earth/earth-night.jpg'
 const CLOUDS_IMG = '/assets/earth/clouds.png'
 const CLOUDS_ALT = 0.004
 const CLOUDS_ROTATION_SPEED = -0.006 // deg/frame (globe.gl clouds example)
 
 /**
- * Terrain matches https://globe.gl/example/clouds/ — Blue Marble + topology
- * bump via three-globe Phong. DirectionalLight tracks a geographic sun so the
- * lit hemisphere sweeps; clouds are MeshPhong + clouds.png parented under the
- * −π/2 earth mesh.
+ * Combine globe.gl examples:
+ * - clouds: Blue Marble + topology bump + MeshPhong clouds.png
+ * - day-night-cycle: mix earth-night over the lit Phong day by sun direction
+ * Sun is world-space (earth mesh is −π/2 Y); shared with the cloud shell.
  */
+const GLOBE_NIGHT_MIX_GLSL = /* glsl */`
+  uniform sampler2D nightTexture;
+  uniform vec3 uSunDirection;
+  varying vec3 vGlobeWorldN;
+`
 
 /**
  * Geographic sun [lng, lat] from plot phase.
@@ -446,34 +452,56 @@ export function createEarthWindow({ scene, renderer, camera }) {
   }
   assembly.add(bolts)
 
-  // --- Globe (three-globe) + Blue Marble + clouds ---
-  // Strong key light so the day hemisphere matches globe.gl demo punch.
-  const ambient = new THREE.AmbientLight(0xffffff, 0.4)
-  const sun = new THREE.DirectionalLight(0xfff5e8, 4.2)
+  const rim = apertureRing
+  const disposables = [
+    metalTex,
+    matHull, matDark, matLitInner, matRecess, matBolt, matBoltHead, matGlow, matHalo, matMask,
+    backMat, starMat, starGeo, backGeo,
+    boltGeo, headGeo, stencilMask.geometry,
+  ]
+  assembly.traverse((o) => {
+    if (o.isMesh && o.geometry && o !== stencilMask) disposables.push(o.geometry)
+  })
+
+  // --- Globe: clouds example (Phong marble + bump + clouds) + day-night mix ---
+  // Ambient high enough for Blue Marble to read like globe.gl/clouds; night
+  // hemisphere is replaced by earth-night (not ambient-washed Phong).
+  const ambient = new THREE.AmbientLight(0xffffff, 0.55)
+  const sun = new THREE.DirectionalLight(0xfff5e8, 2.8)
   sun.position.set(1, 0.4, 1).multiplyScalar(100)
-  const fill = new THREE.DirectionalLight(0x6080c0, 0.28)
+  const fill = new THREE.DirectionalLight(0x6080c0, 0.2)
   fill.position.set(-1, -0.2, 0.4).multiplyScalar(80)
-  globeRoot.add(ambient, sun, fill)
+  // Target must be the globe centre. Default target is world (0,0,0), and with
+  // globeRoot offset that skews Phong rays ~40° off the shader sunDirection.
+  globeRoot.add(ambient, sun, fill, sun.target, fill.target)
+  sun.target.position.set(0, 0, 0)
+  fill.target.position.set(0, 0, 0)
 
   const _sunDir = new THREE.Vector3(1, 0.2, 0.1).normalize()
+  const _sunDirUniform = { value: _sunDir }
+  const _sunLocal = new THREE.Vector3()
+  const _invRoot = new THREE.Matrix4()
   const _sunLngLat = new THREE.Vector2()
   const _sunObj = new THREE.Vector3()
   // Cupola / lab Earthshine: 1 = day side facing porthole, 0 = night side.
+  // Base day colours — night keeps this step hierarchy (only dims), so the
+  // rim still reads 3D when Earth faces away. Flattening lit→dark killed form.
   const _litDay = new THREE.Color(0xc8d6e8)
-  const _litNight = new THREE.Color(0x6a7380)
   const _recDay = new THREE.Color(0x8aa0b8)
-  const _recNight = new THREE.Color(0x4a5568)
+  const _hullDay = new THREE.Color(0x9aa3ae)
+  const _darkDay = new THREE.Color(0x6a7380)
+  const _boltDay = new THREE.Color(0xb0b8c4)
+  const _boltHeadDay = new THREE.Color(0xd0d6e0)
   const _globeCenter = new THREE.Vector3()
   const _toPorthole = new THREE.Vector3()
   let dayFacingRaw = 0.65
   let dayFacing = 0.65
+  let dayNightMat = null
+  let nightTex = null
   let clouds = null
   let earthMesh = null
 
-  // Same terrain stack as https://globe.gl/example/clouds/
   const globe = new ThreeGlobe({ animateIn: false })
-    .globeImageUrl(MARBLE_IMG)
-    .bumpImageUrl(TOPOLOGY_IMG)
     .showAtmosphere(true)
     // Soft sky-blue limb (between pale #c5e6ff and saturated #3d8fff)
     .atmosphereColor('#7eb8f0')
@@ -481,8 +509,15 @@ export function createEarthWindow({ scene, renderer, camera }) {
   globe.renderOrder = GLOBE_RENDER_ORDER
   globeRoot.add(globe)
 
+  function applyDayNightMaterial() {
+    if (!dayNightMat || !globe.globeMaterial) return
+    globe.globeMaterial(dayNightMat)
+    prepareGlobeMeshes(globe, clipPlanes)
+  }
+
   function boostGlobeLook() {
     prepareGlobeMeshes(globe, clipPlanes)
+    if (dayNightMat) applyDayNightMaterial()
     // three-globe GlowMesh matches the reference limb. When we scale the
     // Object3D, hollowRadius must track view-space radius or the angular
     // discard eats the halo. Keep hollow ≥ Earth so glow stays OUTSIDE the
@@ -508,10 +543,17 @@ export function createEarthWindow({ scene, renderer, camera }) {
   }
 
   function applyCupolaEarthshine(d) {
-    matLitInner.color.copy(_litNight).lerp(_litDay, d)
-    matRecess.color.copy(_recNight).lerp(_recDay, d)
-    matGlow.opacity = 0.18 + 0.37 * d
-    matHalo.opacity = 0.04 + 0.16 * d
+    // Dim the whole rim for night Earthshine, but keep day relative steps
+    // (litInner > hull > recess > dark) so bevels still read in dark mode.
+    const dim = 0.50 + 0.50 * d
+    matLitInner.color.copy(_litDay).multiplyScalar(dim)
+    matHull.color.copy(_hullDay).multiplyScalar(0.55 + 0.45 * d)
+    matDark.color.copy(_darkDay).multiplyScalar(0.52 + 0.48 * d)
+    matRecess.color.copy(_recDay).multiplyScalar(0.48 + 0.52 * d)
+    matBolt.color.copy(_boltDay).multiplyScalar(0.55 + 0.45 * d)
+    matBoltHead.color.copy(_boltHeadDay).multiplyScalar(0.55 + 0.45 * d)
+    matGlow.opacity = 0.14 + 0.41 * d
+    matHalo.opacity = 0.035 + 0.165 * d
   }
 
   function refreshDayFacing() {
@@ -526,8 +568,8 @@ export function createEarthWindow({ scene, renderer, camera }) {
     // Geometric lit fraction of the facing disc (_sunDir is world-space from syncSun).
     const cosPhase = THREE.MathUtils.clamp(_toPorthole.dot(_sunDir), -1, 1)
     const geoLit = 0.5 * (1 + cosPhase)
-    // Phong night-side still has some ambient — bias so lab Earthshine trails.
-    const visualLit = THREE.MathUtils.clamp(geoLit - 0.08, 0, 1)
+    // Shader night-biases the terminator — trail lab Earthshine slightly.
+    const visualLit = THREE.MathUtils.clamp(geoLit - 0.11, 0, 1)
     dayFacingRaw += (visualLit - dayFacingRaw) * 0.05
     // Majority gate: keep the lab bright until night clearly dominates the
     // porthole (and dark until day does). Stops mid-terminator leading.
@@ -537,15 +579,57 @@ export function createEarthWindow({ scene, renderer, camera }) {
       : 1 - (nightAmt - 0.45) / (0.60 - 0.45)
     dayFacing += (gated - dayFacing) * 0.08
     applyCupolaEarthshine(dayFacing)
-    ambient.intensity = 0.22 + 0.28 * dayFacing
+    // Soften globe fill at night; day keeps clouds-example brightness.
+    ambient.intensity = 0.45 + 0.35 * dayFacing
+    sun.intensity = 2.0 + 1.4 * dayFacing
   }
 
   function findEarthMesh() {
     earthMesh = null
     globe.traverse((o) => {
-      if (o.__globeObjType === 'globe') earthMesh = o
+      if (o.__globeObjType === 'globe' && o.isMesh) earthMesh = o
+      else if (!earthMesh && o.isMesh && o.material === dayNightMat) earthMesh = o
     })
     return earthMesh
+  }
+
+  function wireNightMix(mat) {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.nightTexture = { value: nightTex }
+      shader.uniforms.uSunDirection = _sunDirUniform
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vGlobeWorldN;`,
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+           vGlobeWorldN = normalize(mat3(modelMatrix) * objectNormal);`,
+        )
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\n${GLOBE_NIGHT_MIX_GLSL}`,
+        )
+          .replace(
+          '#include <opaque_fragment>',
+          `#include <opaque_fragment>
+           // globe.gl day-night-cycle: mix night lights over Phong-lit marble.
+           vec3 nightColor = texture2D(nightTexture, vMapUv).rgb;
+           float nLuma = dot(nightColor, vec3(0.3, 0.59, 0.11));
+           float nBlue = nightColor.b - max(nightColor.r, nightColor.g);
+           float city = smoothstep(0.08, 0.28, nLuma) * (1.0 - smoothstep(0.01, 0.08, nBlue));
+           // Crush unlit land/ocean; keep city pinpoints.
+           nightColor *= mix(0.07, 1.0, city);
+           nightColor += vec3(1.45, 1.0, 0.4) * city * 2.6;
+           float intensity = dot(normalize(vGlobeWorldN), normalize(uSunDirection));
+           float blendFactor = smoothstep(-0.1, 0.1, intensity);
+           gl_FragColor.rgb = mix(nightColor, gl_FragColor.rgb, blendFactor);`,
+        )
+      mat.userData.shader = shader
+    }
+    mat.customProgramCacheKey = () => 'tg-globe-dn-v2'
   }
 
   function syncSun(phase) {
@@ -562,20 +646,58 @@ export function createEarthWindow({ scene, renderer, camera }) {
     if (!earthMesh) findEarthMesh()
     const frame = earthMesh || globe
     frame.updateMatrixWorld(true)
-    // World-space sun for Phong marble + clouds DirectionalLight.
+    globeRoot.updateMatrixWorld(true)
+    // One world-space sun for marble + Phong clouds — kills the dual-terminator.
     _sunDir.copy(_sunObj).transformDirection(frame.matrixWorld)
-    sun.position.copy(_sunDir).multiplyScalar(120)
+    // DirectionalLight position is local to globeRoot; convert world → local.
+    _invRoot.copy(globeRoot.matrixWorld).invert()
+    _sunLocal.copy(_sunDir).transformDirection(_invRoot)
+    sun.position.copy(_sunLocal).multiplyScalar(120)
+    fill.position.copy(_sunLocal).multiplyScalar(-70)
   }
 
   const loader = new THREE.TextureLoader()
+  Promise.all([
+    loader.loadAsync(MARBLE_IMG),
+    loader.loadAsync(BUMP_IMG),
+    loader.loadAsync(NIGHT_IMG),
+  ]).then(([day, bump, night]) => {
+    day.colorSpace = THREE.SRGBColorSpace
+    bump.colorSpace = THREE.NoColorSpace
+    // Raw night texels so dim city pinpoints aren't crushed by sRGB→linear.
+    night.colorSpace = THREE.NoColorSpace
+    day.anisotropy = 4
+    bump.anisotropy = 4
+    night.anisotropy = 4
+    nightTex = night
+    // clouds example: MeshPhong Blue Marble + topology bump.
+    // Self-light (emissiveMap) matches globe.gl day brightness — raw BM oceans
+    // are near-black under Phong alone. Night mix still replaces the dark face.
+    dayNightMat = new THREE.MeshPhongMaterial({
+      map: day,
+      bumpMap: bump,
+      bumpScale: 0.55,
+      color: 0xffffff,
+      emissiveMap: day,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.95,
+      specular: new THREE.Color(0x334455),
+      shininess: 18,
+    })
+    wireNightMix(dayNightMat)
+    applyApertureStencil(dayNightMat, clipPlanes, { clip: true })
+    applyDayNightMaterial()
+    boostGlobeLook()
+    disposables.push(day, bump, night, dayNightMat)
+  })
 
   globe.onGlobeReady(() => {
     boostGlobeLook()
+    if (dayNightMat) applyDayNightMaterial()
 
     const baseR = globe.getGlobeRadius()
     // Same construction as https://globe.gl/example/clouds/ — MeshPhong +
-    // clouds.png (white + alpha). Parent under the earth mesh (−π/2 Y) so UVs
-    // stay locked to the marble; drift with local Y rotation.
+    // clouds.png. Parent under the earth mesh (−π/2 Y) so UVs stay locked.
     loader.load(CLOUDS_IMG, (cloudsTexture) => {
       cloudsTexture.colorSpace = THREE.SRGBColorSpace
       cloudsTexture.anisotropy = 4
@@ -584,6 +706,34 @@ export function createEarthWindow({ scene, renderer, camera }) {
         transparent: true,
         depthWrite: false,
       })
+      // Dim night-side clouds so city lights stay readable (day-night combine).
+      cloudsMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uSunDirection = _sunDirUniform
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>\nvarying vec3 vCloudWorldN;`,
+          )
+          .replace(
+            '#include <beginnormal_vertex>',
+            `#include <beginnormal_vertex>
+             vCloudWorldN = normalize(mat3(modelMatrix) * objectNormal);`,
+          )
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>\nuniform vec3 uSunDirection;\nvarying vec3 vCloudWorldN;`,
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `#include <opaque_fragment>
+             float cloudDay = smoothstep(-0.1, 0.1, dot(normalize(vCloudWorldN), normalize(uSunDirection)));
+             gl_FragColor.rgb *= mix(0.03, 1.0, cloudDay);
+             gl_FragColor.a *= mix(0.22, 1.0, cloudDay);`,
+          )
+        cloudsMat.userData.shader = shader
+      }
+      cloudsMat.customProgramCacheKey = () => 'tg-clouds-dn-v2'
       applyApertureStencil(cloudsMat, clipPlanes)
       clouds = new THREE.Mesh(
         new THREE.SphereGeometry(baseR * (1 + CLOUDS_ALT), 75, 75),
@@ -595,17 +745,6 @@ export function createEarthWindow({ scene, renderer, camera }) {
       ;(earthMesh || globe).add(clouds)
       disposables.push(cloudsTexture, cloudsMat, clouds.geometry)
     })
-  })
-
-  const rim = apertureRing
-  const disposables = [
-    metalTex,
-    matHull, matDark, matLitInner, matRecess, matBolt, matBoltHead, matGlow, matHalo, matMask,
-    backMat, starMat, starGeo, backGeo,
-    boltGeo, headGeo, stencilMask.geometry,
-  ]
-  assembly.traverse((o) => {
-    if (o.isMesh && o.geometry && o !== stencilMask) disposables.push(o.geometry)
   })
 
   function applyWindowPose() {
@@ -669,6 +808,9 @@ export function createEarthWindow({ scene, renderer, camera }) {
     applyGlobePose()
     // Re-apply if three-globe swapped materials after texture load
     prepareGlobeMeshes(globe, clipPlanes)
+    if (dayNightMat && globe.globeMaterial?.() !== dayNightMat) {
+      applyDayNightMaterial()
+    }
     const hollow = (globe.getGlobeRadius?.() || 100) * globe.scale.x * 1.01
     globe.traverse((o) => {
       if (o.__globeObjType === 'atmosphere' && o.material?.uniforms?.hollowRadius) {

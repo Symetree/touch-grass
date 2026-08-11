@@ -348,9 +348,9 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 
 | | |
 |---|---|
-| Terrain | Blue Marble + topology bump (`earth-blue-marble.jpg` / `earth-topology.png`) — same as [globe.gl clouds](https://github.com/vasturiano/globe.gl/tree/master/example/clouds). |
-| Sun | Globe `DirectionalLight` tracks a geographic sun (Phong terminator). Earth mesh is **−π/2 Y**; clouds are **parented to that mesh**. |
-| Clouds | `MeshPhongMaterial` + `clouds.png` (turban/webgl-earth white+alpha). Alt **0.004**, drift **−0.006** deg/frame on local Y. |
+| Terrain | **clouds example**: Phong Blue Marble + topology bump. **day-night-cycle**: mix `earth-night.jpg` over the lit day by sun (`smoothstep(-0.1,0.1)`), city lights from the night map. |
+| Sun | Geographic sun → world dir for night-mix + Phong lights. `DirectionalLight` target = globeRoot origin. Earth mesh **−π/2 Y**; clouds parented to that mesh. |
+| Clouds | `MeshPhongMaterial` + `clouds.png` ([globe.gl/clouds](https://github.com/vasturiano/globe.gl/tree/master/example/clouds)); night hemisphere dimmed with the same sun. Alt **0.004**, drift **−0.006** deg/frame. |
 | Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |
 | Limb / space | Soft sky-blue atmosphere; starfield + dark plate behind Earth. |
 
@@ -420,6 +420,8 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Stencil Equal on Earth materials with `stencilWrite: false` (Three.js never enables `GL_STENCIL_TEST`).
 - Radial stroke scratches on the Cupola metal canvas map (read as spokes around the porthole; refs don't have them).
 - Lighting clouds in a different object frame than the earth mesh (three-globe mesh is −π/2 Y) — reads as two terminators. Parent clouds to the earth mesh; one world-space sun.
+- Globe `DirectionalLight` left with default target at world (0,0,0) while `globeRoot` is offset — Phong cloud rays diverge from the marble `sunDirection` (~40°). Parent `sun.target` under `globeRoot` and convert world sun → local before setting `sun.position`.
+- High globe ambient (~0.5) — re-lights Phong clouds over the night hemisphere (day clouds on city lights).
 - `fract()` on cloud UVs for drift (mipmap streak on the wrap). Offset + `RepeatWrapping` only.
 - Stacked orange terminator lobes / glow on marble+clouds (harsh streak + double edge). One wide phase + soft peach dusk.
 - Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.

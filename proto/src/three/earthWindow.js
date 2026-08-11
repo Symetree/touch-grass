@@ -19,6 +19,7 @@ import {
   TIANGONG_CYL_RADIUS_DEFAULT,
   TIANGONG_CYL_OPEN_Z_DEFAULT,
 } from './terrain.js'
+import { trayState, TRAY_GAP_PAD, STRIP_RIB_GLSL } from '../game/tiangong.js'
 
 export const EARTH_Z_DEFAULT = -71
 export const EARTH_RADIUS_DEFAULT = 30
@@ -96,6 +97,8 @@ function sunLngLatFromPhase(phase) {
 const STENCIL_REF = 1
 const MASK_RENDER_ORDER = 1
 const GLOBE_RENDER_ORDER = 2
+/** Glass overlay after Earth so reflections sit on the view. */
+const GLASS_RENDER_ORDER = 12
 /** Behind opaque Earth, with atmosphere above. */
 const SPACE_RENDER_ORDER = GLOBE_RENDER_ORDER
 const STAR_COUNT = 2800
@@ -318,10 +321,14 @@ function prepareGlobeMeshes(obj, clipPlanes) {
   })
 }
 
-export function createEarthWindow({ scene, renderer, camera }) {
+export function createEarthWindow({ scene, renderer, camera, fieldBounds }) {
   // three-globe deps fall back to window.THREE when present
   if (typeof window !== 'undefined') window.THREE = THREE
   if (renderer) renderer.localClippingEnabled = true
+
+  const fieldMinX = fieldBounds?.fieldMinX ?? 0
+  const fieldMaxX = fieldBounds?.fieldMaxX ?? 0
+  const fieldCenterX = (fieldMinX + fieldMaxX) * 0.5
 
   const root = new THREE.Group()
   root.visible = false
@@ -452,10 +459,219 @@ export function createEarthWindow({ scene, renderer, camera }) {
   }
   assembly.add(bolts)
 
+  // --- Glass pane: fresnel + raytraced strip reflections (perspective-correct) ---
+  const glassUniforms = {
+    uEarthDayFacing: { value: 1.0 },
+    uTime: { value: 0 },
+    uCylSpin: { value: 0 },
+    uStripLengthT: { value: 0 },
+    uStripTransition: { value: 0 },
+    uCylRadius: { value: TIANGONG_CYL_RADIUS_DEFAULT },
+    uCylAxisY: { value: TIANGONG_CYL_AXIS_Y_DEFAULT },
+    uCylOpenZ: { value: TIANGONG_CYL_OPEN_Z_DEFAULT },
+    uCylCenterX: { value: fieldCenterX },
+    uTrayPitchX: { value: trayState.pitchX },
+    uTrayPitchZ: { value: trayState.pitchZ },
+    uTrayGapX: { value: trayState.gapX },
+    uTrayGapZ: { value: trayState.gapZ },
+    uTrayGapPad: { value: TRAY_GAP_PAD },
+  }
+  const glassMat = new THREE.ShaderMaterial({
+    uniforms: glassUniforms,
+    vertexShader: /* glsl */`
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      varying vec2 vDisc;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = cameraPosition - wp.xyz;
+        vDisc = position.xy;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uEarthDayFacing;
+      uniform float uTime;
+      uniform float uCylSpin;
+      uniform float uStripLengthT;
+      uniform float uStripTransition;
+      uniform float uCylRadius;
+      uniform float uCylAxisY;
+      uniform float uCylOpenZ;
+      uniform float uCylCenterX;
+      uniform float uTrayPitchX;
+      uniform float uTrayPitchZ;
+      uniform float uTrayGapX;
+      uniform float uTrayGapZ;
+      uniform float uTrayGapPad;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      varying vec2 vDisc;
+
+      ${STRIP_RIB_GLSL}
+
+      // Nearest hit of ray P+tD with infinite cylinder (axis Z through center).
+      // Returns t > 0 or -1.
+      float intersectCyl(vec3 P, vec3 D, float cx, float cy, float R) {
+        float ox = P.x - cx;
+        float oy = P.y - cy;
+        float a = D.x * D.x + D.y * D.y;
+        float b = 2.0 * (ox * D.x + oy * D.y);
+        float c = ox * ox + oy * oy - R * R;
+        float disc = b * b - 4.0 * a * c;
+        if (a < 1e-8 || disc < 0.0) return -1.0;
+        float s = sqrt(disc);
+        float t0 = (-b - s) / (2.0 * a);
+        float t1 = (-b + s) / (2.0 * a);
+        float t = t0 > 0.02 ? t0 : t1;
+        return t > 0.02 ? t : -1.0;
+      }
+
+      void main() {
+        const float TAU = 6.28318530718;
+        vec3 N = normalize(vNormalW);
+        vec3 V = normalize(vViewDir);
+        if (dot(N, V) < 0.0) N = -N;
+
+        float ndv = max(dot(N, V), 0.0);
+        float F0 = 0.05;
+        float fres = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
+        float fresSoft = pow(1.0 - ndv, 1.6);
+        float rim = smoothstep(0.35, 0.92, length(vDisc) / 0.857);
+        float coat = mix(0.28, 1.0, rim);
+
+        // Physical mirror ray into the lab (N faces camera / +Z).
+        vec3 R = reflect(-V, N);
+
+        float dayF = clamp(uEarthDayFacing, 0.0, 1.0);
+        float lenT = clamp(uStripLengthT, 0.0, 1.0);
+        float trans = clamp(uStripTransition, 0.0, 1.0);
+
+        // --- Perspective-correct strip reflection: ray ↔ cylinder wall ---
+        float Rcyl = max(uCylRadius, 0.5);
+        float tHit = intersectCyl(vWorldPos, R, uCylCenterX, uCylAxisY, Rcyl * 0.992);
+        float strips = 0.0;
+        float stripDist = 0.0;
+        if (tHit > 0.0) {
+          vec3 hit = vWorldPos + R * tHit;
+          // Only lab side of the porthole (openZ → +Z into the tube).
+          if (hit.z > uCylOpenZ + 0.15) {
+            float ly = hit.y - uCylAxisY;
+            float worldTh = atan(hit.x - uCylCenterX, -ly);
+            float restTh = fract((worldTh - uCylSpin) / TAU + 1.0) * TAU;
+            float alongArc = Rcyl * restTh;
+            float px = max(uTrayPitchX, 0.5);
+            float pz = max(uTrayPitchZ, 0.5);
+            float padN = max(uTrayGapPad / px, 0.0);
+            float padZ = max(uTrayGapPad * 0.5 / pz, 0.0);
+            float gapN = clamp(uTrayGapX / px, 0.0, 0.9);
+            float gapZN = clamp(uTrayGapZ / pz, 0.0, 0.9);
+            float gx = clamp(gapN + padN, 0.0, 0.95);
+            float gz = clamp(gapZN + padZ, 0.0, 0.95);
+            float fx = fract(alongArc / px);
+            float fz = fract(hit.z / pz);
+            float gapA = (fx < gx || fx > 1.0 - padN) ? 1.0 : 0.0;
+
+            // Across rib: 0 at trough center (same as deck).
+            float ribW = gapN + 2.0 * padN;
+            float acrossA = 1.0;
+            if (gapA > 0.5 && ribW > 1e-4) {
+              float ribPos = fx >= 1.0 - padN ? fx - (1.0 - padN) : padN + fx;
+              acrossA = abs(ribPos - ribW * 0.5) / max(ribW * 0.5, 1e-3);
+            }
+
+            float edgeDistZ = 0.0;
+            if (fz > gz && fz < 1.0 - padZ) {
+              edgeDistZ = min(fz - gz, (1.0 - padZ) - fz);
+            }
+            float clearLo = mix(0.34, 0.18, lenT);
+            float clearHi = mix(0.50, 0.30, lenT);
+            float alongClear = smoothstep(clearLo, clearHi, edgeDistZ);
+            float lit = gapA * alongClear * stripRibLit(alongArc, px);
+            // Soft core + bloom — slightly wider than deck so ghosts read on Earth.
+            float core = lit * (1.0 - smoothstep(0.0, 0.38, acrossA));
+            float halo = lit * (1.0 - smoothstep(0.0, 0.85, acrossA));
+            // Tip soft ends along Z (match strip segment look).
+            float tipSoft = smoothstep(0.0, 0.08, edgeDistZ) * (1.0 - smoothstep(clearHi - 0.02, clearHi + 0.08, edgeDistZ));
+            strips = max(core, halo * 0.55) * mix(0.75, 1.0, tipSoft);
+            stripDist = tHit;
+          }
+        }
+
+        // Same pulse as deck stripPulse.
+        float dayIdle = (1.0 - trans) * (1.0 - smoothstep(0.08, 0.35, lenT));
+        float breathe = 0.5 - 0.5 * cos(uTime * 0.97);
+        float dayGlow = mix(0.18, 2.05, breathe);
+        float stripGain = mix(1.75, 0.55, dayF);
+        stripGain = mix(stripGain, dayGlow, dayIdle * dayF);
+        // Near hits read stronger; far wall falloff keeps perspective depth.
+        float prox = exp(-stripDist / (Rcyl * 3.2));
+        vec3 stripCol = vec3(0.7, 0.92, 1.25) * strips * stripGain * prox * coat * 1.55;
+
+        // Soft interior wash when looking into the lab hemisphere.
+        float toLab = smoothstep(-0.2, 0.45, R.z);
+        vec3 interiorWash = vec3(0.05, 0.08, 0.07) * toLab * coat * (0.35 + 0.2 * dayF);
+
+        // Earth-facing terms when the mirror ray still grazes outward.
+        float toEarth = smoothstep(0.25, -0.4, R.z);
+        vec3 earthDayTint = vec3(0.28, 0.48, 0.78) * toEarth * dayF * coat;
+        float limb = pow(clamp(-R.z, 0.0, 1.0), 1.8) * toEarth;
+        float sunGlint = pow(max(dot(normalize(R), normalize(vec3(0.12, 0.22, -0.97))), 0.0), 36.0);
+        vec3 earthSpec = vec3(0.9, 0.95, 1.0) * (limb * 0.45 + sunGlint * 0.75) * dayF * coat;
+        vec3 earthNight = vec3(0.025, 0.035, 0.08) * toEarth * (1.0 - dayF) * coat;
+        float cityHash = fract(sin(dot(floor(R.xy * 52.0), vec2(127.1, 311.7))) * 43758.5453);
+        float cities = pow(cityHash, 14.0) * toEarth * (1.0 - dayF) * smoothstep(-0.15, 0.4, -R.z);
+        vec3 cityCol = vec3(1.0, 0.75, 0.42) * cities * 0.45 * coat;
+
+        vec3 glassTint = mix(vec3(0.3, 0.38, 0.5), vec3(0.58, 0.74, 0.92), dayF);
+
+        vec3 col = glassTint * (fres * 0.22 + fresSoft * 0.12) * coat
+                 + interiorWash
+                 + stripCol
+                 + earthDayTint * 0.22
+                 + earthSpec
+                 + earthNight
+                 + cityCol;
+
+        float alpha = (fres * 0.32 + fresSoft * 0.08) * mix(0.65, 1.2, rim)
+                    + strips * stripGain * prox * 0.32 * coat
+                    + limb * dayF * 0.12 * coat
+                    + sunGlint * dayF * 0.2 * coat
+                    + cities * 0.14 * coat;
+        alpha = clamp(alpha, 0.03, 0.7);
+
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    // Depth off — stepped Cupola rims write depth that ate near strip ghosts;
+    // stencil still confines the pane to the clear aperture.
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  })
+  const glassPane = new THREE.Mesh(
+    new THREE.CircleGeometry(APERTURE_R * 0.98, SEG),
+    glassMat,
+  )
+  // Sit in the clear aperture, just toward Earth of the stencil plane.
+  glassPane.position.z = -0.07
+  glassPane.renderOrder = GLASS_RENDER_ORDER
+  glassPane.frustumCulled = false
+  applyApertureStencil(glassMat, clipPlanes, { clip: false })
+  assembly.add(glassPane)
+
   const rim = apertureRing
   const disposables = [
     metalTex,
     matHull, matDark, matLitInner, matRecess, matBolt, matBoltHead, matGlow, matHalo, matMask,
+    glassMat, glassPane.geometry,
     backMat, starMat, starGeo, backGeo,
     boltGeo, headGeo, stencilMask.geometry,
   ]
@@ -545,15 +761,15 @@ export function createEarthWindow({ scene, renderer, camera }) {
   function applyCupolaEarthshine(d) {
     // Dim the whole rim for night Earthshine, but keep day relative steps
     // (litInner > hull > recess > dark) so bevels still read in dark mode.
-    const dim = 0.50 + 0.50 * d
+    const dim = 0.28 + 0.72 * d
     matLitInner.color.copy(_litDay).multiplyScalar(dim)
-    matHull.color.copy(_hullDay).multiplyScalar(0.55 + 0.45 * d)
-    matDark.color.copy(_darkDay).multiplyScalar(0.52 + 0.48 * d)
-    matRecess.color.copy(_recDay).multiplyScalar(0.48 + 0.52 * d)
-    matBolt.color.copy(_boltDay).multiplyScalar(0.55 + 0.45 * d)
-    matBoltHead.color.copy(_boltHeadDay).multiplyScalar(0.55 + 0.45 * d)
-    matGlow.opacity = 0.14 + 0.41 * d
-    matHalo.opacity = 0.035 + 0.165 * d
+    matHull.color.copy(_hullDay).multiplyScalar(0.32 + 0.68 * d)
+    matDark.color.copy(_darkDay).multiplyScalar(0.28 + 0.72 * d)
+    matRecess.color.copy(_recDay).multiplyScalar(0.26 + 0.74 * d)
+    matBolt.color.copy(_boltDay).multiplyScalar(0.32 + 0.68 * d)
+    matBoltHead.color.copy(_boltHeadDay).multiplyScalar(0.34 + 0.66 * d)
+    matGlow.opacity = 0.06 + 0.49 * d
+    matHalo.opacity = 0.015 + 0.185 * d
   }
 
   function refreshDayFacing() {
@@ -580,8 +796,8 @@ export function createEarthWindow({ scene, renderer, camera }) {
     dayFacing += (gated - dayFacing) * 0.08
     applyCupolaEarthshine(dayFacing)
     // Soften globe fill at night; day keeps clouds-example brightness.
-    ambient.intensity = 0.45 + 0.35 * dayFacing
-    sun.intensity = 2.0 + 1.4 * dayFacing
+    ambient.intensity = 0.22 + 0.58 * dayFacing
+    sun.intensity = 1.2 + 2.2 * dayFacing
   }
 
   function findEarthMesh() {
@@ -753,6 +969,15 @@ export function createEarthWindow({ scene, renderer, camera }) {
     const cylR = terrainState.cylRadius || TIANGONG_CYL_RADIUS_DEFAULT
     root.position.set(0, axisY, openZ)
     root.scale.set(cylR, cylR, 1)
+    glassUniforms.uCylRadius.value = cylR
+    glassUniforms.uCylAxisY.value = axisY
+    glassUniforms.uCylOpenZ.value = openZ
+    glassUniforms.uCylCenterX.value = fieldCenterX
+    glassUniforms.uTrayPitchX.value = trayState.pitchX
+    glassUniforms.uTrayPitchZ.value = trayState.pitchZ
+    glassUniforms.uTrayGapX.value = trayState.gapX
+    glassUniforms.uTrayGapZ.value = trayState.gapZ
+    glassUniforms.uTrayGapPad.value = TRAY_GAP_PAD
   }
 
   function applyGlobePose() {
@@ -802,7 +1027,7 @@ export function createEarthWindow({ scene, renderer, camera }) {
     }
   }
 
-  function update(phase) {
+  function update(phase, { elapsed = 0, cylSpin = 0 } = {}) {
     if (!root.visible) return
     applyWindowPose()
     applyGlobePose()
@@ -824,6 +1049,16 @@ export function createEarthWindow({ scene, renderer, camera }) {
     }
     syncSun(phase)
     refreshDayFacing()
+    glassUniforms.uEarthDayFacing.value = dayFacing
+    glassUniforms.uTime.value = elapsed
+    glassUniforms.uCylSpin.value = cylSpin
+  }
+
+  /** Push strip length/pulse state into the glass reflection (after updateStripAnim). */
+  function syncGlassStrips(stripAnim) {
+    if (!stripAnim) return
+    glassUniforms.uStripLengthT.value = stripAnim.lengthT ?? 0
+    glassUniforms.uStripTransition.value = stripAnim.transitioning ? 1 : 0
   }
 
   function dispose() {
@@ -842,9 +1077,18 @@ export function createEarthWindow({ scene, renderer, camera }) {
     globeRoot,
     sync,
     update,
+    syncGlassStrips,
     applyPose: applyWindowPose,
     dispose,
-    /** 0 = night facing porthole, 1 = day facing (smoothed). */
+    /** 0 = night facing porthole, 1 = day facing (smoothed, majority-gated). */
     get dayFacing() { return dayFacing },
+    /** Ungated lit fraction — used for strip breathe/blink/length grow. */
+    get dayFacingRaw() { return dayFacingRaw },
+    /** Live Cupola MeshBasic tints (Earthshine-dimmed, linear) — deck ribs blend hull + lit. */
+    get hullColor() { return matHull.color },
+    get darkColor() { return matDark.color },
+    get litColor() { return matLitInner.color },
+    /** Shared with deck liner — MeshBasic map * tint. */
+    get metalMap() { return metalTex },
   }
 }

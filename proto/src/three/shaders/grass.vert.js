@@ -1,7 +1,7 @@
 import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
 import { TERRAIN_GLSL } from '../terrain.js'
 import { LOT_GLSL } from '../../game/lot.js'
-import { TRAY_GLSL } from '../../game/tiangong.js'
+import { TRAY_GLSL, STRIP_LIGHT_GLSL } from '../../game/tiangong.js'
 
 // Grass vertex shader. Shape is the locked Fescue ribbon for every species;
 // per-species look (height lo/hi + lean + clump) is a data lookup from
@@ -55,6 +55,8 @@ uniform float uSpeciesHeightHi[SPECIES_COUNT];
 uniform float uSpeciesLean[SPECIES_COUNT];
 uniform float uSpeciesClump[SPECIES_COUNT];
 
+${STRIP_LIGHT_GLSL}
+
 attribute float aHeight;
 attribute float aWidth;
 attribute float aLean;
@@ -72,8 +74,10 @@ varying vec3 vWorldPos;
 varying float vSpecies;
 varying float vMowAmt;
 varying float vMowTone;
+varying vec3 vStripLight;
 
 void main() {
+  vStripLight = vec3(0.0);
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
 
@@ -488,6 +492,17 @@ void main() {
   vec4 worldPos = vec4(worldPos3, 1.0);
 
   vWorldPos = worldPos.xyz;
+
+  // Strip spill on Tiangong — Kajiya-Kay fibre term. Rebuild blade axis;
+  // vWorldNormal is only a vec2 lean bearing.
+  if (uCylRadius > 0.0 && uStripLit > 0.5) {
+    vec3 bladeAxis = vec3(0.0, 1.0, 0.0);
+    if (uAlignToTerrain > 0.5) {
+      float th = aCylTheta + uCylSpin;
+      bladeAxis = vec3(-sin(th), abs(cos(th)), 0.0);
+    }
+    vStripLight = stripLightHair(worldPos3, bladeAxis);
+  }
 
   vCursorBend = pow(trailIntensity, 3.5);
 

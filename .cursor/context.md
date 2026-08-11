@@ -344,7 +344,7 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 | Earth Z / R / Off X / Off Y | **−71** / **30** / **9** / **−37** |
 | Earth spin | **0.0004** rad/frame (`earthState.spin`) |
 
-**Earth** (`earthWindow.js` + `proto/public/assets/earth/`) — `three-globe` Object3D, stencil-clipped to the Cupola aperture.
+**Earth** (`earthWindow.js` + `proto/public/assets/earth/`) — `three-globe` Object3D, stencil-clipped to the Cupola aperture. Fresnel glass pane (`depthTest` off, aperture stencil): perspective-correct strip ghosts via reflection-ray ∩ cylinder (same rib/length/pulse as deck; tracks `uCylSpin`), plus Earth limb/city tint. `syncGlassStrips(stripAnim)` after `updateStripAnim`.
 
 | | |
 |---|---|
@@ -354,11 +354,11 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 | Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |
 | Limb / space | Soft sky-blue atmosphere; starfield + dark plate behind Earth. |
 
-**Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`).
+**Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`). Night floors are intentionally dark (Cupola / grass / deck fillLift / tray soil / globe ambient); strip lights stay the key sources. Day strip pulse breathes; length extend/shrink is steady (no blink).
 
-**Deck ribs** (`tiangongDeck.js`) — tray-gap liner grading from Cupola rim charcoal at `openZ` to slightly darker toward camera. Layered channel/bevel, discrete lip bolts, channel hose + blue conduit. **Segmented light strips on vertical (A) ribs** — bright trough core, gaps at Z-bands; very tight faint capsule bloom (~0.28 m) from the segment including tips.
+**Deck ribs** (`tiangongDeck.js`) — Cupola metal map×tint + tonemap/colorspace chunks. Lip rivets (world-meter radius via halfRib; quiet gunmetal + soft strip spill) + A×Z joint plates with corner bolts keyed off pre-recess metal. **14** vertical ribs (`pitchX = 2πR/14`); every rib lit (unlit skip-ribs removed → ~2× grass beds). Continuous strip core/glow (no on-core intensity dip). Narrow gaps (`gapX` 0.45, pad 0.16). Porthole materials unchanged.
 
-**Lab crop** — Tiangong-only natural green palette (slightly cooler than fescue, not teal); height/lean compressed for even trays.
+**Lab crop** — Tiangong-only natural green by day; cooler/darker blue-green under night Earthshine (`TIANGONG_GRASS_NIGHT` + frag winLit). Height/lean compressed for even trays. Kajiya-Kay strip spill on blades (`STRIP_LIGHT_GLSL`).
 
 **Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear (weather fade gated off for view 7 + sim skipped — not mesh-hidden). Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts).
 

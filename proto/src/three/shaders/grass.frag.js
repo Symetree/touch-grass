@@ -1,5 +1,6 @@
 import { SPECIES_LOOK_COUNT } from '../speciesLook.js'
 import { TERRAIN_GLSL } from '../terrain.js'
+import { STRIP_ANIM_GLSL } from '../../game/tiangong.js'
 
 // Grass fragment shader.
 //
@@ -50,6 +51,7 @@ uniform vec3 uWildPatchBrownAdd;
 uniform vec3 uWildPatchGreenMul;
 uniform vec3 uWildPatchGreenAdd;
 uniform float uEarthDayFacing;
+${STRIP_ANIM_GLSL}
 varying vec2 vUv;
 varying float vRandom;
 varying vec2 vWorldNormal;
@@ -60,6 +62,7 @@ varying vec3 vWorldPos;
 varying float vSpecies;
 varying float vMowAmt;
 varying float vMowTone;
+varying vec3 vStripLight;
 
 // Species tint — multiplies whatever weather/TOD already lerped onto the
 // Fescue baseline, so night/rain still read correctly on every species.
@@ -218,12 +221,22 @@ void main() {
   if (uCylRadius > 0.0) {
     float winLit = 1.0 - smoothstep(uCylOpenZ + 2.0, uCylOpenZ + 34.0, vWorldPos.z);
     float dayF = clamp(uEarthDayFacing, 0.0, 1.0);
-    float brightHi = mix(0.82, 1.14, dayF);
-    float brightLo = mix(0.42, 0.52, dayF);
+    float nightAmt = 1.0 - dayF;
+    float brightHi = mix(0.36, 1.14, dayF);
+    float brightLo = mix(0.12, 0.52, dayF);
     col *= mix(brightLo, brightHi, winLit);
     vec3 earthShine = vec3(0.88, 0.96, 1.04);
     col = mix(col, col * earthShine + vec3(0.01, 0.02, 0.03) * winLit, winLit * 0.4 * dayF);
+    // Night Earthshine — cooler and darker (lab night tone).
+    col *= mix(vec3(1.0), vec3(0.55, 0.72, 0.98), nightAmt * 0.78);
   }
+
+  // Artificial strip lights — AFTER Earthshine so night-facing beds stay lit.
+  // Day breathe / night bright (shared stripPulse; no extend blink).
+  float stripGain = (uCylRadius > 0.0)
+    ? stripPulse(clamp(uEarthDayFacing, 0.0, 1.0))
+    : 1.0;
+  col += vStripLight * stripGain;
 
   gl_FragColor = vec4(col, 1.0);
 }

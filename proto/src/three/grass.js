@@ -8,7 +8,7 @@ import {
 } from './scene.js'
 import { REFLECTION_LAYER } from './waterMirror.js'
 import { lotUniforms } from '../game/lot.js'
-import { trayUniforms } from '../game/tiangong.js'
+import { trayUniforms, stripLightUniforms } from '../game/tiangong.js'
 import { TIANGONG_CYL_AXIS_Y_DEFAULT } from './terrain.js'
 
 // Blade counts, segment counts and every geometry constant below move across
@@ -225,6 +225,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uFieldMaxZ:       { value: fieldMaxZ },
       ...lotUniforms(false),
       ...trayUniforms(false),
+      ...stripLightUniforms(false),
       uBaseColor:       { value: new THREE.Vector3(58 / 255, 100 / 255, 40 / 255) },
       uMidColor:        { value: new THREE.Vector3(78 / 255, 130 / 255, 48 / 255) },
       uTipPale:         { value: new THREE.Vector3(168 / 255, 216 / 255, 96 / 255) },

@@ -32,7 +32,7 @@ import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, t
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 import { BACKYARD_VIEW, syncLotUniforms } from '../game/lot.js'
-import { syncTrayUniforms, trayState, TRAY_GAP_PAD } from '../game/tiangong.js'
+import { syncTrayUniforms, syncStripLightUniforms, trayState, TRAY_GAP_PAD, updateStripAnim } from '../game/tiangong.js'
 
 /**
  * Composition root — builds every module in the same dependency order
@@ -131,7 +131,7 @@ export function createScene(canvas, opts = {}) {
 
   const machineMarkers = createMachineMarkers({ scene, fieldBounds })
   const radiationSign = createRadiationSign({ scene, fieldBounds })
-  const earthWindow = createEarthWindow({ scene, renderer, camera })
+  const earthWindow = createEarthWindow({ scene, renderer, camera, fieldBounds })
   const tiangongDeck = createTiangongDeck({ scene, fieldBounds })
 
   clipsSystem = createClipsSystem({
@@ -343,6 +343,7 @@ export function createScene(canvas, opts = {}) {
     }
     syncLotUniforms(grassMaterial.uniforms, lotOn)
     syncTrayUniforms(grassMaterial.uniforms, tiangong, tiangong ? TRAY_GAP_PAD : 0)
+    syncStripLightUniforms(grassMaterial.uniforms, tiangong)
     // Wild cover: Nullarbor ~28%, Sinai ~8%, Svalbard tussock slumps ~38%.
     grassMaterial.uniforms.uWildCover.value =
       view === 3 ? 0.28 : view === 5 ? 0.08 : view === 4 ? 0.38 : 1.0
@@ -405,11 +406,26 @@ export function createScene(canvas, opts = {}) {
     const cylSpin = grassMaterial.uniforms.uCylSpin.value
     tiangongDeck.sync(view, cylSpin)
     if (tiangong && game) {
-      earthWindow.update(game.conditions(view).phase)
+      earthWindow.update(game.conditions(view).phase, {
+        elapsed,
+        cylSpin,
+      })
       const dayF = earthWindow.dayFacing
+      const dayFStrip = earthWindow.dayFacingRaw
       weatherSystem.driveTodFromEarthshine(dayF)
-      grassMaterial.uniforms.uEarthDayFacing.value = dayF
-      tiangongDeck.update(cylSpin, dayF)
+      // Length follows gated dayFacing (lab day/night). Raw Earthshine sits in
+      // a dead-band during day and never crossed the old shrink threshold.
+      const stripAnim = updateStripAnim(dayF, safeDelta)
+      earthWindow.syncGlassStrips(stripAnim)
+      grassMaterial.uniforms.uEarthDayFacing.value = dayFStrip
+      syncStripLightUniforms(grassMaterial.uniforms, true)
+      // Ribs = Cupola metal map × live hull/lit tints (same MeshBasic product).
+      tiangongDeck.update(cylSpin, dayF, elapsed, stripAnim, {
+        metalMap: earthWindow.metalMap,
+        hullTint: earthWindow.hullColor,
+        darkTint: earthWindow.darkColor,
+        litTint: earthWindow.litColor,
+      })
     }
     if (devMode) devPanels.syncTerrainAmp?.(view)
 
@@ -423,14 +439,14 @@ export function createScene(canvas, opts = {}) {
     if (tiangong) {
       const d = earthWindow.dayFacing
       groundMaterial.uniforms.uGroundFar.value.setRGB(
-        0.07 + 0.09 * d,
-        0.045 + 0.055 * d,
-        0.03 + 0.03 * d,
+        0.028 + 0.132 * d,
+        0.018 + 0.082 * d,
+        0.012 + 0.048 * d,
       )
       groundMaterial.uniforms.uGroundNear.value.setRGB(
-        0.028 + 0.017 * d,
-        0.02 + 0.01 * d,
-        0.014 + 0.006 * d,
+        0.012 + 0.033 * d,
+        0.008 + 0.022 * d,
+        0.006 + 0.014 * d,
       )
     }
 

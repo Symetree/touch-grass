@@ -166,17 +166,18 @@ const TIANGONG_GRASS_DAY = {
   bentTipHi:  new THREE.Color(128/255, 186/255, 104/255),
 }
 const TIANGONG_GRASS_NIGHT = {
-  baseColor:  new THREE.Color().setRGB(28/255, 52/255, 32/255),
-  midColor:   new THREE.Color().setRGB(36/255, 68/255, 40/255),
-  tipPale:    new THREE.Color().setRGB(64/255, 98/255, 68/255),
-  tipBright:  new THREE.Color().setRGB(76/255, 112/255, 78/255),
-  specColor:  new THREE.Vector3(0.4, 0.55, 0.48),
-  lightMin:   0.42,
-  aoMin:      0.22,
-  bentBase:   new THREE.Color(22/255, 42/255, 26/255),
-  bentMid:    new THREE.Color(30/255, 56/255, 34/255),
-  bentTipLo:  new THREE.Color(52/255, 82/255, 56/255),
-  bentTipHi:  new THREE.Color(62/255, 96/255, 66/255),
+  // Cool blue-green under dark Earthshine (not warm olive).
+  baseColor:  new THREE.Color().setRGB(22/255, 48/255, 52/255),
+  midColor:   new THREE.Color().setRGB(28/255, 60/255, 64/255),
+  tipPale:    new THREE.Color().setRGB(48/255, 92/255, 96/255),
+  tipBright:  new THREE.Color().setRGB(58/255, 108/255, 112/255),
+  specColor:  new THREE.Vector3(0.42, 0.68, 0.82),
+  lightMin:   0.40,
+  aoMin:      0.20,
+  bentBase:   new THREE.Color(18/255, 40/255, 44/255),
+  bentMid:    new THREE.Color(24/255, 52/255, 56/255),
+  bentTipLo:  new THREE.Color(42/255, 80/255, 86/255),
+  bentTipHi:  new THREE.Color(52/255, 94/255, 100/255),
 }
 
 // Chernobyl — rust-red overgrown sward (reference: waist-high dead grass).

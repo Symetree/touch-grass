@@ -1,7 +1,7 @@
 /**
  * Tiangong tray-gap deck — Cupola / growth-chamber rib liner between grass beds.
- * Bezel-matched charcoal, discrete bolts, sparse light strips.
- * Grass trays discarded; window lip untouched.
+ * Charcoal ribs + bolts + strip lights at 0.988·R; opaque tray soil at 1.003·R
+ * (outside grass feet so cut stubs stay visible). Window lip untouched.
  */
 
 import * as THREE from 'three'
@@ -99,6 +99,7 @@ void main() {
 
   float keep = trayKeep(vec2(0.0, vWorldPos.z), restTh);
   float endFlange = 1.0 - smoothstep(uCylOpenZ + 0.02, uCylOpenZ + 1.05, vWorldPos.z);
+  // Ribs only — tray soil is a separate outer shell so cut stubs stay visible.
   if (keep > 0.5 && endFlange < 0.02) discard;
   if (vWorldPos.z < uCylOpenZ) discard;
 
@@ -340,6 +341,62 @@ void main() {
 }
 `
 
+// Tray soil — full-tube beds. Drawn just OUTSIDE grass feet (r > R) so cut
+// stubs at R stay in front; the rib shell at 0.988·R was eating them.
+const soilFrag = /* glsl */`
+uniform float uCylRadius;
+uniform float uCylAxisY;
+uniform float uCylOpenZ;
+uniform float uCylSpin;
+uniform float uFieldMinX;
+uniform float uFieldInvW;
+uniform float uEarthDayFacing;
+${TRAY_GLSL}
+
+varying vec3 vWorldPos;
+varying vec3 vNormalW;
+varying vec2 vUv;
+
+float hash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float valueNoise(vec2 p) {
+  vec2 c = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n00 = hash21(c);
+  float n10 = hash21(c + vec2(1.0, 0.0));
+  float n01 = hash21(c + vec2(0.0, 1.0));
+  float n11 = hash21(c + vec2(1.0, 1.0));
+  return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+
+void main() {
+  if (uCylRadius <= 0.0 || uTrayActive < 0.5) discard;
+  if (vWorldPos.z < uCylOpenZ) discard;
+
+  const float TAU = 6.28318530718;
+  float fieldCenterX = uFieldMinX + 0.5 / uFieldInvW;
+  float ly = vWorldPos.y - uCylAxisY;
+  float worldTh = atan(vWorldPos.x - fieldCenterX, -ly);
+  float restTh = fract((worldTh - uCylSpin) / TAU + 1.0) * TAU;
+  float keep = trayKeep(vec2(0.0, vWorldPos.z), restTh);
+  if (keep < 0.5) discard;
+
+  float dayF = clamp(uEarthDayFacing, 0.0, 1.0);
+  float zGrade = smoothstep(uCylOpenZ + 28.0, uCylOpenZ + 1.5, vWorldPos.z);
+  vec3 soilFar = vec3(0.006 + 0.008 * dayF, 0.004 + 0.005 * dayF, 0.003 + 0.004 * dayF);
+  vec3 soilNear = vec3(0.003 + 0.003 * dayF, 0.002 + 0.002 * dayF, 0.0015 + 0.0015 * dayF);
+  vec3 col = mix(soilNear, soilFar, zGrade * 0.35);
+  float g = valueNoise(vec2(restTh * uCylRadius * 0.35, vWorldPos.z * 0.35));
+  col *= mix(0.82, 0.95, g);
+  col *= mix(0.18, 0.72, dayF);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
 const hotMats = import.meta.hot?.data?.deckMats ?? new Set()
 if (import.meta.hot) import.meta.hot.data.deckMats = hotMats
 
@@ -382,6 +439,15 @@ export function createTiangongDeck({ scene, fieldBounds }) {
     // Same tonemap path as Cupola MeshBasic rim.
     toneMapped: true,
   })
+  const soilMat = new THREE.ShaderMaterial({
+    vertexShader: deckVert,
+    fragmentShader: soilFrag,
+    uniforms,
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: true,
+    toneMapped: true,
+  })
   // Additive glow: no tray discard. depthTest OFF — grass blades grow inward
   // past this shell (~0.2 m) and would otherwise hard-clip the halo.
   // toneMapped OFF — ACES was crushing soft additive spill on mid-green grass
@@ -398,11 +464,17 @@ export function createTiangongDeck({ scene, fieldBounds }) {
     toneMapped: false,
   })
   hotMats.add(mat)
+  hotMats.add(soilMat)
   hotMats.add(glowMat)
   const mesh = new THREE.Mesh(geo, mat)
   mesh.frustumCulled = false
   mesh.renderOrder = 2
   root.add(mesh)
+  // Outside grass feet (R) so stubs depth-test in front of the dirt.
+  const soilMesh = new THREE.Mesh(geo, soilMat)
+  soilMesh.frustumCulled = false
+  soilMesh.renderOrder = 1
+  root.add(soilMesh)
   const glowMesh = new THREE.Mesh(geo, glowMat)
   glowMesh.frustumCulled = false
   glowMesh.renderOrder = 6
@@ -413,12 +485,16 @@ export function createTiangongDeck({ scene, fieldBounds }) {
     const openZ = terrainState.cylOpenZ ?? TIANGONG_CYL_OPEN_Z_DEFAULT
     const cylR = terrainState.cylRadius || TIANGONG_CYL_RADIUS_DEFAULT
     const midZ = (fieldMinZ + fieldMaxZ) * 0.5
-    // Glow slightly inside the deck so depth test accepts it over grass/deck.
+    // Ribs match Cupola junction (0.988). Soil sits just outside grass at R.
     const r = cylR * 0.988
+    const rSoil = cylR * 1.003
     const rGlow = cylR * 0.986
     mesh.rotation.x = Math.PI / 2
     mesh.position.set(0, axisY, midZ)
     mesh.scale.set(r, len, r)
+    soilMesh.rotation.x = Math.PI / 2
+    soilMesh.position.set(0, axisY, midZ)
+    soilMesh.scale.set(rSoil, len, rSoil)
     glowMesh.rotation.x = Math.PI / 2
     glowMesh.position.set(0, axisY, midZ)
     glowMesh.scale.set(rGlow, len, rGlow)
@@ -456,10 +532,12 @@ export function createTiangongDeck({ scene, fieldBounds }) {
 
   function dispose() {
     hotMats.delete(mat)
+    hotMats.delete(soilMat)
     hotMats.delete(glowMat)
     if (root.parent) root.parent.remove(root)
     geo.dispose()
     mat.dispose()
+    soilMat.dispose()
     glowMat.dispose()
   }
 
@@ -470,8 +548,9 @@ if (import.meta.hot) {
   import.meta.hot.accept()
   for (const m of hotMats) {
     const isGlow = m.blending === THREE.AdditiveBlending
+    const isSoil = !isGlow && m.fragmentShader.includes('Tray soil')
     m.vertexShader = deckVert
-    m.fragmentShader = isGlow ? glowFrag : deckFrag
+    m.fragmentShader = isGlow ? glowFrag : isSoil ? soilFrag : deckFrag
     if (isGlow) {
       m.depthTest = false
       m.depthWrite = false

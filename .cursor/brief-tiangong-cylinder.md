@@ -3,6 +3,10 @@
 **Landed** (defaults evolved: R **15**, axis Y **13**, open Z **−48**, FOV **35**).
 See `.cursor/context.md` § Tiangong.
 
+**Landed (tray soil):** Wall/ceiling beds get an opaque soil shell at `1.003·R`
+(`tiangongDeck.js`) — ground mesh is trough-only. Ribs stay `0.988·R`. Dark charcoal
+floors + night crush; cut stubs stay visible (soil must sit *outside* grass feet).
+
 Adds to `brief-tiangong-lab-crop.md`. Composes with it — the tray gaps, mow bands and
 lean are all world-XZ, so they drape over the curve for free.
 

@@ -434,19 +434,19 @@ export function createScene(canvas, opts = {}) {
     weatherSystem.updateRainTransition(() => audioSystem.onRainTransitionEnd())
     weatherSystem.updateFireflyFade(safeDelta)
 
-    // Tray beds — rich brown soil, Earthshine-lit near the porthole (far Z),
-    // darker toward the camera (near Z). Dims when night faces the window.
+    // Tray beds — dark charcoal soil; slight Earthshine lift near porthole.
+    // Dims harder when night faces the window.
     if (tiangong) {
       const d = earthWindow.dayFacing
       groundMaterial.uniforms.uGroundFar.value.setRGB(
-        0.028 + 0.132 * d,
-        0.018 + 0.082 * d,
-        0.012 + 0.048 * d,
+        0.010 + 0.028 * d,
+        0.007 + 0.018 * d,
+        0.005 + 0.012 * d,
       )
       groundMaterial.uniforms.uGroundNear.value.setRGB(
-        0.012 + 0.033 * d,
-        0.008 + 0.022 * d,
-        0.006 + 0.014 * d,
+        0.005 + 0.010 * d,
+        0.003 + 0.007 * d,
+        0.002 + 0.005 * d,
       )
     }
 

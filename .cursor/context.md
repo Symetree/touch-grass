@@ -15,7 +15,7 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/three/` | Three scene — grass, trail, mow, field bridge, machines |
 | `proto/src/three/terrain.js` | Shared GLSL+JS height / water depth; plot amp & water gates |
 | `proto/src/three/earthWindow.js` | Tiangong Cupola + three-globe Earth (Blue Marble, clouds, stencil) |
-| `proto/src/three/tiangongDeck.js` | Tray-gap deck liner (charcoal ribs) |
+| `proto/src/three/tiangongDeck.js` | Tray-gap deck liner (charcoal ribs + outer tray soil) |
 | `proto/src/three/cylBrush.js` | Cylinder mow/sow stroke: shortest-arc U + wrap split |
 | `proto/src/game/tiangong.js` | Tray pitch/gap/spin uniforms + GLSL keep |
 | `proto/public/assets/earth/` | Blue Marble, topology bump, clouds (offline) |
@@ -335,7 +335,7 @@ Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terr
 
 ## Tiangong (view 7) — orbital grass lab
 
-Cylindrical module: grass on the inner wall in tray patches, charcoal deck in the gaps, Cupola-style end window looking at Earth.
+Cylindrical module: grass on the inner wall in tray patches, charcoal deck in the gaps, dark tray soil under beds (full tube), Cupola-style end window looking at Earth.
 
 | | Default |
 |---|--------|
@@ -357,6 +357,8 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 **Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`). Night floors are intentionally dark (Cupola / grass / deck fillLift / tray soil / globe ambient); strip lights stay the key sources. Day strip pulse breathes; length extend/shrink is steady (no blink).
 
 **Deck ribs** (`tiangongDeck.js`) — Cupola metal map×tint + tonemap/colorspace chunks. Lip rivets (world-meter radius via halfRib; quiet gunmetal + soft strip spill) + A×Z joint plates with corner bolts keyed off pre-recess metal. **14** vertical ribs (`pitchX = 2πR/14`); every rib lit (unlit skip-ribs removed → ~2× grass beds). Continuous strip core/glow (no on-core intensity dip). Narrow gaps (`gapX` 0.45, pad 0.16). Porthole materials unchanged.
+
+**Tray soil** — ground mesh is trough-only (`terrainCylinder`); wall/ceiling beds get an opaque soil shell at **`1.003·R`** (just outside grass feet at `R`) so cut stubs stay in front of the dirt. Rib shell stays **`0.988·R`** for the Cupola junction. Charcoal-brown floors with a slight Earthshine lift; night crush `× mix(0.18, 0.72, dayFacing)`. Trough `uGroundNear/Far` in `index.js` match the same dark grade.
 
 **Lab crop** — Tiangong-only natural green by day; cooler/darker blue-green under night Earthshine (`TIANGONG_GRASS_NIGHT` + frag winLit). Height/lean compressed for even trays. Kajiya-Kay strip spill on blades (`STRIP_LIGHT_GLSL`).
 

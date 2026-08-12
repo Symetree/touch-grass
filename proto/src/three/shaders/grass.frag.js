@@ -112,7 +112,7 @@ void main() {
     tintMul = uWildPlotTintMul;
     tintAdd = uWildPlotTintAdd;
     // Chernobyl — rust default with brown clumps and dark-green pockets.
-    if (uWildMode > 1.5) {
+    if (uWildMode > 1.5 && uWildMode < 2.5) {
       vec2 patchXZ = vWorldPos.xz;
       float patchCoarse = wildPatchNoise(patchXZ, 0.085, vec2(1.7, 4.3));
       float patchFine = wildPatchNoise(patchXZ, 0.21, vec2(9.1, 2.6));
@@ -124,6 +124,12 @@ void main() {
       tintAdd = mix(tintAdd, uWildPatchBrownAdd, brownW);
       tintMul = mix(tintMul, uWildPatchGreenMul, greenW);
       tintAdd = mix(tintAdd, uWildPatchGreenAdd, greenW);
+    }
+    // Nullarbor — silvery tips on dusty sage hummocks (refs).
+    if (uWildMode > 2.5) {
+      float tipW = smoothstep(0.45, 0.92, vUv.y);
+      tintMul = mix(tintMul, vec3(0.82, 0.94, 0.98), tipW * 0.35);
+      tintAdd = mix(tintAdd, vec3(0.02, 0.03, 0.04), tipW * 0.4);
     }
   }
   // Tiangong — even crop tint; slight cool shift, not teal.
@@ -170,7 +176,9 @@ void main() {
   col *= (uAOMin + (1.0 - uAOMin) * ao);
 
   float sunDot = dot(normalize(vWorldNormal), uSunDir);
-  float light = uLightMin + (1.0 - uLightMin) * sunDot;
+  // uLightMin is an ambient floor — never let signed sunDot pull below it
+  // (dusk↔day was flashing black while sun swung and lightMin dipped).
+  float light = uLightMin + (1.0 - uLightMin) * max(sunDot, 0.0);
   col *= light;
 
   float specular = pow(max(0.0, vUv.y - 0.85) / 0.15, 2.0) * 0.4;

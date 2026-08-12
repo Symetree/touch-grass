@@ -142,22 +142,21 @@ float terrainSinai(vec2 p) {
   return (ridges + bowl * 0.35 + und) * env * 1.05;
 }
 
-// Svalbard — irregular tussock mounds. Incommensurate sines + noise break the
-// sin(x)*cos(y) grid; a slow envelope clusters larger and smaller slumps.
+// Svalbard — soft natural snow rolls. Light domain warp + three smooth
+// octaves (no sharp threshold blobs). Mid octave breaks Day lee into
+// smaller patches so shade doesn't pool into large blue smudges.
 float terrainSvalbard(vec2 p) {
-  float h = sin(p.x * 0.37 + 0.4) * cos(p.y * 0.31 - 1.1) * 0.38
-          + sin(p.x * 0.59 - 1.7) * cos(p.y * 0.47 + 2.3) * 0.28
-          + sin(p.x * 0.23 - 0.5) * cos(p.y * 0.67 + 0.8) * 0.22
-          + sin(p.x * 0.81 + p.y * 0.53 + 1.9) * 0.18
-          + sin(p.x * 1.07 - p.y * 0.41 + 0.6) * 0.12;
-  float n = tValueNoise(p * 0.22) * 0.32
-          + tValueNoise(p * 0.51 + 7.0) * 0.18
-          + tValueNoise(p * 1.05 + 13.0) * 0.08;
-  h += n - 0.29;
-  h *= 0.72 + 0.28 * tValueNoise(p * 0.09 + 3.0);
-  h += sin(p.x * 2.1 + p.y * 0.17) * 0.022
-     + sin(p.x * 0.13 + p.y * 1.9) * 0.018;
-  return h;
+  float wx = tValueNoise(p * 0.055 + 1.3);
+  float wz = tValueNoise(p * 0.055 + 6.7);
+  vec2 q = p + vec2(wx - 0.5, wz - 0.5) * 7.5;
+
+  float h = tValueNoise(q * 0.08) * 0.48
+          + tValueNoise(q * 0.19 + 4.0) * 0.32
+          + tValueNoise(q * 0.42 + 9.0) * 0.20;
+  h -= 0.50;
+
+  float env = 0.72 + 0.28 * tValueNoise(p * 0.026 + 3.0);
+  return h * env;
 }
 
 // Tiangong — cylinder floor, axis along Z at y = uCylAxisY.
@@ -282,8 +281,8 @@ export const DEFAULT_PLOT_AMPS = [
   0.1,  // backyard — nearly flat suburban lawn
   1.5,  // normandy — rolling pasture
   EVERGLADES_TERRAIN_AMP, // everglades — low islands / hollows
-  0.35, // nullarbor — nearly flat limestone plain
-  0.62, // svalbard — knee-high tussocks
+  0.18, // nullarbor — flat limestone plain (refs)
+  0.85, // svalbard — soft rolls with readable Day form shade
   2.6,  // sinai — dunes: readable stoss / slip-face silhouette
   0.4,  // chernobyl — flat overgrown plain
   0,    // tiangong — cylinder via uCylRadius, not noise amp
@@ -443,19 +442,18 @@ export function terrainSinaiShapeJS(x, z) {
 
 /** Numeric mirror of terrainSvalbard — keep identical to TERRAIN_GLSL. */
 export function terrainSvalbardShapeJS(x, z) {
-  let h = Math.sin(x * 0.37 + 0.4) * Math.cos(z * 0.31 - 1.1) * 0.38
-    + Math.sin(x * 0.59 - 1.7) * Math.cos(z * 0.47 + 2.3) * 0.28
-    + Math.sin(x * 0.23 - 0.5) * Math.cos(z * 0.67 + 0.8) * 0.22
-    + Math.sin(x * 0.81 + z * 0.53 + 1.9) * 0.18
-    + Math.sin(x * 1.07 - z * 0.41 + 0.6) * 0.12
-  const n = tValueNoiseJS(x * 0.22, z * 0.22) * 0.32
-    + tValueNoiseJS(x * 0.51 + 7.0, z * 0.51 + 7.0) * 0.18
-    + tValueNoiseJS(x * 1.05 + 13.0, z * 1.05 + 13.0) * 0.08
-  h += n - 0.29
-  h *= 0.72 + 0.28 * tValueNoiseJS(x * 0.09 + 3.0, z * 0.09 + 3.0)
-  h += Math.sin(x * 2.1 + z * 0.17) * 0.022
-    + Math.sin(x * 0.13 + z * 1.9) * 0.018
-  return h
+  const wx = tValueNoiseJS(x * 0.055 + 1.3, z * 0.055 + 1.3)
+  const wz = tValueNoiseJS(x * 0.055 + 6.7, z * 0.055 + 6.7)
+  const qx = x + (wx - 0.5) * 7.5
+  const qz = z + (wz - 0.5) * 7.5
+
+  let h = tValueNoiseJS(qx * 0.08, qz * 0.08) * 0.48
+    + tValueNoiseJS(qx * 0.19 + 4.0, qz * 0.19 + 4.0) * 0.32
+    + tValueNoiseJS(qx * 0.42 + 9.0, qz * 0.42 + 9.0) * 0.20
+  h -= 0.50
+
+  const env = 0.72 + 0.28 * tValueNoiseJS(x * 0.026 + 3.0, z * 0.026 + 3.0)
+  return h * env
 }
 
 /** Numeric mirror of terrainCylinder — keep identical to TERRAIN_GLSL. */

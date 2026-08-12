@@ -261,22 +261,14 @@ void main() {
 
   // Dry-plain grain — Nullarbor ochre (1), Sinai sand (2), Svalbard snow (3).
   if (uGroundGrain > 2.5) {
-    // Svalbard — patchy snow over straw-brown tussocks (~65–75% coverage).
+    // Svalbard — full snow cover (no soil). Light grain only.
     vec2 gp = vWorldPos.xz;
-    float macro = valueNoise(gp * 0.35) * 0.55
-                + valueNoise(gp * 0.85 + 4.0) * 0.45;
-    float micro = valueNoise(gp * 2.2 + 8.0) * 0.50
-                + valueNoise(gp * 5.5 + 2.0) * 0.50;
-    float h = terrainH(gp);
-    // Snow fills hollows; tussock peaks stay straw-brown where grass slumps sit.
-    float heightBias = 1.0 - smoothstep(-0.02, 0.12, h);
-    snowMask = smoothstep(0.26, 0.52, macro * 0.55 + micro * 0.30 + heightBias * 0.45);
-    snowMask = clamp(snowMask + uRainFogStrength * 0.12, 0.0, 1.0);
-    vec3 snowCol = vec3(0.94, 0.96, 0.99);
-    float grain = valueNoise(gp * 11.0) * 0.50
-                + valueNoise(gp * 24.0 + 3.0) * 0.50;
+    snowMask = 1.0;
+    vec3 snowCol = vec3(0.93, 0.95, 0.98);
+    float grain = valueNoise(gp * 9.0) * 0.55
+                + valueNoise(gp * 18.0 + 3.0) * 0.45;
     snowCol *= mix(0.94, 1.02, grain);
-    col = mix(col, snowCol, snowMask);
+    col = snowCol;
   } else if (uGroundGrain > 1.5) {
     // Sinai — aeolian sand. One normal for grain + lighting (was 2×).
     // Far field uses vertex N — height-field normals are near-only detail.
@@ -370,16 +362,62 @@ void main() {
       col = mix(leeSand, sunSand, sunT);
     }
   } else if (uGroundGrain > 0.5) {
+    // Nullarbor — soft terracotta grain + sparse cream flecks (no cellular
+    // Worley / hard macro bands — those read as jagged tiles in-game).
     vec2 gp = vWorldPos.xz;
-    float g = valueNoise(gp * 1.6) * 0.50
-            + valueNoise(gp * 3.8 + 5.0) * 0.32
-            + valueNoise(gp * 8.5 + 11.0) * 0.18;
-    vec3 burnt = col * vec3(0.78, 0.70, 0.62);
-    vec3 tan = col * vec3(1.14, 1.10, 0.98);
-    col = mix(burnt, tan, g);
-    float rock = smoothstep(0.88, 0.96, valueNoise(gp * 7.2 + 19.0))
-               * (0.55 + 0.45 * valueNoise(gp * 14.0 + 3.0));
-    col = mix(col, vec3(0.58, 0.52, 0.44), rock * 0.40);
+    float distFade = 1.0 - smoothstep(0.40, 0.96, depthT);
+
+    // Gentle domain warp so low-freq mottling does not square up.
+    vec2 warp = vec2(
+      valueNoise(gp * 0.35 + 2.1),
+      valueNoise(gp * 0.35 + 9.7)
+    ) - 0.5;
+    vec2 gq = gp + warp * 2.8;
+
+    // Soft multi-octave dust — low amplitude so bands never look painted.
+    float mott = valueNoise(gq * 0.70) * 0.45
+               + valueNoise(gq * 1.55 + 5.0) * 0.35
+               + valueNoise(gq * 3.40 + 11.0) * 0.20;
+    col *= mix(0.94, 1.07, mott);
+
+    // Fine near-field grit.
+    float fine = valueNoise(gp * 11.0) * 0.50
+               + valueNoise(gp * 22.0 + 4.0) * 0.50;
+    col *= mix(1.0, mix(0.96, 1.04, fine), distFade * 0.85);
+
+    // Sparse cream flecks — soft valueNoise peaks, not pebble cells.
+    float fleck = valueNoise(gp * 6.5 + 17.0);
+    float fleckMask = smoothstep(0.82, 0.94, fleck)
+                    * smoothstep(0.35, 0.70, valueNoise(gp * 1.1 + 23.0))
+                    * distFade;
+    vec3 limestone = mix(vec3(0.74, 0.68, 0.56), vec3(0.90, 0.84, 0.72), fleck);
+    col = mix(col, limestone, fleckMask * 0.45);
+
+    // Soft sun wrap — hard N·L on a low-amp mesh showed triangle edges.
+    // Dawn/dusk/night cast mirrors Sinai so terracotta tracks TOD with scrub.
+    vec3 Npl = normalize(vNormal);
+    vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.18), uSunDir.y));
+    float ndotl = clamp(dot(Npl, sunDir3), 0.0, 1.0);
+    float lowSun = 1.0 - smoothstep(0.22, 0.50, uSunElev);
+    float dawnAmt = smoothstep(0.70, 0.94, max(uSunDir.x, 0.0)) * lowSun;
+    float duskAmt = smoothstep(0.70, 0.94, max(-uSunDir.x, 0.0)) * lowSun;
+    float twAmt = max(dawnAmt, duskAmt);
+    float nightAmt = (1.0 - twAmt) * (1.0 - smoothstep(0.18, 0.55, uSunElev));
+
+    float shade = ndotl * mix(0.55, 0.42, nightAmt) + mix(0.45, 0.48, nightAmt);
+    float lit = mix(uLightMin * mix(0.88, 1.05, nightAmt), mix(1.10, 1.05, nightAmt), shade);
+    col *= lit;
+
+    vec3 sunCol = col * vec3(1.08, 1.02, 0.94);
+    vec3 leeCol = col * vec3(0.94, 0.90, 0.86);
+    sunCol = mix(sunCol, col * vec3(1.10, 0.90, 0.78), dawnAmt);
+    leeCol = mix(leeCol, col * vec3(0.78, 0.82, 0.98), dawnAmt);
+    sunCol = mix(sunCol, col * vec3(1.08, 0.86, 0.68), duskAmt);
+    leeCol = mix(leeCol, col * vec3(0.74, 0.72, 0.94), duskAmt);
+    sunCol = mix(sunCol, col * vec3(0.72, 0.80, 0.98), nightAmt);
+    leeCol = mix(leeCol, col * vec3(0.42, 0.50, 0.72), nightAmt);
+    col = mix(leeCol, sunCol, smoothstep(0.10, 0.78, ndotl));
+    col *= mix(1.0, 1.02, nightAmt);
   }
 
   // Terrain lighting. Svalbard: cool snow shadows. Sinai: warm dune lee.
@@ -391,28 +429,67 @@ void main() {
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       col *= uLightMin + (1.0 - uLightMin) * ndotl;
     } else if (uTerrainStyle > 2.5) {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, uSunElev, uSunDir.y));
-      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
-      float soilWrap = ndotl * 0.46 + 0.54;
-      float soilSunT = smoothstep(0.12, 0.78, soilWrap);
+      // Svalbard snow — soft form lee + Sinai-style dawn/dusk colour cast.
+      // Svalbard Day is ~11% phase (low sun): lee is relative to flat N·L so
+      // open snow stays white; dawn/dusk gate on E/W sunDir (not elev alone).
+      vec2 gp = vWorldPos.xz;
+      vec3 Nsv = N;
+      if (depthT < 0.68) {
+        float e = 0.14;
+        float s0 = terrainSvalbard(gp);
+        float sx = terrainSvalbard(gp + vec2(e, 0.0));
+        float sz = terrainSvalbard(gp + vec2(0.0, e));
+        float dhdx = (sx - s0) / e * uTerrainAmp;
+        float dhdz = (sz - s0) / e * uTerrainAmp;
+        Nsv = normalize(vec3(-dhdx, 1.0, -dhdz));
+      }
+      float dayHi = smoothstep(0.22, 0.55, uSunElev);
+      vec3 Nlit = normalize(vec3(Nsv.x, mix(Nsv.y, max(Nsv.y * 0.40, 0.32), dayHi), Nsv.z));
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.08), uSunDir.y));
+      float ndotl = clamp(dot(Nlit, sunDir3), 0.0, 1.0);
+      float ndotlFlat = clamp(sunDir3.y, 0.0, 1.0);
 
-      // Exposed tussock soil — warm brown lee.
-      vec3 soilSun = col * vec3(1.05, 1.01, 0.96);
-      vec3 soilLee = col * vec3(0.70, 0.60, 0.48);
-      vec3 soilOut = mix(soilLee, soilSun, soilSunT);
+      float lowSun = 1.0 - smoothstep(0.22, 0.50, uSunElev);
+      // Wider E/W gate so dawn/dusk cast engages like the snow refs.
+      float dawnAmt = smoothstep(0.70, 0.94, max(uSunDir.x, 0.0)) * lowSun;
+      float duskAmt = smoothstep(0.70, 0.94, max(-uSunDir.x, 0.0)) * lowSun;
+      float twAmt = max(dawnAmt, duskAmt);
+      // Weather remaps night elev to ~0.38 — use a wide gate so arctic night still lands.
+      float nightAmt = (1.0 - twAmt) * (1.0 - smoothstep(0.18, 0.55, uSunElev));
 
-      // Snow — cerulean shade. Must use ndotl directly: a wrap floor (e.g.
-      // ndotl*0.4+0.5) keeps sunT ≥ ~0.64 even in full shadow and kills blue.
-      float snowSunT = smoothstep(0.26, 0.62, ndotl);
-      float snowShadeT = 1.0 - snowSunT;
-      vec3 snowSun = mix(col, vec3(0.96, 0.97, 0.99), 0.45) * vec3(1.05, 1.02, 1.0);
-      vec3 snowDeep = vec3(0.38, 0.54, 0.78);
-      vec3 snowMid = vec3(0.46, 0.62, 0.84);
-      vec3 snowShade = mix(snowDeep, snowMid, pow(snowShadeT, 0.80));
-      vec3 snowOut = mix(snowShade, snowSun, snowSunT);
+      // Twilight: longer form lee (refs = low sun, warm crest / cool trough).
+      float leeDen = max(ndotlFlat * mix(0.55, 0.28, twAmt) + 0.10, 0.14);
+      float lee = clamp((ndotlFlat - ndotl) / leeDen, 0.0, 1.0);
+      float shadeAmt = smoothstep(0.04, 0.82, lee);
 
-      float snowW = smoothstep(0.30, 0.68, snowMask);
-      col = mix(soilOut, snowOut, snowW);
+      // Day soft wrap; twilight keeps hard warm/cool split; night stays soft.
+      shadeAmt = mix(shadeAmt, clamp(shadeAmt * 1.12 + 0.10, 0.0, 1.0), twAmt);
+      shadeAmt = mix(shadeAmt, shadeAmt * 0.58 + 0.22, nightAmt);
+
+      // Lit snow — day cool white / dawn peach-rose / dusk salmon / Sinai moonlight.
+      vec3 snowSunDay = vec3(0.95, 0.97, 0.99);
+      vec3 snowSunDawn = vec3(1.00, 0.80, 0.72);
+      vec3 snowSunDusk = vec3(0.99, 0.82, 0.70);
+      vec3 snowSunNight = vec3(0.46, 0.56, 0.78);
+      vec3 snowSun = snowSunDay;
+      snowSun = mix(snowSun, snowSunDawn, dawnAmt);
+      snowSun = mix(snowSun, snowSunDusk, duskAmt);
+      snowSun = mix(snowSun, snowSunNight, nightAmt);
+
+      // Lee — luminous saturated pastel periwinkle / violet (refs), not grey.
+      vec3 snowLeeDay = vec3(0.58, 0.72, 0.94);
+      vec3 snowLeeDawn = vec3(0.56, 0.66, 0.92);
+      vec3 snowLeeDusk = vec3(0.54, 0.60, 0.88);
+      vec3 snowLeeNight = vec3(0.10, 0.18, 0.38);
+      vec3 snowShade = snowLeeDay;
+      snowShade = mix(snowShade, snowLeeDawn, dawnAmt);
+      snowShade = mix(snowShade, snowLeeDusk, duskAmt);
+      snowShade = mix(snowShade, snowLeeNight, nightAmt);
+
+      float shadeW = shadeAmt * mix(0.55, mix(0.90, 0.78, nightAmt), max(twAmt, nightAmt));
+      col = mix(snowSun, snowShade, shadeW);
+      // Gentle night dim — keep readable blue, not charcoal.
+      col *= mix(1.0, 0.88, nightAmt);
     } else if (uTerrainStyle > 1.5) {
       // Sinai lighting is applied in the uGroundGrain sand block (one normal).
       // Fallback if grain is ever disabled:

@@ -194,10 +194,13 @@ Smoothed uniforms: `currentDirX/Z`, `currentWidth`, `gustBlend` → `uGustBlend`
 ## TOD, fireflies, audio
 
 - Plot clock owns sky — `weatherSystem.syncFromPlot(conditions(view))`.
-- TOD / rain transitions lerp grass palette, haze, sun, sky, ground.
+- **Plot swap snaps** weather + TOD + twilight instantly (`snapToPlot`); same-plot clock changes still ease rain/TOD/dawn/dusk.
+- TOD / rain transitions (same plot) lerp grass palette, haze, sun, sky, ground.
 - Dawn / dusk sun heading swings east→west (`uSunDir` + `uSunElev`) so dune faces flip which side is lit.
 - Dawn reads as sunrise (cool residual sky + peach-gold haze, slightly darker). Dusk is warm sunset with a purple cast (also slightly darker). Terrestrial night is brighter blue; **Sinai night is its own dark moonlit blue** (see Sinai section). **Tiangong night stays its own dark lab palette** (`TIANGONG_GRASS_NIGHT` + black void), slightly lifted for readable crop/deck.
 - `?dev` Dawn/Dusk presets sit on the **day** side of the twilight window so `todT` stays day-bright (landing on `daylight` / `1−tw` used to snap night soil).
+- Grass blade lighting (`grass.frag`): `uLightMin + (1 − uLightMin) * max(sunDot, 0)` — `uLightMin` is a hard ambient floor. Signed `sunDot` used to pull below the floor and flash blades black mid dusk↔day while the sun swung.
+- Palette pitfall: `uBaseColor` / mid / tips are **Vector3**. Never `Vector3.lerp(Color)` — that writes NaN → pitch-black blades. Lerp via a `Color` temp (`_wFinal`) then `.set(r,g,b)` (Nullarbor/Sinai night washes).
 - Fireflies suppressed in rain and during dawn/dusk as configured in weather.
 - Audio: cursor rustle, wind layers, cut-drag loop, snip (`fireCutSnip`, 50 ms throttle + cell cooldown).
 - **Standing water mutes grass rustle + cut-drag** (`onWater` into `updateAudioFromTrail` / `updateCutDrag`).
@@ -258,15 +261,23 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 
 | Value | Plot | Behaviour |
 |-------|------|-----------|
-| **0** | Default, Nullarbor, Sinai | Sparse scrub via `uWildCover` (< 1) |
-| **1** | Svalbard (view **4**) | Coarse tussock slumps on terrain peaks; ~38% cover |
+| **0** | Default, Sinai | Sparse scrub via `uWildCover` (< 1) |
+| **1** | Svalbard (view **4**) | Coarse tussock slumps on terrain peaks; ~42% cover |
 | **2** | Chernobyl (view **6**) | Full overgrown sward — height variance, no sparse cull |
+| **3** | Nullarbor (view **3**) | Coarse bluebush hummocks, bare red earth between; ~36% cover |
 
 ### Nullarbor / Sinai
 
-- `uWildCover`: Nullarbor **0.28**, Sinai **0.08**
+- `uWildCover`: Nullarbor **0.36**, Sinai **0.08**
 - `uGroundGrain`: **1** ochre soil (Nullarbor), **2** sand (Sinai)
-- Terrain amp: Nullarbor **0.35**, Sinai **2.6** (transverse dunes)
+- Terrain amp: Nullarbor **0.18**, Sinai **2.6** (transverse dunes)
+- Nullarbor scrub: `NULLARBOR_SCRUB_*` sky/haze/blade palette + `NULLARBOR_WILD_TINT`; height ×0.78, clump ×2.1; mode **3** hummocks; cream flecks + soft sun in ground grain
+- Nullarbor TOD (`weather.js` + ground grain in `scene.js`):
+  - Soil/sky/haze bridges: peach dawn / amber dusk / moonlit navy (`NULLARBOR_SOIL_*`, `NULLARBOR_*_SKY/HAZE`)
+  - Scrub tracks TOD: day sage → tint-compensated dawn/dusk tip cast (`NULLARBOR_SCRUB_DAWN/DUSK`) → readable periwinkle night (`NULLARBOR_SCRUB_NIGHT` + soft `NULLARBOR_GRASS_NIGHT` wash)
+  - Day: high overhead sun (short scrub shadows). Dawn/dusk: lower elev + E/W lean. Night: soft lateral moonlight, high `lightMin`
+  - Ground grain gets Sinai-style warm/cool TOD cast (not day-only wrap)
+  - Night wash must lerp Vector3←Color via `_wFinal` (see TOD pitfall above)
 
 ### Sinai dunes (view **5**, style **2**)
 
@@ -281,13 +292,13 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 
 | Piece | Detail |
 |-------|--------|
-| Terrain | Style **3** (`terrainSvalbard`), amp **0.62**, multi-octave tussock relief |
-| Ground | `uGroundGrain = 3` — patchy snow (~65–75%); cerulean snow shadows vs warm soil |
+| Terrain | Style **3** (`terrainSvalbard`), amp **0.85** — soft 3-octave rolls (mid breaks shade pools) |
+| Ground | `uGroundGrain = 3` — full snow; dawn peach / softer dusk peach lit + luminous periwinkle lee; Sinai-blue night |
 | Grass palette | `SVALBARD_GRASS_*` in `weather.js` — dark olive-brown tundra |
 | Wild tint | `SVALBARD_WILD_TINT` in `speciesLook.js` |
-| Cover | `uWildCover = 0.38`, `uWildMode = 1`, `uWildClumpBoost = 2.0` |
+| Cover | `uWildCover = 0.42`, `uWildMode = 1`, `uWildClumpBoost = 2.0` |
 
-Slumps use terrain height + coarse noise — bare snow in hollows, tussocks on peaks.
+Slumps use terrain height + coarse clump noise — grass on rolls, open snow between.
 
 ### Chernobyl (view 6)
 
@@ -341,7 +352,7 @@ Verify: `node scripts/verify-pinned-grid.mjs` · `node scripts/verify-lot-remova
 
 ## UI (proto)
 
-Hud / shop / research in React. Scene `?dev`: FPS, **Scene** Card (camera + terrain/water + **Lab · cylinder** on Tiangong + mown lawn on Backyard, bottom-right). Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+Hud / shop / research in React. Plot switcher is a **top-center flag + location dropdown** (shared `PANEL` / `CHROME_TRIGGER` in `lib/chrome.js`). Bottom ModeBar holds **coins** above cut/sow, sow seed popover, and Shop bag (about/info archived). Seed tip + 1–9 `armSeedNth` removed. Dialog header peers **Shop | Research** (`E` / `R`). **Wheel still switches plots** (ignores shop/menus); rail UI removed. Scene `?dev`: FPS, **Scene** Card. Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
 
 ---
 

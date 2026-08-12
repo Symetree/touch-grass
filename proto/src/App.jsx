@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { createGame } from '@/game/core'
-import { SPECIES, CFG, PLOTS } from '@/game/config'
+import { SPECIES, PLOTS, CFG } from '@/game/config'
 import { GrassCanvas } from '@/components/GrassCanvas'
 import { Hud } from '@/components/Hud'
 import { Shop } from '@/components/Shop'
-import { Research } from '@/components/Research'
 import { CellInspector } from '@/components/CellInspector'
-import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { fmt, fmtDur } from '@/lib/fmt'
-import { ShoppingBag, FlaskConical, ChevronUp, ChevronDown, Coins } from 'lucide-react'
+import { Coins } from 'lucide-react'
 import { DevCheats } from '@/components/DevCheats'
-import { ModeBar, syncModeBarNight } from '@/components/ModeBar'
+import { ModeBar } from '@/components/ModeBar'
 import { isUiHidden, subscribeUiHidden, toggleUiHidden } from '@/lib/uiHide'
 
 // Three.js grass is the default field view. `?dev` still gates TOD/weather
@@ -27,7 +25,7 @@ export default function App() {
   const grassCanvasRef = useRef(null)
   const [snap, setSnap] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
-  const [researchOpen, setResearchOpen] = useState(false)
+  const [shopTab, setShopTab] = useState('seed')
   const [uiHidden, setUiHidden] = useState(() => isUiHidden())
 
   useEffect(() => subscribeUiHidden(setUiHidden), [])
@@ -187,24 +185,47 @@ export default function App() {
       if (!G) return
       const k = e.key.toLowerCase()
       if (e.key === 'Tab') { e.preventDefault(); G.actions.cycleMode() }
-      else if (k === 'e') { e.preventDefault(); setShopOpen((v) => !v) }
-      else if (k === 'r') { e.preventDefault(); setResearchOpen((v) => !v) }
-      else if (k === 'w' || e.key === 'ArrowUp') { e.preventDefault(); G.actions.gotoField(G.S.run.view - 1) }
-      else if (k === 's' || e.key === 'ArrowDown') { e.preventDefault(); G.actions.gotoField(G.S.run.view + 1) }
-      else if (e.key >= '1' && e.key <= '9') G.actions.armSeedNth(+e.key)
+      else if (k === 'e') {
+        e.preventDefault()
+        if (shopOpen && shopTab === 'research') {
+          setShopTab('seed')
+        } else {
+          setShopTab('seed')
+          setShopOpen((v) => !v)
+        }
+      }
+      else if (k === 'r') {
+        e.preventDefault()
+        if (shopOpen && shopTab === 'research') {
+          setShopOpen(false)
+        } else {
+          setShopTab('research')
+          setShopOpen(true)
+        }
+      }
       else return
       sync()
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [sync])
+  }, [sync, shopOpen, shopTab])
 
+  // Silent plot scroll — no rail UI; wheel still steps owned/unclaimed views.
   useEffect(() => {
     let lock = 0
     const onWheel = (e) => {
       const G = gameRef.current
-      if (!G || shopOpen || researchOpen || Math.abs(e.deltaY) < 8) return
-      if (e.target instanceof Element && e.target.closest('[data-slot=scroll-area-viewport]')) return
+      if (!G || shopOpen || Math.abs(e.deltaY) < 8) return
+      if (e.target instanceof Element) {
+        // Don't steal scroll from shop lists, seed picker, plot menu, or panels.
+        if (e.target.closest([
+          '[data-slot=scroll-area-viewport]',
+          '[data-slot=dropdown-menu-content]',
+          '[data-slot=popover-content]',
+          '[data-slot=dialog-content]',
+          '[role=listbox]',
+        ].join(','))) return
+      }
       if (performance.now() < lock) return
       lock = performance.now() + CFG.scrollSec * 1000 * 0.9
       G.actions.gotoField(G.S.run.view + (e.deltaY > 0 ? 1 : -1))
@@ -212,7 +233,7 @@ export default function App() {
     }
     addEventListener('wheel', onWheel, { passive: true })
     return () => removeEventListener('wheel', onWheel)
-  }, [shopOpen, researchOpen, sync])
+  }, [shopOpen, sync])
 
   const act = gameRef.current?.actions
   const wrap = (fn) => (...a) => { const r = fn?.(...a); sync(); return r }
@@ -245,59 +266,17 @@ export default function App() {
         {snap && !uiHidden && (
           <>
             <Hud snap={snap}
-              onArm={(i) => { act.armSeed(i); sync() }}
               onPauseAll={(p) => { act.pauseAllHere(p); sync() }}
-              onGather={() => { act.gatherMachinesHere(); sync() }} />
+              onGather={() => { act.gatherMachinesHere(); sync() }}
+              onGotoField={(i) => { act.gotoField(i); sync() }} />
 
             <ModeBar
               mode={snap.mode}
-              cond={snap.cond}
+              snap={snap}
+              onArm={(i) => { act.armSeed(i); sync() }}
               onMode={(m) => { act.setMode(m); sync() }}
+              onOpenShop={(tab = 'seed') => { setShopTab(tab); setShopOpen(true) }}
             />
-
-            <div className="absolute right-4 top-4 z-20 flex items-center gap-1 rounded-lg border border-border/60 bg-card/90 p-1 shadow-lg backdrop-blur-md">
-              <Button size="sm" variant="default" className="h-7 gap-1.5 px-2.5" onClick={() => setShopOpen(true)}>
-                <ShoppingBag className="size-3.5" /> Shop
-                <kbd className="ml-0.5 rounded bg-black/25 px-1 text-[9px] opacity-70">E</kbd>
-              </Button>
-              <Button size="sm" variant="secondary" className="h-7 gap-1.5 px-2.5" onClick={() => setResearchOpen(true)}>
-                <FlaskConical className="size-3.5" /> Research
-                <kbd className="ml-0.5 rounded bg-black/25 px-1 text-[9px] opacity-70">R</kbd>
-              </Button>
-            </div>
-
-            <div className="absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-full border border-border/50 bg-card/70 px-2 py-2.5 backdrop-blur-md">
-              <button
-                type="button"
-                className={`p-0.5 ${snap.view > 0 ? 'opacity-60 hover:opacity-100' : 'opacity-15'}`}
-                disabled={snap.view <= 0}
-                onClick={() => { act.gotoField(snap.view - 1); sync() }}
-                aria-label="Previous plot"
-              >
-                <ChevronUp className="size-3.5" />
-              </button>
-              {Array.from({ length: Math.min(snap.ownedCount + 1, snap.maxPlots) }, (_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className={['size-2 rounded-full border',
-                    i === snap.view ? 'border-lime-200 bg-lime-200' : '',
-                    i < snap.ownedCount ? 'border-white/45' : 'border-dashed border-white/25'].join(' ')}
-                  onClick={() => { act.gotoField(i); sync() }}
-                  aria-label={`Plot ${i + 1}`}
-                />
-              ))}
-              <button
-                type="button"
-                className={`p-0.5 ${snap.view < snap.ownedCount && snap.view < snap.maxPlots - 1 ? 'opacity-60 hover:opacity-100' : 'opacity-15'}`}
-                disabled={!(snap.view < snap.ownedCount && snap.view < snap.maxPlots - 1)}
-                onClick={() => { act.gotoField(snap.view + 1); sync() }}
-                aria-label="Next plot"
-              >
-                <ChevronDown className="size-3.5" />
-              </button>
-              <span className="mt-1 text-[10px] opacity-60">{snap.view + 1}/{snap.maxPlots}</span>
-            </div>
 
             {snap.view >= snap.ownedCount && snap.turn === 0 && snap.nextPlot && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
@@ -316,8 +295,7 @@ export default function App() {
             )}
 
             <CellInspector ref={inspectRef} hover={snap.hover} mode={snap.mode} />
-            <Shop open={shopOpen} onOpenChange={setShopOpen} snap={snap} actions={actions} />
-            <Research open={researchOpen} onOpenChange={setResearchOpen} snap={snap} actions={actions} />
+            <Shop open={shopOpen} onOpenChange={setShopOpen} snap={snap} actions={actions} initialTab={shopTab} />
             {SCENE_DEV_MODE && <DevCheats snap={snap} actions={actions} />}
           </>
         )}

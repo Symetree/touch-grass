@@ -27,7 +27,7 @@ import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
 import { createEarthWindow } from './earthWindow.js'
 import { createTiangongDeck } from './tiangongDeck.js'
-import { SVALBARD_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
+import { SVALBARD_WILD_TINT, NULLARBOR_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
 import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
@@ -291,8 +291,8 @@ export function createScene(canvas, opts = {}) {
     groundMaterial.uniforms.uAmbientDirX.value = grassMaterial.uniforms.uAmbientDirX.value
     groundMaterial.uniforms.uAmbientDirZ.value = grassMaterial.uniforms.uAmbientDirZ.value
 
-    // Plot clock owns sky — sync before TOD/rain lerps so the same frame
-    // can start a transition and advance it.
+    // Plot clock owns sky — sync before TOD/rain lerps so same-plot clock
+    // changes can start a transition and advance it this frame. Plot swaps snap.
     if (game) {
       weatherSystem.syncFromPlot(game.conditions(game.S.run.view))
     }
@@ -344,29 +344,37 @@ export function createScene(canvas, opts = {}) {
     syncLotUniforms(grassMaterial.uniforms, lotOn)
     syncTrayUniforms(grassMaterial.uniforms, tiangong, tiangong ? TRAY_GAP_PAD : 0)
     syncStripLightUniforms(grassMaterial.uniforms, tiangong)
-    // Wild cover: Nullarbor ~28%, Sinai ~8%, Svalbard tussock slumps ~38%.
+    // Wild cover: Nullarbor ~36% bluebush hummocks, Sinai ~8%, Svalbard ~42%.
     grassMaterial.uniforms.uWildCover.value =
-      view === 3 ? 0.28 : view === 5 ? 0.08 : view === 4 ? 0.38 : 1.0
+      view === 3 ? 0.36 : view === 5 ? 0.08 : view === 4 ? 0.42 : 1.0
+    const nullarborWild = view === 3
     const svalbardWild = view === 4
     const chernobylWild = view === 6
+    // 0 default/Sinai · 1 Svalbard · 2 Chernobyl · 3 Nullarbor bluebush
     grassMaterial.uniforms.uWildMode.value =
-      svalbardWild ? 1.0 : chernobylWild ? 2.0 : 0.0
-    grassMaterial.uniforms.uWildHeightScale.value = chernobylWild ? 1.52 : 1.0
+      nullarborWild ? 3.0 : svalbardWild ? 1.0 : chernobylWild ? 2.0 : 0.0
+    // Nullarbor scrub stays low/rounded (refs); Chernobyl goes tall.
+    grassMaterial.uniforms.uWildHeightScale.value =
+      nullarborWild ? 0.78 : chernobylWild ? 1.52 : 1.0
     grassMaterial.uniforms.uWildClumpBoost.value =
-      svalbardWild ? 2.0 : chernobylWild ? 2.65 : 1.0
+      nullarborWild ? 2.1 : svalbardWild ? 2.0 : chernobylWild ? 2.65 : 1.0
     grassMaterial.uniforms.uWildPlotTintMul.value.set(
-      ...(svalbardWild
-        ? SVALBARD_WILD_TINT.tintMul
-        : chernobylWild
-          ? CHERNOBYL_WILD_TINT.tintMul
-          : [1, 1, 1]),
+      ...(nullarborWild
+        ? NULLARBOR_WILD_TINT.tintMul
+        : svalbardWild
+          ? SVALBARD_WILD_TINT.tintMul
+          : chernobylWild
+            ? CHERNOBYL_WILD_TINT.tintMul
+            : [1, 1, 1]),
     )
     grassMaterial.uniforms.uWildPlotTintAdd.value.set(
-      ...(svalbardWild
-        ? SVALBARD_WILD_TINT.tintAdd
-        : chernobylWild
-          ? CHERNOBYL_WILD_TINT.tintAdd
-          : [0, 0, 0]),
+      ...(nullarborWild
+        ? NULLARBOR_WILD_TINT.tintAdd
+        : svalbardWild
+          ? SVALBARD_WILD_TINT.tintAdd
+          : chernobylWild
+            ? CHERNOBYL_WILD_TINT.tintAdd
+            : [0, 0, 0]),
     )
     grassMaterial.uniforms.uWildPatchBrownMul.value.set(
       ...(chernobylWild ? CHERNOBYL_PATCH_BROWN.tintMul : [1, 1, 1]),

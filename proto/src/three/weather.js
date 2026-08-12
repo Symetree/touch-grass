@@ -42,23 +42,133 @@ const EVERGLADES_SOIL_RAIN_NIGHT = {
   far:  new THREE.Color().setRGB(0.11, 0.085, 0.060),
 }
 
-// Nullarbor — rusty ochre limestone plain (reference: red earth, sparse scrub).
-// Brighter and more orange than Everglades peat; night/rain stay in the same hue.
+// Nullarbor — iron-red limestone plain (refs: terracotta earth, cream chips,
+// sparse bluebush). Brighter / more orange than Everglades peat.
 const NULLARBOR_SOIL_DAY = {
-  near: new THREE.Color().setRGB(0.48, 0.26, 0.13),
-  far:  new THREE.Color().setRGB(0.62, 0.34, 0.15),
+  near: new THREE.Color().setRGB(0.58, 0.28, 0.12),
+  far:  new THREE.Color().setRGB(0.78, 0.42, 0.16),
 }
+// Sinai-style TOD bridges — peach dawn / amber dusk / moonlit navy night,
+// kept in terracotta hue so the plain still reads as Nullarbor.
+const NULLARBOR_SOIL_DAWN = {
+  near: new THREE.Color().setRGB(0.30, 0.28, 0.42),
+  far:  new THREE.Color().setRGB(0.88, 0.48, 0.28),
+}
+const NULLARBOR_DAWN_SKY = new THREE.Color().setRGB(0.08, 0.07, 0.12)
+const NULLARBOR_DAWN_HAZE = new THREE.Vector3(0.52, 0.34, 0.26)
+const NULLARBOR_SOIL_DUSK = {
+  near: new THREE.Color().setRGB(0.32, 0.28, 0.40),
+  far:  new THREE.Color().setRGB(0.78, 0.36, 0.18),
+}
+const NULLARBOR_DUSK_SKY = new THREE.Color().setRGB(0.10, 0.08, 0.12)
+const NULLARBOR_DUSK_HAZE = new THREE.Vector3(0.40, 0.28, 0.32)
 const NULLARBOR_SOIL_NIGHT = {
-  near: new THREE.Color().setRGB(0.16, 0.12, 0.14),
-  far:  new THREE.Color().setRGB(0.22, 0.16, 0.18),
+  // Moonlit plain — lifted navy bowls / pale lavender open ground.
+  near: new THREE.Color().setRGB(0.08, 0.10, 0.18),
+  far:  new THREE.Color().setRGB(0.38, 0.46, 0.64),
 }
+const NULLARBOR_NIGHT_SKY = new THREE.Color().setRGB(0.03, 0.05, 0.12)
+const NULLARBOR_NIGHT_HAZE = new THREE.Vector3(0.16, 0.24, 0.40)
 const NULLARBOR_SOIL_RAIN_DAY = {
-  near: new THREE.Color().setRGB(0.36, 0.20, 0.11),
-  far:  new THREE.Color().setRGB(0.46, 0.26, 0.13),
+  near: new THREE.Color().setRGB(0.42, 0.22, 0.11),
+  far:  new THREE.Color().setRGB(0.54, 0.30, 0.14),
 }
 const NULLARBOR_SOIL_RAIN_NIGHT = {
-  near: new THREE.Color().setRGB(0.10, 0.06, 0.04),
-  far:  new THREE.Color().setRGB(0.15, 0.09, 0.055),
+  near: new THREE.Color().setRGB(0.05, 0.06, 0.12),
+  far:  new THREE.Color().setRGB(0.24, 0.30, 0.48),
+}
+
+// Nullarbor scrub + sky — dusty sage chenopods, silvery tips (refs).
+const NULLARBOR_SCRUB_DAY = {
+  sky:        new THREE.Color().setRGB(0.30, 0.55, 0.82),
+  hazeColor:  new THREE.Vector3(0.70, 0.80, 0.92),
+  baseColor:  new THREE.Color().setRGB(62/255, 78/255, 52/255),
+  midColor:   new THREE.Color().setRGB(88/255, 104/255, 72/255),
+  tipPale:    new THREE.Color().setRGB(152/255, 160/255, 138/255),
+  tipBright:  new THREE.Color().setRGB(178/255, 184/255, 162/255),
+  specColor:  new THREE.Vector3(0.48, 0.56, 0.52),
+  lightMin:   0.28,
+  aoMin:      0.16,
+  bentBase:   new THREE.Color(52/255, 64/255, 44/255),
+  bentMid:    new THREE.Color(74/255, 88/255, 60/255),
+  bentTipLo:  new THREE.Color(132/255, 140/255, 118/255),
+  bentTipHi:  new THREE.Color(158/255, 166/255, 144/255),
+}
+const NULLARBOR_SCRUB_NIGHT = {
+  sky:        new THREE.Color().setRGB(0.03, 0.05, 0.12),
+  hazeColor:  new THREE.Vector3(0.16, 0.24, 0.40),
+  // Soft moonlit scrub — bright enough to read after wild tint + AO.
+  baseColor:  new THREE.Color().setRGB(78/255, 96/255, 118/255),
+  midColor:   new THREE.Color().setRGB(104/255, 126/255, 152/255),
+  tipPale:    new THREE.Color().setRGB(148/255, 170/255, 198/255),
+  tipBright:  new THREE.Color().setRGB(172/255, 194/255, 220/255),
+  specColor:  new THREE.Vector3(0.48, 0.58, 0.76),
+  lightMin:   0.78,
+  aoMin:      0.28,
+  bentBase:   new THREE.Color(66/255, 82/255, 104/255),
+  bentMid:    new THREE.Color(92/255, 112/255, 138/255),
+  bentTipLo:  new THREE.Color(132/255, 152/255, 180/255),
+  bentTipHi:  new THREE.Color(156/255, 178/255, 204/255),
+}
+// Dawn — keep dusty sage body; tips pre-compensate NULLARBOR_WILD_TINT
+// so after mul they read warm silver, not muddy olive peach.
+const NULLARBOR_SCRUB_DAWN = {
+  baseColor:  new THREE.Color().setRGB(58/255, 74/255, 54/255),
+  midColor:   new THREE.Color().setRGB(84/255, 100/255, 74/255),
+  tipPale:    new THREE.Color().setRGB(220/255, 156/255, 148/255),
+  tipBright:  new THREE.Color().setRGB(235/255, 172/255, 158/255),
+  specColor:  new THREE.Vector3(0.58, 0.52, 0.48),
+  bentBase:   new THREE.Color(48/255, 60/255, 46/255),
+  bentMid:    new THREE.Color(70/255, 84/255, 62/255),
+  bentTipLo:  new THREE.Color(196/255, 142/255, 134/255),
+  bentTipHi:  new THREE.Color(214/255, 158/255, 146/255),
+}
+// Dusk — bright sage body + warm silver tips (tint-compensated R).
+// Keep luminous so low dusk sun doesn't crush the hummocks.
+const NULLARBOR_SCRUB_DUSK = {
+  baseColor:  new THREE.Color().setRGB(72/255, 86/255, 60/255),
+  midColor:   new THREE.Color().setRGB(108/255, 112/255, 82/255),
+  tipPale:    new THREE.Color().setRGB(236/255, 168/255, 148/255),
+  tipBright:  new THREE.Color().setRGB(248/255, 186/255, 160/255),
+  specColor:  new THREE.Vector3(0.70, 0.56, 0.48),
+  bentBase:   new THREE.Color(60/255, 70/255, 52/255),
+  bentMid:    new THREE.Color(92/255, 94/255, 68/255),
+  bentTipLo:  new THREE.Color(216/255, 152/255, 132/255),
+  bentTipHi:  new THREE.Color(232/255, 168/255, 146/255),
+}
+const NULLARBOR_SCRUB_RAIN_DAY = {
+  baseColor:  new THREE.Color().setRGB(56/255, 70/255, 48/255),
+  midColor:   new THREE.Color().setRGB(78/255, 92/255, 64/255),
+  tipPale:    new THREE.Color().setRGB(136/255, 144/255, 124/255),
+  tipBright:  new THREE.Color().setRGB(158/255, 166/255, 146/255),
+  specColor:  new THREE.Vector3(0.42, 0.50, 0.46),
+  lightMin:   0.24,
+  aoMin:      0.12,
+  bentBase:   new THREE.Color(46/255, 56/255, 40/255),
+  bentMid:    new THREE.Color(66/255, 78/255, 54/255),
+  bentTipLo:  new THREE.Color(118/255, 126/255, 106/255),
+  bentTipHi:  new THREE.Color(140/255, 148/255, 128/255),
+}
+const NULLARBOR_SCRUB_RAIN_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(48/255, 60/255, 82/255),
+  midColor:   new THREE.Color().setRGB(64/255, 80/255, 108/255),
+  tipPale:    new THREE.Color().setRGB(92/255, 112/255, 146/255),
+  tipBright:  new THREE.Color().setRGB(110/255, 132/255, 168/255),
+  specColor:  new THREE.Vector3(0.30, 0.40, 0.58),
+  lightMin:   0.48,
+  aoMin:      0.16,
+  bentBase:   new THREE.Color(38/255, 48/255, 68/255),
+  bentMid:    new THREE.Color(54/255, 68/255, 92/255),
+  bentTipLo:  new THREE.Color(80/255, 98/255, 130/255),
+  bentTipHi:  new THREE.Color(98/255, 118/255, 152/255),
+}
+// Soft moonlit scrub — light periwinkle wash over sage night.
+const NULLARBOR_GRASS_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(86/255, 104/255, 128/255),
+  midColor:   new THREE.Color().setRGB(114/255, 136/255, 164/255),
+  tipPale:    new THREE.Color().setRGB(158/255, 180/255, 208/255),
+  tipBright:  new THREE.Color().setRGB(182/255, 204/255, 228/255),
+  specColor:  new THREE.Vector3(0.50, 0.60, 0.78),
 }
 
 // Sinai — golden honey sand (day) bridging peach dawn / mauve dusk.
@@ -111,17 +221,24 @@ const SVALBARD_SOIL_DAY = {
   far:  new THREE.Color().setRGB(0.72, 0.60, 0.42),
 }
 const SVALBARD_SOIL_NIGHT = {
-  near: new THREE.Color().setRGB(0.30, 0.34, 0.44),
-  far:  new THREE.Color().setRGB(0.40, 0.46, 0.58),
+  // Sinai-style moonlit blue — snow grain overrides, but far haze still picks this up.
+  near: new THREE.Color().setRGB(0.12, 0.18, 0.34),
+  far:  new THREE.Color().setRGB(0.22, 0.32, 0.52),
 }
 const SVALBARD_SOIL_RAIN_DAY = {
   near: new THREE.Color().setRGB(0.52, 0.46, 0.36),
   far:  new THREE.Color().setRGB(0.62, 0.54, 0.42),
 }
 const SVALBARD_SOIL_RAIN_NIGHT = {
-  near: new THREE.Color().setRGB(0.22, 0.26, 0.32),
-  far:  new THREE.Color().setRGB(0.30, 0.36, 0.44),
+  near: new THREE.Color().setRGB(0.08, 0.14, 0.28),
+  far:  new THREE.Color().setRGB(0.16, 0.24, 0.42),
 }
+
+// Svalbard twilight — peach/salmon haze + mauve sky (snow dawn/dusk refs).
+const SVALBARD_DAWN_SKY = new THREE.Color().setRGB(0.42, 0.30, 0.36)
+const SVALBARD_DAWN_HAZE = new THREE.Vector3(0.90, 0.58, 0.48)
+const SVALBARD_DUSK_SKY = new THREE.Color().setRGB(0.38, 0.24, 0.34)
+const SVALBARD_DUSK_HAZE = new THREE.Vector3(0.86, 0.48, 0.42)
 
 // Svalbard — dark olive tundra sward; Wild gets an extra plot tint on view 4.
 const SVALBARD_GRASS_DAY = {
@@ -140,19 +257,20 @@ const SVALBARD_GRASS_DAY = {
   bentTipHi:  new THREE.Color(112/255, 92/255, 58/255),
 }
 const SVALBARD_GRASS_NIGHT = {
-  sky:        new THREE.Color().setRGB(0.35, 0.42, 0.55),
-  hazeColor:  new THREE.Vector3(0.42, 0.48, 0.58),
-  baseColor:  new THREE.Color().setRGB(32/255, 38/255, 42/255),
-  midColor:   new THREE.Color().setRGB(42/255, 48/255, 52/255),
-  tipPale:    new THREE.Color().setRGB(58/255, 62/255, 68/255),
-  tipBright:  new THREE.Color().setRGB(68/255, 72/255, 78/255),
-  specColor:  new THREE.Vector3(0.24, 0.28, 0.36),
-  lightMin:   0.32,
+  // Sinai-like navy night — blue sky/haze, readable dormant scrub.
+  sky:        new THREE.Color().setRGB(0.02, 0.04, 0.10),
+  hazeColor:  new THREE.Vector3(0.06, 0.12, 0.28),
+  baseColor:  new THREE.Color().setRGB(16/255, 22/255, 40/255),
+  midColor:   new THREE.Color().setRGB(24/255, 34/255, 56/255),
+  tipPale:    new THREE.Color().setRGB(38/255, 52/255, 82/255),
+  tipBright:  new THREE.Color().setRGB(48/255, 66/255, 102/255),
+  specColor:  new THREE.Vector3(0.16, 0.24, 0.44),
+  lightMin:   0.34,
   aoMin:      0.10,
-  bentBase:   new THREE.Color(24/255, 30/255, 36/255),
-  bentMid:    new THREE.Color(36/255, 42/255, 48/255),
-  bentTipLo:  new THREE.Color(52/255, 56/255, 64/255),
-  bentTipHi:  new THREE.Color(62/255, 66/255, 74/255),
+  bentBase:   new THREE.Color(12/255, 18/255, 34/255),
+  bentMid:    new THREE.Color(20/255, 28/255, 48/255),
+  bentTipLo:  new THREE.Color(34/255, 46/255, 74/255),
+  bentTipHi:  new THREE.Color(44/255, 60/255, 94/255),
 }
 const SVALBARD_GRASS_RAIN_DAY = {
   baseColor:  new THREE.Color().setRGB(48/255, 50/255, 38/255),
@@ -168,17 +286,17 @@ const SVALBARD_GRASS_RAIN_DAY = {
   bentTipHi:  new THREE.Color(92/255, 84/255, 56/255),
 }
 const SVALBARD_GRASS_RAIN_NIGHT = {
-  baseColor:  new THREE.Color().setRGB(22/255, 28/255, 34/255),
-  midColor:   new THREE.Color().setRGB(32/255, 38/255, 44/255),
-  tipPale:    new THREE.Color().setRGB(46/255, 52/255, 60/255),
-  tipBright:  new THREE.Color().setRGB(54/255, 60/255, 68/255),
-  specColor:  new THREE.Vector3(0.18, 0.22, 0.32),
-  lightMin:   0.24,
-  aoMin:      0.08,
-  bentBase:   new THREE.Color(22/255, 28/255, 36/255),
-  bentMid:    new THREE.Color(36/255, 42/255, 52/255),
-  bentTipLo:  new THREE.Color(52/255, 58/255, 72/255),
-  bentTipHi:  new THREE.Color(62/255, 68/255, 82/255),
+  baseColor:  new THREE.Color().setRGB(14/255, 18/255, 24/255),
+  midColor:   new THREE.Color().setRGB(20/255, 24/255, 30/255),
+  tipPale:    new THREE.Color().setRGB(30/255, 34/255, 42/255),
+  tipBright:  new THREE.Color().setRGB(36/255, 40/255, 48/255),
+  specColor:  new THREE.Vector3(0.12, 0.16, 0.22),
+  lightMin:   0.12,
+  aoMin:      0.05,
+  bentBase:   new THREE.Color(10/255, 14/255, 20/255),
+  bentMid:    new THREE.Color(18/255, 22/255, 28/255),
+  bentTipLo:  new THREE.Color(26/255, 30/255, 38/255),
+  bentTipHi:  new THREE.Color(32/255, 36/255, 44/255),
 }
 
 // Tiangong — uniform lab crop; natural green, slightly cooler than fescue (not teal).
@@ -571,6 +689,19 @@ export function createWeatherSystem({
       _wSunny.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
       _wRain.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
       _wFinal.lerpColors(_wSunny, _wRain, r)
+      // Restore twilight after day↔night override (refs: warm horizon sky).
+      if (dawnT > 0) _wFinal.lerp(SVALBARD_DAWN_SKY, dawnT * 0.88)
+      if (duskT > 0) _wFinal.lerp(SVALBARD_DUSK_SKY, duskT * 0.88)
+    }
+    // Nullarbor — clear cerulean day + Sinai-style twilight / night sky bridges.
+    if (getPlotView?.() === 3) {
+      _wSunny.lerpColors(NULLARBOR_SCRUB_DAY.sky, NULLARBOR_SCRUB_NIGHT.sky, t)
+      _wRain.lerpColors(NULLARBOR_SCRUB_DAY.sky, NULLARBOR_SCRUB_NIGHT.sky, t)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) _wFinal.lerp(NULLARBOR_DAWN_SKY, dawnT * 0.85)
+      if (duskT > 0) _wFinal.lerp(NULLARBOR_DUSK_SKY, duskT * 0.85)
+      const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+      if (nightAmt > 0) _wFinal.lerp(NULLARBOR_NIGHT_SKY, nightAmt * 0.96)
     }
     // Sinai dawn/dusk — plot-only sky bridges (other plots keep global twilight).
     if (getPlotView?.() === 5 && dawnT > 0) {
@@ -614,14 +745,23 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
     }
 
-    // Nullarbor: rusty ochre plain — exposed red earth is the plot's identity.
+    // Nullarbor: terracotta plain with Sinai-style dawn / dusk / night bridges.
     if (getPlotView?.() === 3) {
-      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.near, NULLARBOR_SOIL_NIGHT.near, t)
-      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.near, NULLARBOR_SOIL_RAIN_NIGHT.near, t)
+      const soilT = t * (1.0 - Math.max(dawnT, duskT) * 0.92)
+      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.near, NULLARBOR_SOIL_NIGHT.near, soilT)
+      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.near, NULLARBOR_SOIL_RAIN_NIGHT.near, soilT)
       groundMaterial.uniforms.uGroundNear.value.lerpColors(_wSunny, _wRain, r)
-      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.far, NULLARBOR_SOIL_NIGHT.far, t)
-      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.far, NULLARBOR_SOIL_RAIN_NIGHT.far, t)
+      _wSunny.lerpColors(NULLARBOR_SOIL_DAY.far, NULLARBOR_SOIL_NIGHT.far, soilT)
+      _wRain.lerpColors(NULLARBOR_SOIL_RAIN_DAY.far, NULLARBOR_SOIL_RAIN_NIGHT.far, soilT)
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) {
+        groundMaterial.uniforms.uGroundNear.value.lerp(NULLARBOR_SOIL_DAWN.near, dawnT * 0.82)
+        groundMaterial.uniforms.uGroundFar.value.lerp(NULLARBOR_SOIL_DAWN.far, dawnT * 0.82)
+      }
+      if (duskT > 0) {
+        groundMaterial.uniforms.uGroundNear.value.lerp(NULLARBOR_SOIL_DUSK.near, duskT * 0.82)
+        groundMaterial.uniforms.uGroundFar.value.lerp(NULLARBOR_SOIL_DUSK.far, duskT * 0.82)
+      }
     }
 
     // Sinai: peach-ochre sand bridging sunrise / sunset twilight hues.
@@ -701,14 +841,24 @@ export function createWeatherSystem({
     mixBridgeVec(u.uSpecColor.value,
       SUNNY_DAWN.specColor, RAIN_DAWN.specColor, SUNNY_DUSK.specColor, RAIN_DUSK.specColor)
     // Sinai night — dark navy scrub so blades don't glow against moonlit dunes.
+    // uBaseColor is a Vector3 — must not Vector3.lerp(Color) (writes NaN → black).
     if (getPlotView?.() === 5) {
       const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
       if (nightAmt > 0) {
-        u.uBaseColor.value.lerp(SINAI_GRASS_NIGHT.baseColor, nightAmt * 0.9)
-        u.uMidColor.value.lerp(SINAI_GRASS_NIGHT.midColor, nightAmt * 0.9)
-        u.uTipPale.value.lerp(SINAI_GRASS_NIGHT.tipPale, nightAmt * 0.9)
-        u.uTipBright.value.lerp(SINAI_GRASS_NIGHT.tipBright, nightAmt * 0.9)
-        u.uSpecColor.value.lerp(SINAI_GRASS_NIGHT.specColor, nightAmt * 0.9)
+        const w = nightAmt * 0.9
+        _wFinal.setRGB(u.uBaseColor.value.x, u.uBaseColor.value.y, u.uBaseColor.value.z)
+        _wFinal.lerp(SINAI_GRASS_NIGHT.baseColor, w)
+        u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+        _wFinal.setRGB(u.uMidColor.value.x, u.uMidColor.value.y, u.uMidColor.value.z)
+        _wFinal.lerp(SINAI_GRASS_NIGHT.midColor, w)
+        u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+        _wFinal.setRGB(u.uTipPale.value.x, u.uTipPale.value.y, u.uTipPale.value.z)
+        _wFinal.lerp(SINAI_GRASS_NIGHT.tipPale, w)
+        u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+        _wFinal.setRGB(u.uTipBright.value.x, u.uTipBright.value.y, u.uTipBright.value.z)
+        _wFinal.lerp(SINAI_GRASS_NIGHT.tipBright, w)
+        u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+        u.uSpecColor.value.lerp(SINAI_GRASS_NIGHT.specColor, w)
       }
     }
     // Stream surface (brief-stream-surface.md) — reuses grass's own
@@ -798,6 +948,8 @@ export function createWeatherSystem({
       _wVecSunny.lerpVectors(SVALBARD_GRASS_DAY.hazeColor, SVALBARD_GRASS_NIGHT.hazeColor, t)
       _wVecRain.lerpVectors(SVALBARD_GRASS_DAY.hazeColor, SVALBARD_GRASS_NIGHT.hazeColor, t)
       u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+      if (dawnT > 0) u.uHazeColor.value.lerp(SVALBARD_DAWN_HAZE, dawnT * 0.90)
+      if (duskT > 0) u.uHazeColor.value.lerp(SVALBARD_DUSK_HAZE, duskT * 0.90)
 
       groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
     }
@@ -857,6 +1009,114 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
     }
 
+    // Nullarbor: dusty sage scrub + pale horizon haze (refs).
+    // Hold day scrub through twilight (like soil), then soft dawn/dusk tip cast.
+    if (getPlotView?.() === 3) {
+      const scrubT = t * (1.0 - Math.max(dawnT, duskT) * 0.92)
+      _wSunny.lerpColors(NULLARBOR_SCRUB_DAY.baseColor, NULLARBOR_SCRUB_NIGHT.baseColor, scrubT)
+      _wRain.lerpColors(NULLARBOR_SCRUB_RAIN_DAY.baseColor, NULLARBOR_SCRUB_RAIN_NIGHT.baseColor, scrubT)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DAWN.baseColor, dawnT * 0.48)
+      if (duskT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DUSK.baseColor, duskT * 0.48)
+      u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(NULLARBOR_SCRUB_DAY.midColor, NULLARBOR_SCRUB_NIGHT.midColor, scrubT)
+      _wRain.lerpColors(NULLARBOR_SCRUB_RAIN_DAY.midColor, NULLARBOR_SCRUB_RAIN_NIGHT.midColor, scrubT)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DAWN.midColor, dawnT * 0.52)
+      if (duskT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DUSK.midColor, duskT * 0.52)
+      u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(NULLARBOR_SCRUB_DAY.tipPale, NULLARBOR_SCRUB_NIGHT.tipPale, scrubT)
+      _wRain.lerpColors(NULLARBOR_SCRUB_RAIN_DAY.tipPale, NULLARBOR_SCRUB_RAIN_NIGHT.tipPale, scrubT)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DAWN.tipPale, dawnT * 0.62)
+      if (duskT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DUSK.tipPale, duskT * 0.62)
+      u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wSunny.lerpColors(NULLARBOR_SCRUB_DAY.tipBright, NULLARBOR_SCRUB_NIGHT.tipBright, scrubT)
+      _wRain.lerpColors(NULLARBOR_SCRUB_RAIN_DAY.tipBright, NULLARBOR_SCRUB_RAIN_NIGHT.tipBright, scrubT)
+      _wFinal.lerpColors(_wSunny, _wRain, r)
+      if (dawnT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DAWN.tipBright, dawnT * 0.62)
+      if (duskT > 0) _wFinal.lerp(NULLARBOR_SCRUB_DUSK.tipBright, duskT * 0.62)
+      u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+
+      _wVecSunny.lerpVectors(NULLARBOR_SCRUB_DAY.specColor, NULLARBOR_SCRUB_NIGHT.specColor, scrubT)
+      _wVecRain.lerpVectors(NULLARBOR_SCRUB_RAIN_DAY.specColor, NULLARBOR_SCRUB_RAIN_NIGHT.specColor, scrubT)
+      u.uSpecColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+      if (dawnT > 0) u.uSpecColor.value.lerp(NULLARBOR_SCRUB_DAWN.specColor, dawnT * 0.55)
+      if (duskT > 0) u.uSpecColor.value.lerp(NULLARBOR_SCRUB_DUSK.specColor, duskT * 0.55)
+
+      u.uBentBase.value.lerpColors(NULLARBOR_SCRUB_DAY.bentBase, NULLARBOR_SCRUB_NIGHT.bentBase, scrubT)
+      u.uBentMid.value.lerpColors(NULLARBOR_SCRUB_DAY.bentMid, NULLARBOR_SCRUB_NIGHT.bentMid, scrubT)
+      u.uBentTipLo.value.lerpColors(NULLARBOR_SCRUB_DAY.bentTipLo, NULLARBOR_SCRUB_NIGHT.bentTipLo, scrubT)
+      u.uBentTipHi.value.lerpColors(NULLARBOR_SCRUB_DAY.bentTipHi, NULLARBOR_SCRUB_NIGHT.bentTipHi, scrubT)
+      if (dawnT > 0) {
+        u.uBentBase.value.lerp(NULLARBOR_SCRUB_DAWN.bentBase, dawnT * 0.48)
+        u.uBentMid.value.lerp(NULLARBOR_SCRUB_DAWN.bentMid, dawnT * 0.52)
+        u.uBentTipLo.value.lerp(NULLARBOR_SCRUB_DAWN.bentTipLo, dawnT * 0.62)
+        u.uBentTipHi.value.lerp(NULLARBOR_SCRUB_DAWN.bentTipHi, dawnT * 0.62)
+      }
+      if (duskT > 0) {
+        u.uBentBase.value.lerp(NULLARBOR_SCRUB_DUSK.bentBase, duskT * 0.48)
+        u.uBentMid.value.lerp(NULLARBOR_SCRUB_DUSK.bentMid, duskT * 0.52)
+        u.uBentTipLo.value.lerp(NULLARBOR_SCRUB_DUSK.bentTipLo, duskT * 0.62)
+        u.uBentTipHi.value.lerp(NULLARBOR_SCRUB_DUSK.bentTipHi, duskT * 0.62)
+      }
+
+      const nbLight = NULLARBOR_SCRUB_DAY.lightMin
+        + (NULLARBOR_SCRUB_NIGHT.lightMin - NULLARBOR_SCRUB_DAY.lightMin) * scrubT
+      const nbRainLight = NULLARBOR_SCRUB_RAIN_DAY.lightMin
+        + (NULLARBOR_SCRUB_RAIN_NIGHT.lightMin - NULLARBOR_SCRUB_RAIN_DAY.lightMin) * scrubT
+      u.uLightMin.value = nbLight + (nbRainLight - nbLight) * r
+      // Twilight: raise ambient so low sun doesn't crush sage hummocks.
+      {
+        const tw = Math.max(dawnT, duskT)
+        if (tw > 0) u.uLightMin.value = u.uLightMin.value * (1 - 0.55 * tw) + 0.50 * tw
+      }
+
+      const nbAO = NULLARBOR_SCRUB_DAY.aoMin
+        + (NULLARBOR_SCRUB_NIGHT.aoMin - NULLARBOR_SCRUB_DAY.aoMin) * scrubT
+      const nbRainAO = NULLARBOR_SCRUB_RAIN_DAY.aoMin
+        + (NULLARBOR_SCRUB_RAIN_NIGHT.aoMin - NULLARBOR_SCRUB_RAIN_DAY.aoMin) * scrubT
+      u.uAOMin.value = nbAO + (nbRainAO - nbAO) * r
+
+      _wVecSunny.lerpVectors(NULLARBOR_SCRUB_DAY.hazeColor, NULLARBOR_SCRUB_NIGHT.hazeColor, scrubT)
+      _wVecRain.lerpVectors(NULLARBOR_SCRUB_DAY.hazeColor, NULLARBOR_SCRUB_NIGHT.hazeColor, scrubT)
+      u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
+      if (dawnT > 0) u.uHazeColor.value.lerp(NULLARBOR_DAWN_HAZE, dawnT * 0.85)
+      if (duskT > 0) u.uHazeColor.value.lerp(NULLARBOR_DUSK_HAZE, duskT * 0.85)
+      {
+        const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+        if (nightAmt > 0) u.uHazeColor.value.lerp(NULLARBOR_NIGHT_HAZE, nightAmt * 0.88)
+      }
+
+      // Night scrub — periwinkle wash. uBaseColor is Vector3; lerp via Color
+      // (Vector3.lerp(Color) writes NaN and turns blades pitch black).
+      {
+        const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+        if (nightAmt > 0) {
+          const w = nightAmt * 0.40
+          _wFinal.setRGB(u.uBaseColor.value.x, u.uBaseColor.value.y, u.uBaseColor.value.z)
+          _wFinal.lerp(NULLARBOR_GRASS_NIGHT.baseColor, w)
+          u.uBaseColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+          _wFinal.setRGB(u.uMidColor.value.x, u.uMidColor.value.y, u.uMidColor.value.z)
+          _wFinal.lerp(NULLARBOR_GRASS_NIGHT.midColor, w)
+          u.uMidColor.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+          _wFinal.setRGB(u.uTipPale.value.x, u.uTipPale.value.y, u.uTipPale.value.z)
+          _wFinal.lerp(NULLARBOR_GRASS_NIGHT.tipPale, w)
+          u.uTipPale.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+          _wFinal.setRGB(u.uTipBright.value.x, u.uTipBright.value.y, u.uTipBright.value.z)
+          _wFinal.lerp(NULLARBOR_GRASS_NIGHT.tipBright, w)
+          u.uTipBright.value.set(_wFinal.r, _wFinal.g, _wFinal.b)
+          u.uSpecColor.value.lerp(NULLARBOR_GRASS_NIGHT.specColor, w)
+          u.uLightMin.value += (0.82 - u.uLightMin.value) * nightAmt
+        }
+      }
+
+      groundMaterial.uniforms.uWaterSpecColor.value.copy(u.uSpecColor.value)
+    }
+
     // Tiangong: cool blue-green lab crop (uniform trays, not warm fescue).
     if (getPlotView?.() === 7) {
       _wFinal.lerpColors(TIANGONG_GRASS_DAY.baseColor, TIANGONG_GRASS_NIGHT.baseColor, t)
@@ -908,6 +1168,31 @@ export function createWeatherSystem({
         u.uSunDir.value.normalize()
       }
     }
+    // Nullarbor: overhead day sun; dawn/dusk lean E/W like Sinai for warm/cool earth.
+    if (getPlotView?.() === 3) {
+      const daySide = (1 - Math.max(dawnT, duskT)) * (1 - t)
+      if (daySide > 0.001) {
+        _wSunTw.set(0.18, 0.92).normalize()
+        u.uSunDir.value.lerp(_wSunTw, daySide * 0.55)
+        u.uSunDir.value.normalize()
+      }
+      if (dawnT > 0.001) {
+        _wSunTw.set(0.88, 0.42).normalize()
+        u.uSunDir.value.lerp(_wSunTw, dawnT * 0.75)
+        u.uSunDir.value.normalize()
+      }
+      if (duskT > 0.001) {
+        _wSunTw.set(-0.82, 0.48).normalize()
+        u.uSunDir.value.lerp(_wSunTw, duskT * 0.75)
+        u.uSunDir.value.normalize()
+      }
+      const nightSide = t * (1 - Math.max(dawnT, duskT))
+      if (nightSide > 0.001) {
+        _wSunTw.set(-0.70, 0.55).normalize()
+        u.uSunDir.value.lerp(_wSunTw, nightSide * 0.75)
+        u.uSunDir.value.normalize()
+      }
+    }
     // Terrain lighting: ground picks up the same TOD sun heading + light floor
     // grass already computed above — gated by uTerrainAmp (Normandy + Everglades).
     groundMaterial.uniforms.uSunDir.value.copy(u.uSunDir.value)
@@ -928,6 +1213,21 @@ export function createWeatherSystem({
       const nightSide = t * (1 - Math.max(dawnT, duskT))
       sunElev = sunElev * (1 - 0.28 * daySide)
       sunElev = sunElev * (1 - 0.22 * nightSide) + 0.18 * nightSide
+    }
+    // Svalbard dawn/dusk — lower sun for long peach/blue form shadows (refs).
+    if (getPlotView?.() === 4) {
+      const tw = Math.max(dawnT, duskT)
+      if (tw > 0.001) sunElev = sunElev * (1 - 0.48 * tw) + 0.12 * tw
+    }
+    // Nullarbor day: higher sun for short hard shadows under scrub (refs).
+    // Dawn/dusk: lower sun like Sinai so warm/cool earth cast reads.
+    if (getPlotView?.() === 3) {
+      const daySide = (1 - Math.max(dawnT, duskT)) * (1 - t)
+      const nightSide = t * (1 - Math.max(dawnT, duskT))
+      const tw = Math.max(dawnT, duskT)
+      if (daySide > 0.001) sunElev = sunElev * (1 - 0.22 * daySide) + 0.86 * daySide
+      if (tw > 0.001) sunElev = sunElev * (1 - 0.32 * tw) + 0.24 * tw
+      if (nightSide > 0.001) sunElev = sunElev * (1 - 0.16 * nightSide) + 0.26 * nightSide
     }
     groundMaterial.uniforms.uSunElev.value = sunElev
     // Water specular uses the same 3D sun so highlights track TOD.
@@ -1150,12 +1450,68 @@ export function createWeatherSystem({
     return 1 - Math.sqrt((1 - x) / 2)
   }
 
-  // Drive rain/TOD toward the active plot. Always retarget on mismatch —
-  // including mid-transition — so a plot swap can't leave the previous
-  // field's weather stuck on screen while the Hud chip already moved on.
+  // Instant land — no rain/TOD/twilight ease when entering a plot.
+  function snapToPlot(cond) {
+    const wantNight = !cond.isDay
+    const wantRain = cond.weather === 'rain' || cond.weather === 'storm'
+    const wantSnow = wantRain && !!cond.coldness
+    const wantBlizzard = wantSnow && cond.weather === 'storm'
+    const wantStorm = wantRain && cond.weather === 'storm' && !wantSnow
+    const onTiangong = getPlotView?.() === 7
+
+    const rainChanged = wantRain !== isRain
+    const nightChanged = !onTiangong && wantNight !== isNight
+    const wasRainFading = rainTransitioning
+
+    isRain = wantRain
+    rainT = wantRain ? 1 : 0
+    rainTransitioning = false
+
+    isSnow = wantSnow
+    isBlizzard = wantBlizzard
+    isStorm = wantStorm
+
+    if (!onTiangong) {
+      isNight = wantNight
+      todT = wantNight ? 1 : 0
+    }
+    todTransitioning = false
+    transitionFrom = null
+    transitionTo = null
+
+    dawnTarget = cond.isDawn ? 1 : 0
+    duskTarget = cond.isDusk ? 1 : 0
+    dawnT = dawnTarget
+    duskT = duskTarget
+
+    const wantFireflies = !onTiangong && isNight && dawnTarget === 0 && duskTarget === 0
+    fireflyFadeTRef.value = wantFireflies ? 1 : 0
+    fireflyMaterial.uniforms.uVisible.value = fireflyFadeTRef.value
+    fireflyGlowMat.uniforms.uGlowIntensity.value = fireflyFadeTRef.value
+    fireflyGlowMat.uniforms.uVisible.value = fireflyFadeTRef.value
+    fireflyDelay = 0
+
+    if (rainChanged || wasRainFading) onWeatherChanged(isRain)
+    if (nightChanged) {
+      onAmbienceForTOD(isNight)
+      onTODChanged()
+    }
+    applyWeather()
+  }
+
+  // Drive rain/TOD toward the active plot. Plot swaps snap instantly so the
+  // new field's sky/weather is preloaded; same-plot clock changes still ease.
   // Snow = wet + cold; blizzard = storm + cold (§51).
   function syncFromPlot(cond) {
     if (!cond) return
+
+    const view = getPlotView?.() ?? -1
+    if (view !== lastSoilView) {
+      lastSoilView = view
+      snapToPlot(cond)
+      return
+    }
+
     const wantNight = !cond.isDay
     const wantRain = cond.weather === 'rain' || cond.weather === 'storm'
     const wantSnow = wantRain && !!cond.coldness
@@ -1191,12 +1547,6 @@ export function createWeatherSystem({
 
     dawnTarget = cond.isDawn ? 1 : 0
     duskTarget = cond.isDusk ? 1 : 0
-
-    const view = getPlotView?.() ?? -1
-    if (view !== lastSoilView) {
-      lastSoilView = view
-      applyWeather()
-    }
   }
 
   /** Tiangong: drive grass TOD from Earth day-side facing the porthole (1=day). */

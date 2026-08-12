@@ -383,10 +383,23 @@ export function createAudioSystem() {
           startRainAudio()
         }
       }
+      if (rainAudioGain && audioCtx && !audioMuted) {
+        rainAudioGain.gain.setTargetAtTime(0.12, audioCtx.currentTime, 0.02)
+      }
+      if (musicMasterGain && audioCtx) {
+        musicMasterGain.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.02)
+      }
     } else {
       clearTimeout(thunderTimeout)
       thunderTimeout = null
       stopRainGustDsp()
+      if (rainAudioEl && !rainAudioEl.paused) rainAudioEl.pause()
+      if (rainAudioGain && audioCtx) {
+        rainAudioGain.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.02)
+      }
+      if (musicMasterGain && audioCtx && !audioMuted) {
+        musicMasterGain.gain.setTargetAtTime(1.0, audioCtx.currentTime, 0.02)
+      }
     }
   }
 

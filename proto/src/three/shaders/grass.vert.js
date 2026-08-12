@@ -150,8 +150,12 @@ void main() {
   if (uWildMode > 0.5 && speciesIdx == 0) {
     speciesClump *= uWildClumpBoost;
   }
-  if (uWildMode > 1.5 && speciesIdx == 0) {
+  if (uWildMode > 1.5 && uWildMode < 2.5 && speciesIdx == 0) {
     speciesLean *= 1.22;
+  }
+  // Nullarbor bluebush — less flop, denser rounded hummocks.
+  if (uWildMode > 2.5 && speciesIdx == 0) {
+    speciesLean *= 0.38;
   }
 
   vec3 pos = position;
@@ -180,7 +184,7 @@ void main() {
   float tuftNoise = mix(mix(n00, n10, tuftF.x), mix(n01, n11, tuftF.x), tuftF.y) * 2.0 - 1.0;
   float tuftPatch = tuftWave * 0.55 + tuftNoise * 0.45;
   float clumpAmt = speciesClump;
-  if (uWildMode > 1.5 && speciesIdx == 0) {
+  if (uWildMode > 1.5 && uWildMode < 2.5 && speciesIdx == 0) {
     // Asymmetric clump — tall tufts yes, but never cull whole patches to zero.
     float tuftUp = max(0.0, tuftPatch) * clumpAmt * 1.45;
     float tuftDn = min(0.0, tuftPatch) * clumpAmt * 0.32;
@@ -188,7 +192,7 @@ void main() {
   } else {
     bladeHeight *= 1.0 + clumpAmt * tuftPatch;
   }
-  if (uWildMode > 1.5 && speciesIdx == 0) {
+  if (uWildMode > 1.5 && uWildMode < 2.5 && speciesIdx == 0) {
     // Per-blade draw — lodged short stalks beside tall plumes in the same clump.
     float bladeDraw = mix(0.52, 1.28, pow(aRandom, 0.78));
     bladeHeight *= bladeDraw;
@@ -224,6 +228,11 @@ void main() {
     float bladeJitter = aRandom * 6.28318 + instanceX * 0.17 + instanceZ * 0.23;
     bladeHeight *= 0.90 + sin(bladeJitter) * 0.14 + (aRandom - 0.5) * 0.12;
     bladeHeight = max(bladeHeight, heightLo + 0.06);
+  }
+  // Nullarbor — low rounded scrub (refs: ankle-to-knee bluebush).
+  if (uWildMode > 2.5 && speciesIdx == 0) {
+    bladeHeight *= uWildHeightScale;
+    bladeHeight = max(bladeHeight, heightLo * 0.35 + 0.02);
   }
 
   // A mow cuts TO a height; it does not scale the draw. Collapse the species
@@ -280,33 +289,69 @@ void main() {
   float densKeep = step(edgeProx * 0.35, aRandom);
   float waterCull = step(streamDepth, streamCullEdge) * densKeep;
 
-  // Sparse Wild cover — sown species are untouched. Nullarbor uses fine
-  // multi-octave scrub; Svalbard (uWildMode ≈ 1) uses coarse tussock slumps on
-  // terrain peaks with bare snow in the hollows between. Chernobyl (≈ 2) keeps
-  // full cover — wildness comes from clump/height variation above.
+  // Sparse Wild cover — sown species are untouched. Nullarbor (uWildMode ≈ 3)
+  // uses coarse bluebush hummocks with bare red earth between. Svalbard (≈ 1)
+  // uses coarse tussock slumps on terrain peaks. Chernobyl (≈ 2) keeps full
+  // cover — wildness comes from clump/height variation above. Sinai stays on
+  // the fine multi-octave scrub path (mode 0).
   float wildKeep = 1.0;
   if (uWildCover < 0.999 && speciesIdx == 0) {
     vec2 wp = vec2(instanceX, instanceZ);
     if (uWildMode > 0.5 && uWildMode < 1.5) {
-      float peakKeep = smoothstep(-0.03, 0.10, terrainH(wp));
-      vec2 c0 = floor(wp * 0.07); vec2 f0 = fract(wp * 0.07);
+      float peakKeep = smoothstep(-0.06, 0.10, terrainH(wp));
+      // Coarse clusters + mid/fine detail — dense tussock patches with larger
+      // bare-snow pools between (refs: irregular clump spacing, not a grid).
+      vec2 c0 = floor(wp * 0.048); vec2 f0 = fract(wp * 0.048);
       f0 = f0 * f0 * (3.0 - 2.0 * f0);
       float a00 = fract(sin(dot(c0, vec2(127.1, 311.7))) * 43758.5);
       float a10 = fract(sin(dot(c0 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
       float a01 = fract(sin(dot(c0 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
       float a11 = fract(sin(dot(c0 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
       float n0 = mix(mix(a00, a10, f0.x), mix(a01, a11, f0.x), f0.y);
-      vec2 c1 = floor(wp * 0.19 + 5.0); vec2 f1 = fract(wp * 0.19 + 5.0);
+      vec2 c1 = floor(wp * 0.13 + 5.0); vec2 f1 = fract(wp * 0.13 + 5.0);
       f1 = f1 * f1 * (3.0 - 2.0 * f1);
       float b00n = fract(sin(dot(c1 + vec2(19.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
       float b10n = fract(sin(dot(c1 + vec2(20.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
       float b01n = fract(sin(dot(c1 + vec2(19.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
       float b11n = fract(sin(dot(c1 + vec2(20.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
       float n1 = mix(mix(b00n, b10n, f1.x), mix(b01n, b11n, f1.x), f1.y);
-      float slump = n0 * 0.68 + n1 * 0.32;
+      vec2 c2 = floor(wp * 0.31 + 12.0); vec2 f2 = fract(wp * 0.31 + 12.0);
+      f2 = f2 * f2 * (3.0 - 2.0 * f2);
+      float d00 = fract(sin(dot(c2 + vec2(3.0, 41.0), vec2(127.1, 311.7))) * 43758.5);
+      float d10 = fract(sin(dot(c2 + vec2(4.0, 41.0), vec2(127.1, 311.7))) * 43758.5);
+      float d01 = fract(sin(dot(c2 + vec2(3.0, 42.0), vec2(127.1, 311.7))) * 43758.5);
+      float d11 = fract(sin(dot(c2 + vec2(4.0, 42.0), vec2(127.1, 311.7))) * 43758.5);
+      float n2 = mix(mix(d00, d10, f2.x), mix(d01, d11, f2.x), f2.y);
+      float slump = n0 * 0.50 + n1 * 0.32 + n2 * 0.18;
       float thr = 1.0 - uWildCover;
-      wildKeep = smoothstep(thr - 0.04, thr + 0.14, slump) * peakKeep;
-      wildKeep = pow(wildKeep, 0.75);
+      wildKeep = smoothstep(thr - 0.08, thr + 0.18, slump) * peakKeep;
+      wildKeep = pow(wildKeep, 0.88);
+    } else if (uWildMode > 2.5) {
+      // Nullarbor bluebush — coarse irregular hummocks, bare earth between.
+      // Same thr convention as other sparse modes (thr = 1 − cover). The prior
+      // thr+0.04..thr+0.24 gate only kept the top ~5–10% of blades.
+      vec2 warp = vec2(
+        fract(sin(dot(wp * 0.09, vec2(12.9, 78.2))) * 43758.5),
+        fract(sin(dot(wp * 0.09, vec2(39.1, 14.3))) * 43758.5)
+      ) - 0.5;
+      vec2 wq = wp + warp * 3.2;
+      vec2 c0 = floor(wq * 0.052); vec2 f0 = fract(wq * 0.052);
+      f0 = f0 * f0 * (3.0 - 2.0 * f0);
+      float a00 = fract(sin(dot(c0, vec2(127.1, 311.7))) * 43758.5);
+      float a10 = fract(sin(dot(c0 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5);
+      float a01 = fract(sin(dot(c0 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+      float a11 = fract(sin(dot(c0 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
+      float n0 = mix(mix(a00, a10, f0.x), mix(a01, a11, f0.x), f0.y);
+      vec2 c1 = floor(wq * 0.14 + 6.0); vec2 f1 = fract(wq * 0.14 + 6.0);
+      f1 = f1 * f1 * (3.0 - 2.0 * f1);
+      float b00n = fract(sin(dot(c1 + vec2(19.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+      float b10n = fract(sin(dot(c1 + vec2(20.0, 7.0), vec2(127.1, 311.7))) * 43758.5);
+      float b01n = fract(sin(dot(c1 + vec2(19.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+      float b11n = fract(sin(dot(c1 + vec2(20.0, 8.0), vec2(127.1, 311.7))) * 43758.5);
+      float n1 = mix(mix(b00n, b10n, f1.x), mix(b01n, b11n, f1.x), f1.y);
+      float hummock = n0 * 0.68 + n1 * 0.32;
+      float thr = 1.0 - uWildCover;
+      wildKeep = smoothstep(thr - 0.04, thr + 0.10, hummock);
     } else {
     vec2 c0 = floor(wp * 0.11); vec2 f0 = fract(wp * 0.11);
     f0 = f0 * f0 * (3.0 - 2.0 * f0);

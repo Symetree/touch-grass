@@ -1,139 +1,107 @@
-import { useEffect, useRef, useState } from 'react'
-
-function isNightCond(cond) {
-  return !cond.isDay && !cond.isDawn && !cond.isDusk
-}
+import { useEffect, useState } from 'react'
+import { SeedPicker } from '@/components/SeedPicker'
+import { Button } from '@/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { PANEL } from '@/lib/chrome'
+import { fmt } from '@/lib/fmt'
+import { Coins, Scissors, Sprout, ShoppingBag } from 'lucide-react'
 
 /**
- * Bottom-centre cut / sow bar — frosted pill from index.html's #sw-group.
- * TOD / weather readout stays in Hud (SkyChip); this is mode only + info.
+ * Bottom-centre bar — one chrome panel (coins over tools), sibling to the
+ * top plot picker shell.
  */
-export function ModeBar({ mode, onMode, cond }) {
-  const [infoOpen, setInfoOpen] = useState(false)
-  const [infoAnim, setInfoAnim] = useState(null) // 'opening' | 'closing' | null
-  const infoRef = useRef(null)
+export function ModeBar({ mode, onMode, onOpenShop, snap, onArm }) {
+  const [seedOpen, setSeedOpen] = useState(false)
 
   useEffect(() => {
-    if (cond) syncModeBarNight(cond)
-  }, [cond])
-
-  useEffect(() => {
-    const onDocClick = (e) => {
-      const card = infoRef.current
-      const btn = document.getElementById('btn-info')
-      if (!card || card.contains(e.target) || e.target === btn) return
-      if (infoOpen || infoAnim === 'opening') closeInfo()
-    }
-    document.addEventListener('click', onDocClick)
-    return () => document.removeEventListener('click', onDocClick)
-  }, [infoOpen, infoAnim])
-
-  function openInfo() {
-    setInfoAnim('opening')
-    setInfoOpen(true)
-  }
-
-  function closeInfo() {
-    if (!infoOpen && infoAnim !== 'opening') return
-    setInfoAnim('closing')
-    setInfoOpen(false)
-  }
-
-  function onInfoClick(e) {
-    e.stopPropagation()
-    if (infoAnim === 'closing') {
-      setInfoAnim('opening')
-      setInfoOpen(true)
-      return
-    }
-    if (infoOpen || infoAnim === 'opening') closeInfo()
-    else openInfo()
-  }
-
-  function onInfoAnimEnd(e) {
-    if (e.animationName === 'cardMorphIn') setInfoAnim(null)
-    else if (e.animationName === 'cardMorphOut') setInfoAnim(null)
-  }
-
-  const cardVisible = infoOpen || infoAnim === 'opening' || infoAnim === 'closing'
+    if (mode !== 'sow') setSeedOpen(false)
+  }, [mode])
 
   return (
     <div id="three-toy-ui-root" className="pointer-events-none">
-      <div id="sw-group">
+      <div
+        id="sw-group"
+        className={`fixed bottom-5 left-1/2 z-[100] flex min-w-[11.5rem] -translate-x-1/2 flex-col overflow-hidden rounded-xl border ${PANEL}`}
+      >
         <div
-          id="sw-mode"
-          className={`sw pointer-events-auto${mode === 'sow' ? ' on' : ''}`}
-          role="switch"
-          aria-checked={mode === 'sow'}
-          aria-label="cut / sow"
-          onClick={() => onMode(mode === 'cut' ? 'sow' : 'cut')}
+          id="sw-coins"
+          className="flex h-8 items-center justify-center gap-1.5 px-3"
+          aria-label={`${fmt(snap?.coins ?? 0)} coins`}
         >
-          <div className="sw-track" />
-          <div className="sw-icons">
-            <div className="sw-icon sw-icon-a" aria-hidden>
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="6" cy="6" r="3" />
-                <circle cx="6" cy="18" r="3" />
-                <line x1="20" y1="4" x2="8.12" y2="15.88" />
-                <line x1="14.47" y1="14.48" x2="20" y2="20" />
-                <line x1="8.12" y1="8.12" x2="12" y2="12" />
-              </svg>
+          <Coins className="size-3.5 shrink-0 text-amber-300" aria-hidden />
+          <span className="text-[12px] font-medium tabular-nums leading-none text-amber-200">
+            {fmt(snap?.coins ?? 0)}
+          </span>
+          {snap?.spent > 0 && (
+            <span className="text-[10px] tabular-nums leading-none text-muted-foreground">
+              −{fmt(snap.spent)}
+            </span>
+          )}
+        </div>
+
+        <div
+          id="sw-tools"
+          className="pointer-events-auto flex h-8 items-center gap-0 border-t border-border/50 px-1.5"
+        >
+          <ToggleGroup
+            type="single"
+            value={mode}
+            onValueChange={(v) => { if (v) onMode(v) }}
+            spacing={0}
+            className="h-7"
+            aria-label="Cut or sow mode"
+          >
+            <ToggleGroupItem
+              value="cut"
+              aria-label="Cut"
+              title="Cut"
+              className="size-7 rounded-md px-0 text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-foreground"
+            >
+              <Scissors className="size-3.5" />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="sow"
+              aria-label="Sow"
+              title="Sow"
+              className="size-7 rounded-md px-0 text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-foreground"
+            >
+              <Sprout className="size-3.5" />
+            </ToggleGroupItem>
+          </ToggleGroup>
+
+          {mode === 'sow' && snap && (
+            <div className="ml-1 flex min-w-0 items-center border-l border-border/50 pl-1.5">
+              <SeedPicker
+                snap={snap}
+                onArm={onArm}
+                open={seedOpen}
+                onOpenChange={setSeedOpen}
+              />
             </div>
-            <div className="sw-icon sw-icon-b" aria-hidden>
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 9.536V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v11a2 2 0 0 0 4 0v-1a2 2 0 0 1 4 0v1a2 2 0 0 0 4 0V9.5a2.5 2.5 0 0 0-1-2" />
-                <path d="M14 9.5V7a4 4 0 0 1 4-4" />
-                <path d="M16 2v2" />
-                <path d="M19 2v2" />
-              </svg>
-            </div>
+          )}
+
+          <div className="ml-auto flex items-center border-l border-border/50 pl-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              id="btn-shop"
+              aria-label="Shop"
+              title="Shop (E)"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              onClick={() => onOpenShop?.('seed')}
+            >
+              <ShoppingBag className="size-3.5" />
+            </Button>
           </div>
         </div>
-        <button
-          type="button"
-          className="ui-btn pointer-events-auto"
-          id="btn-info"
-          aria-label="Information"
-          onClick={onInfoClick}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <path d="M12 16v-4" /><path d="M12 8h.01" />
-          </svg>
-        </button>
-      </div>
-
-      <div
-        ref={infoRef}
-        id="info-card"
-        className={[
-          cardVisible ? 'visible' : '',
-          infoAnim === 'opening' ? 'opening' : '',
-          infoAnim === 'closing' ? 'closing' : '',
-        ].filter(Boolean).join(' ')}
-        onAnimationEnd={onInfoAnimEnd}
-      >
-        <p><strong>Touch Grass</strong><br />
-          Created by <a href="https://shrumezuo.com" target="_blank" rel="noreferrer">Shrume Zuo</a></p>
-        <p>Hover to touch grass<br />
-          LMB click to cut grass</p>
-        <p>Ambient sound by:<br />
-          <a href="https://pixabay.com/users/capaholiczsfx-52209270/" target="_blank" rel="noreferrer">Justyn Britton</a><br />
-          <a href="https://pixabay.com/users/freesound_community-46691455/" target="_blank" rel="noreferrer">freesound_community</a><br />
-          <a href="https://pixabay.com/users/boons_freak-39857343/" target="_blank" rel="noreferrer">Pig Bank - Mood</a></p>
       </div>
     </div>
   )
 }
 
-/** Sync #sw-group / info night styling from plot clock (not player toggles). */
-export function syncModeBarNight(cond) {
-  const night = isNightCond(cond)
-  const swGroup = document.getElementById('sw-group')
-  const btnInfo = document.getElementById('btn-info')
-  const infoCard = document.getElementById('info-card')
-  swGroup?.classList.toggle('night', night)
-  btnInfo?.classList.toggle('night', night)
-  infoCard?.classList.toggle('night', night)
-}
+/*
+ * ── ARCHIVE: about / info button + card (restore later) ─────────────────
+ *
+ * Was `#btn-info` + `#info-card` with morph open/close.
+ */

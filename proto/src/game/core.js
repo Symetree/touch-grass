@@ -1129,11 +1129,6 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
     },
     pauseAllHere(p) { for (const m of S.run.machines) if (m.f === S.run.view) m.paused = p },
     armSeed(i) { if (i > 0 && S.meta.unlocked[i]) S.run.armed = i },
-    armSeedNth(n) {
-      const list = SPECIES.map((_, i) => i).filter(i => i > 0 && S.meta.unlocked[i])
-        .sort((a, b) => fit(S.run.view, b) - fit(S.run.view, a))
-      if (list[n - 1] != null) S.run.armed = list[n - 1]
-    },
     setMode(m) { if (MODES.includes(m)) mode = m },
     cycleMode() { mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length] },
     clearSpent() { S.run.spent = 0 },
@@ -1482,6 +1477,21 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
       mode, turn,
       plot: { key: p.key, name: p.name, country: p.country, blurb: p.blurb }, climate,
       cond: c,
+      // Owned + next unclaimed — flag picker rows need each plot's own sky.
+      plotOptions: Array.from(
+        { length: Math.min(S.run.ownedCount + 1, PLOTS.length) },
+        (_, i) => {
+          const pl = PLOTS[i]
+          return {
+            i,
+            key: pl.key,
+            name: pl.name,
+            country: pl.country,
+            unclaimed: i >= S.run.ownedCount,
+            cond: conditions(i),
+          }
+        },
+      ),
       machines: S.run.machines.map((m, i) => ({ i, f: m.f, paused: m.paused })),
       machinesHere: S.run.machines.filter(m => m.f === idx).length,
       siloHere: S.run.silos[idx] || 0, siloCap: siloCap(),

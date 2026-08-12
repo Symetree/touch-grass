@@ -63,6 +63,7 @@ varying float vSpecies;
 varying float vMowAmt;
 varying float vMowTone;
 varying vec3 vStripLight;
+varying float vWaterDepth;
 
 // Species tint — multiplies whatever weather/TOD already lerped onto the
 // Fescue baseline, so night/rain still read correctly on every species.
@@ -211,9 +212,9 @@ void main() {
     col = mix(col, col * mix(1.35, 1.48, nightCut), atTop * 0.6 * cutAmt);
   }
 
-  // Wet base of blades that dip into standing water (waterDepth is 0 when
-  // uWaterLevel is off). Surface is the flat water plane.
-  float waterDepthHere = waterDepth(vWorldPos.xz);
+  // Wet base of blades that dip into standing water. Depth from vertex
+  // (no per-fragment terrainH — Everglades noise is expensive).
+  float waterDepthHere = vWaterDepth;
   if (waterDepthHere > 0.001) {
     float waterY = uWaterLevel;
     float submerged = smoothstep(waterY + 0.03, waterY - 0.06, vWorldPos.y);

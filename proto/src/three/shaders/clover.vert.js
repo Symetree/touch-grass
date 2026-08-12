@@ -63,9 +63,16 @@ void main() {
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
 
+  // One bed sample — waterDepth + footing + reflection cull share it.
+  float bedH = 0.0;
+  bool haveBed = false;
+  if (uWaterLevel > 0.0 || uReflectionPass > 0.5) {
+    bedH = terrainH(vec2(instanceX, instanceZ));
+    haveBed = true;
+  }
+
   // Same near-shore cull as grass.vert — shared uReflectionPass / reach.
   if (uReflectionPass > 0.5) {
-    float bedH = terrainH(vec2(instanceX, instanceZ));
     float above = bedH - uWaterLevel;
     if (above > uReflectReach) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -119,7 +126,16 @@ void main() {
   float b11 = fract(sin(dot(edgeCell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5);
   float edgeNoise = mix(mix(b00, b10, edgeF.x), mix(b01, b11, edgeF.x), edgeF.y) * 2.0 - 1.0;
   float streamCullEdge = 0.04 + edgeNoise * 0.015;
-  float streamDepth = waterDepth(vec2(instanceX, instanceZ));
+  float streamDepth = 0.0;
+  if (uWaterLevel > 0.0) {
+    if (!haveBed) { bedH = terrainH(vec2(instanceX, instanceZ)); haveBed = true; }
+    streamDepth = min(0.8, max(0.0, uWaterLevel - bedH));
+    // Deep water — same early out as grass.vert (skip petiole/wind work).
+    if (streamDepth > 0.06 && uReflectionPass < 0.5) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+  }
   float bankTaper = 1.0 - smoothstep(0.0, streamCullEdge, streamDepth);
   plantScale *= mix(0.2, 1.0, bankTaper);
   vBladeHeight = PLANT_H * plantScale;
@@ -246,7 +262,8 @@ void main() {
   // Normandy terrain spike — see grass.vert.js. Not in the brief's consumer
   // table, but clover shares grassMaterial.uniforms and the same field, so
   // it needs the identical lift or it floats if ever sown on Normandy.
-  worldPos.y += terrainH(vec2(instanceX, instanceZ));
+  if (!haveBed) bedH = terrainH(vec2(instanceX, instanceZ));
+  worldPos.y += bedH;
   worldPos.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;
   worldPos.z += gustDispX * uGustDirZ + gustDispZ * uGustDirX;
   worldPos.x += ambWind * uAmbientDirX;

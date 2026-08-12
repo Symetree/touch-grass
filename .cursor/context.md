@@ -102,6 +102,7 @@ Hand economy brush radius matches the rendered scar: `0.007 * 0.6 * f.h * (brush
 ## Field & camera
 
 **No intro pan** — camera starts locked at final pose.
+**No loading overlay** — proto jumps straight into the scene (no 2 s headphones bar / fade). Legacy `index.html` still has its own loader.
 
 | | Value |
 |---|--------|
@@ -218,8 +219,10 @@ Independent gates in `terrain.js` (other plots stay inert):
 | `uPoolDepth` | 0 | ~2 | 0 |
 
 - Depth = `waterLevel − bed` (pool hollows deepen where noise is negative). Cap ~0.8.
-- Ground water: Beer-Lambert bed → deep navy body; Schlick sky; shoreline iso-depth crests (dashed, noise-warped).
-- **Planar reflection** (`waterMirror.js`): mirrored cam + Lengyel oblique clip; grass+clover on `REFLECTION_LAYER`; sample with `uReflectDarken` + **`uReflectBoost`** (cheat — physical near F≈0.02 is invisible). **Never `.copy()` into grass `projectionMatrix`** — it is a live ref to the main camera; swap the uniform pointer for the pass.
+- **Land shape** (`terrainEverglades`): baked `uBedMap` (192² float R, 1 texel/sample) + procedural fallback (2 lite-noise taps). Ground flat N + `vBed` varying (frag does not re-noise). Organic warp/meander — not stacked sines.
+- **Day palette** (`EVERGLADES_WATER_DAY`): sapphire deep body + clear cerulean sky-in-water (aerial marsh refs); warm marl bed at the grass lip. TOD bridges dawn·dusk·night like Nullarbor soil; rain day stays cooler/greyer.
+- Ground water: flat open-water normals (wakes/shore only — ambient ripple/noise normals quilted a diamond lattice); optical depth crushed mid-channel so Beer-Lambert does not paint bathymetry cells; night sparse hash star glints (`uStarReflect`, floored Fresnel weight).
+- **Planar reflection** (`waterMirror.js`): full-res RT; hard UV/luma `step`; near field lifts Fg (floor ~0.48) + darker `uReflectDarken` 0.09 so close-up shore streaks read. **Never `.copy()` into grass `projectionMatrix`**.
 - Canopy shade on dry bank / shallow lip.
 - Defaults (dev-tunable via Scene panel): Amp **0.8**, Water **0.03**, Depth **2**.
 
@@ -421,6 +424,7 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 | Field fill 12 Hz | Maturity bridge cost; cutAt snapshot reuses one buffer |
 | Pinned grid | Economy invariant to window size |
 | Reflection cull | `uReflectReach` early-out in grass/clover vert (~⅓ do real work) |
+| Everglades bed bake | `uBedMap` 192² — 1 texel vs multi-tap procedural noise on ground/grass |
 
 ---
 

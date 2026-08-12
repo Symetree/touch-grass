@@ -258,6 +258,10 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uAlignToTerrain:  { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
+      // Everglades baked shape map (off elsewhere).
+      uBedMap:          { value: null },
+      uBedMapActive:    { value: 0.0 },
+      uBedMapRect:      { value: new THREE.Vector4(0, 0, 1, 1) },
       // Continuous sow map (same circle as mow) — plain step override for
       // species only, never blended. See sow.js / shaders/trail.js.
       uSowMap:          { value: trailTexture },

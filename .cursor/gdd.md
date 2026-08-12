@@ -4669,17 +4669,22 @@ not a cell."
 noise + a shallow water plane make braided pools and grass islands without an authored
 channel. Depth is capped (~0.8 wu); most water stays under ~0.4 — you see the bed.
 
-Palette is authored for value range (lit marl bed → deep navy body → cerulean sky
-reflection). Without that range a mirror is invisible on top of matching luminance.
+Palette is authored for value range and TOD. Day: lit marl bed → sapphire deep
+body → clear cerulean sky-in-water (aerial marsh refs). Dawn/dusk/night bridge in
+`weather.js` (`EVERGLADES_WATER_*`). Night adds sparse hash star glints on the
+Fresnel sky term (`uStarReflect`). Without the day value range a mirror is
+invisible on top of matching luminance.
+
+Optical depth is crushed mid-channel so Beer-Lambert does not paint the
+valueNoise bathymetry quilt; open-water normals stay flat (wakes/shore only).
 
 ### 58.2 Planar reflection, not a shoreline band
 
 Procedural shore reflection was deleted. A Reflector-style mirrored camera renders
 grass + clover into an RT; the ground samples it with real Schlick for sky and an
 explicit **`uReflectBoost`** cheat on the grass term (near-field physical F ≈ 0.02
-reads as bed otherwise). Near water stays subtle; far water takes the mirror — that
-matches the reference photograph and is not a bug to "fix" by boosting the near
-field into a solid slab.
+reads as bed otherwise). Near water lifts Fg (~0.48 floor) so dark shore streaks
+still read; far water takes the mirror.
 
 Critical implementation note (also in `context.md`): grass `projectionMatrix` is a
 **live reference** to the main camera. The mirror pass must **swap** the uniform

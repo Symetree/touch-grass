@@ -103,9 +103,10 @@ Lerped during TOD transition alongside grass palette (`transitionFrom.hazeColor`
 | Element | Day | Night |
 |---------|-----|-------|
 | `html, body` background | `#040a01` | same |
-| Loading overlay | `#0d1a09` | N/A |
 | Icon buttons | light glass | `rgba(28, 42, 68, …)` blue |
 | Info card | light glass | blue-shifted |
+
+Proto has **no loading overlay** (scene starts immediately). Legacy `index.html` still uses `#0d1a09` for its loader.
 
 ---
 
@@ -241,6 +242,7 @@ Grass/mow/trail UV reciprocals: `uFieldInvW = 1 / (fieldMaxX - fieldMinX)`, `uFi
 | FOV | 35 |
 
 **No intro animation** — camera starts at final pose. Constants `CAM_INTRO_END_*` name the locked pose only.
+**No loading screen in proto** — first rAF runs the full sim/render; no headphones bar or min-duration fade.
 
 ---
 

@@ -99,6 +99,8 @@ ${TERRAIN_GLSL}
 varying float vWorldZ;
 varying vec3 vNormal;
 varying vec3 vWorldPos;
+// True terrain bed (before water clamp) — frag water depth without re-noise.
+varying float vBed;
 
 void main() {
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
@@ -107,13 +109,20 @@ void main() {
   // Tube keep in rest frame before spin (spin preserves on-cylinder points).
   float bed;
   vec3 N0;
-  // Sinai: shared-center bed+normal (3 height taps) instead of H + 4-tap N.
+  // Shared-center bed+normal (3 height taps) instead of H + separate N.
   float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
   if (uCylRadius <= 0.0 && uTerrainAmp > 0.0 && style > 1.5 && style < 2.5) {
     terrainSinaiBedNormal(vec2(restX, restZ), bed, N0);
+    vBed = bed;
+  } else if (uCylRadius <= 0.0 && uTerrainAmp > 0.0 && (uWaterLevel > 0.0 || (style > 0.5 && style < 1.5))) {
+    float trueBed;
+    terrainEvergladesBedNormal(vec2(restX, restZ), trueBed, N0);
+    vBed = trueBed;
+    bed = uWaterLevel > 0.0 ? max(trueBed, uWaterLevel) : trueBed;
   } else {
     bed = terrainRenderedH(vec2(restX, restZ));
     N0 = terrainNormal(vec2(restX, restZ));
+    vBed = (uWaterLevel > 0.0) ? terrainH(vec2(restX, restZ)) : bed;
   }
   if (uCylRadius > 0.0) {
     vec2 spun = cylSpinXY(restX, bed);
@@ -169,6 +178,8 @@ uniform float uReflectionActive;
 uniform float uReflDistort;
 uniform float uReflectDarken;
 uniform float uReflectBoost;
+// Night-only: sparse star glints in the sky-in-water term (plot sky has no starfield).
+uniform float uStarReflect;
 uniform float uAmbientStrength;
 uniform float uAmbientDirX;
 uniform float uAmbientDirZ;
@@ -180,6 +191,7 @@ uniform float uGroundGrain;
 varying float vWorldZ;
 varying vec3 vNormal;
 varying vec3 vWorldPos;
+varying float vBed;
 
 // Positional hash — same convention as Wild tufting in grass.vert.js.
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
@@ -194,44 +206,13 @@ float valueNoise(vec2 p) {
   float n11 = hash2(c + vec2(1.0, 1.0));
   return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
 }
-vec2 hash2v(vec2 p) {
-  float n1 = fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  float n2 = fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453);
-  return vec2(n1, n2);
-}
 
-vec2 pebbleField(vec2 p) {
-  vec2 cell = floor(p);
-  vec2 f = fract(p);
-  float minD = 8.0;
-  float id = 0.0;
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      vec2 g = vec2(float(x), float(y));
-      vec2 o = hash2v(cell + g);
-      vec2 r = g + o * 0.65 - f;
-      float d = length(r);
-      if (d < minD) { minD = d; id = hash2(cell + g + vec2(91.0, 7.0)); }
-    }
-  }
-  return vec2(minD, id);
-}
-
-// Bed material — anchored to bankCol at depth 0 so transmission is seamless.
-vec3 bedShade(vec2 p, vec3 bankCol) {
-  float depthNorm = clamp(waterDepth(p) / 0.8, 0.0, 1.0);
-  vec3 bed = mix(bankCol, uBedColor, smoothstep(0.0, 0.55, depthNorm));
-  float grain = valueNoise(p * 1.3) * 0.5
-              + valueNoise(p * 2.2 + 11.0) * 0.3
-              + valueNoise(p * 3.3 + 23.0) * 0.2;
-  bed *= (0.85 + grain * 0.28);
-  vec2 peb = pebbleField(p * 2.0);
-  float pebbleMask = 1.0 - smoothstep(0.34, 0.52, peb.x);
-  float pebbleShade = 1.0 - smoothstep(0.0, 0.42, peb.x) * 0.18;
-  // Darker peat/pebble patches on the lit bed — tonal range, not near-black.
-  vec3 pebbleTone = mix(vec3(0.18, 0.16, 0.12), vec3(0.26, 0.24, 0.18), peb.y) * pebbleShade;
-  bed = mix(bed, pebbleTone, pebbleMask * depthNorm * 0.4);
-  return bed;
+// Bed material — depth from vBed (no waterDepth / terrain re-sample).
+// No valueNoise grain: square cells read as a diamond lattice through the
+// water column (open-water close-ups). Depth mix alone is enough.
+vec3 bedShade(vec2 p, vec3 bankCol, float depth) {
+  float depthNorm = clamp(depth / 0.8, 0.0, 1.0);
+  return mix(bankCol, uBedColor, smoothstep(0.0, 0.55, depthNorm));
 }
 
 void main() {
@@ -553,42 +534,27 @@ void main() {
   // Standing water (brief-water-swap.md) — gated on uWaterLevel, independent
   // of uTerrainAmp. Closed form; no framebuffer/depth read.
   if (uWaterLevel > 0.0) {
-    float depth = waterDepth(vWorldPos.xz);
-    float above = terrainH(vWorldPos.xz) - uWaterLevel;
+    // True bathymetry — used for shore foam / wet lip / coverage.
+    float depth = min(0.8, max(0.0, uWaterLevel - vBed));
+    float above = vBed - uWaterLevel;
     // Canopy shade on the bank — grass over the waterline darkens the lip
     // (dry peat + very shallow shelf). Reach ~0.45 wu inland; soft noise
     // so it does not read as a hard ring.
     float dryShade = (1.0 - smoothstep(0.02, 0.45, above)) * step(depth, 0.001);
     float wetLip   = (1.0 - smoothstep(0.0, 0.14, depth)) * step(0.001, depth);
     float shade = max(dryShade, wetLip * 0.7);
-    float shadeN = 0.86 + 0.14 * valueNoise(vWorldPos.xz * 3.1 + 9.0);
+    // Soft lip darken — no valueNoise (square cells quilt the lip).
+    float shadeN = 0.90 + 0.10 * sin(dot(vWorldPos.xz, vec2(0.31, 0.22)));
     col *= mix(1.0, 0.46 * shadeN, shade);
 
     if (depth > 0.001) {
       vec2 p = vWorldPos.xz;
       vec3 groundCol = col;
 
-      // Slow isotropic ripple — standing water, no flow frame. Speeds ~1/4
-      // of the old stream; amplitudes lower (closer to a mirror). Cursor
-      // trail is the main movement. Static warp; time only in -uTime*speed.
-      vec2 warp = (vec2(
-        valueNoise(p * 1.3),
-        valueNoise(p * 1.3 + 5.0)
-      ) - 0.5) * 0.4;
-      vec2 pw = p + warp;
-      float ph1 = valueNoise(pw * 2.6 + 3.1) * 6.2832;
-      float ph2 = valueNoise(pw * 2.6 + 7.7) * 6.2832;
-      float ph3 = valueNoise(pw * 2.6 + 1.3) * 6.2832;
-      float topFade = smoothstep(0.0, 0.35, depthT);
-      vec2 d1 = normalize(vec2(1.0, 0.25));
-      vec2 d2 = normalize(vec2(-0.35, 1.0));
-      vec2 d3 = normalize(vec2(0.7, -0.55));
-      float w1 = sin(dot(pw, d1) * 14.0 - uTime * 0.55 + ph1);
-      float w2 = sin(dot(pw, d2) * 29.0 - uTime * 0.85 + ph2);
-      float w3 = sin(dot(pw, d3) * 61.0 - uTime * 1.15 + ph3);
-      // Calm vs stream, but not invisible — enough normal tilt for Fresnel
-      // and specular to mark the surface against the bed.
-      vec2 slope = d1 * (w1 * 0.007) + d2 * (w2 * 0.004) + d3 * (w3 * 0.002 * topFade);
+      // Standing marsh — open water stays flat. Any ambient slope (sines or
+      // valueNoise finite-diff) imprints a diamond/cell lattice under Fresnel
+      // + specular. Motion is wakes / shore only.
+      vec2 slope = vec2(0.0);
 
       // Cursor wake — shoreline-style circular crests expanding from recent
       // path samples (not a solid trail blob). Slope feeds Nw; crest tint later.
@@ -627,20 +593,24 @@ void main() {
         }
       }
 
-      // Shallow bed anchors toward lit marl, but keeps enough groundCol that
-      // the dry peat lip does not hard-step into a brighter underwater soil.
-      float bankGrain = valueNoise(p * 2.2 + 31.0) * 0.45
-                       + valueNoise(p * 4.8 + 47.0) * 0.35
-                       + valueNoise(p * 9.0 + 61.0) * 0.20;
-      vec3 bankSoil = mix(groundCol, vec3(0.32, 0.30, 0.22), 0.45) * (0.90 + bankGrain * 0.22);
+      // Shallow bed anchors toward lit marl — constant tone (no spatial grain).
+      vec3 bankSoil = mix(groundCol, vec3(0.32, 0.30, 0.22), 0.45) * 0.96;
 
-      // ONE normal — refraction, Fresnel, specular.
+      // Flat open water; wakes tilt locally.
       vec3 Nw = normalize(vec3(slope.x, 1.0, slope.y));
 
-      vec3 bed = bedShade(p + Nw.xz * depth * uRefractStrength, bankSoil);
+      // WHY the diamond survived prior fixes: terrainEverglades is valueNoise,
+      // so bathymetry is a square-cell quilt. Beer-Lambert used that depth
+      // directly → lighter/darker diamonds across open water (esp. with
+      // uPoolDepth amplifying hollows). Only the immediate wet shelf keeps
+      // true depth for the brown bank; everything deeper is a flat body.
+      float shoreW = 1.0 - smoothstep(0.015, 0.085, depth);
+      float depthBody = mix(0.52, depth, shoreW);
 
-      // Beer-Lambert. uExtinction is constant.
-      float trans = exp(-depth * uExtinction);
+      vec3 bed = bedShade(p, bankSoil, depthBody);
+
+      // Beer-Lambert on flattened optical depth.
+      float trans = exp(-depthBody * uExtinction);
       vec3 water = mix(uDeepWaterColor, bed, trans);
 
       // Real Schlick for sky. Grass uses F * uReflectBoost — explicit cheat
@@ -648,9 +618,34 @@ void main() {
       // streaks; physical F alone is ~0.02 up close and reads as lit bed.
       vec3 V = normalize(cameraPosition - vWorldPos);
       float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, Nw), 0.0), 5.0);
-      float cloud = 0.94 + 0.06 * valueNoise(vec2(p.x * 0.018, p.y * 0.018 - uTime * 0.008));
-      vec3 skyRefl = uWaterSkyColor * cloud;
+      // Constant sky tint — any spatial modulation reintroduced a grid.
+      vec3 skyRefl = uWaterSkyColor;
       water = mix(water, skyRefl, F);
+
+      // Night: vague star reflections. Cell-hash sparkles (not valueNoise) so we
+      // do not revive the mid-channel diamond lattice. Raw Schlick F≈0.02 when
+      // looking down — stars must use a floored weight or they are invisible.
+      if (uStarReflect > 0.001) {
+        float starF = mix(0.35, 0.85, clamp(F * 4.0, 0.0, 1.0));
+        vec2 sp = p * 2.15;
+        vec2 sc = floor(sp);
+        vec2 sf = fract(sp);
+        float sid = hash2(sc);
+        float keep = step(0.94, sid);
+        vec2 soff = vec2(hash2(sc + 17.31), hash2(sc + 91.17));
+        float d = length(sf - soff);
+        float spark = keep * (smoothstep(0.055, 0.0, d) + 0.22 * smoothstep(0.14, 0.0, d));
+        spark *= 0.55 + 0.45 * sin(uTime * (0.85 + sid * 2.6) + sid * 40.0);
+        vec2 sp2 = p * 0.82 + 41.0;
+        vec2 sc2 = floor(sp2);
+        float sid2 = hash2(sc2 + 3.7);
+        float keep2 = step(0.975, sid2);
+        float d2 = length(fract(sp2) - vec2(hash2(sc2 + 5.1), hash2(sc2 + 19.3)));
+        float spark2 = keep2 * (smoothstep(0.035, 0.0, d2) + 0.28 * smoothstep(0.11, 0.0, d2));
+        spark2 *= 0.6 + 0.4 * sin(uTime * (0.65 + sid2 * 1.9) + sid2 * 33.0);
+        float stars = spark * 0.55 + spark2 * 0.9;
+        water += vec3(0.72, 0.80, 0.95) * stars * starF * uStarReflect * 1.35;
+      }
 
       // Planar grass — silhouette darken + boosted weight. Sky keeps real F;
       // only the grass term is boosted so near bed isn't washed by pale sky.
@@ -662,33 +657,36 @@ void main() {
                        * step(0.0, reflUV.y) * step(reflUV.y, 1.0);
         vec3 grassRefl = texture2D(uReflectionMap, reflUV).rgb;
         float hasGrass = step(0.02, max(grassRefl.r, max(grassRefl.g, grassRefl.b))) * inBounds;
+        // Darker near silhouettes (was too grey against lit bed).
         grassRefl *= uReflectDarken;
         float Fg = min(F * uReflectBoost, 0.55);
+        // Close-up: physical F≈0.02 → Fg≈0.14 is invisible. Lift mix weight
+        // when grazing angle is high so dark shore streaks actually read.
+        float nearAmt = 1.0 - smoothstep(0.025, 0.14, F);
+        Fg = mix(Fg, max(Fg, 0.48), nearAmt);
         water = mix(water, grassRefl, hasGrass * Fg);
       }
 
+      // Soft broad specular.
       vec3 H = normalize(uWaterSunDir + V);
-      water += uWaterSpecColor * uWaterSpecStrength * pow(max(dot(Nw, H), 0.0), uWaterSpecExponent);
+      water += uWaterSpecColor * (uWaterSpecStrength * 0.55)
+             * pow(max(dot(Nw, H), 0.0), min(uWaterSpecExponent, 64.0));
       water += vec3(0.95, 0.97, 1.0) * wakeCrest * 0.72;
 
-      // Shoreline wavefronts — follow the bank, travel outward, but break into
-      // irregular segments so they do not read as stiff continuous rings.
+      // Shoreline wavefronts — true depth (not depthBody) so foam hugs banks.
       float shoreBand = (1.0 - smoothstep(0.02, 0.26, depth)) * smoothstep(0.0, 0.03, depth);
-      // Warp depth so iso-lines wobble with the bank instead of perfect parallels.
       float depthW = depth
         + (valueNoise(p * 2.4) - 0.5) * 0.035
         + (valueNoise(p * 5.0 + 3.0) - 0.5) * 0.012;
       float along = valueNoise(p * 0.55) * 4.0
                   + valueNoise(p * 1.6 + 7.0) * 2.0
                   + valueNoise(p * 3.5 + 2.0);
-      // Dash / gap along the shore — incomplete arcs, not a closed loop.
       float dash = smoothstep(0.12, 0.42, abs(sin(along * 2.4 + uTime * 0.15)))
                  * smoothstep(0.25, 0.55, valueNoise(p * 0.9 + uTime * 0.04));
       float wave1 = sin(depthW * 52.0 - uTime * 2.0 + along * 0.35);
       float wave2 = sin(depthW * 38.0 - uTime * 1.35 + along * 0.55 + 1.7);
       float crest1 = pow(max(0.0, wave1), 8.0);
       float crest2 = pow(max(0.0, wave2), 11.0) * 0.55;
-      // Soften crest tips so they feather instead of drawing wire.
       float crest = (crest1 + crest2) * dash;
       crest *= 0.65 + 0.35 * valueNoise(p * 2.2 + uTime * 0.08);
       water += vec3(0.95, 0.97, 1.0) * shoreBand * crest * 0.68;
@@ -732,6 +730,9 @@ export function createGround(fieldBounds) {
       uCylSpin:         { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
+      uBedMap:          { value: null },
+      uBedMapActive:    { value: 0.0 },
+      uBedMapRect:      { value: new THREE.Vector4(0, 0, 1, 1) },
       uSunDir:          { value: new THREE.Vector2(0.35, 0.75) },
       uSunElev:         { value: 0.82 },
       uLightMin:        { value: 0.62 },
@@ -739,13 +740,13 @@ export function createGround(fieldBounds) {
       // deep body >> shore vegetation. Deep body is intentionally dark so
       // mid-depth pools read "deep" via uPoolDepth + this body colour,
       // without raising island bumps (amp stays ~1.3).
-      // Everglades pooled water. Body leans navy (reference channels); bed
-      // stays warm marl so shallows keep a brown shelf at the grass lip.
-      uDeepWaterColor:    { value: new THREE.Color(0.02, 0.05, 0.10) },
+      // Everglades pooled water. Sapphire body + clear cerulean sky mirror
+      // (aerial refs); bed stays warm marl for the brown grass lip.
+      uDeepWaterColor:    { value: new THREE.Color(0.015, 0.045, 0.145) },
       // Authored reflection sky — cerulean, not the green clear colour.
       // Open water picks this up via Fresnel (far field), matching the
       // Everglades photo where blue is sky-in-water, not dye.
-      uWaterSkyColor:     { value: new THREE.Color(0.38, 0.58, 0.78) },
+      uWaterSkyColor:     { value: new THREE.Color(0.42, 0.64, 0.90) },
       uTime:            { value: 0 },
       uTrail:           { value: null },
       uTrailActive:     { value: 0.0 },
@@ -756,10 +757,10 @@ export function createGround(fieldBounds) {
       uGroundGrain:     { value: 0.0 },
       uWaterSunDir:       { value: new THREE.Vector3(-0.15, 0.75, -0.64).normalize() },
       uWaterSpecColor:    { value: new THREE.Vector3(0.9, 0.95, 1.0) },
-      uWaterSpecStrength: { value: 0.22 },
+      uWaterSpecStrength: { value: 0.24 },
       uWaterSpecExponent: { value: 180.0 },
       // Lit silt/marl — stays bright so shallows still read correctly.
-      uBedColor:          { value: new THREE.Color(0.30, 0.28, 0.20) },
+      uBedColor:          { value: new THREE.Color(0.28, 0.26, 0.20) },
       // Stronger extinction: bed drops out sooner → deeper body read at
       // foot-scale depths (same geometry, darker water).
       uExtinction:        { value: 2.1 },
@@ -769,11 +770,13 @@ export function createGround(fieldBounds) {
       uReflTextureMatrix: { value: new THREE.Matrix4() },
       uReflectionActive:  { value: 0.0 },
       uReflDistort:       { value: 0.35 },
-      // Lit grass RT → dark silhouette (overhead cam, not grazing).
-      uReflectDarken:     { value: 0.14 },
+      // Lit grass RT → darker silhouette so close-up streaks punch.
+      uReflectDarken:     { value: 0.09 },
       // Multiplies Schlick F for the grass term only (1 = physical). Cap in
       // shader at 0.55 so far field does not become a solid black slab.
-      uReflectBoost:      { value: 7.0 },
+      uReflectBoost:      { value: 8.0 },
+      // Night star glints in sky-in-water (weather drives; 0 off-plot / day).
+      uStarReflect:       { value: 0.0 },
       uAmbientStrength:   { value: 1.0 },
       uAmbientDirX:       { value: 0.92 },
       uAmbientDirZ:       { value: 0.38 },

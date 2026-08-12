@@ -22,13 +22,12 @@ import { createAudioSystem } from './audio.js'
 import { createCustomCursor } from './cursor.js'
 import { createUISystem } from './ui.js'
 import { createDevPanels } from './devPanels.js'
-import { createLoadingOverlay } from './loadingOverlay.js'
 import { createMachineMarkers } from './machines.js'
 import { createRadiationSign } from './radiationSign.js'
 import { createEarthWindow } from './earthWindow.js'
 import { createTiangongDeck } from './tiangongDeck.js'
 import { SVALBARD_WILD_TINT, NULLARBOR_WILD_TINT, CHERNOBYL_WILD_TINT, CHERNOBYL_PATCH_BROWN, CHERNOBYL_PATCH_GREEN } from './speciesLook.js'
-import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView } from './terrain.js'
+import { terrainAmpForView, waterLevelForView, poolDepthForView, waterDepthJS, terrainStyleForView, cylRadiusForView, cylAxisYForView, cylOpenZForView, createEvergladesBedMap } from './terrain.js'
 import { createWaterMirror } from './waterMirror.js'
 import { CFG } from '../game/config.js'
 import { BACKYARD_VIEW, syncLotUniforms } from '../game/lot.js'
@@ -57,6 +56,11 @@ export function createScene(canvas, opts = {}) {
   const { ground, groundMaterial } = createGround(fieldBounds)
   scene.add(ground)
 
+  // Everglades shape bake — shared by grass/clover/ground (amp/pool stay live).
+  const evergladesBed = createEvergladesBedMap(fieldBounds)
+  groundMaterial.uniforms.uBedMap.value = evergladesBed.texture
+  groundMaterial.uniforms.uBedMapRect.value.copy(evergladesBed.rect)
+
   const trailPair = createTrailRTs()
   const mowPair = createMowRTs()
   const sowPair = createSowRTs()
@@ -67,6 +71,8 @@ export function createScene(canvas, opts = {}) {
     trailTexture: trailPair[0].texture,
     fieldTexture,
   })
+  grassMaterial.uniforms.uBedMap.value = evergladesBed.texture
+  grassMaterial.uniforms.uBedMapRect.value.copy(evergladesBed.rect)
 
   const audioSystem = createAudioSystem()
 
@@ -208,12 +214,6 @@ export function createScene(canvas, opts = {}) {
     grassSystem,
   })
 
-  const loadingOverlay = createLoadingOverlay({
-    // index.html's hideLoadingScreen() also reveals #custom-cursor here;
-    // skipped since cursor.js is unmounted (see above).
-    onSceneReady: () => {},
-  })
-
   weatherSystem.applyWeather()
 
   if (devMode) {
@@ -229,8 +229,6 @@ export function createScene(canvas, opts = {}) {
     if (!document.hidden) clock.getDelta()
   }
   document.addEventListener('visibilitychange', onVisibilityChange)
-
-  let frameReadyMarked = false
 
   // Expanding water-ripple centers left by the cursor (scene.js uWakeCenters).
   let wakeWrite = 0
@@ -249,17 +247,6 @@ export function createScene(canvas, opts = {}) {
   function tick(game) {
     gameRef = game || null
     devPanels.tickFrameTiming()
-
-    if (!loadingOverlay.sceneReady) {
-      const preRender = devMode ? performance.now() : 0
-      renderer.render(scene, camera)
-      devPanels.finishPerfDiag(preRender, preRender)
-      if (!frameReadyMarked) {
-        frameReadyMarked = true
-        loadingOverlay.markFrameReady()
-      }
-      return
-    }
 
     const frameStart = devMode ? performance.now() : 0
     const delta = clock.getDelta()
@@ -327,6 +314,10 @@ export function createScene(canvas, opts = {}) {
       : 0.0
     grassMaterial.uniforms.uWaterLevel.value = waterLevel
     grassMaterial.uniforms.uPoolDepth.value = poolDepth
+    // Bake on for Everglades (water or style) — 1 texel vs procedural noise.
+    const bedMapOn = waterLevel > 0 || terrainStyle === 1 ? 1.0 : 0.0
+    grassMaterial.uniforms.uBedMapActive.value = bedMapOn
+    groundMaterial.uniforms.uBedMapActive.value = bedMapOn
     // Tube arc placement when R changes (incl. enter/leave Tiangong).
     grassSystem.setPlacementCylRadius(cylRadius)
     // Aligned wall blades go edge-on under FrontSide and vanish — DoubleSide
@@ -708,7 +699,6 @@ export function createScene(canvas, opts = {}) {
     uiSystem.dispose()
     customCursor.dispose()
     devPanels.dispose()
-    loadingOverlay.dispose()
     audioSystem.dispose()
     trailSystem.dispose()
     mowSystem.dispose()

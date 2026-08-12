@@ -1,3 +1,5 @@
+import * as THREE from 'three'
+
 // Terrain + pooled water (brief-water-swap.md) + Tiangong cylinder (style 4).
 //
 // Gates:
@@ -14,6 +16,7 @@
 //   uCylSpin      — radians; rotates beds around the tube axis (Tiangong).
 //   uWaterLevel   — standing water plane. Everglades on (~0.03), independent of amp.
 //   uPoolDepth    — Everglades only: deepens hollows without raising peaks.
+//   uBedMap*      — Everglades baked shape (1 texel vs noise); amp/pool stay live.
 //
 // terrainHeightJS MUST stay numerically identical to TERRAIN_GLSL's bed
 // (or rendered surface when waterLevel > 0 for the raycast). Touch both.
@@ -26,6 +29,10 @@ uniform float uCylRadius;
 uniform float uCylAxisY;
 uniform float uCylOpenZ;
 uniform float uCylSpin;
+// Everglades shape bake — 1 texel fetch vs 2 noise taps per sample.
+uniform sampler2D uBedMap;
+uniform float uBedMapActive;
+uniform vec4 uBedMapRect; // minX, minZ, invW, invD
 
 // 1 on the tube segment (camera side of the opening). Full circle — no |x| cull.
 float cylTubeKeep(vec2 p) {
@@ -61,15 +68,6 @@ float terrainNormandy(vec2 p) {
   return h;
 }
 
-// Everglades — irregular medium-wavelength hollows, no directional fall.
-float terrainEverglades(vec2 p) {
-  float h = sin(p.x * 0.31 + 0.4) * cos(p.y * 0.27 - 1.1) * 0.45
-          + sin(p.x * 0.17 - 2.0) * cos(p.y * 0.19 + 0.6) * 0.40
-          + sin(p.x * 0.52 + p.y * 0.41 + 1.3) * 0.25
-          + sin(p.x * 0.09 + 3.1) * cos(p.y * 0.11 - 0.7) * 0.30;
-  return h;
-}
-
 float tHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5);
 }
@@ -83,6 +81,46 @@ float tValueNoise(vec2 p) {
   float n01 = tHash(c + vec2(0.0, 1.0));
   float n11 = tHash(c + vec2(1.0, 1.0));
   return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+
+// Cheap cubic valueNoise for Everglades (quintic is for Sinai lighting).
+float tValueNoiseLite(vec2 p) {
+  vec2 c = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n00 = tHash(c);
+  float n10 = tHash(c + vec2(1.0, 0.0));
+  float n01 = tHash(c + vec2(0.0, 1.0));
+  float n11 = tHash(c + vec2(1.0, 1.0));
+  return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+
+// Everglades — river-of-grass marsh mosaic. Prefers baked uBedMap (1 fetch);
+// procedural path is the bake source + fallback (2 lite-noise taps + sine warp).
+float terrainEverglades(vec2 p) {
+  if (uBedMapActive > 0.5) {
+    vec2 uv = vec2(
+      (p.x - uBedMapRect.x) * uBedMapRect.z,
+      (p.y - uBedMapRect.y) * uBedMapRect.w
+    );
+    return texture2D(uBedMap, clamp(uv, 0.0, 1.0)).r;
+  }
+  float fx = p.x * 0.94 + p.y * 0.22;
+  float fz = p.x * -0.22 + p.y * 0.94;
+
+  float warp = sin(fx * 0.055 + 1.1) * cos(fz * 0.048 - 0.7) * 7.5
+             + sin(fx * 0.12 - fz * 0.08 + 2.3) * 3.8;
+  vec2 q = vec2(fx + warp, fz + warp * 0.62);
+
+  float land = tValueNoiseLite(q * 0.068);
+  float meander = tValueNoiseLite(vec2(fx * 0.026, fz * 0.068 + 2.1));
+  float trough = smoothstep(0.48, 0.88, 1.0 - abs(meander - 0.50) * 2.0);
+
+  float h = (land - 0.40) * 1.55;
+  h -= trough * 0.52;
+  h += sin(q.x * 1.65 + q.y * 1.25) * cos(q.x * 0.95 - q.y * 1.15) * 0.08;
+  h += sin(q.x * 0.31 - q.y * 0.27 + 1.4) * 0.10;
+  return h;
 }
 
 // Polynomial smooth-max — avoids hard crest seams when nesting dunes.
@@ -225,16 +263,13 @@ vec2 terrainGradH(vec2 p) {
     dhdx = (terrainSinai(p + vec2(e, 0.0)) - s0) / e;
     dhdz = (terrainSinai(p + vec2(0.0, e)) - s0) / e;
   } else if (style > 0.5) {
-    dhdx = 0.31 * cos(p.x * 0.31 + 0.4) * cos(p.y * 0.27 - 1.1) * 0.45
-         + 0.17 * cos(p.x * 0.17 - 2.0) * cos(p.y * 0.19 + 0.6) * 0.40
-         + 0.52 * cos(p.x * 0.52 + p.y * 0.41 + 1.3) * 0.25
-         + 0.09 * cos(p.x * 0.09 + 3.1) * cos(p.y * 0.11 - 0.7) * 0.30;
-    dhdz = -0.27 * sin(p.x * 0.31 + 0.4) * sin(p.y * 0.27 - 1.1) * 0.45
-         + -0.19 * sin(p.x * 0.17 - 2.0) * sin(p.y * 0.19 + 0.6) * 0.40
-         + 0.41 * cos(p.x * 0.52 + p.y * 0.41 + 1.3) * 0.25
-         + -0.11 * sin(p.x * 0.09 + 3.1) * sin(p.y * 0.11 - 0.7) * 0.30;
-    float s = terrainEverglades(p);
-    if (s < 0.0) scale = uTerrainAmp + uPoolDepth;
+    // Everglades — shape only (flat N in bedNormal path; grad unused on GPU
+    // ground). Keep a cheap finite-diff for any fallback terrainNormal call.
+    float e = 0.20;
+    float s0 = terrainEverglades(p);
+    dhdx = (terrainEverglades(p + vec2(e, 0.0)) - s0) / e;
+    dhdz = (terrainEverglades(p + vec2(0.0, e)) - s0) / e;
+    if (s0 < 0.0) scale = uTerrainAmp + uPoolDepth;
   } else {
     dhdx = 0.19  * cos(p.x * 0.19  + 0.7) * cos(p.y * 0.16  - 0.3) * 0.55
          + 0.071 * cos(p.x * 0.071 - 1.1) * cos(p.y * 0.058 + 2.2) * 0.45;
@@ -267,6 +302,17 @@ void terrainSinaiBedNormal(vec2 p, out float bed, out vec3 N) {
   float dhdx = (sx - s0) / e * uTerrainAmp;
   float dhdz = (sz - s0) / e * uTerrainAmp;
   N = normalize(vec3(-dhdx, 1.0, -dhdz));
+}
+
+// Everglades bed — 1 shape tap. Flat normal (marsh amp is low; lighting
+// uses soft wrap). Saves 2× terrainEverglades vs finite-diff N.
+void terrainEvergladesBedNormal(vec2 p, out float bed, out vec3 N) {
+  float s0 = terrainEverglades(p);
+  bed = s0 * uTerrainAmp;
+  if (uWaterLevel > 0.0 && uPoolDepth > 0.0 && s0 < 0.0) {
+    bed -= uPoolDepth * (-s0);
+  }
+  N = vec3(0.0, 1.0, 0.0);
 }
 `
 
@@ -396,6 +442,42 @@ function tValueNoiseJS(x, y) {
   return (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy
 }
 
+function tValueNoiseLiteJS(x, y) {
+  const cx = Math.floor(x)
+  const cy = Math.floor(y)
+  let fx = x - cx
+  let fy = y - cy
+  fx = fx * fx * (3 - 2 * fx)
+  fy = fy * fy * (3 - 2 * fy)
+  const n00 = tHashJS(cx, cy)
+  const n10 = tHashJS(cx + 1, cy)
+  const n01 = tHashJS(cx, cy + 1)
+  const n11 = tHashJS(cx + 1, cy + 1)
+  return (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy
+}
+
+/** Numeric mirror of terrainEverglades — keep identical to TERRAIN_GLSL. */
+export function terrainEvergladesShapeJS(x, z) {
+  const fx = x * 0.94 + z * 0.22
+  const fz = x * -0.22 + z * 0.94
+  const warp = Math.sin(fx * 0.055 + 1.1) * Math.cos(fz * 0.048 - 0.7) * 7.5
+    + Math.sin(fx * 0.12 - fz * 0.08 + 2.3) * 3.8
+  const qx = fx + warp
+  const qz = fz + warp * 0.62
+
+  const land = tValueNoiseLiteJS(qx * 0.068, qz * 0.068)
+  const meander = tValueNoiseLiteJS(fx * 0.026, fz * 0.068 + 2.1)
+  let trough = 1.0 - Math.abs(meander - 0.50) * 2.0
+  trough = Math.min(Math.max((trough - 0.48) / (0.88 - 0.48), 0), 1)
+  trough = trough * trough * (3 - 2 * trough)
+
+  let h = (land - 0.40) * 1.55
+  h -= trough * 0.52
+  h += Math.sin(qx * 1.65 + qz * 1.25) * Math.cos(qx * 0.95 - qz * 1.15) * 0.08
+  h += Math.sin(qx * 0.31 - qz * 0.27 + 1.4) * 0.10
+  return h
+}
+
 function tSmoothMaxJS(a, b, k) {
   const h = Math.min(Math.max(0.5 + 0.5 * (b - a) / k, 0), 1)
   return a * (1 - h) + b * h + k * h * (1 - h)
@@ -473,10 +555,7 @@ export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style 
   const useStyle = waterLevel > 0.0 ? 1 : style
   let s
   if (useStyle === 1) {
-    s = Math.sin(x * 0.31 + 0.4) * Math.cos(z * 0.27 - 1.1) * 0.45
-      + Math.sin(x * 0.17 - 2.0) * Math.cos(z * 0.19 + 0.6) * 0.40
-      + Math.sin(x * 0.52 + z * 0.41 + 1.3) * 0.25
-      + Math.sin(x * 0.09 + 3.1) * Math.cos(z * 0.11 - 0.7) * 0.30
+    s = terrainEvergladesShapeJS(x, z)
   } else if (useStyle === 2) {
     s = terrainSinaiShapeJS(x, z)
   } else if (useStyle === 3) {
@@ -497,11 +576,36 @@ export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style 
 /** Standing-water depth at (x,z). 0 on dry land / when water is off. */
 export function waterDepthJS(x, z, amp, waterLevel = 0, poolDepth = 0) {
   if (waterLevel <= 0.0 || amp <= 0.0) return 0.0
-  const s = Math.sin(x * 0.31 + 0.4) * Math.cos(z * 0.27 - 1.1) * 0.45
-    + Math.sin(x * 0.17 - 2.0) * Math.cos(z * 0.19 + 0.6) * 0.40
-    + Math.sin(x * 0.52 + z * 0.41 + 1.3) * 0.25
-    + Math.sin(x * 0.09 + 3.1) * Math.cos(z * 0.11 - 0.7) * 0.30
+  const s = terrainEvergladesShapeJS(x, z)
   let bed = s * amp
   if (poolDepth > 0.0 && s < 0.0) bed -= poolDepth * (-s)
   return Math.min(0.8, Math.max(0.0, waterLevel - bed))
+}
+
+/**
+ * Bake Everglades shape into a float R texture (amp/pool stay uniforms).
+ * Grass/ground sample this instead of re-running noise every vertex.
+ */
+export function createEvergladesBedMap(fieldBounds, res = 192) {
+  const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
+  const data = new Float32Array(res * res)
+  const w = fieldMaxX - fieldMinX
+  const d = fieldMaxZ - fieldMinZ
+  for (let j = 0; j < res; j++) {
+    const z = fieldMinZ + ((j + 0.5) / res) * d
+    for (let i = 0; i < res; i++) {
+      const x = fieldMinX + ((i + 0.5) / res) * w
+      data[j * res + i] = terrainEvergladesShapeJS(x, z)
+    }
+  }
+  const texture = new THREE.DataTexture(data, res, res, THREE.RedFormat, THREE.FloatType)
+  texture.minFilter = THREE.LinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.wrapS = THREE.ClampToEdgeWrapping
+  texture.wrapT = THREE.ClampToEdgeWrapping
+  texture.needsUpdate = true
+  return {
+    texture,
+    rect: new THREE.Vector4(fieldMinX, fieldMinZ, 1 / w, 1 / d),
+  }
 }

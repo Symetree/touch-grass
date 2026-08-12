@@ -42,6 +42,47 @@ const EVERGLADES_SOIL_RAIN_NIGHT = {
   far:  new THREE.Color().setRGB(0.11, 0.085, 0.060),
 }
 
+// Everglades standing water — tracks TOD like Nullarbor/Sinai soil bridges.
+// Day = authored marsh palette (brief-water-swap). Dawn peach / dusk mauve
+// sky-in-water; night dim periwinkle. Bed stays warm marl → cooler at night.
+const EVERGLADES_WATER_DAY = {
+  // Refs: aerial marsh channels — sapphire body + clear cerulean sky mirror.
+  deep: new THREE.Color().setRGB(0.015, 0.045, 0.145),
+  sky:  new THREE.Color().setRGB(0.42, 0.64, 0.90),
+  bed:  new THREE.Color().setRGB(0.28, 0.26, 0.20),
+  spec: 0.24,
+}
+const EVERGLADES_WATER_DAWN = {
+  deep: new THREE.Color().setRGB(0.04, 0.045, 0.08),
+  sky:  new THREE.Color().setRGB(0.52, 0.40, 0.44),
+  bed:  new THREE.Color().setRGB(0.34, 0.26, 0.18),
+  spec: 0.16,
+}
+const EVERGLADES_WATER_DUSK = {
+  deep: new THREE.Color().setRGB(0.03, 0.035, 0.09),
+  sky:  new THREE.Color().setRGB(0.44, 0.32, 0.40),
+  bed:  new THREE.Color().setRGB(0.28, 0.22, 0.16),
+  spec: 0.14,
+}
+const EVERGLADES_WATER_NIGHT = {
+  deep: new THREE.Color().setRGB(0.008, 0.015, 0.05),
+  sky:  new THREE.Color().setRGB(0.10, 0.16, 0.30),
+  bed:  new THREE.Color().setRGB(0.10, 0.12, 0.18),
+  spec: 0.08,
+}
+const EVERGLADES_WATER_RAIN_DAY = {
+  deep: new THREE.Color().setRGB(0.012, 0.038, 0.105),
+  sky:  new THREE.Color().setRGB(0.30, 0.45, 0.62),
+  bed:  new THREE.Color().setRGB(0.24, 0.22, 0.16),
+  spec: 0.12,
+}
+const EVERGLADES_WATER_RAIN_NIGHT = {
+  deep: new THREE.Color().setRGB(0.006, 0.01, 0.035),
+  sky:  new THREE.Color().setRGB(0.06, 0.10, 0.18),
+  bed:  new THREE.Color().setRGB(0.07, 0.08, 0.12),
+  spec: 0.05,
+}
+
 // Nullarbor — iron-red limestone plain (refs: terracotta earth, cream chips,
 // sparse bluebush). Brighter / more orange than Everglades peat.
 const NULLARBOR_SOIL_DAY = {
@@ -719,8 +760,8 @@ export function createWeatherSystem({
       _wFinal.setRGB(0, 0, 0)
     }
     renderer.setClearColor(_wFinal)
-    // uWaterSkyColor is an authored water-reflection sky (brief-water-swap.md),
-    // not the clear colour — leave it alone here.
+    // Everglades water sky is authored below (TOD bridge); other plots leave
+    // uWaterSkyColor at its day default (water off).
 
     _wSunny.lerpColors(SUNNY_DAY.groundNear, SUNNY_NIGHT.groundNear, t)
     _wRain.lerpColors(RAIN_DAY.groundNear, RAIN_NIGHT.groundNear, t)
@@ -743,6 +784,39 @@ export function createWeatherSystem({
       _wSunny.lerpColors(EVERGLADES_SOIL_DAY.far, EVERGLADES_SOIL_NIGHT.far, t)
       _wRain.lerpColors(EVERGLADES_SOIL_RAIN_DAY.far, EVERGLADES_SOIL_RAIN_NIGHT.far, t)
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
+
+      // Standing water body / sky-in-water / bed — same dawn·dusk·night pattern
+      // as Nullarbor soil (hold day through twilight night-edge, then bridge).
+      const waterT = t * (1.0 - Math.max(dawnT, duskT) * 0.92)
+      _wSunny.lerpColors(EVERGLADES_WATER_DAY.deep, EVERGLADES_WATER_NIGHT.deep, waterT)
+      _wRain.lerpColors(EVERGLADES_WATER_RAIN_DAY.deep, EVERGLADES_WATER_RAIN_NIGHT.deep, waterT)
+      groundMaterial.uniforms.uDeepWaterColor.value.lerpColors(_wSunny, _wRain, r)
+      _wSunny.lerpColors(EVERGLADES_WATER_DAY.sky, EVERGLADES_WATER_NIGHT.sky, waterT)
+      _wRain.lerpColors(EVERGLADES_WATER_RAIN_DAY.sky, EVERGLADES_WATER_RAIN_NIGHT.sky, waterT)
+      groundMaterial.uniforms.uWaterSkyColor.value.lerpColors(_wSunny, _wRain, r)
+      _wSunny.lerpColors(EVERGLADES_WATER_DAY.bed, EVERGLADES_WATER_NIGHT.bed, waterT)
+      _wRain.lerpColors(EVERGLADES_WATER_RAIN_DAY.bed, EVERGLADES_WATER_RAIN_NIGHT.bed, waterT)
+      groundMaterial.uniforms.uBedColor.value.lerpColors(_wSunny, _wRain, r)
+      const specDay = EVERGLADES_WATER_DAY.spec + (EVERGLADES_WATER_RAIN_DAY.spec - EVERGLADES_WATER_DAY.spec) * r
+      const specNight = EVERGLADES_WATER_NIGHT.spec + (EVERGLADES_WATER_RAIN_NIGHT.spec - EVERGLADES_WATER_NIGHT.spec) * r
+      let spec = specDay + (specNight - specDay) * waterT
+      if (dawnT > 0) {
+        groundMaterial.uniforms.uDeepWaterColor.value.lerp(EVERGLADES_WATER_DAWN.deep, dawnT * 0.85)
+        groundMaterial.uniforms.uWaterSkyColor.value.lerp(EVERGLADES_WATER_DAWN.sky, dawnT * 0.85)
+        groundMaterial.uniforms.uBedColor.value.lerp(EVERGLADES_WATER_DAWN.bed, dawnT * 0.82)
+        spec = spec + (EVERGLADES_WATER_DAWN.spec - spec) * dawnT * 0.85
+      }
+      if (duskT > 0) {
+        groundMaterial.uniforms.uDeepWaterColor.value.lerp(EVERGLADES_WATER_DUSK.deep, duskT * 0.85)
+        groundMaterial.uniforms.uWaterSkyColor.value.lerp(EVERGLADES_WATER_DUSK.sky, duskT * 0.85)
+        groundMaterial.uniforms.uBedColor.value.lerp(EVERGLADES_WATER_DUSK.bed, duskT * 0.82)
+        spec = spec + (EVERGLADES_WATER_DUSK.spec - spec) * duskT * 0.85
+      }
+      groundMaterial.uniforms.uWaterSpecStrength.value = spec
+      // Star glints on water — follow night amount; rain mostly kills them.
+      groundMaterial.uniforms.uStarReflect.value = waterT * waterT * (1.0 - r * 0.9)
+    } else if (groundMaterial.uniforms.uStarReflect) {
+      groundMaterial.uniforms.uStarReflect.value = 0
     }
 
     // Nullarbor: terracotta plain with Sinai-style dawn / dusk / night bridges.

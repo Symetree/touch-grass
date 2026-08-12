@@ -75,17 +75,35 @@ varying float vSpecies;
 varying float vMowAmt;
 varying float vMowTone;
 varying vec3 vStripLight;
+varying float vWaterDepth;
 
 void main() {
   vStripLight = vec3(0.0);
+  vWaterDepth = 0.0;
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
+
+  // One bed sample for Everglades (waterDepth + footing share it).
+  float bedH = 0.0;
+  bool haveBed = false;
+  if (uWaterLevel > 0.0 || uReflectionPass > 0.5) {
+    bedH = terrainH(vec2(instanceX, instanceZ));
+    haveBed = true;
+    if (uWaterLevel > 0.0) {
+      vWaterDepth = min(0.8, max(0.0, uWaterLevel - bedH));
+      // Deep water never keeps blades (cull edge ≤ ~0.055) — bail before
+      // field/wind/posture work (~half the Everglades instances).
+      if (vWaterDepth > 0.06 && uReflectionPass < 0.5) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+    }
+  }
 
   // Planar reflection pass (brief-planar-reflection.md): cull blades far
   // from the waterline BEFORE wind/trail/gust work. Still pay the invocation;
   // only near-shore blades do real vertex work (~34% at uReflectReach 0.15).
   if (uReflectionPass > 0.5) {
-    float bedH = terrainH(vec2(instanceX, instanceZ));
     float above = bedH - uWaterLevel;
     if (above > uReflectReach) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -247,11 +265,11 @@ void main() {
     bladeHeight = mix(bladeHeight, meanH, 0.78);
   }
 
-  // Water edge raggedness (brief-water-swap.md). waterDepth is 0 wherever
+  // Water edge raggedness (brief-water-swap.md). vWaterDepth is 0 wherever
   // uWaterLevel is off, so this is a no-op on Normandy and dry plots.
   // Cull threshold is shallow — Everglades pools are foot-deep; any real
   // water clears blades. Taper shortens survivors approaching the lip.
-  float streamDepth = waterDepth(vec2(instanceX, instanceZ));
+  float streamDepth = vWaterDepth;
   vec2 edgeCell = floor(vec2(instanceX, instanceZ) * 1.6);
   vec2 edgeF = fract(vec2(instanceX, instanceZ) * 1.6);
   edgeF = edgeF * edgeF * (3.0 - 2.0 * edgeF);
@@ -497,9 +515,9 @@ void main() {
     }
     worldPos3 = vec3(foot.x + blade.x, foot.y + blade.y, instanceZ + localPos.z);
   } else {
-    float bed = terrainH(vec2(instanceX, instanceZ));
+    if (!haveBed) bedH = terrainH(vec2(instanceX, instanceZ));
     vec4 wp = instanceMatrix * localPos;
-    wp.y += bed;
+    wp.y += bedH;
     worldPos3 = wp.xyz;
   }
   worldPos3.x += gustDispX * uGustDirX - gustDispZ * uGustDirZ;

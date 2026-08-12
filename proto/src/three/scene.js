@@ -293,34 +293,81 @@ void main() {
     float rip2 = sin(wx * (freq * 1.7) - wz * 0.4 + warp * 1.3 + 1.1);
     float rip = mix(rip1, rip2, 0.28);
     float ripShade = rip * 0.5 + 0.5;
-    float ripCover = smoothstep(0.22, 0.58, valueNoise(gp * 0.14 + 5.0));
+    // Continuous coverage — low-freq ripCover read as soft dark blobs.
+    float ripCover = mix(0.40, 1.0, valueNoise(gp * 0.55 + 5.0));
     float steep = 1.0 - smoothstep(0.78, 0.96, abs(Nsand.y));
     float distFade = 1.0 - smoothstep(0.40, 0.95, depthT);
     float ripAmt = ripCover * (1.0 - steep) * distFade;
-    float macro = valueNoise(gp * 0.18) * 0.55
-                + valueNoise(gp * 0.55 + 4.0) * 0.45;
-    vec3 deepOchre = col * vec3(0.84, 0.74, 0.58);
-    vec3 paleSand = col * vec3(1.14, 1.07, 0.90);
-    col = mix(deepOchre, paleSand, macro);
+    // Night: quieter grain overall — deep lee bowls go smooth like the ref.
+    float nightGate = 1.0 - smoothstep(0.20, 0.45, uSunElev);
+    ripAmt *= mix(1.0, 0.40, nightGate);
+    // Fine tonal grain only — large-scale valueNoise macro looked like
+    // blurry dark smudges unrelated to dune lighting.
+    float tone = valueNoise(gp * 3.2) * 0.55
+               + valueNoise(gp * 7.5 + 4.0) * 0.45;
+    col *= mix(0.97, 1.03, mix(tone, 0.5, nightGate * 0.7));
     float grain = valueNoise(gp * 5.5) * 0.55
                 + valueNoise(gp * 13.0 + 3.0) * 0.45;
-    col *= mix(0.95, 1.05, grain);
-    vec3 ripDark = col * vec3(0.90, 0.86, 0.92);
-    vec3 ripLit = col * vec3(1.05, 1.02, 0.97);
-    col = mix(col, mix(ripDark, ripLit, ripShade), ripAmt * 0.32);
+    col *= mix(0.97, 1.03, mix(grain, 0.5, nightGate * 0.7));
+    vec3 ripDark = col * vec3(0.93, 0.90, 0.94);
+    vec3 ripLit = col * vec3(1.06, 1.03, 0.98);
+    col = mix(col, mix(ripDark, ripLit, ripShade), ripAmt * 0.22);
     // Lighting uses the same normal (grain + light share one terrainNormal).
     float drip = cos(wx * freq + warp) * freq * 0.003 * ripAmt;
     Nsand = normalize(Nsand + vec3(-drip * 0.88, 0.0, -drip * 0.47));
     {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.22), uSunDir.y));
+      // Hard desert sun by day; dawn/dusk (low sun) soften + cool lees.
+      // Dawn = east (+X), dusk = west (−X). lowSun gates out Sinai day lateral sun.
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.16), uSunDir.y));
       float ndotl = clamp(dot(Nsand, sunDir3), 0.0, 1.0);
-      float wrap = ndotl * 0.78 + 0.22;
-      float lit = uLightMin + (1.30 - uLightMin) * wrap;
+      float lowSun = 1.0 - smoothstep(0.30, 0.46, uSunElev);
+      // Strong E/W only — Sinai night moon (~0.82) must not read as dusk.
+      float dawnAmt = smoothstep(0.88, 0.98, max(uSunDir.x, 0.0)) * lowSun;
+      float duskAmt = smoothstep(0.88, 0.98, max(-uSunDir.x, 0.0)) * lowSun;
+      float twAmt = max(dawnAmt, duskAmt);
+      float nightAmt = (1.0 - twAmt) * (1.0 - smoothstep(0.20, 0.45, uSunElev));
+      float shadeHard = pow(ndotl, 1.35);
+      float shadeSoft = ndotl * 0.55 + 0.45;
+      // Night: soft wrap, deep bowls (ref moonlit dunes).
+      float shadeNight = ndotl * 0.58 + 0.20;
+      float shade = mix(shadeHard, mix(shadeSoft, shadeNight, nightAmt), max(twAmt, nightAmt));
+      float ambMul = mix(0.92, 0.72, smoothstep(0.30, 0.48, uLightMin));
+      float litHi = mix(1.48, 1.40, twAmt);
+      litHi = mix(litHi, 0.92, nightAmt);
+      float litLo = uLightMin * mix(ambMul, 0.42, nightAmt);
+      float lit = mix(litLo, litHi, shade);
       col *= lit;
-      float leeAmt = mix(0.50, 0.72, smoothstep(0.40, 0.56, uLightMin));
-      vec3 sunSand = col * vec3(1.20, 1.08, 0.86);
-      vec3 leeSand = col * vec3(leeAmt, leeAmt * 0.96, min(leeAmt + 0.10, 0.88));
-      col = mix(leeSand, sunSand, smoothstep(0.18, 0.78, wrap));
+      float sunTHard = smoothstep(0.06, 0.48, ndotl);
+      float sunTSoft = smoothstep(0.0, 0.68, ndotl);
+      float sunTNight = smoothstep(0.0, 0.78, ndotl);
+      float sunT = mix(sunTHard, sunTSoft, twAmt);
+      sunT = mix(sunT, sunTNight, nightAmt);
+      sunT = sunT * sunT * (3.0 - 2.0 * sunT);
+      float leeFloor = mix(0.34, 0.44, smoothstep(0.28, 0.50, uLightMin));
+      leeFloor = mix(leeFloor, 0.46, twAmt);
+      leeFloor = mix(leeFloor, 0.14, nightAmt);
+      float coolLee = 1.0 - smoothstep(0.30, 0.48, uLightMin);
+      vec3 sunDay = col * vec3(1.48, 1.22, 0.82);
+      // Sunrise peach / sunset orange / pale lavender moonlight (ref).
+      vec3 sunDawn = col * vec3(1.52, 1.26, 0.94);
+      vec3 sunDusk = col * vec3(1.58, 1.16, 0.68);
+      vec3 sunNight = mix(col, vec3(0.48, 0.58, 0.82), 0.68) * 0.98;
+      vec3 sunSand = sunDay;
+      sunSand = mix(sunSand, sunDawn, dawnAmt);
+      sunSand = mix(sunSand, sunDusk, duskAmt);
+      sunSand = mix(sunSand, sunNight, nightAmt);
+      vec3 leeWarm = vec3(leeFloor * 0.88, leeFloor * 0.78, leeFloor * 0.72);
+      vec3 leeCool = vec3(leeFloor * 0.58, leeFloor * 0.70, leeFloor * 1.12);
+      vec3 leeMul = mix(leeWarm, leeCool, 0.20 + coolLee * 0.75);
+      vec3 dawnLee = vec3(0.30, 0.36, 0.54) * (0.72 + leeFloor * 0.55);
+      vec3 duskLee = vec3(0.28, 0.32, 0.48) * (0.70 + leeFloor * 0.55);
+      // Near-black navy bowls that still keep a blue cast.
+      vec3 nightLee = vec3(0.012, 0.02, 0.065);
+      vec3 leeSand = col * leeMul;
+      leeSand = mix(leeSand, mix(leeSand, dawnLee, 0.58), dawnAmt);
+      leeSand = mix(leeSand, mix(leeSand, duskLee, 0.62), duskAmt);
+      leeSand = mix(leeSand, mix(leeSand, nightLee, 0.94), nightAmt);
+      col = mix(leeSand, sunSand, sunT);
     }
   } else if (uGroundGrain > 0.5) {
     vec2 gp = vWorldPos.xz;
@@ -372,15 +419,52 @@ void main() {
       if (uGroundGrain < 1.5) {
         vec2 gp = vWorldPos.xz;
         N = depthT > 0.55 ? normalize(vNormal) : terrainNormal(gp);
-        vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.22), uSunDir.y));
+        vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.16), uSunDir.y));
         float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
-        float wrap = ndotl * 0.78 + 0.22;
-        float lit = uLightMin + (1.30 - uLightMin) * wrap;
+        float lowSun = 1.0 - smoothstep(0.30, 0.46, uSunElev);
+        float dawnAmt = smoothstep(0.88, 0.98, max(uSunDir.x, 0.0)) * lowSun;
+        float duskAmt = smoothstep(0.88, 0.98, max(-uSunDir.x, 0.0)) * lowSun;
+        float twAmt = max(dawnAmt, duskAmt);
+        float nightAmt = (1.0 - twAmt) * (1.0 - smoothstep(0.20, 0.45, uSunElev));
+        float shadeHard = pow(ndotl, 1.35);
+        float shadeSoft = ndotl * 0.55 + 0.45;
+        float shadeNight = ndotl * 0.58 + 0.20;
+        float shade = mix(shadeHard, mix(shadeSoft, shadeNight, nightAmt), max(twAmt, nightAmt));
+        float ambMul = mix(0.92, 0.72, smoothstep(0.30, 0.48, uLightMin));
+        float litHi = mix(1.48, 1.40, twAmt);
+        litHi = mix(litHi, 0.92, nightAmt);
+        float litLo = uLightMin * mix(ambMul, 0.42, nightAmt);
+        float lit = mix(litLo, litHi, shade);
         col *= lit;
-        float leeAmt = mix(0.50, 0.72, smoothstep(0.40, 0.56, uLightMin));
-        vec3 sunSand = col * vec3(1.20, 1.08, 0.86);
-        vec3 leeSand = col * vec3(leeAmt, leeAmt * 0.96, min(leeAmt + 0.10, 0.88));
-        col = mix(leeSand, sunSand, smoothstep(0.18, 0.78, wrap));
+        float sunTHard = smoothstep(0.06, 0.48, ndotl);
+        float sunTSoft = smoothstep(0.0, 0.68, ndotl);
+        float sunTNight = smoothstep(0.0, 0.78, ndotl);
+        float sunT = mix(sunTHard, sunTSoft, twAmt);
+        sunT = mix(sunT, sunTNight, nightAmt);
+        sunT = sunT * sunT * (3.0 - 2.0 * sunT);
+        float leeFloor = mix(0.34, 0.44, smoothstep(0.28, 0.50, uLightMin));
+        leeFloor = mix(leeFloor, 0.46, twAmt);
+        leeFloor = mix(leeFloor, 0.14, nightAmt);
+        float coolLee = 1.0 - smoothstep(0.30, 0.48, uLightMin);
+        vec3 sunDay = col * vec3(1.48, 1.22, 0.82);
+        vec3 sunDawn = col * vec3(1.52, 1.26, 0.94);
+        vec3 sunDusk = col * vec3(1.58, 1.16, 0.68);
+        vec3 sunNight = mix(col, vec3(0.48, 0.58, 0.82), 0.68) * 0.98;
+        vec3 sunSand = sunDay;
+        sunSand = mix(sunSand, sunDawn, dawnAmt);
+        sunSand = mix(sunSand, sunDusk, duskAmt);
+        sunSand = mix(sunSand, sunNight, nightAmt);
+        vec3 leeWarm = vec3(leeFloor * 0.88, leeFloor * 0.78, leeFloor * 0.72);
+        vec3 leeCool = vec3(leeFloor * 0.58, leeFloor * 0.70, leeFloor * 1.12);
+        vec3 leeMul = mix(leeWarm, leeCool, 0.20 + coolLee * 0.75);
+        vec3 dawnLee = vec3(0.30, 0.36, 0.54) * (0.72 + leeFloor * 0.55);
+        vec3 duskLee = vec3(0.28, 0.32, 0.48) * (0.70 + leeFloor * 0.55);
+        vec3 nightLee = vec3(0.012, 0.02, 0.065);
+        vec3 leeSand = col * leeMul;
+        leeSand = mix(leeSand, mix(leeSand, dawnLee, 0.58), dawnAmt);
+        leeSand = mix(leeSand, mix(leeSand, duskLee, 0.62), duskAmt);
+        leeSand = mix(leeSand, mix(leeSand, nightLee, 0.94), nightAmt);
+        col = mix(leeSand, sunSand, sunT);
       }
     } else {
       vec3 sunDir3 = normalize(vec3(uSunDir.x, uSunElev, uSunDir.y));

@@ -222,13 +222,13 @@ void main() {
     float winLit = 1.0 - smoothstep(uCylOpenZ + 2.0, uCylOpenZ + 34.0, vWorldPos.z);
     float dayF = clamp(uEarthDayFacing, 0.0, 1.0);
     float nightAmt = 1.0 - dayF;
-    float brightHi = mix(0.36, 1.14, dayF);
-    float brightLo = mix(0.12, 0.52, dayF);
+    float brightHi = mix(0.42, 1.14, dayF);
+    float brightLo = mix(0.18, 0.52, dayF);
     col *= mix(brightLo, brightHi, winLit);
     vec3 earthShine = vec3(0.88, 0.96, 1.04);
     col = mix(col, col * earthShine + vec3(0.01, 0.02, 0.03) * winLit, winLit * 0.4 * dayF);
-    // Night Earthshine — cooler and darker (lab night tone).
-    col *= mix(vec3(1.0), vec3(0.55, 0.72, 0.98), nightAmt * 0.78);
+    // Night Earthshine — cooler lab tone (milder crush than before).
+    col *= mix(vec3(1.0), vec3(0.62, 0.78, 1.0), nightAmt * 0.65);
   }
 
   // Artificial strip lights — AFTER Earthshine so night-facing beds stay lit.

@@ -31,7 +31,18 @@ Night far stays in the blue grass-family so the horizon reads as lit moonlight, 
 
 `DAY_SNAPSHOT` captures `groundNear` / `groundFar` from uniforms **after** `groundMaterial` init.
 
-Dawn / dusk are bridge palettes in `weather.js` (`SUNNY_DAWN` pinker sky/haze, `SUNNY_DUSK` stronger orange). Day `lightMin` is lowered (~0.42) so dune shadows read closer to dawn contrast.
+### Sinai TOD (view 5) — sand lighting in `scene.js` + palettes in `weather.js`
+
+Bridge palettes (`SUNNY_DAWN` / `SUNNY_DUSK`) are slightly darker lower-light. Sinai overrides soil/sky/haze (and night scrub) per TOD:
+
+| TOD | Sand / light | Notes |
+|-----|----------------|-------|
+| **Day** | Golden honey soil; hard N·L; hot peach-gold lit faces + cool mauve lees | Lateral + lower sun so transverse dunes split warm/cool |
+| **Dawn** | Peach-gold crests / cool blue bowls; soft wrap | East + low sun; peach-rose lit + residual-night blue lee |
+| **Dusk** | Gold crests / steel-blue bowls; soft wrap | West + low sun; orange lit + steel-indigo lee |
+| **Night** | Near-black navy bowls / pale lavender-blue crests | Lateral moonlight; soft wrap; quiet grain in lee; dark navy sky + low haze; `SINAI_GRASS_NIGHT` |
+
+Dawn/dusk detection in the sand shader uses strong E/W heading + low `uSunElev` (Sinai day/night lateral sun must not false-trigger twilight). Night uses low elev without that E/W twilight gate. Sand albedo is fine tonal grain only — large-scale `valueNoise` macro blotches read as blurry dark spots.
 
 ---
 

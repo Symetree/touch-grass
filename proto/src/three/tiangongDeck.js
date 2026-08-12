@@ -147,7 +147,7 @@ void main() {
   vec3 tintFar = mix(uDarkTint, uHullTint, 0.45);
   // Cylinder fill UVs read darker than ring spill; lift calibrated so masked
   // plates sit with the visible rim mid-body (not only the bright junction sleeve).
-  float fillLift = mix(0.78, 1.15, dayF);
+  float fillLift = mix(0.88, 1.15, dayF);
   vec3 colNear = metal * tintNear * fillLift;
   vec3 colFar = metal * tintFar * fillLift;
   vec3 col = mix(colFar, colNear, zGrade);
@@ -390,7 +390,7 @@ void main() {
   vec3 col = mix(soilNear, soilFar, zGrade * 0.35);
   float g = valueNoise(vec2(restTh * uCylRadius * 0.35, vWorldPos.z * 0.35));
   col *= mix(0.82, 0.95, g);
-  col *= mix(0.18, 0.72, dayF);
+  col *= mix(0.28, 0.72, dayF);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

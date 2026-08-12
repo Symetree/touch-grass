@@ -196,7 +196,7 @@ Smoothed uniforms: `currentDirX/Z`, `currentWidth`, `gustBlend` → `uGustBlend`
 - Plot clock owns sky — `weatherSystem.syncFromPlot(conditions(view))`.
 - TOD / rain transitions lerp grass palette, haze, sun, sky, ground.
 - Dawn / dusk sun heading swings east→west (`uSunDir` + `uSunElev`) so dune faces flip which side is lit.
-- Dawn leans pink (sky/haze + Sinai sand bridge); dusk leans orange; terrestrial night is brighter blue. **Tiangong night stays its own dark lab palette** (`TIANGONG_GRASS_NIGHT` + black void).
+- Dawn reads as sunrise (cool residual sky + peach-gold haze, slightly darker). Dusk is warm sunset with a purple cast (also slightly darker). Terrestrial night is brighter blue; **Sinai night is its own dark moonlit blue** (see Sinai section). **Tiangong night stays its own dark lab palette** (`TIANGONG_GRASS_NIGHT` + black void), slightly lifted for readable crop/deck.
 - `?dev` Dawn/Dusk presets sit on the **day** side of the twilight window so `todT` stays day-bright (landing on `daylight` / `1−tw` used to snap night soil).
 - Fireflies suppressed in rain and during dawn/dusk as configured in weather.
 - Audio: cursor rustle, wind layers, cut-drag loop, snip (`fireCutSnip`, 50 ms throttle + cell cooldown).
@@ -272,8 +272,9 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 
 - Height: `terrainSinai` — wind-frame `duneAsym` (long soft stoss / milder lee), sine crest meander + light noise drift, soft-max nested secondary. GLSL + `terrainSinaiShapeJS` stay mirrored.
 - Normals: finite-diff / shared-center `terrainSinaiBedNormal` on the ground vertex path; near-field sand lighting uses one per-pixel normal (far uses vertex N).
-- Ground mesh: **256×256** (was 512 — too expensive with Sinai noise). Sand grain + lighting share one normal; height function trimmed to fewer `valueNoise` taps.
-- Soil: `SINAI_SOIL_*` in `weather.js`; dawn/dusk tint bridges so twilight reads pink/orange on sand (generic ground bridge is overwritten by plot soil).
+- Ground mesh: **256×256** (was 512 — too expensive with Sinai noise). Sand grain + lighting share one normal; height function trimmed to fewer `valueNoise` taps. Sand albedo uses fine tonal grain only (large-scale macro blotches read as blurry dark spots).
+- TOD soil/sky: `SINAI_SOIL_*` + `SINAI_*_SKY` / `HAZE` in `weather.js` (plot-only bridges). Day golden honey; dawn peach-gold / cool-blue bowls; dusk gold / steel-blue bowls; night near-black navy bowls + pale lavender-blue crests.
+- TOD lighting (`scene.js` sand block): day = hard N·L + hot lit / cool lee, lateral + lower sun. Dawn/dusk = soft wrap (east/west + low elev); sunrise peach lit + residual-night blue lee; sunset orange lit + steel-indigo lee. Night = soft moonlight wrap, lavender lit faces, near-black navy lees, quieter grain in bowls; darker `lightMin` + `SINAI_GRASS_NIGHT` scrub.
 - Further cheap wins (not landed): bake height+normal texture; pre-cull grass instances to Wild cover.
 
 ### Svalbard (view 4)
@@ -365,11 +366,11 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 | Cycle pace | **3** sun cycles per orbit (visual; not true ISS insolation). |
 | Limb / space | Soft sky-blue atmosphere; starfield + dark plate behind Earth. |
 
-**Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`). Night floors are intentionally dark (Cupola / grass / deck fillLift / tray soil / globe ambient); strip lights stay the key sources. Day strip pulse breathes; length extend/shrink is steady (no blink).
+**Lighting** — cool Earthshine near `openZ` on grass (`uEarthDayFacing`), deck, Cupola metals, tray soil. `dayFacing` = illuminated fraction of the porthole-facing disc (aperture→globe, biased to match the marble), majority-gated so the lab trails the framed day/night. Tiangong grass TOD tracks that factor (not plot `isDay`). Night floors stay dark vs terrestrial blue night, but slightly lifted so crop/deck remain readable; strip lights stay the key sources. Day strip pulse breathes; length extend/shrink is steady (no blink).
 
 **Deck ribs** (`tiangongDeck.js`) — Cupola metal map×tint + tonemap/colorspace chunks. Lip rivets (world-meter radius via halfRib; quiet gunmetal + soft strip spill) + A×Z joint plates with corner bolts keyed off pre-recess metal. **14** vertical ribs (`pitchX = 2πR/14`); every rib lit (unlit skip-ribs removed → ~2× grass beds). Continuous strip core/glow (no on-core intensity dip). Narrow gaps (`gapX` 0.45, pad 0.16). Porthole materials unchanged.
 
-**Tray soil** — ground mesh is trough-only (`terrainCylinder`); wall/ceiling beds get an opaque soil shell at **`1.003·R`** (just outside grass feet at `R`) so cut stubs stay in front of the dirt. Rib shell stays **`0.988·R`** for the Cupola junction. Charcoal-brown floors with a slight Earthshine lift; night crush `× mix(0.18, 0.72, dayFacing)`. Trough `uGroundNear/Far` in `index.js` match the same dark grade.
+**Tray soil** — ground mesh is trough-only (`terrainCylinder`); wall/ceiling beds get an opaque soil shell at **`1.003·R`** (just outside grass feet at `R`) so cut stubs stay in front of the dirt. Rib shell stays **`0.988·R`** for the Cupola junction. Charcoal-brown floors with a slight Earthshine lift; night crush `× mix(0.28, 0.72, dayFacing)`. Trough `uGroundNear/Far` in `index.js` match the same dark grade.
 
 **Lab crop** — Tiangong-only natural green by day; cooler/darker blue-green under night Earthshine (`TIANGONG_GRASS_NIGHT` + frag winLit). Height/lean compressed for even trays. Kajiya-Kay strip spill on blades (`STRIP_LIGHT_GLSL`).
 

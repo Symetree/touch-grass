@@ -61,32 +61,48 @@ const NULLARBOR_SOIL_RAIN_NIGHT = {
   far:  new THREE.Color().setRGB(0.15, 0.09, 0.055),
 }
 
-// Sinai — warm golden-ochre sand (refs: orange crests, deeper bowls).
+// Sinai — golden honey sand (day) bridging peach dawn / mauve dusk.
 // Night stays readable — full crush to charcoal made dusk/night look “off”.
 const SINAI_SOIL_DAY = {
-  near: new THREE.Color().setRGB(0.62, 0.46, 0.28),
-  far:  new THREE.Color().setRGB(0.70, 0.54, 0.34),
+  near: new THREE.Color().setRGB(0.52, 0.36, 0.24),
+  far:  new THREE.Color().setRGB(0.86, 0.62, 0.38),
 }
 const SINAI_SOIL_DAWN = {
-  near: new THREE.Color().setRGB(0.64, 0.30, 0.42),
-  far:  new THREE.Color().setRGB(0.78, 0.38, 0.52),
+  // Peach-gold crests / cool blue bowls (sunrise).
+  near: new THREE.Color().setRGB(0.32, 0.36, 0.50),
+  far:  new THREE.Color().setRGB(0.86, 0.58, 0.42),
 }
+const SINAI_DAWN_SKY = new THREE.Color().setRGB(0.08, 0.07, 0.12)
+const SINAI_DAWN_HAZE = new THREE.Vector3(0.48, 0.34, 0.30)
 const SINAI_SOIL_DUSK = {
-  near: new THREE.Color().setRGB(0.78, 0.36, 0.12),
-  far:  new THREE.Color().setRGB(0.90, 0.48, 0.14),
+  // Warm gold crests / soft steel-blue bowls (sunset ref).
+  near: new THREE.Color().setRGB(0.34, 0.36, 0.48),
+  far:  new THREE.Color().setRGB(0.82, 0.52, 0.30),
 }
+const SINAI_DUSK_SKY = new THREE.Color().setRGB(0.10, 0.10, 0.14)
+const SINAI_DUSK_HAZE = new THREE.Vector3(0.36, 0.32, 0.40)
 const SINAI_SOIL_NIGHT = {
-  // Cool moonlight sand — brighter + bluer than warm dusk soil.
-  near: new THREE.Color().setRGB(0.36, 0.44, 0.62),
-  far:  new THREE.Color().setRGB(0.48, 0.58, 0.78),
+  // Moonlit desert ref — near-black navy bowls / pale lavender-blue crests.
+  near: new THREE.Color().setRGB(0.018, 0.028, 0.085),
+  far:  new THREE.Color().setRGB(0.22, 0.32, 0.52),
 }
+const SINAI_NIGHT_SKY = new THREE.Color().setRGB(0.01, 0.02, 0.06)
+const SINAI_NIGHT_HAZE = new THREE.Vector3(0.02, 0.04, 0.12)
 const SINAI_SOIL_RAIN_DAY = {
-  near: new THREE.Color().setRGB(0.46, 0.36, 0.24),
-  far:  new THREE.Color().setRGB(0.52, 0.42, 0.28),
+  near: new THREE.Color().setRGB(0.42, 0.34, 0.28),
+  far:  new THREE.Color().setRGB(0.50, 0.40, 0.32),
 }
 const SINAI_SOIL_RAIN_NIGHT = {
-  near: new THREE.Color().setRGB(0.22, 0.28, 0.40),
-  far:  new THREE.Color().setRGB(0.30, 0.38, 0.52),
+  near: new THREE.Color().setRGB(0.015, 0.022, 0.07),
+  far:  new THREE.Color().setRGB(0.14, 0.22, 0.40),
+}
+// Sparse scrub at night — dark navy so it doesn't glow against dunes.
+const SINAI_GRASS_NIGHT = {
+  baseColor:  new THREE.Color().setRGB(12/255, 18/255, 36/255),
+  midColor:   new THREE.Color().setRGB(18/255, 28/255, 52/255),
+  tipPale:    new THREE.Color().setRGB(32/255, 48/255, 82/255),
+  tipBright:  new THREE.Color().setRGB(42/255, 62/255, 102/255),
+  specColor:  new THREE.Vector3(0.14, 0.22, 0.42),
 }
 
 // Svalbard — straw-brown tussock soil; patchy snow is mixed in the ground shader.
@@ -180,19 +196,19 @@ const TIANGONG_GRASS_DAY = {
   bentTipHi:  new THREE.Color(128/255, 186/255, 104/255),
 }
 const TIANGONG_GRASS_NIGHT = {
-  // Dark lab Earthshine — intentionally separate from the brighter blue
-  // terrestrial SUNNY_NIGHT (do not raise these with plot nights).
-  baseColor:  new THREE.Color().setRGB(22/255, 48/255, 52/255),
-  midColor:   new THREE.Color().setRGB(28/255, 60/255, 64/255),
-  tipPale:    new THREE.Color().setRGB(48/255, 92/255, 96/255),
-  tipBright:  new THREE.Color().setRGB(58/255, 108/255, 112/255),
-  specColor:  new THREE.Vector3(0.42, 0.68, 0.82),
-  lightMin:   0.40,
-  aoMin:      0.20,
-  bentBase:   new THREE.Color(18/255, 40/255, 44/255),
-  bentMid:    new THREE.Color(24/255, 52/255, 56/255),
-  bentTipLo:  new THREE.Color(42/255, 80/255, 86/255),
-  bentTipHi:  new THREE.Color(52/255, 94/255, 100/255),
+  // Dark lab Earthshine — still darker than terrestrial SUNNY_NIGHT, but
+  // readable under strip lights (slightly lifted from charcoal).
+  baseColor:  new THREE.Color().setRGB(28/255, 58/255, 62/255),
+  midColor:   new THREE.Color().setRGB(36/255, 72/255, 76/255),
+  tipPale:    new THREE.Color().setRGB(58/255, 108/255, 112/255),
+  tipBright:  new THREE.Color().setRGB(70/255, 124/255, 128/255),
+  specColor:  new THREE.Vector3(0.48, 0.74, 0.88),
+  lightMin:   0.46,
+  aoMin:      0.24,
+  bentBase:   new THREE.Color(22/255, 48/255, 52/255),
+  bentMid:    new THREE.Color(30/255, 62/255, 66/255),
+  bentTipLo:  new THREE.Color(52/255, 94/255, 100/255),
+  bentTipHi:  new THREE.Color(62/255, 108/255, 114/255),
 }
 
 // Chernobyl — rust-red overgrown sward (reference: waist-high dead grass).
@@ -274,48 +290,48 @@ export const SUNNY_NIGHT = {
   bentTipHi:  new THREE.Color(62/255, 102/255, 158/255),
 }
 
-// Dawn — pink sky / haze; blade tips stay in the green family (no rose wash).
+// Dawn — sunrise: cool residual sky + peach-gold haze / tips (lower light).
 export const SUNNY_DAWN = {
-  sky:        new THREE.Color().setRGB(0.16, 0.06, 0.12),
-  groundNear: new THREE.Color().setRGB(0.06, 0.035, 0.05),
-  groundFar:  new THREE.Color().setRGB(0.28, 0.12, 0.22),
-  hazeColor:  new THREE.Vector3(0.42, 0.22, 0.30),
-  baseColor:  new THREE.Color().setRGB(58/255, 68/255, 52/255),
-  midColor:   new THREE.Color().setRGB(98/255, 95/255, 78/255),
-  tipPale:    new THREE.Color().setRGB(132/255, 118/255, 108/255),
-  tipBright:  new THREE.Color().setRGB(148/255, 128/255, 118/255),
-  specColor:  new THREE.Vector3(0.62, 0.48, 0.52),
-  lightMin:   0.44,
-  aoMin:      0.16,
+  sky:        new THREE.Color().setRGB(0.07, 0.06, 0.11),
+  groundNear: new THREE.Color().setRGB(0.032, 0.030, 0.040),
+  groundFar:  new THREE.Color().setRGB(0.22, 0.14, 0.16),
+  hazeColor:  new THREE.Vector3(0.46, 0.32, 0.28),
+  baseColor:  new THREE.Color().setRGB(46/255, 62/255, 40/255),
+  midColor:   new THREE.Color().setRGB(80/255, 94/255, 58/255),
+  tipPale:    new THREE.Color().setRGB(148/255, 124/255, 96/255),
+  tipBright:  new THREE.Color().setRGB(168/255, 138/255, 108/255),
+  specColor:  new THREE.Vector3(0.68, 0.52, 0.42),
+  lightMin:   0.38,
+  aoMin:      0.12,
   // Low sun from the east (+X) — lights Sinai windward / long shadows.
   sunDir:     new THREE.Vector2(0.95, 0.22),
-  sunElev:    0.42,
-  bentBase:   new THREE.Color(40/255, 38/255, 36/255),
-  bentMid:    new THREE.Color(78/255, 70/255, 62/255),
-  bentTipLo:  new THREE.Color(112/255, 98/255, 92/255),
-  bentTipHi:  new THREE.Color(128/255, 110/255, 104/255),
+  sunElev:    0.30,
+  bentBase:   new THREE.Color(30/255, 34/255, 26/255),
+  bentMid:    new THREE.Color(62/255, 70/255, 44/255),
+  bentTipLo:  new THREE.Color(118/255, 100/255, 78/255),
+  bentTipHi:  new THREE.Color(138/255, 114/255, 90/255),
 }
 
-// Dusk — stronger orange sky / haze / tips.
+// Dusk — warm sunset gold + cool violet sky cast (softer, lower light).
 export const SUNNY_DUSK = {
-  sky:        new THREE.Color().setRGB(0.22, 0.07, 0.04),
-  groundNear: new THREE.Color().setRGB(0.09, 0.04, 0.025),
-  groundFar:  new THREE.Color().setRGB(0.42, 0.16, 0.06),
-  hazeColor:  new THREE.Vector3(0.58, 0.30, 0.12),
-  baseColor:  new THREE.Color().setRGB(88/255, 72/255, 32/255),
-  midColor:   new THREE.Color().setRGB(145/255, 95/255, 42/255),
-  tipPale:    new THREE.Color().setRGB(198/255, 128/255, 58/255),
-  tipBright:  new THREE.Color().setRGB(220/255, 145/255, 68/255),
-  specColor:  new THREE.Vector3(0.95, 0.62, 0.32),
-  lightMin:   0.48,
-  aoMin:      0.18,
+  sky:        new THREE.Color().setRGB(0.10, 0.08, 0.12),
+  groundNear: new THREE.Color().setRGB(0.045, 0.035, 0.05),
+  groundFar:  new THREE.Color().setRGB(0.22, 0.14, 0.20),
+  hazeColor:  new THREE.Vector3(0.36, 0.26, 0.32),
+  baseColor:  new THREE.Color().setRGB(68/255, 58/255, 38/255),
+  midColor:   new THREE.Color().setRGB(112/255, 78/255, 52/255),
+  tipPale:    new THREE.Color().setRGB(158/255, 105/255, 78/255),
+  tipBright:  new THREE.Color().setRGB(178/255, 118/255, 90/255),
+  specColor:  new THREE.Vector3(0.72, 0.50, 0.42),
+  lightMin:   0.40,
+  aoMin:      0.14,
   // Low sun from the west (−X) — lights the opposite dune face from dawn.
   sunDir:     new THREE.Vector2(-0.95, -0.28),
-  sunElev:    0.44,
-  bentBase:   new THREE.Color(56/255, 36/255, 18/255),
-  bentMid:    new THREE.Color(110/255, 68/255, 32/255),
-  bentTipLo:  new THREE.Color(170/255, 105/255, 52/255),
-  bentTipHi:  new THREE.Color(195/255, 125/255, 62/255),
+  sunElev:    0.28,
+  bentBase:   new THREE.Color(40/255, 28/255, 24/255),
+  bentMid:    new THREE.Color(86/255, 58/255, 42/255),
+  bentTipLo:  new THREE.Color(138/255, 92/255, 70/255),
+  bentTipHi:  new THREE.Color(155/255, 105/255, 80/255),
 }
 
 export const RAIN_DAY = {
@@ -353,45 +369,45 @@ export const RAIN_NIGHT = {
 }
 
 export const RAIN_DAWN = {
-  sky:        new THREE.Color().setRGB(0.11, 0.06, 0.10),
-  groundNear: new THREE.Color().setRGB(0.06, 0.04, 0.055),
-  groundFar:  new THREE.Color().setRGB(0.16, 0.10, 0.15),
-  hazeColor:  new THREE.Vector3(0.28, 0.16, 0.22),
-  baseColor:  new THREE.Color().setRGB(44/255, 50/255, 42/255),
-  midColor:   new THREE.Color().setRGB(72/255, 70/255, 58/255),
-  tipPale:    new THREE.Color().setRGB(104/255, 92/255, 88/255),
-  tipBright:  new THREE.Color().setRGB(118/255, 100/255, 96/255),
-  specColor:  new THREE.Vector3(0.42, 0.36, 0.40),
-  lightMin:   0.32,
-  aoMin:      0.12,
+  sky:        new THREE.Color().setRGB(0.06, 0.05, 0.07),
+  groundNear: new THREE.Color().setRGB(0.04, 0.032, 0.032),
+  groundFar:  new THREE.Color().setRGB(0.12, 0.085, 0.08),
+  hazeColor:  new THREE.Vector3(0.22, 0.16, 0.14),
+  baseColor:  new THREE.Color().setRGB(38/255, 46/255, 34/255),
+  midColor:   new THREE.Color().setRGB(60/255, 66/255, 46/255),
+  tipPale:    new THREE.Color().setRGB(98/255, 90/255, 68/255),
+  tipBright:  new THREE.Color().setRGB(112/255, 100/255, 76/255),
+  specColor:  new THREE.Vector3(0.38, 0.32, 0.28),
+  lightMin:   0.28,
+  aoMin:      0.10,
   sunDir:     new THREE.Vector2(0.92, 0.25),
-  sunElev:    0.38,
-  bentBase:   new THREE.Color(30/255, 28/255, 28/255),
-  bentMid:    new THREE.Color(54/255, 50/255, 46/255),
-  bentTipLo:  new THREE.Color(82/255, 72/255, 70/255),
-  bentTipHi:  new THREE.Color(96/255, 82/255, 80/255),
-  streakColor: new THREE.Vector3(0.42, 0.30, 0.36),
+  sunElev:    0.28,
+  bentBase:   new THREE.Color(24/255, 28/255, 22/255),
+  bentMid:    new THREE.Color(46/255, 48/255, 36/255),
+  bentTipLo:  new THREE.Color(76/255, 70/255, 54/255),
+  bentTipHi:  new THREE.Color(88/255, 80/255, 62/255),
+  streakColor: new THREE.Vector3(0.30, 0.24, 0.22),
 }
 
 export const RAIN_DUSK = {
-  sky:        new THREE.Color().setRGB(0.14, 0.06, 0.04),
-  groundNear: new THREE.Color().setRGB(0.07, 0.04, 0.03),
-  groundFar:  new THREE.Color().setRGB(0.22, 0.11, 0.06),
-  hazeColor:  new THREE.Vector3(0.34, 0.18, 0.10),
-  baseColor:  new THREE.Color().setRGB(58/255, 52/255, 30/255),
-  midColor:   new THREE.Color().setRGB(98/255, 68/255, 40/255),
-  tipPale:    new THREE.Color().setRGB(148/255, 100/255, 58/255),
-  tipBright:  new THREE.Color().setRGB(168/255, 112/255, 64/255),
-  specColor:  new THREE.Vector3(0.68, 0.48, 0.30),
-  lightMin:   0.34,
-  aoMin:      0.12,
+  sky:        new THREE.Color().setRGB(0.08, 0.04, 0.06),
+  groundNear: new THREE.Color().setRGB(0.045, 0.03, 0.032),
+  groundFar:  new THREE.Color().setRGB(0.14, 0.08, 0.10),
+  hazeColor:  new THREE.Vector3(0.22, 0.12, 0.14),
+  baseColor:  new THREE.Color().setRGB(46/255, 42/255, 32/255),
+  midColor:   new THREE.Color().setRGB(76/255, 56/255, 42/255),
+  tipPale:    new THREE.Color().setRGB(115/255, 85/255, 68/255),
+  tipBright:  new THREE.Color().setRGB(128/255, 95/255, 78/255),
+  specColor:  new THREE.Vector3(0.48, 0.36, 0.32),
+  lightMin:   0.30,
+  aoMin:      0.10,
   sunDir:     new THREE.Vector2(-0.90, -0.30),
-  sunElev:    0.40,
-  bentBase:   new THREE.Color(40/255, 28/255, 18/255),
-  bentMid:    new THREE.Color(78/255, 50/255, 30/255),
-  bentTipLo:  new THREE.Color(128/255, 82/255, 48/255),
-  bentTipHi:  new THREE.Color(148/255, 95/255, 55/255),
-  streakColor: new THREE.Vector3(0.52, 0.32, 0.22),
+  sunElev:    0.28,
+  bentBase:   new THREE.Color(30/255, 24/255, 20/255),
+  bentMid:    new THREE.Color(60/255, 42/255, 34/255),
+  bentTipLo:  new THREE.Color(98/255, 70/255, 58/255),
+  bentTipHi:  new THREE.Color(112/255, 82/255, 68/255),
+  streakColor: new THREE.Vector3(0.34, 0.22, 0.24),
 }
 
 SUNNY_DAY.sunDir.normalize()
@@ -556,6 +572,17 @@ export function createWeatherSystem({
       _wRain.lerpColors(SVALBARD_GRASS_DAY.sky, SVALBARD_GRASS_NIGHT.sky, t)
       _wFinal.lerpColors(_wSunny, _wRain, r)
     }
+    // Sinai dawn/dusk — plot-only sky bridges (other plots keep global twilight).
+    if (getPlotView?.() === 5 && dawnT > 0) {
+      _wFinal.lerp(SINAI_DAWN_SKY, dawnT * 0.85)
+    }
+    if (getPlotView?.() === 5 && duskT > 0) {
+      _wFinal.lerp(SINAI_DUSK_SKY, duskT * 0.85)
+    }
+    if (getPlotView?.() === 5) {
+      const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+      if (nightAmt > 0) _wFinal.lerp(SINAI_NIGHT_SKY, nightAmt * 0.96)
+    }
     // Tiangong — void beyond the grow bed must read black, not dark-green sky.
     if (getPlotView?.() === 7) {
       _wFinal.setRGB(0, 0, 0)
@@ -597,9 +624,9 @@ export function createWeatherSystem({
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
     }
 
-    // Sinai: pale golden sand — desert floor, distinct from Nullarbor ochre.
-    // Hold day soil through dawn/dusk night-edge, then tint pink/orange so
-    // twilight actually reads on sand (generic ground bridge is overwritten).
+    // Sinai: peach-ochre sand bridging sunrise / sunset twilight hues.
+    // Hold day soil through dawn/dusk night-edge, then tint so twilight
+    // actually reads on sand (generic ground bridge is overwritten).
     if (getPlotView?.() === 5) {
       const soilT = t * (1.0 - Math.max(dawnT, duskT) * 0.92)
       _wSunny.lerpColors(SINAI_SOIL_DAY.near, SINAI_SOIL_NIGHT.near, soilT)
@@ -609,12 +636,12 @@ export function createWeatherSystem({
       _wRain.lerpColors(SINAI_SOIL_RAIN_DAY.far, SINAI_SOIL_RAIN_NIGHT.far, soilT)
       groundMaterial.uniforms.uGroundFar.value.lerpColors(_wSunny, _wRain, r)
       if (dawnT > 0) {
-        groundMaterial.uniforms.uGroundNear.value.lerp(SINAI_SOIL_DAWN.near, dawnT * 0.72)
-        groundMaterial.uniforms.uGroundFar.value.lerp(SINAI_SOIL_DAWN.far, dawnT * 0.72)
+        groundMaterial.uniforms.uGroundNear.value.lerp(SINAI_SOIL_DAWN.near, dawnT * 0.82)
+        groundMaterial.uniforms.uGroundFar.value.lerp(SINAI_SOIL_DAWN.far, dawnT * 0.82)
       }
       if (duskT > 0) {
-        groundMaterial.uniforms.uGroundNear.value.lerp(SINAI_SOIL_DUSK.near, duskT * 0.72)
-        groundMaterial.uniforms.uGroundFar.value.lerp(SINAI_SOIL_DUSK.far, duskT * 0.72)
+        groundMaterial.uniforms.uGroundNear.value.lerp(SINAI_SOIL_DUSK.near, duskT * 0.82)
+        groundMaterial.uniforms.uGroundFar.value.lerp(SINAI_SOIL_DUSK.far, duskT * 0.82)
       }
     }
 
@@ -633,6 +660,16 @@ export function createWeatherSystem({
     u.uHazeColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
     mixBridgeVec(u.uHazeColor.value,
       SUNNY_DAWN.hazeColor, RAIN_DAWN.hazeColor, SUNNY_DUSK.hazeColor, RAIN_DUSK.hazeColor)
+    if (getPlotView?.() === 5 && dawnT > 0) {
+      u.uHazeColor.value.lerp(SINAI_DAWN_HAZE, dawnT * 0.85)
+    }
+    if (getPlotView?.() === 5 && duskT > 0) {
+      u.uHazeColor.value.lerp(SINAI_DUSK_HAZE, duskT * 0.85)
+    }
+    if (getPlotView?.() === 5) {
+      const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+      if (nightAmt > 0) u.uHazeColor.value.lerp(SINAI_NIGHT_HAZE, nightAmt * 0.92)
+    }
 
     _wSunny.lerpColors(SUNNY_DAY.baseColor, SUNNY_NIGHT.baseColor, t)
     _wRain.lerpColors(RAIN_DAY.baseColor, RAIN_NIGHT.baseColor, t)
@@ -663,6 +700,17 @@ export function createWeatherSystem({
     u.uSpecColor.value.lerpVectors(_wVecSunny, _wVecRain, r)
     mixBridgeVec(u.uSpecColor.value,
       SUNNY_DAWN.specColor, RAIN_DAWN.specColor, SUNNY_DUSK.specColor, RAIN_DUSK.specColor)
+    // Sinai night — dark navy scrub so blades don't glow against moonlit dunes.
+    if (getPlotView?.() === 5) {
+      const nightAmt = t * (1.0 - Math.max(dawnT, duskT))
+      if (nightAmt > 0) {
+        u.uBaseColor.value.lerp(SINAI_GRASS_NIGHT.baseColor, nightAmt * 0.9)
+        u.uMidColor.value.lerp(SINAI_GRASS_NIGHT.midColor, nightAmt * 0.9)
+        u.uTipPale.value.lerp(SINAI_GRASS_NIGHT.tipPale, nightAmt * 0.9)
+        u.uTipBright.value.lerp(SINAI_GRASS_NIGHT.tipBright, nightAmt * 0.9)
+        u.uSpecColor.value.lerp(SINAI_GRASS_NIGHT.specColor, nightAmt * 0.9)
+      }
+    }
     // Stream surface (brief-stream-surface.md) — reuses grass's own
     // already-TOD/weather-tuned specular colour for the water's sun glint,
     // so it tracks day/dusk/night/rain without a second palette to tune.
@@ -688,6 +736,14 @@ export function createWeatherSystem({
       sunnyLight + (rainLight - sunnyLight) * r,
       SUNNY_DAWN.lightMin, RAIN_DAWN.lightMin, SUNNY_DUSK.lightMin, RAIN_DUSK.lightMin,
     )
+    // Sinai day: heavier lee contrast. Sinai night: deep navy ambient
+    // (ref moonlit dunes — much darker than bright terrestrial night).
+    if (getPlotView?.() === 5) {
+      const dayShadow = (1 - Math.max(dawnT, duskT)) * (1 - t)
+      const nightDark = t * (1 - Math.max(dawnT, duskT))
+      u.uLightMin.value *= 1 - 0.10 * dayShadow
+      u.uLightMin.value *= 1 - 0.58 * nightDark
+    }
 
     const sunnyAO = SUNNY_DAY.aoMin + (SUNNY_NIGHT.aoMin - SUNNY_DAY.aoMin) * t
     const rainAO  = RAIN_DAY.aoMin  + (RAIN_NIGHT.aoMin  - RAIN_DAY.aoMin)  * t
@@ -835,6 +891,23 @@ export function createWeatherSystem({
       u.uSunDir.value.lerp(_wSunTw, duskT)
     }
     u.uSunDir.value.normalize()
+    // Sinai day: more lateral sun so dune faces split warm/cool like refs
+    // (generic day sun is mostly +Z and flattens transverse dunes).
+    // Sinai night: low lateral moonlight for pale crest / deep navy lee.
+    if (getPlotView?.() === 5) {
+      const daySide = (1 - Math.max(dawnT, duskT)) * (1 - t)
+      const nightSide = t * (1 - Math.max(dawnT, duskT))
+      if (daySide > 0.001) {
+        _wSunTw.set(0.88, 0.42).normalize()
+        u.uSunDir.value.lerp(_wSunTw, daySide * 0.85)
+        u.uSunDir.value.normalize()
+      }
+      if (nightSide > 0.001) {
+        _wSunTw.set(-0.82, 0.48).normalize()
+        u.uSunDir.value.lerp(_wSunTw, nightSide * 0.9)
+        u.uSunDir.value.normalize()
+      }
+    }
     // Terrain lighting: ground picks up the same TOD sun heading + light floor
     // grass already computed above — gated by uTerrainAmp (Normandy + Everglades).
     groundMaterial.uniforms.uSunDir.value.copy(u.uSunDir.value)
@@ -848,6 +921,14 @@ export function createWeatherSystem({
       sunElev,
       SUNNY_DAWN.sunElev, RAIN_DAWN.sunElev, SUNNY_DUSK.sunElev, RAIN_DUSK.sunElev,
     )
+    // Sinai day: lower sun for longer, reference-like dune shadows.
+    // Sinai night: low moonlight for soft crest / deep navy lee.
+    if (getPlotView?.() === 5) {
+      const daySide = (1 - Math.max(dawnT, duskT)) * (1 - t)
+      const nightSide = t * (1 - Math.max(dawnT, duskT))
+      sunElev = sunElev * (1 - 0.28 * daySide)
+      sunElev = sunElev * (1 - 0.22 * nightSide) + 0.18 * nightSide
+    }
     groundMaterial.uniforms.uSunElev.value = sunElev
     // Water specular uses the same 3D sun so highlights track TOD.
     if (groundMaterial.uniforms.uWaterSunDir) {

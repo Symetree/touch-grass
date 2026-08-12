@@ -606,13 +606,19 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
     if (byHand) {
       S.run.coins += coins; S.meta.totalCoins += coins
       if (CFG.motesOn && Math.random() < 0.18) {
+        const lowG = S.run.view === 7
         motes.push({
           sx, sy,
           born: performance.now(),
-          dur: 0.95,
-          popX: (Math.random() - 0.5) * 32,
-          popY: -16 - Math.random() * 18,
-          wob: (Math.random() - 0.5) * 28,
+          // Tiangong: longer linger (matches micro-g clip lifetime).
+          dur: lowG ? 3.0 : 0.95,
+          popX: (Math.random() - 0.5) * (lowG ? 52 : 32),
+          // Vacuum: kick any direction, not a hard ground bounce upward.
+          popY: lowG
+            ? (Math.random() - 0.5) * 40
+            : -16 - Math.random() * 18,
+          wob: (Math.random() - 0.5) * (lowG ? 44 : 28),
+          lowG,
         })
       }
     }
@@ -787,13 +793,17 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
 
     const coins = val * handMul()
     if (CFG.motesOn && Math.random() < 0.18 * w) {
+      const lowG = S.run.view === 7
       motes.push({
         sx, sy,
         born: performance.now(),
-        dur: 0.95,
-        popX: (Math.random() - 0.5) * 32,
-        popY: -16 - Math.random() * 18,
-        wob: (Math.random() - 0.5) * 28,
+        dur: lowG ? 3.0 : 0.95,
+        popX: (Math.random() - 0.5) * (lowG ? 52 : 32),
+        popY: lowG
+          ? (Math.random() - 0.5) * 40
+          : -16 - Math.random() * 18,
+        wob: (Math.random() - 0.5) * (lowG ? 44 : 28),
+        lowG,
       })
     }
     return coins
@@ -1304,29 +1314,46 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
 
   // Screen-space coin mote — pop from the cut, hold, then ease up to the HUD.
   // Driven by wall-clock (born) so rAF draw stays smooth; sim only culls.
+  // Tiangong (m.lowG): long free-float like cut clips, then accelerate to HUD.
   function moteFrame(m, nowMs = performance.now()) {
     const mt = Math.min(1, Math.max(0, (nowMs - m.born) / 1000 / m.dur))
-    const POP_END = 0.16
-    const HOLD_END = 0.38
+    const lowG = !!m.lowG
+    // Low-g timeline: brief pop → long vacuum float → late accelerate to chip.
+    const POP_END = lowG ? 0.10 : 0.16
+    const HOLD_END = lowG ? 0.72 : 0.38
     const tx = 60, ty = 44
     const ox = m.sx + (m.popX || 0)
     const oy = m.sy + (m.popY || 0)
 
     if (mt < POP_END) {
-      // Ease-out with a touch of overshoot — reads as kicked out of the grass
+      // Ease-out — lowG softer, less overshoot (no hard kick)
       const u = mt / POP_END
-      const e = 1 - Math.pow(1 - u, 3)
-      const over = 1 + 0.18 * Math.sin(u * Math.PI)
+      const e = 1 - Math.pow(1 - u, lowG ? 2.0 : 3.0)
+      const over = 1 + (lowG ? 0.06 : 0.18) * Math.sin(u * Math.PI)
       return {
         x: m.sx + (ox - m.sx) * e * over,
         y: m.sy + (oy - m.sy) * e * over,
         a: 0.35 + 0.65 * e,
-        r: 1.8 + 1.6 * e,
+        r: (lowG ? 1.5 : 1.8) + (lowG ? 1.3 : 1.6) * e,
       }
     }
     if (mt < HOLD_END) {
       const u = (mt - POP_END) / (HOLD_END - POP_END)
-      // Soft settle while held
+      // Low-g: free-float in place (clip-like linger) before HUD pull
+      if (lowG) {
+        const tSec = (nowMs - m.born) / 1000
+        const driftX = Math.sin(tSec * 0.85 + (m.wob || 0) * 0.1) * (m.wob || 0) * 0.22
+          + Math.sin(tSec * 0.37) * 6.5
+        const driftY = Math.sin(tSec * 0.55 + 1.2) * 9.0
+          + Math.cos(tSec * 0.28) * 4.0
+          - u * 3.0
+        return {
+          x: ox + driftX,
+          y: oy + driftY,
+          a: 1,
+          r: 3.05 + Math.sin(tSec * 1.1) * 0.28,
+        }
+      }
       return {
         x: ox + Math.sin(u * Math.PI * 2) * (m.wob || 0) * 0.04,
         y: oy + Math.sin(u * Math.PI) * 2.2,
@@ -1334,18 +1361,28 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
         r: 3.3,
       }
     }
-    // Smooth ease-in-out fly to the coin chip (no stutter from sim dt)
+    // Fly to coin chip — lowG: ease-in accelerate (idle then pull); Earth: ease-in-out
     const u = (mt - HOLD_END) / (1 - HOLD_END)
-    const e = u < 0.5
-      ? 4 * u * u * u
-      : 1 - Math.pow(-2 * u + 2, 3) / 2
-    const lift = Math.sin(u * Math.PI) * 28
-    const wob = Math.sin(u * 2.4) * (m.wob || 0) * (1 - e)
+    const e = lowG
+      ? Math.pow(u, 2.6)
+      : (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2)
+    const lift = Math.sin(u * Math.PI) * (lowG ? 8 : 28)
+    const wob = Math.sin(u * (lowG ? 1.1 : 2.4)) * (m.wob || 0) * (1 - e) * (lowG ? 1.1 : 1)
+    // Continue free-float origin into the pull so the handoff isn't a snap
+    let fx = ox
+    let fy = oy
+    if (lowG) {
+      const tSec = (nowMs - m.born) / 1000
+      fx += Math.sin(tSec * 0.85 + (m.wob || 0) * 0.1) * (m.wob || 0) * 0.22 * (1 - e)
+        + Math.sin(tSec * 0.37) * 6.5 * (1 - e)
+      fy += Math.sin(tSec * 0.55 + 1.2) * 9.0 * (1 - e)
+        + Math.cos(tSec * 0.28) * 4.0 * (1 - e)
+    }
     return {
-      x: ox + (tx - ox) * e + wob,
-      y: oy + (ty - oy) * e - lift,
-      a: 1 - e * 0.88,
-      r: 3.3 * (1 - e * 0.45),
+      x: fx + (tx - fx) * e + wob,
+      y: fy + (ty - fy) * e - lift,
+      a: 1 - e * (lowG ? 0.82 : 0.88),
+      r: (lowG ? 3.15 : 3.3) * (1 - e * 0.45),
     }
   }
 

@@ -231,7 +231,7 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uTipPale:         { value: new THREE.Vector3(168 / 255, 216 / 255, 96 / 255) },
       uTipBright:       { value: new THREE.Vector3(194 / 255, 232 / 255, 112 / 255) },
       uSpecColor:       { value: new THREE.Vector3(0.9, 1.0, 0.7) },
-      uSunDir:          { value: new THREE.Vector2(0.8, 0.6) },
+      uSunDir:          { value: new THREE.Vector2(0.35, 0.75) },
       uLightMin:        { value: 0.62 },
       uAOMin:           { value: 0.32 },
       uBentBase:        { value: new THREE.Color(32 / 255, 62 / 255, 18 / 255) },

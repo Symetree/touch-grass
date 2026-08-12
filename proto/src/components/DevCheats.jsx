@@ -9,10 +9,12 @@ import { toast } from 'sonner'
 const PANEL = 'border-border/60 bg-card/90 backdrop-blur-md shadow-lg'
 const BTN = 'h-7 px-2 text-[11px]'
 
+// Dawn/dusk sit on the *day* side of the twilight window so isDay stays true
+// (todT≈0). Landing on daylight / 1−tw puts isNight on and crushes Sinai sand.
 const PHASE_PRESETS = [
-  { id: 'dawn', label: 'Dawn', phase: ({ daylight: _d }) => Math.max(0, 1 - CFG.twilight * 0.5) },
+  { id: 'dawn', label: 'Dawn', phase: () => Math.min(0.04, CFG.twilight * 0.5) },
   { id: 'day', label: 'Day', phase: ({ daylight }) => daylight * 0.45 },
-  { id: 'dusk', label: 'Dusk', phase: ({ daylight }) => daylight },
+  { id: 'dusk', label: 'Dusk', phase: ({ daylight }) => Math.max(0, daylight - CFG.twilight * 0.5) },
   { id: 'night', label: 'Night', phase: ({ daylight }) => Math.min(0.999, daylight + (1 - daylight) * 0.55) },
 ]
 

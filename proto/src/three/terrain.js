@@ -70,35 +70,76 @@ float terrainEverglades(vec2 p) {
   return h;
 }
 
-// Sinai — sand-dune field. Keep crest/trough gentle so lee faces stay
-// plantable (high variance was making the backside uncuttable).
-float terrainSinai(vec2 p) {
-  float windX = p.x * 0.88 + p.y * 0.47;
-  float windZ = p.x * -0.47 + p.y * 0.88;
-  // Nearly symmetric primary dunes — no strong lee bias.
-  float d1 = sin(windX * 0.26 + 0.4);
-  float d2 = sin(windX * 0.40 - windZ * 0.06 + 1.7)
-           * (0.85 + 0.15 * cos(windZ * 0.10 + 0.5));
-  float bowl = sin(windZ * 0.14 + 0.9) * 0.30
-             + sin(windZ * 0.08 - windX * 0.03 + 2.1) * 0.18;
-  float rip = sin(windX * 0.85 + 0.2) * 0.025
-            + sin(windZ * 0.6 - 0.6) * 0.015;
-  // Lower shape weights → milder slopes at the same amp.
-  return d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip;
-}
-
 float tHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5);
 }
 float tValueNoise(vec2 p) {
   vec2 c = floor(p);
   vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
+  // Quintic fade — C2 so lighting doesn't pick up noise-cell rectangles.
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   float n00 = tHash(c);
   float n10 = tHash(c + vec2(1.0, 0.0));
   float n01 = tHash(c + vec2(0.0, 1.0));
   float n11 = tHash(c + vec2(1.0, 1.0));
   return mix(mix(n00, n10, f.x), mix(n01, n11, f.x), f.y);
+}
+
+// Polynomial smooth-max — avoids hard crest seams when nesting dunes.
+float tSmoothMax(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(a, b, h) + k * h * (1.0 - h);
+}
+
+// Sinai dune cross-section — real transverse-dune morphology:
+//   stoss (windward) ~70–78% of the wavelength, gentle (~5–15°)
+//   brink = sharp crest (derivative break)
+//   slip face (lee) ~22–30% of wavelength, steep (~angle of repose feel)
+// leeBias 0..1 pushes the brink further downwind (shorter, steeper lee).
+float duneAsym(float phase, float leeBias) {
+  float t = fract(phase);
+  float peak = 0.70 + leeBias * 0.08; // 0.70–0.78
+  float sStoss = clamp(t / peak, 0.0, 1.0);
+  float sLee = clamp((t - peak) / max(1.0 - peak, 1e-4), 0.0, 1.0);
+  // Smooth cosine-ish stoss (keeps long windward curve) + milder lee.
+  float stoss = 0.5 - 0.5 * cos(3.14159265 * pow(sStoss, 1.05));
+  float lee = pow(1.0 - sLee, 1.08);
+  // Wide brink blend — curved ridges need several tris or they read as a fold.
+  float brink = smoothstep(peak - 0.12, peak + 0.12, t);
+  float h = mix(stoss, lee, brink);
+  return h * 1.22 - 0.24;
+}
+
+// Sinai — transverse dune field. One strong wind train + crest-height
+// modulation + lighter nested dunes. Avoid stacking rounded waves that
+// cancel the stoss/slip asymmetry. Keep plantable (lee readable, not cliffs).
+float terrainSinai(vec2 p) {
+  float wx = p.x * 0.88 + p.y * 0.47;
+  float wz = p.x * -0.47 + p.y * 0.88;
+
+  // Crest path: sine bends (cheap) + few noise taps (was ~12 valueNoise).
+  float bend = sin(wz * 0.026 + 0.35) * 6.4
+             + cos(wz * 0.041 + 2.05) * 3.8
+             + sin(wz * 0.063 - 1.15) * 2.2
+             + cos(wz * 0.088 + 0.7) * 1.15;
+  float drift = (tValueNoise(vec2(wz * 0.036, 3.1)) - 0.5) * 3.8;
+  float w1 = tValueNoise(p * 0.035 + 1.7) - 0.5;
+  float wwx = wx + bend + drift + w1 * 2.2;
+  float wwz = wz + cos(wz * 0.024 + 0.8) * 1.35 + w1 * 1.4;
+
+  float crestH = 0.52 + 0.48 * tValueNoise(vec2(wwz * 0.048, wwx * 0.012) + 4.0);
+  float brinkShift = (crestH - 0.52) * 0.9;
+  float d1 = duneAsym(wwx * 0.031 + 0.12 + brinkShift, 0.58) * crestH;
+
+  // Secondary from same crest noise (no extra sample).
+  float d2 = duneAsym(wwx * 0.048 - wwz * 0.008 + 0.85, 0.35) * crestH * 0.14;
+
+  float bowl = (tValueNoise(p * 0.028 + 2.4) - 0.5) * 0.42;
+  float env = 0.82 + 0.18 * tValueNoise(p * 0.028 + 3.0);
+  float und = sin(wwx * 0.18 + w1 * 1.2) * 0.022;
+
+  float ridges = tSmoothMax(d1, d2 + d1 * 0.08, 0.18);
+  return (ridges + bowl * 0.35 + und) * env * 1.05;
 }
 
 // Svalbard — irregular tussock mounds. Incommensurate sines + noise break the
@@ -179,26 +220,11 @@ vec2 terrainGradH(vec2 p) {
     dhdx = (terrainSvalbard(p + vec2(e, 0.0)) - terrainSvalbard(p - vec2(e, 0.0))) / (2.0 * e);
     dhdz = (terrainSvalbard(p + vec2(0.0, e)) - terrainSvalbard(p - vec2(0.0, e))) / (2.0 * e);
   } else if (style > 1.5) {
-    float wx = 0.88, wz = 0.47;
-    float windX = p.x * wx + p.y * wz;
-    float windZ = p.x * -wz + p.y * wx;
-    float d1_dwx = cos(windX * 0.26 + 0.4) * 0.26;
-    float th2 = windX * 0.40 - windZ * 0.06 + 1.7;
-    float s2 = sin(th2);
-    float c2 = cos(th2);
-    float lat = 0.85 + 0.15 * cos(windZ * 0.10 + 0.5);
-    float dlat_dwz = -0.15 * sin(windZ * 0.10 + 0.5) * 0.10;
-    float d2_dwx = c2 * 0.40 * lat;
-    float d2_dwz = c2 * (-0.06) * lat + s2 * dlat_dwz;
-    float bowl_dwx = cos(windZ * 0.08 - windX * 0.03 + 2.1) * (-0.03) * 0.18;
-    float bowl_dwz = cos(windZ * 0.14 + 0.9) * 0.14 * 0.30
-                   + cos(windZ * 0.08 - windX * 0.03 + 2.1) * 0.08 * 0.18;
-    float rip_dwx = cos(windX * 0.85 + 0.2) * 0.85 * 0.025;
-    float rip_dwz = cos(windZ * 0.6 - 0.6) * 0.6 * 0.015;
-    float dH_dwx = d1_dwx * 0.42 + d2_dwx * 0.22 + bowl_dwx * 0.22 + rip_dwx;
-    float dH_dwz = d2_dwz * 0.22 + bowl_dwz * 0.22 + rip_dwz;
-    dhdx = dH_dwx * wx + dH_dwz * (-wz);
-    dhdz = dH_dwx * wz + dH_dwz * wx;
+    // Forward differences sharing the center sample (3 evals vs central 4).
+    float e = 0.14;
+    float s0 = terrainSinai(p);
+    dhdx = (terrainSinai(p + vec2(e, 0.0)) - s0) / e;
+    dhdz = (terrainSinai(p + vec2(0.0, e)) - s0) / e;
   } else if (style > 0.5) {
     dhdx = 0.31 * cos(p.x * 0.31 + 0.4) * cos(p.y * 0.27 - 1.1) * 0.45
          + 0.17 * cos(p.x * 0.17 - 2.0) * cos(p.y * 0.19 + 0.6) * 0.40
@@ -230,6 +256,19 @@ vec3 terrainNormal(vec2 p) {
   vec2 g = terrainGradH(p);
   return normalize(vec3(-g.x, 1.0, -g.y));
 }
+
+// Sinai bed + normal sharing one center height (3 terrainSinai vs separate
+// terrainH + 4-tap central normal). Vertex ground path uses this.
+void terrainSinaiBedNormal(vec2 p, out float bed, out vec3 N) {
+  float e = 0.14;
+  float s0 = terrainSinai(p);
+  float sx = terrainSinai(p + vec2(e, 0.0));
+  float sz = terrainSinai(p + vec2(0.0, e));
+  bed = s0 * uTerrainAmp;
+  float dhdx = (sx - s0) / e * uTerrainAmp;
+  float dhdz = (sz - s0) / e * uTerrainAmp;
+  N = normalize(vec3(-dhdx, 1.0, -dhdz));
+}
 `
 
 // Everglades defaults — amp = bump height only; water + pool depth are separate
@@ -245,7 +284,7 @@ export const DEFAULT_PLOT_AMPS = [
   EVERGLADES_TERRAIN_AMP, // everglades — low islands / hollows
   0.35, // nullarbor — nearly flat limestone plain
   0.62, // svalbard — knee-high tussocks
-  2.0,  // sinai — dunes with readable lee shadow
+  2.6,  // sinai — dunes: readable stoss / slip-face silhouette
   0.4,  // chernobyl — flat overgrown plain
   0,    // tiangong — cylinder via uCylRadius, not noise amp
 ]
@@ -349,13 +388,57 @@ function tValueNoiseJS(x, y) {
   const cy = Math.floor(y)
   let fx = x - cx
   let fy = y - cy
-  fx = fx * fx * (3 - 2 * fx)
-  fy = fy * fy * (3 - 2 * fy)
+  fx = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  fy = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
   const n00 = tHashJS(cx, cy)
   const n10 = tHashJS(cx + 1, cy)
   const n01 = tHashJS(cx, cy + 1)
   const n11 = tHashJS(cx + 1, cy + 1)
   return (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy
+}
+
+function tSmoothMaxJS(a, b, k) {
+  const h = Math.min(Math.max(0.5 + 0.5 * (b - a) / k, 0), 1)
+  return a * (1 - h) + b * h + k * h * (1 - h)
+}
+
+/** Numeric mirror of duneAsym — keep identical to TERRAIN_GLSL. */
+function duneAsymJS(phase, leeBias) {
+  const t = phase - Math.floor(phase)
+  const peak = 0.70 + leeBias * 0.08
+  const sStoss = Math.min(Math.max(t / peak, 0), 1)
+  const sLee = Math.min(Math.max((t - peak) / Math.max(1 - peak, 1e-4), 0), 1)
+  const stoss = 0.5 - 0.5 * Math.cos(Math.PI * Math.pow(sStoss, 1.05))
+  const lee = Math.pow(1 - sLee, 1.08)
+  const edge = 0.12
+  let brink = (t - (peak - edge)) / (2 * edge)
+  brink = Math.min(Math.max(brink, 0), 1)
+  brink = brink * brink * (3 - 2 * brink)
+  const h = stoss * (1 - brink) + lee * brink
+  return h * 1.22 - 0.24
+}
+
+/** Numeric mirror of terrainSinai — keep identical to TERRAIN_GLSL. */
+export function terrainSinaiShapeJS(x, z) {
+  const wx = x * 0.88 + z * 0.47
+  const wz = x * -0.47 + z * 0.88
+  const bend = Math.sin(wz * 0.026 + 0.35) * 6.4
+    + Math.cos(wz * 0.041 + 2.05) * 3.8
+    + Math.sin(wz * 0.063 - 1.15) * 2.2
+    + Math.cos(wz * 0.088 + 0.7) * 1.15
+  const drift = (tValueNoiseJS(wz * 0.036, 3.1) - 0.5) * 3.8
+  const w1 = tValueNoiseJS(x * 0.035 + 1.7, z * 0.035 + 1.7) - 0.5
+  const wwx = wx + bend + drift + w1 * 2.2
+  const wwz = wz + Math.cos(wz * 0.024 + 0.8) * 1.35 + w1 * 1.4
+  const crestH = 0.52 + 0.48 * tValueNoiseJS(wwz * 0.048 + 4.0, wwx * 0.012 + 4.0)
+  const brinkShift = (crestH - 0.52) * 0.9
+  const d1 = duneAsymJS(wwx * 0.031 + 0.12 + brinkShift, 0.58) * crestH
+  const d2 = duneAsymJS(wwx * 0.048 - wwz * 0.008 + 0.85, 0.35) * crestH * 0.14
+  const bowl = (tValueNoiseJS(x * 0.028 + 2.4, z * 0.028 + 2.4) - 0.5) * 0.42
+  const env = 0.82 + 0.18 * tValueNoiseJS(x * 0.028 + 3.0, z * 0.028 + 3.0)
+  const und = Math.sin(wwx * 0.18 + w1 * 1.2) * 0.022
+  const ridges = tSmoothMaxJS(d1, d2 + d1 * 0.08, 0.18)
+  return (ridges + bowl * 0.35 + und) * env * 1.05
 }
 
 /** Numeric mirror of terrainSvalbard — keep identical to TERRAIN_GLSL. */
@@ -397,16 +480,7 @@ export function terrainHeightJS(x, z, amp, waterLevel = 0, poolDepth = 0, style 
       + Math.sin(x * 0.52 + z * 0.41 + 1.3) * 0.25
       + Math.sin(x * 0.09 + 3.1) * Math.cos(z * 0.11 - 0.7) * 0.30
   } else if (useStyle === 2) {
-    const windX = x * 0.88 + z * 0.47
-    const windZ = x * -0.47 + z * 0.88
-    const d1 = Math.sin(windX * 0.26 + 0.4)
-    const d2 = Math.sin(windX * 0.40 - windZ * 0.06 + 1.7)
-      * (0.85 + 0.15 * Math.cos(windZ * 0.10 + 0.5))
-    const bowl = Math.sin(windZ * 0.14 + 0.9) * 0.30
-      + Math.sin(windZ * 0.08 - windX * 0.03 + 2.1) * 0.18
-    const rip = Math.sin(windX * 0.85 + 0.2) * 0.025
-      + Math.sin(windZ * 0.6 - 0.6) * 0.015
-    s = d1 * 0.42 + d2 * 0.22 + bowl * 0.22 + rip
+    s = terrainSinaiShapeJS(x, z)
   } else if (useStyle === 3) {
     s = terrainSvalbardShapeJS(x, z)
   } else {

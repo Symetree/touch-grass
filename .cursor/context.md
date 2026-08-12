@@ -195,6 +195,9 @@ Smoothed uniforms: `currentDirX/Z`, `currentWidth`, `gustBlend` → `uGustBlend`
 
 - Plot clock owns sky — `weatherSystem.syncFromPlot(conditions(view))`.
 - TOD / rain transitions lerp grass palette, haze, sun, sky, ground.
+- Dawn / dusk sun heading swings east→west (`uSunDir` + `uSunElev`) so dune faces flip which side is lit.
+- Dawn leans pink (sky/haze + Sinai sand bridge); dusk leans orange; terrestrial night is brighter blue. **Tiangong night stays its own dark lab palette** (`TIANGONG_GRASS_NIGHT` + black void).
+- `?dev` Dawn/Dusk presets sit on the **day** side of the twilight window so `todT` stays day-bright (landing on `daylight` / `1−tw` used to snap night soil).
 - Fireflies suppressed in rain and during dawn/dusk as configured in weather.
 - Audio: cursor rustle, wind layers, cut-drag loop, snip (`fireCutSnip`, 50 ms throttle + cell cooldown).
 - **Standing water mutes grass rustle + cut-drag** (`onWater` into `updateAudioFromTrail` / `updateCutDrag`).
@@ -259,11 +262,19 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 | **1** | Svalbard (view **4**) | Coarse tussock slumps on terrain peaks; ~38% cover |
 | **2** | Chernobyl (view **6**) | Full overgrown sward — height variance, no sparse cull |
 
-### Nullarbor / Sinai (unchanged pattern)
+### Nullarbor / Sinai
 
 - `uWildCover`: Nullarbor **0.28**, Sinai **0.08**
 - `uGroundGrain`: **1** ochre soil (Nullarbor), **2** sand (Sinai)
-- Terrain amp: Nullarbor **0.35**, Sinai **2.0** (dunes)
+- Terrain amp: Nullarbor **0.35**, Sinai **2.6** (transverse dunes)
+
+### Sinai dunes (view **5**, style **2**)
+
+- Height: `terrainSinai` — wind-frame `duneAsym` (long soft stoss / milder lee), sine crest meander + light noise drift, soft-max nested secondary. GLSL + `terrainSinaiShapeJS` stay mirrored.
+- Normals: finite-diff / shared-center `terrainSinaiBedNormal` on the ground vertex path; near-field sand lighting uses one per-pixel normal (far uses vertex N).
+- Ground mesh: **256×256** (was 512 — too expensive with Sinai noise). Sand grain + lighting share one normal; height function trimmed to fewer `valueNoise` taps.
+- Soil: `SINAI_SOIL_*` in `weather.js`; dawn/dusk tint bridges so twilight reads pink/orange on sand (generic ground bridge is overwritten by plot soil).
+- Further cheap wins (not landed): bake height+normal texture; pre-cull grass instances to Wild cover.
 
 ### Svalbard (view 4)
 
@@ -362,7 +373,7 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 
 **Lab crop** — Tiangong-only natural green by day; cooler/darker blue-green under night Earthshine (`TIANGONG_GRASS_NIGHT` + frag winLit). Height/lean compressed for even trays. Kajiya-Kay strip spill on blades (`STRIP_LIGHT_GLSL`).
 
-**Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear (weather fade gated off for view 7 + sim skipped — not mesh-hidden). Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts).
+**Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear (weather fade gated off for view 7 + sim skipped — not mesh-hidden). Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts). Coin motes (`core.js` / HUD overlay) also low-g: ~3s life, brief soft pop, long free-float like clips, then ease-in accelerate to the HUD chip.
 
 **Cursor / trail** — tube UV is rest **θ / 2π** (arc length), matching grass `fieldUV` — not `R·sin(θ)` (that crushed wall brush size and left the trough particle-starved). Each frame after `uCylSpin`, `refreshCylTrailUV()` re-derives UV; spin-only drift syncs `prevMowUV` so holding still point-stamps instead of stroking a long arc. Mow/sow/brush strokes use **shortest-arc U** (`cylBrush.js`) and split at the 0/1 seam — a linear lerp across the wrap was cutting the entire ring. Cut clips spawn at the ray hit.
 

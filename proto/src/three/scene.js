@@ -105,8 +105,16 @@ void main() {
   float restX = worldPos.x;
   float restZ = worldPos.z;
   // Tube keep in rest frame before spin (spin preserves on-cylinder points).
-  float bed = terrainRenderedH(vec2(restX, restZ));
-  vec3 N0 = terrainNormal(vec2(restX, restZ));
+  float bed;
+  vec3 N0;
+  // Sinai: shared-center bed+normal (3 height taps) instead of H + 4-tap N.
+  float style = uWaterLevel > 0.0 ? 1.0 : uTerrainStyle;
+  if (uCylRadius <= 0.0 && uTerrainAmp > 0.0 && style > 1.5 && style < 2.5) {
+    terrainSinaiBedNormal(vec2(restX, restZ), bed, N0);
+  } else {
+    bed = terrainRenderedH(vec2(restX, restZ));
+    N0 = terrainNormal(vec2(restX, restZ));
+  }
   if (uCylRadius > 0.0) {
     vec2 spun = cylSpinXY(restX, bed);
     worldPos.x = spun.x;
@@ -141,6 +149,7 @@ uniform float uRainFogStrength;
 uniform vec3 uHazeColor;
 uniform float uHazeDensity;
 uniform vec2 uSunDir;
+uniform float uSunElev;
 uniform float uLightMin;
 uniform vec3 uDeepWaterColor;
 uniform vec3 uWaterSkyColor;
@@ -177,7 +186,8 @@ float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
 float valueNoise(vec2 p) {
   vec2 c = floor(p);
   vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
+  // Quintic — C2; cubic fade left visible noise-cell kinks in Sinai lighting.
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   float n00 = hash2(c);
   float n10 = hash2(c + vec2(1.0, 0.0));
   float n01 = hash2(c + vec2(0.0, 1.0));
@@ -268,11 +278,50 @@ void main() {
     snowCol *= mix(0.94, 1.02, grain);
     col = mix(col, snowCol, snowMask);
   } else if (uGroundGrain > 1.5) {
-    // Sinai — even sand only. No brown rock patches.
+    // Sinai — aeolian sand. One normal for grain + lighting (was 2×).
+    // Far field uses vertex N — height-field normals are near-only detail.
     vec2 gp = vWorldPos.xz;
-    float g = valueNoise(gp * 0.55) * 0.6
-            + valueNoise(gp * 1.3 + 3.0) * 0.4;
-    col *= mix(0.97, 1.03, g);
+    vec3 Nsand = depthT > 0.55
+      ? normalize(vNormal)
+      : terrainNormal(gp);
+    float wx = gp.x * 0.88 + gp.y * 0.47;
+    float wz = gp.x * -0.47 + gp.y * 0.88;
+    float warp = (valueNoise(gp * 0.28 + 2.0) - 0.5) * 2.4
+               + (valueNoise(gp * 0.75 + 7.0) - 0.5) * 1.1;
+    float freq = 5.5 + valueNoise(gp * 0.18 + 1.0) * 3.5;
+    float rip1 = sin(wx * freq + warp);
+    float rip2 = sin(wx * (freq * 1.7) - wz * 0.4 + warp * 1.3 + 1.1);
+    float rip = mix(rip1, rip2, 0.28);
+    float ripShade = rip * 0.5 + 0.5;
+    float ripCover = smoothstep(0.22, 0.58, valueNoise(gp * 0.14 + 5.0));
+    float steep = 1.0 - smoothstep(0.78, 0.96, abs(Nsand.y));
+    float distFade = 1.0 - smoothstep(0.40, 0.95, depthT);
+    float ripAmt = ripCover * (1.0 - steep) * distFade;
+    float macro = valueNoise(gp * 0.18) * 0.55
+                + valueNoise(gp * 0.55 + 4.0) * 0.45;
+    vec3 deepOchre = col * vec3(0.84, 0.74, 0.58);
+    vec3 paleSand = col * vec3(1.14, 1.07, 0.90);
+    col = mix(deepOchre, paleSand, macro);
+    float grain = valueNoise(gp * 5.5) * 0.55
+                + valueNoise(gp * 13.0 + 3.0) * 0.45;
+    col *= mix(0.95, 1.05, grain);
+    vec3 ripDark = col * vec3(0.90, 0.86, 0.92);
+    vec3 ripLit = col * vec3(1.05, 1.02, 0.97);
+    col = mix(col, mix(ripDark, ripLit, ripShade), ripAmt * 0.32);
+    // Lighting uses the same normal (grain + light share one terrainNormal).
+    float drip = cos(wx * freq + warp) * freq * 0.003 * ripAmt;
+    Nsand = normalize(Nsand + vec3(-drip * 0.88, 0.0, -drip * 0.47));
+    {
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.22), uSunDir.y));
+      float ndotl = clamp(dot(Nsand, sunDir3), 0.0, 1.0);
+      float wrap = ndotl * 0.78 + 0.22;
+      float lit = uLightMin + (1.30 - uLightMin) * wrap;
+      col *= lit;
+      float leeAmt = mix(0.50, 0.72, smoothstep(0.40, 0.56, uLightMin));
+      vec3 sunSand = col * vec3(1.20, 1.08, 0.86);
+      vec3 leeSand = col * vec3(leeAmt, leeAmt * 0.96, min(leeAmt + 0.10, 0.88));
+      col = mix(leeSand, sunSand, smoothstep(0.18, 0.78, wrap));
+    }
   } else if (uGroundGrain > 0.5) {
     vec2 gp = vWorldPos.xz;
     float g = valueNoise(gp * 1.6) * 0.50
@@ -291,11 +340,11 @@ void main() {
   if (uTerrainAmp > 0.0 || uCylRadius > 0.0) {
     vec3 N = normalize(vNormal);
     if (uCylRadius > 0.0 || uTerrainStyle > 3.5) {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.6, uSunDir.y));
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, uSunElev, uSunDir.y));
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       col *= uLightMin + (1.0 - uLightMin) * ndotl;
     } else if (uTerrainStyle > 2.5) {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.78, uSunDir.y));
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, uSunElev, uSunDir.y));
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       float soilWrap = ndotl * 0.46 + 0.54;
       float soilSunT = smoothstep(0.12, 0.78, soilWrap);
@@ -318,17 +367,23 @@ void main() {
       float snowW = smoothstep(0.30, 0.68, snowMask);
       col = mix(soilOut, snowOut, snowW);
     } else if (uTerrainStyle > 1.5) {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.75, uSunDir.y));
-      float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
-      // Wrap keeps faces plantable-looking; floor still dark enough for form.
-      float wrap = ndotl * 0.55 + 0.45;
-      col *= mix(0.55, 1.15, wrap);
-      // Warm lee vs sunlit crest — classic dune read.
-      vec3 sunSand = col * vec3(1.08, 1.04, 0.96);
-      vec3 leeSand = col * vec3(0.72, 0.62, 0.48);
-      col = mix(leeSand, sunSand, smoothstep(0.25, 0.85, wrap));
+      // Sinai lighting is applied in the uGroundGrain sand block (one normal).
+      // Fallback if grain is ever disabled:
+      if (uGroundGrain < 1.5) {
+        vec2 gp = vWorldPos.xz;
+        N = depthT > 0.55 ? normalize(vNormal) : terrainNormal(gp);
+        vec3 sunDir3 = normalize(vec3(uSunDir.x, max(uSunElev, 0.22), uSunDir.y));
+        float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
+        float wrap = ndotl * 0.78 + 0.22;
+        float lit = uLightMin + (1.30 - uLightMin) * wrap;
+        col *= lit;
+        float leeAmt = mix(0.50, 0.72, smoothstep(0.40, 0.56, uLightMin));
+        vec3 sunSand = col * vec3(1.20, 1.08, 0.86);
+        vec3 leeSand = col * vec3(leeAmt, leeAmt * 0.96, min(leeAmt + 0.10, 0.88));
+        col = mix(leeSand, sunSand, smoothstep(0.18, 0.78, wrap));
+      }
     } else {
-      vec3 sunDir3 = normalize(vec3(uSunDir.x, 0.6, uSunDir.y));
+      vec3 sunDir3 = normalize(vec3(uSunDir.x, uSunElev, uSunDir.y));
       float ndotl = clamp(dot(N, sunDir3), 0.0, 1.0);
       col *= uLightMin + (1.0 - uLightMin) * ndotl;
     }
@@ -516,7 +571,8 @@ export function createGround(fieldBounds) {
       uCylSpin:         { value: 0.0 },
       uWaterLevel:      { value: 0.0 },
       uPoolDepth:       { value: 0.0 },
-      uSunDir:          { value: new THREE.Vector2(0.8, 0.6) },
+      uSunDir:          { value: new THREE.Vector2(0.35, 0.75) },
+      uSunElev:         { value: 0.82 },
       uLightMin:        { value: 0.62 },
       // Everglades pooled water (brief-water-swap.md). Palette: lit bed >>
       // deep body >> shore vegetation. Deep body is intentionally dark so
@@ -563,10 +619,9 @@ export function createGround(fieldBounds) {
     },
   })
 
-  // 128x128 segments so Normandy/Everglades relief has something to show.
-  // Other plots keep both gates at 0 — pixel-identical to a flat plane.
+  // 256×256 — enough for soft dunes; 512×512 × Sinai noise normals was the hitch.
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(fieldMaxX - fieldMinX, fieldMaxZ - fieldMinZ, 128, 128),
+    new THREE.PlaneGeometry(fieldMaxX - fieldMinX, fieldMaxZ - fieldMinZ, 256, 256),
     groundMaterial
   )
   ground.rotation.x = -Math.PI / 2

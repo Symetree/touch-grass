@@ -20,18 +20,18 @@ Gradient direction: darker at front (`depthT = 1`), lighter toward horizon (`dep
 | Near / front (`uGroundNear`) | `(0.039, 0.078, 0.024)` | (10, 20, 6) | `#0a1406` |
 | Far / back (`uGroundFar`) | `(0.082, 0.149, 0.055)` | (21, 38, 14) | `#15260e` |
 
-**Night** (current `transitionTo` targets):
+**Night** (current terrestrial `SUNNY_NIGHT` targets — brighter blue than the old charcoal void; Tiangong does **not** use these):
 
 | Role | vec3 (0–1) | RGB | Hex |
 |------|-----------|-----|-----|
-| Near / front (`uGroundNear`) | `(0.012, 0.020, 0.047)` | (3, 5, 12) | `#03050c` |
-| Far / back (`uGroundFar`) | `(0.078, 0.135, 0.207)` | (20, 35, 53) | `#142335` |
+| Near / front (`uGroundNear`) | `(0.05, 0.075, 0.145)` | (13, 19, 37) | `#0d1325` |
+| Far / back (`uGroundFar`) | `(0.12, 0.18, 0.32)` | (31, 46, 82) | `#1f2e52` |
 
-Night near matches night sky clear colour exactly — intentional front-of-frame anchor.
-
-Night far is tuned to **~100% of day far WCAG relative luminance** (was `#0a1220` at ~38%), shifted to the blue hue of the night grass palette (`#16263a` family) so the horizon ground reads at similar brightness to day, not as a dark void.
+Night far stays in the blue grass-family so the horizon reads as lit moonlight, not a black void. Tiangong keeps black clear + `TIANGONG_GRASS_NIGHT`.
 
 `DAY_SNAPSHOT` captures `groundNear` / `groundFar` from uniforms **after** `groundMaterial` init.
+
+Dawn / dusk are bridge palettes in `weather.js` (`SUNNY_DAWN` pinker sky/haze, `SUNNY_DUSK` stronger orange). Day `lightMin` is lowered (~0.42) so dune shadows read closer to dawn contrast.
 
 ---
 
@@ -186,12 +186,16 @@ Applied in the grass and ground shaders on top of normal haze. Strength `= (0.72
 
 ### Night targets (`transitionTo` when `isNight`)
 
+Terrestrial plots (`SUNNY_NIGHT`). Tiangong overrides grass + clear colour separately.
+
 ```js
-sky:        new THREE.Color(3/255,  5/255,  12/255)  // #03050c
-groundNear: new THREE.Color(0x03050c)                 // matches sky
-groundFar:  new THREE.Color().setRGB(0.078, 0.135, 0.207)  // #142335 — day-far luminosity, blue hue
-hazeColor:  new THREE.Vector3(0.08, 0.10, 0.18)
-sunDir:     new THREE.Vector2(0.3, 0.15)  // normalised on CPU after lerp
+sky:        new THREE.Color().setRGB(0.035, 0.055, 0.14)
+groundNear: new THREE.Color().setRGB(0.05, 0.075, 0.145)
+groundFar:  new THREE.Color().setRGB(0.12, 0.18, 0.32)
+hazeColor:  new THREE.Vector3(0.16, 0.22, 0.38)
+lightMin:   0.55
+sunDir:     new THREE.Vector2(-0.45, 0.55)  // normalised on CPU after lerp
+sunElev:    0.26
 ```
 
 ---

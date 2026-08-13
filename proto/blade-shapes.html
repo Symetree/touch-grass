@@ -114,8 +114,8 @@ const LEAF_TILT = 0.30;
 //        'trefoil' clover: a bare petiole with three leaflets, no blade at all
 //        'jointed' sandthorn: green photosynthetic stems, no leaf at all
 //        'spines'  duskbloom: a hummock of stiff radiating needles
-// habit  which growth schedule the species runs. Wheat's boot/heading/filling
-//        is a CEREAL schedule; a turf grass and a bamboo shoot are not that.
+// habit  which growth schedule the species runs. Sunwheat has its own wheat
+//        schedule (hex ear from ~.28); barley/stalwart stay on cereal.
 // hMass  head weight. Drives spring lag, overshoot and gravity sag.
 // ===========================================================================
 const S = [
@@ -160,8 +160,8 @@ const S = [
  // so the same plant count suddenly left bare soil. Swept at .22/.34/.48 --
  // .22 gaps, .48 crowds, .34 is a closed mat with legible trefoils.
 
-{k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Spikelets in two ranks up a stiff ear.',
- form:'blade',habit:'cereal',h:.72,w:.032,taper:.35,lean:.22,droop:.06,head:'ear',headKind:'seed',hMass:1.35,dens:0.46,  hue:-42,sat:.92,lift:.03},
+{k:'sunwheat',r:1,n:'Sunwheat',real:'Triticum aestivum &mdash; bread wheat',trait:'Ochre culm, a pale hex ear at the tip.',
+ form:'blade',habit:'wheat',h:.72,w:.032,taper:.35,lean:.22,droop:.08,head:'hex',headKind:'seed',hMass:1.15,dens:0.46,  hue:-48,sat:.88,lift:.04},
 {k:'moonfescue',r:1,n:'Moonfescue',real:'Festuca glauca &mdash; blue fescue',trait:'Waxy bloom on the leaf reads silver-blue.',
  form:'blade',habit:'turf',h:.74,w:.018,taper:.06,lean:.78,droop:.35,head:'none',dens:1.03,  hue:104,sat:.60,lift:.02},
 {k:'barley',r:1,n:'Barley',real:'Hordeum vulgare &mdash; six-row barley',trait:'Awns as long as the ear itself. Unmistakable.',
@@ -197,11 +197,10 @@ const RNOTE = ['&mdash; the baseline. Fescue IS the locked palette.','','',''];
 // ===========================================================================
 // 3. GROWTH SCHEDULES
 //
-// Wheat's seedling / tillering / boot / heading / filling is the CEREAL
-// schedule. It is wrong for a turf grass that never lifts a big head, wronger
-// for a bamboo shoot that comes out of the ground at full diameter and
-// telescopes upward, and wrong again for a clover that is a runner. Each habit
-// gets its own five, and each stage carries its own morphology.
+// Sunwheat's seedling / tillering / boot / heading / filling is a WHEAT
+// schedule: the hex ear is gated from maturity ~.28, matching the field mesh.
+// Barley and Stalwart keep the older cereal gate. Turf never lifts a head;
+// bamboo telescopes; clover is a runner. Each habit gets its own five.
 // ===========================================================================
 const HABIT = {
   cereal: { label:'cereal', stages:[
@@ -210,6 +209,12 @@ const HABIT = {
     {at:.66, n:'Boot',      d:'Ear swells INSIDE the sheath &mdash; a bulge, not a head.'},
     {at:.84, n:'Heading',   d:'Ear emerges and clears the flag leaf.'},
     {at:1.0, n:'Filling',   d:'Ear fattens, and its weight starts to nod the stem.'}]},
+  wheat: { label:'wheat', stages:[
+    {at:.12, n:'Seedling',  d:'Green leaves only. No ear yet.'},
+    {at:.38, n:'Tillering', d:'A clump of blades; gold just starting.'},
+    {at:.55, n:'Boot',      d:'A small hex ear sits at the tip.'},
+    {at:.78, n:'Heading',   d:'Ear clears the leaves, pale against ochre stems.'},
+    {at:1.0, n:'Filling',   d:'Ear brightens to the blade-tip gold; the head nods with the sward.'}]},
   panicle:{ label:'panicle', stages:[
     {at:.12, n:'Seedling',  d:'Leaves only, close to the ground.'},
     {at:.42, n:'Tillering', d:'Clump thickens. Leaf still, no stem worth the name.'},
@@ -251,6 +256,11 @@ function growth(sp, m) {
     headS: seed ? smoothstep(.72,.94,m) : 1,
     fill:  seed ? smoothstep(.80, 1, m) : 1,
   };
+  if (sp.k === 'sunwheat') {
+    g.boot = 0;
+    g.headS = smoothstep(.28, .52, m);
+    g.fill = smoothstep(.48, .88, m);
+  }
   // Per-form growth that the shared blade terms cannot express.
   if (sp.form === 'culm') {
     // a shoot emerges at full diameter and telescopes: width is nearly
@@ -504,6 +514,32 @@ function drawHead(ctx, sp, g, colTip, colBase, swing, colMid) {
   const w = sp.w / sp.h * 0.8, h = 1;
   ctx.fillStyle = colTip; ctx.strokeStyle = colTip; ctx.lineCap = 'round';
   const fl = 1 + Math.min(.5, Math.abs(swing) * 0.9);
+  if (sp.head === 'hex') {
+    const len = h * (0.18 + 0.16 * g.fill) * s;
+    const hw = w * 0.72 * fl;
+    ctx.fillStyle = colTip;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-hw, len * 0.20);
+    ctx.lineTo(-hw, len * 0.80);
+    ctx.lineTo(0, len);
+    ctx.lineTo(hw, len * 0.80);
+    ctx.lineTo(hw, len * 0.20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = colMid || colTip;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = w * 0.22;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, len * 0.10);
+    for (let i = 0; i < 6; i++) {
+      ctx.lineTo((i % 2 ? 1 : -1) * hw * 0.42, len * (0.10 + (i + 1) / 6 * 0.80));
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
   if (sp.head === 'ear' || sp.head === 'awn') {
     const n = 7, len = h*.30*s;
     if (sp.head === 'awn') {
@@ -1188,11 +1224,12 @@ document.getElementById('foot').innerHTML =
   '</table>' +
 
   '<h3>Every species has its own growth schedule</h3>' +
-  'Wheat\'s seedling / tillering / boot / heading / filling is a <b>cereal</b> schedule. It is wrong for a turf ' +
-  'grass that never lifts a big head, and wronger for bamboo, which comes out of the ground <em>at full diameter</em> ' +
-  'and telescopes upward &mdash; girth almost independent of height, the opposite of every grass here. Six habits:' +
+  'Sunwheat\'s seedling / tillering / boot / heading / filling is a <b>wheat</b> schedule: a hex ear from maturity ' +
+  '~.28, matching the field mesh. Barley and Stalwart keep the older cereal gate. Turf never lifts a big head, and ' +
+  'bamboo comes out of the ground <em>at full diameter</em> and telescopes upward. Seven habits:' +
   '<table class="k">' +
-  '<tr><td>cereal</td><td>Sunwheat, Barley, Stalwart &mdash; boot, heading, filling. The head is gated, never scaled from zero.</td></tr>' +
+  '<tr><td>wheat</td><td>Sunwheat &mdash; ochre culm, elongated hex ear with a painted zigzag. Ear gated from ~.28.</td></tr>' +
+  '<tr><td>cereal</td><td>Barley, Stalwart &mdash; boot, heading, filling. The head is gated, never scaled from zero.</td></tr>' +
   '<tr><td>panicle</td><td>Dawnbrome, Rainreed, Caesia, Halflight &mdash; emergence and anthesis instead of filling.</td></tr>' +
   '<tr><td>turf</td><td>seven true grasses &mdash; tillering is where density comes from, and there is no head to lift at the end.</td></tr>' +
   '<tr><td>culm</td><td>Bamboo &mdash; shoot, telescoping, branching, leafing. Sheaths drop before branches break.</td></tr>' +

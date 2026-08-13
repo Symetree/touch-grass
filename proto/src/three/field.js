@@ -236,7 +236,8 @@ export function createFieldSystem({ grassMaterial, fieldBounds, texture }) {
       const i = candidates[k].i
       fxAt[i] = now
       const { worldX, worldZ } = cellCenterWorld(f, i)
-      // Species drives clip shape — clover sheds leaflets, not blades.
+      // Species drives clip shape — clover sheds leaflets, sunwheat sheds
+      // ochre stems and hex ears.
       onCut(worldX, worldZ, f.tier[i])
       fired++
     }

@@ -4,10 +4,9 @@ import { LOT_GLSL } from '../../game/lot.js'
 import { TRAY_GLSL, STRIP_LIGHT_GLSL } from '../../game/tiangong.js'
 
 // Grass vertex shader. Shape is the locked Fescue ribbon for every species;
-// per-species look (height lo/hi + lean + clump) is a data lookup from
+// per-species look (height lo/hi + lean + clump + head) is a data lookup from
 // speciesLook.js. Clover still collapses via heightHi=0; clover.vert draws
-// the trefoil. Wild's tufting is spatial (clump × world-XZ patch), not
-// per-blade random — that would be fuzz.
+// the trefoil. Sunwheat (head=1) golds this ribbon; wheat.js draws the ear.
 export const grassVertexShader = /* glsl */`
 #define SPECIES_COUNT ${SPECIES_LOOK_COUNT}
 
@@ -54,6 +53,7 @@ uniform float uSpeciesHeightLo[SPECIES_COUNT];
 uniform float uSpeciesHeightHi[SPECIES_COUNT];
 uniform float uSpeciesLean[SPECIES_COUNT];
 uniform float uSpeciesClump[SPECIES_COUNT];
+uniform float uSpeciesHead[SPECIES_COUNT];
 
 ${STRIP_LIGHT_GLSL}
 
@@ -76,10 +76,12 @@ varying float vMowAmt;
 varying float vMowTone;
 varying vec3 vStripLight;
 varying float vWaterDepth;
+varying float vEar;
 
 void main() {
   vStripLight = vec3(0.0);
   vWaterDepth = 0.0;
+  vEar = 0.0;
   float instanceX = instanceMatrix[3][0];
   float instanceZ = instanceMatrix[3][2];
 
@@ -156,6 +158,7 @@ void main() {
   float heightHi = uSpeciesHeightHi[speciesIdx];
   float speciesLean = uSpeciesLean[speciesIdx];
   float speciesClump = uSpeciesClump[speciesIdx];
+  float speciesHead = uSpeciesHead[speciesIdx];
 
   // Backyard mown lawn (§60). A kept sward is short and even, so the mow irons
   // out the species' own tufting and flop before the height cut below. Views
@@ -409,6 +412,13 @@ void main() {
   float effectiveScale = effectiveHeightScale;
   vMow = max(1.0 - maturity, mowIntensity);
   vBladeHeight = bladeHeight;
+
+  // Gold ripens on the shared ribbon; the ear itself is wheat.js (a 1.5px
+  // blade cannot carry a readable head at this camera).
+  vEar = 0.0;
+  if (speciesHead > 0.5) {
+    vEar = smoothstep(0.48, 0.88, growthFraction * (1.0 - mow));
+  }
 
   vec3 transformed = pos;
   transformed *= collapse;

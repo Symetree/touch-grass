@@ -10,6 +10,8 @@ import { SPECIES } from '../game/species.js'
 // Fescue). Clump is a spatial height modulator — nonzero only for Wild,
 // because tufts need neighbouring blades to agree (per-blade random = fuzz).
 // Lean is posture only (never vWorldNormal). Gloss/tint are frag shading.
+// Head is 0 (plain ribbon) or 1 (gold the ribbon by vEar; ear mesh is
+// wheat.js — a grass tip cannot carry a readable head).
 const LOOK_BY_KEY = {
   // brief-wild-look.md — colour left exactly as the old wildOlive() branch;
   // silhouette is what was missing. Wider height range + spatial clump =
@@ -27,12 +29,18 @@ const LOOK_BY_KEY = {
   // Height lo=hi=0 collapses the shared ribbon on clover cells; clover.js
   // draws the trefoil instead.
   clover: { heightLo: 0, heightHi: 0 },
+  // blade-shapes.html — Triticum. Lean matches Rye; gold tint on the
+  // ribbon, ear mesh in wheat.js (a grass tip cannot carry a head).
+  sunwheat: {
+    heightLo: 0.58, heightHi: 1.72, lean: 0.40, gloss: 1.35, head: 1,
+    tintMul: [1.48, 0.68, 0.16], tintAdd: [0.22, 0.06, -0.06],
+  },
 }
 
 // Fescue baseline is identity by construction: lo 0.40 / hi 1.20 recovers
 // aHeight unchanged, lean/gloss/tint/clump are no-ops.
 const DEFAULT_LOOK = {
-  heightLo: 0.40, heightHi: 1.20, lean: 1, gloss: 1, clump: 0,
+  heightLo: 0.40, heightHi: 1.20, lean: 1, gloss: 1, clump: 0, head: 0,
   tintMul: [1, 1, 1], tintAdd: [0, 0, 0],
 }
 

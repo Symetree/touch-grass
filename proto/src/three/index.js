@@ -8,6 +8,7 @@ import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
 } from './grass.js'
 import { createCloverSystem } from './clover.js'
+import { createWheatSystem } from './wheat.js'
 import { createTrailRTs, createTrailSystem } from './trail.js'
 import { createMowRTs, createMowSystem } from './mow.js'
 import { createSowRTs, createSowSystem } from './sow.js'
@@ -154,6 +155,9 @@ export function createScene(canvas, opts = {}) {
 
   // Clover trefoil mesh — shares grassMaterial.uniforms (weather/TOD/uField/mow).
   const cloverSystem = createCloverSystem({
+    scene, fieldBounds, xHalfAtZ, grassMaterial,
+  })
+  const wheatSystem = createWheatSystem({
     scene, fieldBounds, xHalfAtZ, grassMaterial,
   })
 
@@ -741,6 +745,7 @@ export function createScene(canvas, opts = {}) {
     fireflySystem.dispose()
     clipsSystem.dispose()
     cloverSystem.dispose()
+    wheatSystem.dispose()
     grassSystem.dispose()
     waterMirror.dispose()
     scene.remove(ground)
@@ -762,6 +767,7 @@ export function createScene(canvas, opts = {}) {
     window.__scene = {
       camera, fieldBounds, renderer, grassMaterial, groundMaterial,
       earthWindow, tiangongDeck, groundWaterCompiles: 0,
+      wheatMesh: wheatSystem.mesh,
     }
   }
 

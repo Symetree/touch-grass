@@ -74,6 +74,8 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
   let fieldW = 0, fieldH = 0
   let W = width, H = height
   let now = Date.now()
+  let lastWall = now
+  let timeScale = 1
   let camY = 0, turn = 0, turnFrom = 0
   let mode = 'cut'
   const mouse = { x: 0, y: 0, down: false, px: 0, py: 0 }
@@ -1144,6 +1146,9 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
       computeFieldDims(); syncCellPx(); getField(0)
       camY = 0; turn = 0; motes.length = 0; mouse.down = false; mode = 'cut'
       for (const k of Object.keys(forceClock)) delete forceClock[k]
+      timeScale = 1
+      lastWall = Date.now()
+      now = lastWall
       seedDevClockDefaults()
     },
     setCfg(k, v) { CFG[k] = v },
@@ -1163,6 +1168,12 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
       if (f.phase == null && f.weather == null) delete forceClock[i]
     },
     clearForceClock() { delete forceClock[S.run.view] },
+    setTimeScale(s) {
+      const wall = Date.now()
+      now += (wall - lastWall) * timeScale
+      lastWall = wall
+      timeScale = Math.max(0.5, Math.min(4, +s || 1))
+    },
     addCoins(n) {
       const amt = Math.max(0, Math.floor(+n || 0))
       S.run.coins += amt
@@ -1298,10 +1309,13 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
   }
 
   function step(dt) {
-    now = Date.now()
+    const wall = Date.now()
+    now += (wall - lastWall) * timeScale
+    lastWall = wall
+    const simDt = dt * timeScale
     S.meta.playtime += dt
     if (turn > 0) turn = Math.max(0, turn - dt / CFG.scrollSec)
-    applyBrush(); updateAutomation(dt); collectVisibleSilos()
+    applyBrush(); updateAutomation(simDt); collectVisibleSilos()
     for (let i = motes.length - 1; i >= 0; i--) {
       if ((performance.now() - motes[i].born) / 1000 >= motes[i].dur) motes.splice(i, 1)
     }
@@ -1529,6 +1543,7 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
       nextPlot: S.run.ownedCount < PLOTS.length ? PLOTS[S.run.ownedCount] : null,
       // Shop reads cells/slots at top level
       cells: st.cells, slots: st.slots, slotsUsed: st.slotsUsed,
+      timeScale,
       force: forceClock[idx] ? { phase: forceClock[idx].phase ?? null, weather: forceClock[idx].weather ?? null } : null,
     }
   }

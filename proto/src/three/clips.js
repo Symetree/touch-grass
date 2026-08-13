@@ -2,12 +2,15 @@ import * as THREE from 'three'
 
 export const CLIP_COUNT = 1200
 
-// Clip silhouettes: grass sheds blades, clover sheds rounded leaflets plus the
-// occasional petiole fragment. Values are read as-is by the shaders.
+// Clip silhouettes: grass sheds blades, clover sheds leaflets, sunwheat sheds
+// ochre stems and hex ears. Values are read as-is by the shaders.
 const SHAPE_BLADE       = 0
 const SHAPE_CLOVER_STEM = 1
 const SHAPE_CLOVER_LEAF = 2
+const SHAPE_WHEAT_STEM  = 3
+const SHAPE_WHEAT_EAR   = 4
 const CLOVER_SPECIES    = 3
+const SUNWHEAT_SPECIES  = 4
 
 /**
  * Cut-grass clip pool + rain-rebound drops. `getBrushSizeWorld()` reads
@@ -54,7 +57,14 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
         vec3 pos = position;
         pos.x *= aClipWidth;
         pos.y *= aClipHeight;
-        if (aClipShape > 1.5) {
+        if (aClipShape > 3.5) {
+          // Sunwheat ear — elongated hex (same silhouette as wheat.frag).
+          float ty = uv.y;
+          float halfW = ty < 0.20 ? ty / 0.20
+                      : ty > 0.80 ? (1.0 - ty) / 0.20
+                      : 1.0;
+          pos.x *= max(halfW, 0.08);
+        } else if (aClipShape > 1.5 && aClipShape < 2.5) {
           // Clover leaflet: bow the quad's silhouette into a rounded blob so
           // the torn-off leaf doesn't read as another thin blade.
           pos.x *= pow(sin(3.14159265 * uv.y), 0.55);
@@ -83,6 +93,13 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       vec3 cloverLeaf(vec3 c) {
         return clamp(c * vec3(0.94, 1.05, 0.88) + vec3(-0.006, 0.010, -0.006), 0.0, 1.0);
       }
+      vec3 wheatStraw(vec3 c) {
+        return clamp(c * vec3(1.76, 0.60, 0.12) + vec3(0.28, 0.08, -0.05), 0.0, 1.0);
+      }
+      vec3 wheatEar(vec3 pale, vec3 bright) {
+        vec3 tip = mix(pale, bright, 0.55);
+        return clamp(tip * vec3(1.48, 0.68, 0.16) + vec3(0.22, 0.06, -0.06), 0.0, 1.0);
+      }
       void main() {
         vec3 col;
         if (vIsRain > 1.5) {
@@ -91,6 +108,16 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
           col *= mix(0.85, 1.1, vUv.y);
         } else if (vIsRain > 0.5) {
           col = uRainDropColor;
+        } else if (vShape > 3.5) {
+          col = wheatEar(uTipPale, uTipBright);
+          vec3 zip = clamp(uTipBright * vec3(1.48, 0.68, 0.16) + vec3(0.22, 0.06, -0.06), 0.0, 1.0);
+          float ux = vUv.x * 2.0 - 1.0;
+          float zig = abs(ux - 0.42 * sin(vUv.y * 22.0));
+          col = mix(col, zip, (1.0 - smoothstep(0.055, 0.14, zig)) * 0.7);
+          col *= mix(0.92, 1.08, vUv.y);
+        } else if (vShape > 2.5) {
+          col = wheatStraw(uBaseColor);
+          col *= mix(0.88, 1.06, vUv.y);
         } else if (vShape > 1.5) {
           col = cloverLeaf(mix(uBaseColor, uMidColor, 0.5));
           col *= mix(0.92, 1.08, vUv.y);
@@ -175,11 +202,14 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
   function spawnClips(wx, wz, fraction, species, baseY) {
     const brushRadius = getBrushSizeWorld() * (fieldMaxX - fieldMinX)
     const isClover = species === CLOVER_SPECIES
+    const isWheat = species === SUNWHEAT_SPECIES
     // Clover pieces are visually broader than blades, so use fewer particles.
     // Keep its count in groups of four to preserve the 3-leaflet:1-stem split.
     const count = isClover
       ? (3 + Math.floor(Math.random() * 2)) * 4
-      : Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
+      : isWheat
+        ? Math.max(4, Math.round((10 + Math.floor(Math.random() * 8)) * (fraction || 1.0)))
+        : Math.max(5, Math.round((18 + Math.floor(Math.random() * 12)) * (fraction || 1.0)))
     const lowG = microG()
     const spawnY0 = baseY != null ? baseY : null
     // Tube bed can sit below world y=0 (trough). A hard floor at 0 instantly
@@ -205,7 +235,9 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
 
       // Clover sheds a trefoil, so three of every four bits are leaflets;
       // only the fourth is a piece of petiole.
-      c.shape = !isClover ? SHAPE_BLADE
+      c.shape = isWheat
+        ? (i % 3 === 0 ? SHAPE_WHEAT_EAR : SHAPE_WHEAT_STEM)
+        : !isClover ? SHAPE_BLADE
         : (i % 4 === 3 ? SHAPE_CLOVER_STEM : SHAPE_CLOVER_LEAF)
 
       if (c.shape === SHAPE_CLOVER_LEAF) {
@@ -218,6 +250,16 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
         c.width   = 0.05 + Math.random() * 0.03
         c.lean    = (Math.random() - 0.5) * 0.5
         c.gravity = 5.0
+      } else if (c.shape === SHAPE_WHEAT_EAR) {
+        c.height  = 0.22 + Math.random() * 0.12
+        c.width   = 0.11 + Math.random() * 0.06
+        c.lean    = (Math.random() - 0.5) * 0.6
+        c.gravity = 5.2
+      } else if (c.shape === SHAPE_WHEAT_STEM) {
+        c.height  = 0.22 + Math.random() * 0.22
+        c.width   = 0.018 + Math.random() * 0.016
+        c.lean    = (Math.random() - 0.5) * 0.5
+        c.gravity = 5.4
       } else {
         const origH = 0.4 + Math.random() * 0.8
         c.height  = origH * 0.5
@@ -245,11 +287,11 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.tiltZ   = (Math.random() - 0.5) * 1.2
       c.rotY    = Math.random() * Math.PI * 2
       // Flat leaflets tumble harder than a stiff stem or blade.
-      c.rotVelY = (Math.random() - 0.5) * (c.shape === SHAPE_CLOVER_LEAF ? 9 : 6)
+      c.rotVelY = (Math.random() - 0.5) * (c.shape === SHAPE_CLOVER_LEAF || c.shape === SHAPE_WHEAT_EAR ? 9 : 6)
       if (lowG) c.rotVelY *= 0.55
 
       c.age     = 0
-      c.maxAge  = (c.shape === SHAPE_CLOVER_LEAF
+      c.maxAge  = (c.shape === SHAPE_CLOVER_LEAF || c.shape === SHAPE_WHEAT_EAR
         ? 0.8 + Math.random() * 0.7
         : 0.6 + Math.random() * 0.6) * (c.maxAgeBoost || 1)
     }

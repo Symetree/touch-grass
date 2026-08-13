@@ -246,6 +246,7 @@ export default function App() {
     forcePhase: wrap(act.forcePhase),
     forceWeather: wrap(act.forceWeather),
     clearForceClock: wrap(act.clearForceClock),
+    setTimeScale: wrap(act.setTimeScale),
     addCoins: wrap(act.addCoins),
     unlockAllSpecies: wrap(act.unlockAllSpecies),
     reset: wrap(act.reset),

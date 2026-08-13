@@ -26,6 +26,9 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/scripts/verify-lot-removal.mjs` | Headless checks for §61 lot removal + mow lawn |
 | `proto/src/three/mow.js` | Continuous mow HalfFloat ping-pong RT |
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
+| `proto/src/three/wheat.js` | Sunwheat instanced culm + hex ear (species 4) |
+| `proto/src/three/shaders/wheat.vert.js` / `wheat.frag.js` | Heading grow-in; ear green→gold |
+| `proto/src/components/DevCheats.jsx` | `?dev` left cheat panel (TOD freeze, **time scale 0.5–4×**) |
 | `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
 | `proto/src/components/ClimateStrip.jsx` | Shared climate icon+label strip (PlotRow + SeedPicker) |
 | `proto/scripts/verify-pinned-grid.mjs` | Grid pin / economy invariance checks |
@@ -155,6 +158,25 @@ Procedural barley gradient with TOD-lerpable palette uniforms.
 - Distance haze via `uHazeColor`.
 - Mow cut brightening when `vMow` is high.
 - Cursor bend mixes toward bent palette using `vCursorBend`.
+- **Sunwheat** (`head: 1`): gold table tint mixed by `vEar` (`smoothstep(0.48, 0.88, growth)`). Young blades keep **28%** of that gold so an immature stand reads yellow-green, not Fescue.
+
+---
+
+## Sunwheat (species 4)
+
+Home plot **Normandy** (view 1). `growsBy: 'day'`. Pattern matches clover: **shared grass ribbon** for the sward, **separate `InstancedMesh`** for the plant (`wheat.js`). Shader culls to species 4; shares `grassMaterial.uniforms`.
+
+| Piece | Where | Note |
+|-------|--------|------|
+| Sward | grass ribbon | `heightLo/Hi` 0.58–1.72, lean 0.40, gold `tintMul/Add` in `speciesLook.js` |
+| Culm + ear | `wheat.js` | Thin ochre stalk + **two crossed hex quads** (~12 verts). Zigzag is a painted two-rank, not geo. No awns. `WHEAT_PLANT_H = 2.42`, `WHEAT_PER_WU2 = 1.5` |
+| Heading | `wheat.vert` | Ear grows from the stem tip over maturity **0.28–0.68** (no `step()` pop). Culm rises with the first notch of heading. Hidden on Tiangong (`uCylRadius`) |
+| Ear colour | `wheat.frag` | **Green → gold** (`vRipe` 0.42–0.90). Young ear uses blade mid/tip (same 28% gold floor), not ochre straw |
+| Cut clips | `clips.js` | ~1/3 hex ears + ochre stems. Species 4. |
+
+Growth-stage preview: `proto/blade-shapes.html` habit `wheat` (hex head, earlier gate). Barley / Stalwart stay on the cereal ear/awn path.
+
+**Do not** retune `speciesLook.wild` for this. **Do not** collapse the sunwheat ribbon to height 0 (young/cut still needs the sward).
 
 ---
 
@@ -409,7 +431,7 @@ Verify: `node scripts/verify-pinned-grid.mjs` · `node scripts/verify-lot-remova
 
 ## UI (proto)
 
-Hud / shop / research in React. Plot switcher is a **top-center flag + location dropdown** (shared `PANEL` / `CHROME_TRIGGER` in `lib/chrome.js`). SkyChip always reserves TOD + weather columns so Day stays aligned; airless (`weather === 'none'`) reads **No weather** with `CloudOff`, not a missing chip and not Clear. Seed picker lists climate traits (`climateStrip` on the species, same glyphs as PlotRow) instead of a "thrives here" fit line; sort is still by fit. Name row holds coins / grow / seed in fixed columns so values align; traits sit on the line below. Bottom ModeBar is a two-row pill: coins over four cells (cut · sow · armed seed · shop). Seed chip is always visible; opening it switches to sow. Seed tip + 1–9 `armSeedNth` removed. Dialog header peers **Shop | Research** (`E` / `R`). **Wheel still switches plots** (ignores shop/menus); rail UI removed. Scene `?dev`: FPS, **Scene** Card. Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+Hud / shop / research in React. Plot switcher is a **top-center flag + location dropdown** (shared `PANEL` / `CHROME_TRIGGER` in `lib/chrome.js`). SkyChip always reserves TOD + weather columns so Day stays aligned; airless (`weather === 'none'`) reads **No weather** with `CloudOff`, not a missing chip and not Clear. Seed picker lists climate traits (`climateStrip` on the species, same glyphs as PlotRow) instead of a "thrives here" fit line; sort is still by fit. Name row holds coins / grow / seed in fixed columns so values align; traits sit on the line below. Bottom ModeBar is a two-row pill: coins over four cells (cut · sow · armed seed · shop). Seed chip is always visible; opening it switches to sow. Seed tip + 1–9 `armSeedNth` removed. Dialog header peers **Shop | Research** (`E` / `R`). **Wheel still switches plots** (ignores shop/menus); rail UI removed. Scene `?dev`: FPS, **Scene** Card; left **Dev** cheats freeze TOD/weather and scale sim time **0.5–4×** (`setTimeScale`, not persisted). Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
 
 ---
 
@@ -460,7 +482,7 @@ Do **not** mount `globe.gl`'s own renderer. Do **not** set atmosphere `hollowRad
 4. Water wake seeds + splash; rain-on-water ripple births (`syncRippleSplashes`); field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
 
-Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep running in a background tab; rAF is render + input only.
+Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep running in a background tab; rAF is render + input only. `?dev` **time scale** (0.5–4×) advances virtual `now` and machine `dt`; wind / rAF stay 1×. Not saved.
 
 ---
 
@@ -513,6 +535,9 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.
 - Hiding fireflies with `mesh.visible = false` on Tiangong — gate fade/sim so they never appear instead.
 - Driving Everglades rain rings from a small CPU hit list (`uRainHits`) so droplets and ripples share slots — thins the marsh to a handful of circles. Keep dense `rainHash` rings; spawn droplets at ring birth instead.
+- Sculpting a wheat ear on the shared 8-vert grass ribbon (does not read). A 5×-wide tip looked like flowers; side-flaring awns read as stars from the locked camera; per-kernel teardrop geo (60–168 verts) was too expensive. Ear is `wheat.js` (hex + painted zigzag).
+- Young sunwheat ears mixed from ochre straw (`straw * 0.90`) — reads dark orange before gold. Ear goes blade-green → husk gold.
+- Heading with `step(0.04, headAmt)` — ear pops on at nearly full size. Grow the hex from the stem tip over 0.28–0.68.
 - Leaving the Everglades water block in `groundFragShader`. The block's *presence* inflates register allocation (~20 ms) even when `uWaterLevel = 0`. Water is a separate mesh (`water.js`); ground keeps only bank darken.
 - `transparent: true` on the water mesh — Three.js draws all transparents after opaque grass, so water would cover blades. Use CustomBlending with `transparent: false` and renderOrder between ground and grass.
 - Baking `valueNoise` into a texture to speed the ground frag — those taps sit inside `uLotActive` / `uWaterLevel`; toggling both off saves **0.4 ms**. The cost is the water block existing.

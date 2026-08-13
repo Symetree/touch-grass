@@ -7,8 +7,7 @@ import { STRIP_ANIM_GLSL } from '../../game/tiangong.js'
 // LOCK: the uniform palette (uBaseColor… / bent / weather snapshots) IS the
 // Fescue baseline look. Geometry is the shared ribbon. Do not retune those
 // uniforms to "improve" grass — change only per-species tints below, in
-// speciesLook.js. Every species other than Wild/Ryegrass carries identity
-// factors, so this renders pixel-identical to the old hardcoded branch.
+// speciesLook.js. Species without a LOOK_BY_KEY row carry identity factors.
 export const grassFragmentShader = /* glsl */`
 #define SPECIES_COUNT ${SPECIES_LOOK_COUNT}
 
@@ -37,6 +36,7 @@ uniform float uRainFogStrength;
 uniform float uPerfMode;
 uniform float uNoHaze;
 uniform float uSpeciesGloss[SPECIES_COUNT];
+uniform float uSpeciesHead[SPECIES_COUNT];
 uniform vec3 uSpeciesTintMul[SPECIES_COUNT];
 uniform vec3 uSpeciesTintAdd[SPECIES_COUNT];
 // Mown backyard lawn (§60) — LAWN_MOW_TINT in speciesLook.js.
@@ -64,6 +64,7 @@ varying float vMowAmt;
 varying float vMowTone;
 varying vec3 vStripLight;
 varying float vWaterDepth;
+varying float vEar;
 
 // Species tint — multiplies whatever weather/TOD already lerped onto the
 // Fescue baseline, so night/rain still read correctly on every species.
@@ -102,6 +103,7 @@ void main() {
   vec3 speciesTintMul = uSpeciesTintMul[speciesIdx];
   vec3 speciesTintAdd = uSpeciesTintAdd[speciesIdx];
   float speciesGloss = uSpeciesGloss[speciesIdx];
+  float speciesHead = uSpeciesHead[speciesIdx];
 
   // The mow REPLACES the species tint rather than compounding with it: Wild's
   // olive is exactly what makes a meadow read dry, and a kept lawn is the
@@ -109,6 +111,15 @@ void main() {
   // there and Wild scrub is untouched.
   vec3 tintMul = mix(speciesTintMul, uLawnTintMul, vMowAmt);
   vec3 tintAdd = mix(speciesTintAdd, uLawnTintAdd, vMowAmt);
+  // Wheat golds as it fills. Young blades still carry a little of the table
+  // tint so an immature stand reads yellow-green, not Fescue.
+  if (speciesHead > 0.5) {
+    const float youngGold = 0.28;
+    tintMul = mix(mix(vec3(1.0), speciesTintMul, youngGold), speciesTintMul, vEar);
+    tintAdd = mix(mix(vec3(0.0), speciesTintAdd, youngGold), speciesTintAdd, vEar);
+    tintMul = mix(tintMul, uLawnTintMul, vMowAmt);
+    tintAdd = mix(tintAdd, uLawnTintAdd, vMowAmt);
+  }
   if (speciesIdx == 0 && uWildMode > 0.5) {
     tintMul = uWildPlotTintMul;
     tintAdd = uWildPlotTintAdd;

@@ -54,6 +54,17 @@ export function DevCheats({ snap, actions }) {
 
       {open && (
         <div className="mt-2">
+          <div className="mb-1 text-[10px] text-muted-foreground">Time scale</div>
+          <label className="mb-3 flex items-center gap-2 text-[10px] text-muted-foreground">
+            <span className="w-10 tabular-nums">{(snap.timeScale ?? 1).toFixed(1)}×</span>
+            <input
+              type="range" min={50} max={400} step={10}
+              value={Math.round((snap.timeScale ?? 1) * 100)}
+              className="h-1.5 flex-1 accent-amber-200"
+              onChange={(e) => actions.setTimeScale(+e.target.value / 100)}
+            />
+          </label>
+
           {(forced?.phase != null || forced?.weather != null) && (
             <div className="mb-2 flex justify-end">
               <Button size="sm" variant="ghost" className={`${BTN} text-muted-foreground`}

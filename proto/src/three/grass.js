@@ -285,11 +285,12 @@ export function createGrassMaterials({ camera, fieldBounds, trailTexture, fieldT
       uEarthDayFacing:  { value: 1.0 },
       // Per-species look table (speciesLook.js) — indexed by vSpecies.
       // Height is a lo/hi remap of aHeight; clump is a spatial modulator
-      // (Wild only). Lean feeds posture sine terms only.
+      // (Wild only). Lean feeds posture sine terms only. Head 1 = cereal ear.
       uSpeciesHeightLo: { value: SPECIES_LOOK.map((s) => s.heightLo) },
       uSpeciesHeightHi: { value: SPECIES_LOOK.map((s) => s.heightHi) },
       uSpeciesLean:     { value: SPECIES_LOOK.map((s) => s.lean) },
       uSpeciesClump:    { value: SPECIES_LOOK.map((s) => s.clump) },
+      uSpeciesHead:     { value: SPECIES_LOOK.map((s) => s.head) },
       uSpeciesGloss:    { value: SPECIES_LOOK.map((s) => s.gloss) },
       uSpeciesTintMul:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintMul)) },
       uSpeciesTintAdd:  { value: SPECIES_LOOK.map((s) => new THREE.Vector3(...s.tintAdd)) },

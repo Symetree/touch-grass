@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import {
   createRenderer, updateRendererSize, createCamera, createGround,
   fovForView, camPoseForView, TIANGONG_VIEW,
+  setGroundStandingWater, prewarmGroundWaterPrograms,
 } from './scene.js'
 import {
   computeFieldBounds, createXHalfAtZ, createGrassMaterials, createGrassSystem, RAIN_COUNT,
@@ -223,6 +224,8 @@ export function createScene(canvas, opts = {}) {
 
   weatherSystem.applyWeather()
 
+  prewarmGroundWaterPrograms(renderer, scene, camera, groundMaterial)
+
   if (devMode) {
     devPanels.logPerfDiagnostics('init', scene)
     console.log('shadowMap:', renderer.shadowMap.enabled)
@@ -258,7 +261,7 @@ export function createScene(canvas, opts = {}) {
     const frameStart = devMode ? performance.now() : 0
     const delta = clock.getDelta()
     const safeDelta = Math.min(delta, 0.05)
-    const elapsed = clock.elapsedTime
+    const elapsed = window.__frozenTime != null ? window.__frozenTime : clock.elapsedTime
 
     gustState.updateGust(safeDelta)
 
@@ -394,6 +397,14 @@ export function createScene(canvas, opts = {}) {
     groundMaterial.uniforms.uCylSpin.value = grassMaterial.uniforms.uCylSpin.value
     groundMaterial.uniforms.uWaterLevel.value = waterLevel
     groundMaterial.uniforms.uPoolDepth.value = poolDepth
+    const holdWater = typeof window !== 'undefined' && window.__holdStandingWater != null
+    if (!holdWater && setGroundStandingWater(groundMaterial, waterLevel > 0)) {
+      renderer.compile(scene, camera)
+      if (devMode) {
+        window.__scene.groundWaterCompiles =
+          (window.__scene.groundWaterCompiles || 0) + 1
+      }
+    }
     syncLotUniforms(groundMaterial.uniforms, lotOn)
     // 1 = Nullarbor ochre, 2 = Sinai sand, 3 = Svalbard patchy snow.
     groundMaterial.uniforms.uGroundGrain.value =
@@ -421,7 +432,7 @@ export function createScene(canvas, opts = {}) {
       weatherSystem.driveTodFromEarthshine(dayF)
       // Length follows gated dayFacing (lab day/night). Raw Earthshine sits in
       // a dead-band during day and never crossed the old shrink threshold.
-      const stripAnim = updateStripAnim(dayF, safeDelta)
+      const stripAnim = updateStripAnim(dayF, window.__frozenTime != null ? 0 : safeDelta)
       earthWindow.syncGlassStrips(stripAnim)
       grassMaterial.uniforms.uEarthDayFacing.value = dayFStrip
       syncStripLightUniforms(grassMaterial.uniforms, true)
@@ -741,13 +752,17 @@ export function createScene(canvas, opts = {}) {
 
   if (devMode) {
     window.__freezeScene = (t = 100) => {
+      window.__frozenTime = t
       grassMaterial.uniforms.uTime.value = t
       groundMaterial.uniforms.uTime.value = t
       const cu = cloverSystem.mesh?.material?.uniforms?.uTime
       if (cu) cu.value = t
     }
     // Screenshot / FOV harness — camera + locked field bounds (FOV 35).
-    window.__scene = { camera, fieldBounds, renderer, grassMaterial, groundMaterial, earthWindow, tiangongDeck }
+    window.__scene = {
+      camera, fieldBounds, renderer, grassMaterial, groundMaterial,
+      earthWindow, tiangongDeck, groundWaterCompiles: 0,
+    }
   }
 
   return {

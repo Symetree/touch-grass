@@ -27,10 +27,12 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
 | `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
 | `proto/scripts/verify-pinned-grid.mjs` | Grid pin / economy invariance checks |
+| `proto/scripts/shot-ground-water-define.mjs` | Ground-water `#define` identity harness (`before` / `after` / `recheck` / `bench`) |
 | `.cursor/design.md` | Colour values, TOD targets, geometry |
 | `.cursor/context.md` | This file |
 | `.cursor/brief-grid.md` | Pin-grid brief (landed) |
 | `.cursor/brief-water-swap.md` | Everglades water + Normandy terrain gates (landed) |
+| `.cursor/brief-ground-shader-perf.md` | Ground-frag register pressure; `GROUND_STANDING_WATER` compile-out (landed) |
 | `.cursor/brief-planar-reflection.md` | Real planar mirror (landed) |
 | `.cursor/brief-tiangong-cylinder.md` | View-7 cylindrical lab (landed) |
 | `.cursor/brief-tiangong-window.md` | Earth through end window via three-globe (landed) |
@@ -225,6 +227,7 @@ Independent gates in `terrain.js` (other plots stay inert):
 - **Planar reflection** (`waterMirror.js`): full-res RT; hard UV/luma `step`; near field lifts Fg (floor ~0.48) + darker `uReflectDarken` 0.09 so close-up shore streaks read. **Never `.copy()` into grass `projectionMatrix`**.
 - Canopy shade on dry bank / shallow lip.
 - Defaults (dev-tunable via Scene panel): Amp **0.8**, Water **0.03**, Depth **2**.
+- **Compile-out on dry plots.** The 227-line `if (uWaterLevel > 0.0)` block in `groundFragShader` is wrapped in `#if GROUND_STANDING_WATER` (`#if`, not `#ifdef` — Three.js `#define NAME 0` is still defined). `waterLevelForView` is 0 on views 0,1,3–7; those programs omit the block so they do not pay its register pressure. Everglades (view 2) keeps the block. Both programs are pre-warmed at init; `renderer.compile()` runs on a dry/wet flip before that frame draws.
 
 ### Cursor over water
 
@@ -428,6 +431,7 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 | Pinned grid | Economy invariant to window size |
 | Reflection cull | `uReflectReach` early-out in grass/clover vert (~⅓ do real work) |
 | Everglades bed bake | `uBedMap` 192² — 1 texel vs multi-tap procedural noise on ground/grass |
+| Ground water `#define` | `GROUND_STANDING_WATER` compiles the standing-water block out on dry plots (register pressure, not ALU). Everglades unchanged. |
 
 ---
 
@@ -459,6 +463,10 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.
 - Hiding fireflies with `mesh.visible = false` on Tiangong — gate fade/sim so they never appear instead.
 - Driving Everglades rain rings from a small CPU hit list (`uRainHits`) so droplets and ripples share slots — thins the marsh to a handful of circles. Keep dense `rainHash` rings; spawn droplets at ring birth instead.
+- Leaving the Everglades water block in `groundFragShader` on dry plots (`uWaterLevel = 0` only skips execution). The block's *presence* inflates register allocation and costs ~20 ms on every ground pixel. Compile it out with `#if GROUND_STANDING_WATER`.
+- `#ifdef GROUND_STANDING_WATER` with Three.js `defines: { NAME: 0 }` — the macro is still defined, so the block stays in. Use `#if NAME`.
+- Baking `valueNoise` into a texture to speed the ground frag — those taps sit inside `uLotActive` / `uWaterLevel`; toggling both off saves **0.4 ms**. The cost is the water block existing.
+- Trusting `gpuMs` from `devPanels.js` (`EXT_disjoint_timer_query_webgl2` returns a frozen constant). Use the `readPixels` bench in `brief-ground-shader-perf.md`. If puppeteer reports SwiftShader, shots are valid for identity only.
 
 ---
 

@@ -1043,9 +1043,12 @@ export function createEarthWindow({ scene, renderer, camera, fieldBounds }) {
       }
     })
     // Spin earth; drift clouds like globe.gl example (local Y deg/frame).
-    globe.rotation.y += earthState.spin
-    if (clouds) {
-      clouds.rotation.y += CLOUDS_ROTATION_SPEED * Math.PI / 180
+    // __freezeScene holds uTime; spin is a per-frame += and must stop too.
+    if (typeof window === 'undefined' || window.__frozenTime == null) {
+      globe.rotation.y += earthState.spin
+      if (clouds) {
+        clouds.rotation.y += CLOUDS_ROTATION_SPEED * Math.PI / 180
+      }
     }
     syncSun(phase)
     refreshDayFacing()

@@ -543,6 +543,9 @@ void main() {
 
   // Standing water (brief-water-swap.md) — gated on uWaterLevel, independent
   // of uTerrainAmp. Closed form; no framebuffer/depth read.
+  // Compiled out on dry plots (GROUND_STANDING_WATER=0). The runtime
+  // if stays so Everglades can still skip when the uniform is 0.
+#if GROUND_STANDING_WATER
   if (uWaterLevel > 0.0) {
     // True bathymetry — used for shore foam / wet lip / coverage.
     float depth = min(0.8, max(0.0, uWaterLevel - vBed));
@@ -771,6 +774,7 @@ void main() {
       col = mix(col, water, smoothstep(0.0, 0.12, depth));
     }
   }
+#endif
 
   float rainFog = uRainFogStrength * pow(clamp(1.0 - depthT, 0.0, 1.0), 1.8);
   col = mix(col, uRainFogColor, rainFog);
@@ -784,6 +788,9 @@ export function createGround(fieldBounds) {
   const groundMaterial = new THREE.ShaderMaterial({
     vertexShader: groundVertShader,
     fragmentShader: groundFragShader,
+    // 0 on views 0,1,3–7 — compiles the standing-water block out so those
+    // plots do not pay its register pressure. 1 on Everglades (view 2).
+    defines: { GROUND_STANDING_WATER: 0 },
     uniforms: {
       uFieldMinX:  { value: fieldMinX },
       uFieldMinZ:  { value: fieldMinZ },
@@ -872,3 +879,26 @@ export function createGround(fieldBounds) {
 
   return { ground, groundMaterial }
 }
+
+/** True if the define flipped (caller should renderer.compile before draw). */
+export function setGroundStandingWater(groundMaterial, on) {
+  const next = on ? 1 : 0
+  if (Number(groundMaterial.defines.GROUND_STANDING_WATER) === next) return false
+  groundMaterial.defines.GROUND_STANDING_WATER = next
+  groundMaterial.needsUpdate = true
+  return true
+}
+
+/** Compile both water on/off programs so the first plot switch hits the cache. */
+export function prewarmGroundWaterPrograms(renderer, scene, camera, groundMaterial) {
+  const cur = Number(groundMaterial.defines.GROUND_STANDING_WATER) || 0
+  for (const v of [1, 0]) {
+    groundMaterial.defines.GROUND_STANDING_WATER = v
+    groundMaterial.needsUpdate = true
+    renderer.compile(scene, camera)
+  }
+  groundMaterial.defines.GROUND_STANDING_WATER = cur
+  groundMaterial.needsUpdate = true
+  renderer.compile(scene, camera)
+}
+

@@ -473,5 +473,6 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 ## Not in build / deferred
 
 - `brief-aspect.md` — 16:9 render + 16:10 safe area + Tauri aspect lock (grid pin is the prerequisite).
+- `brief-ground-shader-perf.md` step 2 — Everglades still pays the water block; split water onto its own mesh (or shrink live state). Step 1 (dry-plot compile-out) landed.
 - Canvas 2D field draw as primary view — retired; `render.js` orphaned.
 - Camera intro pan.

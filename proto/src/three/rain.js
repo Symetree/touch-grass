@@ -86,6 +86,37 @@ void main() {
 }
 `
 
+function rainHash(ix, iy) {
+  let n = ix * 127 + iy * 311
+  n = n - 1024 * Math.floor(n / 1024)
+  n = n * 139 + ix * 17 + iy
+  n = n - 1024 * Math.floor(n / 1024)
+  return n / 1024
+}
+
+function fract(v) {
+  return v - Math.floor(v)
+}
+
+function walkRippleLayer(cell, keepGate, speed0, speedK, phase, sidIx, oxAdd, ozAdd, field, elapsed, delta, visit) {
+  const ix0 = Math.floor(field.fieldMinX / cell)
+  const ix1 = Math.floor(field.fieldMaxX / cell)
+  const iz0 = Math.floor(field.fieldMinZ / cell)
+  const iz1 = Math.floor(field.fieldMaxZ / cell)
+  for (let ix = ix0; ix <= ix1; ix++) {
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const sid = rainHash(ix + sidIx, iz)
+      if (sid < keepGate) continue
+      const cx = (ix + 0.24 + 0.52 * rainHash(ix + oxAdd, iz)) * cell
+      const cz = (iz + 0.24 + 0.52 * rainHash(ix, iz + ozAdd)) * cell
+      const speed = speed0 + sid * speedK
+      const age = fract(elapsed * speed + sid * phase)
+      const prev = fract((elapsed - delta) * speed + sid * phase)
+      if (prev > age) visit(cx, cz)
+    }
+  }
+}
+
 export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
   const { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ } = fieldBounds
 
@@ -227,11 +258,24 @@ export function createRainSystem({ scene, fieldBounds, rainCount, onRebound }) {
     }
   }
 
+  // Spawn droplets where procedural water rings are born (scene.js rainHash).
+  function syncRippleSplashes(elapsed, delta, rainT, isWater, onSplash) {
+    if (rainT < 0.01 || typeof onSplash !== 'function') return
+    const keepGate = 0.84 + (0.58 - 0.84) * rainT
+    const field = { fieldMinX, fieldMaxX, fieldMinZ, fieldMaxZ }
+    const visit = (cx, cz) => {
+      if (!isWater?.(cx, cz)) return
+      onSplash(cx, cz)
+    }
+    walkRippleLayer(1.55, keepGate, 0.9, 0.5, 4.7, 0, 17, 91, field, elapsed, delta, visit)
+    walkRippleLayer(2.35, keepGate + 0.08, 0.55, 0.4, 2.9, 4, 5, 19, field, elapsed, delta, visit)
+  }
+
   function dispose() {
     setRainInScene(false)
     activeRainPool.mesh.geometry.dispose()
     rainMat.dispose()
   }
 
-  return { rainMat, setRainInScene, setStorm, updateRain, dispose }
+  return { rainMat, setRainInScene, setStorm, updateRain, syncRippleSplashes, dispose }
 }

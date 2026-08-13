@@ -4710,7 +4710,15 @@ Wake must not be a solid trail tint. The first pass read as a bright blob; the
 shipped look seeds short-lived ring centers that expand as dashed, noise-warped
 crests — the same vocabulary as the shoreline wavefronts, radiating outward.
 
-### 58.4 What this does not change
+### 58.4 Rain on open water
+
+Rain rings are **dense and procedural** in the water shader (`uRainT`, integer
+`rainHash` shared with `rain.js`). Droplets (`spawnRainSplash`) hop at those cell
+centers when a ring is born (`syncRippleSplashes`). Canopy rebound stays on dry
+grass. Do not author the rings from a small CPU hit buffer so particles and foam
+share slots — that thins the marsh.
+
+### 58.5 What this does not change
 
 Cells under water still exist in the sim (maturity, machines, sow state). The view
 culls blades by depth; interaction simply refuses to treat the pool as grass. Economy
@@ -4823,7 +4831,7 @@ Never retune that entry to green the backyard.
 | Height | Cut *to* `mowHeight` (~0.34u), do not scale the blade draw |
 | Evenness | Clump and limp lean ironed out |
 | Colour | `LAWN_MOW_TINT` **replaces** the species tint on plot 0 |
-| Bands | Tone + tip lay; band width sized off the **near** edge (~3u), not the field |
+| Bands | Tone + tip lay; band width sized off the **near** edge (~4.5u), not the field |
 | Tone split | Lopsided (more on the lateral pass) — even weights read as stripes, not a hatch |
 
 `groundKindAt` never consults the mow — planting is unaffected.

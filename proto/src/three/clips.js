@@ -317,6 +317,44 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       c.height = 0.04 + Math.random() * 0.035
       c.width = 0.035 + Math.random() * 0.03
       c.lean = 0
+      c.floorY = waterY
+    }
+  }
+
+  /** Rain hitting standing water — same hop/size as canopy rebound, from the pool. */
+  function spawnRainSplash(wx, wz, waterY = 0.03) {
+    const n = Math.random() < 0.35 ? 2 : 1
+    for (let i = 0; i < n; i++) {
+      const idx = clipIdx % clipPoolMax
+      const c = clips[idx]
+      const wasActive = c.active
+      clipIdx++
+
+      c.active = true
+      c.isRain = false
+      c.isSplash = true
+      c.shape = SHAPE_BLADE
+      c.gravity = 5.5
+      if (!wasActive) activeClips.push(idx)
+
+      const ang = Math.random() * Math.PI * 2
+      const spread = Math.random() * 0.06
+      c.x = wx + Math.cos(ang) * spread
+      c.z = wz + Math.sin(ang) * spread
+      c.y = waterY + 0.04 + Math.random() * 0.08
+      c.velX = (Math.random() - 0.5) * 0.8
+      c.velZ = (Math.random() - 0.5) * 0.8
+      c.velY = 2.5 + Math.random() * 2.5
+      c.rotY = Math.random() * Math.PI * 2
+      c.rotVelY = (Math.random() - 0.5) * 4
+      c.tiltX = (Math.random() - 0.5) * 1.2
+      c.tiltZ = (Math.random() - 0.5) * 1.2
+      c.age = 0
+      c.maxAge = 0.12 + Math.random() * 0.10
+      c.height = 0.07 + Math.random() * 0.05
+      c.width = 0.05 + Math.random() * 0.04
+      c.lean = 0
+      c.floorY = waterY
     }
   }
 
@@ -333,7 +371,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       const c = clips[i]
 
       c.age += delta
-      const floorY = c.isSplash ? 0.02 : (c.floorY ?? 0)
+      const floorY = c.isSplash ? (c.floorY ?? 0.02) : (c.floorY ?? 0)
       if (c.age >= c.maxAge || c.y < floorY) {
         c.active = false
         activeClips.splice(ai, 1)
@@ -367,7 +405,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
       clipIsRainArr[slot] = c.isSplash ? 2.0 : (c.isRain ? 1.0 : 0.0)
       clipShapeArr[slot]  = c.shape
 
-      const floorY = c.isSplash ? 0.02 : (c.floorY ?? 0)
+      const floorY = c.isSplash ? (c.floorY ?? 0.02) : (c.floorY ?? 0)
       _cd.position.set(c.x, Math.max(floorY, c.y), c.z)
       _cd.rotation.set(c.tiltX, c.rotY, c.tiltZ)
       _cd.scale.setScalar(1)
@@ -395,6 +433,7 @@ export function createClipsSystem({ scene, camera, grassMaterial, fieldBounds, g
     spawnClips,
     spawnRainDrop,
     spawnSplash,
+    spawnRainSplash,
     updateClips,
     dispose,
   }

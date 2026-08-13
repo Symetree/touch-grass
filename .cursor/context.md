@@ -237,6 +237,7 @@ Independent gates in `terrain.js` (other plots stay inert):
 | Cell inspector | Hidden — `setHoverUV(null)`; `inspect()` uses **hoverUV only** (no `cellAtScreen` fallback) |
 | Wake | Up to 6 expanding circular crest centers (`uWakeCenters`) — same dashed language as shoreline, not a solid trail blob |
 | Splash | Light clip flecks while moving (`spawnSplash`) |
+| Rain | Dense procedural rings on open water (`uRainT` / `rainHash`). Droplets spawn at those cell centers when a ring is born (`syncRippleSplashes`). Canopy rebound stays on dry grass. |
 
 ---
 
@@ -274,7 +275,7 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 - `uWildCover`: Nullarbor **0.36**, Sinai **0.08**
 - `uGroundGrain`: **1** ochre soil (Nullarbor), **2** sand (Sinai)
 - Terrain amp: Nullarbor **0.18**, Sinai **2.6** (transverse dunes)
-- Nullarbor scrub: `NULLARBOR_SCRUB_*` sky/haze/blade palette + `NULLARBOR_WILD_TINT`; height ×0.78, clump ×2.1; mode **3** hummocks; cream flecks + soft sun in ground grain
+- Nullarbor scrub: `NULLARBOR_SCRUB_*` sky/haze/blade palette + `NULLARBOR_WILD_TINT` (near-even RGB so day sage doesn't clash with terracotta); height ×0.78, clump ×2.1; mode **3** hummocks; cream flecks + soft sun in ground grain. Day haze is dusty sage (not pale sky); far LOD pulls toward mid body so distant hummocks don't bleach.
 - Nullarbor TOD (`weather.js` + ground grain in `scene.js`):
   - Soil/sky/haze bridges: peach dawn / amber dusk / moonlit navy (`NULLARBOR_SOIL_*`, `NULLARBOR_*_SKY/HAZE`)
   - Scrub tracks TOD: day sage → tint-compensated dawn/dusk tip cast (`NULLARBOR_SCRUB_DAWN/DUSK`) → readable periwinkle night (`NULLARBOR_SCRUB_NIGHT` + soft `NULLARBOR_GRASS_NIGHT` wash)
@@ -336,10 +337,10 @@ whole identity.
 | Lay | `grass.vert` | Static world bend after wind |
 | Lawn tint | `grass.frag` | `LAWN_MOW_TINT` replaces species tint |
 | Band tone | `grass.frag` | `vMowTone` per blade |
-| Turf lift | ground frag | `uMowTurf * mowTone(p)` under `uLotActive` |
+| Turf lift | ground frag | `uMowTurf` **1.25** × `mowTone(p)` — darker soil under the sward |
 | Cursor hover | `grass.vert` / `grass.frag` | Trail push × `bladeHeight` × `uMowTrailScale` (0.5 on plot 0); bent-colour mix depth-weighted — lighter near camera, darker far so stroke reads through haze |
 
-Panel (*Scene* dev, Backyard): *Mow height / Stripe ± / Stripe w / Mow lay / Turf lift*.
+Panel (*Scene* dev, Backyard): *Mow height / Stripe ± / Stripe w (~4.5u) / Mow lay / Turf lift*.
 
 Playable cells on plot 0 = **10,050** (full grid; machine pads only dock cells).
 
@@ -350,6 +351,8 @@ Verify: `node scripts/verify-pinned-grid.mjs` · `node scripts/verify-lot-remova
 ## Rain weather system
 
 `rainT` (0 = dry, 1 = raining) with bilinear lerp across sunny/rain × day/night snapshots. Streaks, canopy tremor, rebound clips, and `rain.mp3` / thunder as in the three modules. See `weather.js` / `rain.js`.
+
+**Everglades rain-on-water** — dense procedural rings stay in the ground water shader (`uRainT`, `rainHash`). Droplets hop at those cell centers when a ring is born (`rain.js` `syncRippleSplashes` → `spawnRainSplash`). Canopy rebound stays on dry grass. Do not drive the rings from a small CPU hit buffer — that thins the field.
 
 ---
 
@@ -403,7 +406,7 @@ Do **not** mount `globe.gl`'s own renderer. Do **not** set atmosphere `hollowRad
 1. Gust → grass uniforms.
 2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign / earth window / Tiangong deck `sync(view)`.
 3. After `uCylSpin`: `refreshCylTrailUV()` → trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
-4. Water wake seeds + splash; field texture fill (throttled); clips; fireflies; rain/snow.
+4. Water wake seeds + splash; rain-on-water ripple births (`syncRippleSplashes`); field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
 
 Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep running in a background tab; rAF is render + input only.
@@ -455,6 +458,7 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Stacked orange terminator lobes / glow on marble+clouds (harsh streak + double edge). One wide phase + soft peach dusk.
 - Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.
 - Hiding fireflies with `mesh.visible = false` on Tiangong — gate fade/sim so they never appear instead.
+- Driving Everglades rain rings from a small CPU hit list (`uRainHits`) so droplets and ripples share slots — thins the marsh to a handful of circles. Keep dense `rainHash` rings; spawn droplets at ring birth instead.
 
 ---
 

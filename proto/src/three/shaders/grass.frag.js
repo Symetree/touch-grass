@@ -126,11 +126,12 @@ void main() {
       tintMul = mix(tintMul, uWildPatchGreenMul, greenW);
       tintAdd = mix(tintAdd, uWildPatchGreenAdd, greenW);
     }
-    // Nullarbor — silvery tips on dusty sage hummocks (refs).
+    // Nullarbor — slight dusty lift at the very tip only (saltbush frost, not
+    // white). Extra silver from mid-blade was stacking on pale tip colors.
     if (uWildMode > 2.5) {
-      float tipW = smoothstep(0.45, 0.92, vUv.y);
-      tintMul = mix(tintMul, vec3(0.82, 0.94, 0.98), tipW * 0.35);
-      tintAdd = mix(tintAdd, vec3(0.02, 0.03, 0.04), tipW * 0.4);
+      float tipW = smoothstep(0.78, 0.98, vUv.y);
+      tintMul = mix(tintMul, vec3(0.96, 0.95, 0.90), tipW * 0.18);
+      tintAdd = mix(tintAdd, vec3(0.012, 0.010, 0.006), tipW * 0.18);
     }
   }
   // Tiangong — even crop tint; slight cool shift, not teal.
@@ -192,11 +193,22 @@ void main() {
   // the far field's bands wash out with everything else.
   col *= vMowTone;
 
+  // Nullarbor far: 2-seg LOD blades are a few pixels, so pale tips + spec
+  // read as frost. Pull toward sunlit dusty mid so the distant band stays olive.
+  if (uWildMode > 2.5) {
+    vec3 farBody = mix(baseColor, midColor, 0.55) * light;
+    col = mix(col, farBody, farT * 0.62);
+  }
+
   float hazeMix = uPerfMode > 0.5
     ? clamp(0.35 + depthT * 0.40, 0.0, 1.0)
     : clamp((0.55 - uHazeDensity * 0.30) + depthT * (0.45 - uHazeDensity * 0.10), 0.0, 1.0);
   // Tiangong is airless — no atmospheric perspective (far stays as crisp as near).
   if (uNoHaze > 0.5) hazeMix = 1.0;
+  // Nullarbor: keep more of the dusty sage at distance (not a pale sky wash).
+  if (uWildMode > 2.5) {
+    hazeMix = mix(max(hazeMix, 0.78), 1.0, depthT);
+  }
   col = mix(uHazeColor, col, hazeMix);
 
   // Rain fog: bleaches far field to grey-white veil (depthT=0 is far)

@@ -8,9 +8,9 @@ export const BACKYARD_VIEW = 0
 export const LOT_DEFAULTS = Object.freeze({
   mowHeight: 0.34,    // blade height of the cut sward, world units (~5 cm)
   mowStripe: 0.15,    // ± tone either side of a band pair
-  mowStripeW: 3,      // band width in world units — same on both axes
+  mowStripeW: 4.5,    // band width in world units — slightly larger hatch
   mowLay: 0.32,       // how far a pass lays the tip over, as a fraction of height
-  mowTurf: 2.6,       // soil lift under the sward — cropped blades expose it
+  mowTurf: 1.25,      // soil lift under the sward — keep darker than the blades
   mowTrailScale: 0.5, // cursor-trail bend multiplier (short sward)
 })
 

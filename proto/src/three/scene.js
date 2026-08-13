@@ -186,6 +186,8 @@ uniform float uAmbientDirZ;
 // Cursor water wake — up to 6 ring centers (xy=world xz, z=birth time, w=strength).
 uniform vec4 uWakeCenters[6];
 uniform float uWakeActive;
+// Rain-on-water rings (Everglades). 0 elsewhere / dry.
+uniform float uRainT;
 // Nullarbor ochre (1) · Sinai sand (2) · Svalbard patchy snow (3). Off at 0.
 uniform float uGroundGrain;
 varying float vWorldZ;
@@ -195,6 +197,14 @@ varying float vBed;
 
 // Positional hash — same convention as Wild tufting in grass.vert.js.
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+// Integer hash — same as rain.js rainHash (CPU droplets spawn on these cells).
+float rainHash(float ix, float iy) {
+  float n = ix * 127.0 + iy * 311.0;
+  n = n - 1024.0 * floor(n / 1024.0);
+  n = n * 139.0 + ix * 17.0 + iy;
+  n = n - 1024.0 * floor(n / 1024.0);
+  return n / 1024.0;
+}
 float valueNoise(vec2 p) {
   vec2 c = floor(p);
   vec2 f = fract(p);
@@ -389,8 +399,8 @@ void main() {
     float lit = mix(uLightMin * mix(0.88, 1.05, nightAmt), mix(1.10, 1.05, nightAmt), shade);
     col *= lit;
 
-    vec3 sunCol = col * vec3(1.08, 1.02, 0.94);
-    vec3 leeCol = col * vec3(0.94, 0.90, 0.86);
+    vec3 sunCol = col * vec3(1.04, 1.01, 0.96);
+    vec3 leeCol = col * vec3(0.94, 0.92, 0.90);
     sunCol = mix(sunCol, col * vec3(1.10, 0.90, 0.78), dawnAmt);
     leeCol = mix(leeCol, col * vec3(0.78, 0.82, 0.98), dawnAmt);
     sunCol = mix(sunCol, col * vec3(1.08, 0.86, 0.68), duskAmt);
@@ -593,6 +603,73 @@ void main() {
         }
       }
 
+      // Rain splashes — dense procedural rings (not the 24-slot particle budget).
+      // rainHash matches rain.js so droplets spawn at the same cell centers.
+      if (uRainT > 0.01) {
+        float keepGate = mix(0.84, 0.58, uRainT);
+        float nAlong = valueNoise(p * 1.6 + 7.0);
+        float nDash = valueNoise(p * 0.9 + uTime * 0.05);
+        float nCrest = valueNoise(p * 2.2 + uTime * 0.1);
+        float nWarpA = valueNoise(p * 2.4);
+        float nWarpB = valueNoise(p * 5.0 + 3.0);
+
+        float cell = 1.55;
+        vec2 sc = floor(p / cell);
+        float sid = rainHash(sc.x, sc.y);
+        vec2 center = (sc + 0.24 + 0.52 * vec2(rainHash(sc.x + 17.0, sc.y), rainHash(sc.x, sc.y + 91.0))) * cell;
+        vec2 toRaw = p - center;
+        vec2 toC = toRaw * vec2(0.94 + 0.10 * rainHash(sc.x + 1.0, sc.y), 0.95 + 0.08 * rainHash(sc.x, sc.y + 2.0));
+        float ang = atan(toC.y, toC.x);
+        float r = length(toC);
+        r *= 1.0 + 0.07 * sin(ang * 2.0 + sid * 8.0);
+        r += (nWarpA - 0.5) * 0.04 + (nWarpB - 0.5) * 0.016;
+        float keep = step(keepGate, sid) * step(r, 0.95);
+        float age = fract(uTime * (0.9 + sid * 0.5) + sid * 4.7);
+        float alongW = ang * 2.2 + nAlong * 4.0;
+        float dashW = smoothstep(0.16, 0.46, abs(sin(alongW * 2.1 + age * 1.6)))
+                    * smoothstep(0.22, 0.55, nDash);
+        float ringR = 0.05 + age * 0.40;
+        float wave1 = sin((r - ringR) * 26.0 + alongW * 0.35 - age * 4.0);
+        float crest1 = pow(max(0.0, wave1), 8.0);
+        float crest = (crest1 + pow(max(0.0, sin((r - ringR) * 17.0 + alongW * 0.55 - age * 2.6 + 1.7)), 11.0) * 0.55) * dashW;
+        crest *= 0.65 + 0.35 * nCrest;
+        float envelope = smoothstep(0.012, 0.055, r)
+                       * exp(-abs(r - ringR) * 7.5)
+                       * (1.0 - age) * smoothstep(0.0, 0.08, age);
+        wakeCrest += keep * crest * envelope * uRainT;
+        if (r > 0.001) {
+          slope += normalize(toRaw) * crest1 * envelope * keep * uRainT * 0.014;
+        }
+
+        float cell2 = 2.35;
+        vec2 sc2 = floor(p / cell2);
+        float sid2 = rainHash(sc2.x + 4.0, sc2.y);
+        vec2 center2 = (sc2 + 0.24 + 0.52 * vec2(rainHash(sc2.x + 5.0, sc2.y), rainHash(sc2.x, sc2.y + 19.0))) * cell2;
+        vec2 toRaw2 = p - center2;
+        vec2 toC2 = toRaw2 * vec2(0.93 + 0.12 * rainHash(sc2.x + 4.0, sc2.y), 0.94 + 0.10 * rainHash(sc2.x, sc2.y + 6.0));
+        float ang2 = atan(toC2.y, toC2.x);
+        float r2 = length(toC2);
+        r2 *= 1.0 + 0.08 * sin(ang2 * 2.0 + sid2 * 7.0);
+        r2 += (nWarpA - 0.5) * 0.05 + (nWarpB - 0.5) * 0.02;
+        float keep2 = step(keepGate + 0.08, sid2) * step(r2, 1.25);
+        float age2 = fract(uTime * (0.55 + sid2 * 0.4) + sid2 * 2.9);
+        float along2 = ang2 * 2.2 + nAlong * 4.0;
+        float dash2 = smoothstep(0.16, 0.46, abs(sin(along2 * 2.1 + age2 * 1.3)))
+                    * smoothstep(0.22, 0.55, nDash);
+        float ringR2 = 0.06 + age2 * 0.52;
+        float w1b = sin((r2 - ringR2) * 22.0 + along2 * 0.35 - age2 * 3.2);
+        float c1b = pow(max(0.0, w1b), 8.0);
+        float crestB = (c1b + pow(max(0.0, sin((r2 - ringR2) * 14.0 + along2 * 0.55 - age2 * 2.1 + 1.7)), 11.0) * 0.55) * dash2;
+        crestB *= 0.65 + 0.35 * nCrest;
+        float env2 = smoothstep(0.015, 0.065, r2)
+                   * exp(-abs(r2 - ringR2) * 6.2)
+                   * (1.0 - age2) * smoothstep(0.0, 0.10, age2);
+        wakeCrest += keep2 * crestB * env2 * 0.85 * uRainT;
+        if (r2 > 0.001) {
+          slope += normalize(toRaw2) * c1b * env2 * keep2 * uRainT * 0.012;
+        }
+      }
+
       // Shallow bed anchors toward lit marl — constant tone (no spatial grain).
       vec3 bankSoil = mix(groundCol, vec3(0.32, 0.30, 0.22), 0.45) * 0.96;
 
@@ -754,6 +831,7 @@ export function createGround(fieldBounds) {
         value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -100, 0)),
       },
       uWakeActive:      { value: 0.0 },
+      uRainT:           { value: 0.0 },
       uGroundGrain:     { value: 0.0 },
       uWaterSunDir:       { value: new THREE.Vector3(-0.15, 0.75, -0.64).normalize() },
       uWaterSpecColor:    { value: new THREE.Vector3(0.9, 0.95, 1.0) },

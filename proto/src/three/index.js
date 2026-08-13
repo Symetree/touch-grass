@@ -162,7 +162,14 @@ export function createScene(canvas, opts = {}) {
 
   const rainSystem = createRainSystem({
     scene, fieldBounds, rainCount: RAIN_COUNT,
-    onRebound: (rx, rz, vx, vy, vz) => clipsSystem.spawnRainDrop(rx, rz, vx, vy, vz),
+    onRebound: (rx, rz, vx, vy, vz) => {
+      const view = gameRef?.S?.run?.view ?? -1
+      const wl = waterLevelForView(view)
+      if (wl > 0 && waterDepthJS(
+        rx, rz, terrainAmpForView(view), wl, poolDepthForView(view),
+      ) > 0.02) return
+      clipsSystem.spawnRainDrop(rx, rz, vx, vy, vz)
+    },
   })
 
   const snowSystem = createSnowSystem({ scene, fieldBounds })
@@ -614,6 +621,16 @@ export function createScene(canvas, opts = {}) {
         weatherSystem.fireflyFadeTRef
       )
       fireflySystem.updateFireflyGlowInstances(safeDelta, weatherSystem.fireflyFadeT, weatherSystem.isNight)
+    }
+
+    if (!weatherSystem.isSnow && weatherSystem.rainT > 0 && waterLevel > 0) {
+      rainSystem.syncRippleSplashes(
+        elapsed,
+        safeDelta,
+        weatherSystem.rainT,
+        (x, z) => waterDepthJS(x, z, terrainAmp, waterLevel, poolDepth) > 0.02,
+        (x, z) => clipsSystem.spawnRainSplash(x, z, waterLevel),
+      )
     }
 
     clipsSystem.updateClips(safeDelta)

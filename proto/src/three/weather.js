@@ -83,11 +83,11 @@ const EVERGLADES_WATER_RAIN_NIGHT = {
   spec: 0.05,
 }
 
-// Nullarbor — iron-red limestone plain (refs: terracotta earth, cream chips,
-// sparse bluebush). Brighter / more orange than Everglades peat.
+// Nullarbor — iron-red limestone plain (refs: dusty burnt sienna, cream chips,
+// sparse bluebush). Day soil is rust-brown, not neon orange.
 const NULLARBOR_SOIL_DAY = {
-  near: new THREE.Color().setRGB(0.58, 0.28, 0.12),
-  far:  new THREE.Color().setRGB(0.78, 0.42, 0.16),
+  near: new THREE.Color().setRGB(0.48, 0.30, 0.18),
+  far:  new THREE.Color().setRGB(0.60, 0.40, 0.24),
 }
 // Sinai-style TOD bridges — peach dawn / amber dusk / moonlit navy night,
 // kept in terracotta hue so the plain still reads as Nullarbor.
@@ -111,8 +111,8 @@ const NULLARBOR_SOIL_NIGHT = {
 const NULLARBOR_NIGHT_SKY = new THREE.Color().setRGB(0.03, 0.05, 0.12)
 const NULLARBOR_NIGHT_HAZE = new THREE.Vector3(0.16, 0.24, 0.40)
 const NULLARBOR_SOIL_RAIN_DAY = {
-  near: new THREE.Color().setRGB(0.42, 0.22, 0.11),
-  far:  new THREE.Color().setRGB(0.54, 0.30, 0.14),
+  near: new THREE.Color().setRGB(0.36, 0.24, 0.15),
+  far:  new THREE.Color().setRGB(0.46, 0.32, 0.20),
 }
 const NULLARBOR_SOIL_RAIN_NIGHT = {
   near: new THREE.Color().setRGB(0.05, 0.06, 0.12),
@@ -120,20 +120,21 @@ const NULLARBOR_SOIL_RAIN_NIGHT = {
 }
 
 // Nullarbor scrub + sky — dusty sage chenopods, silvery tips (refs).
+// Day body is grey-olive (R≈G) so terracotta soil doesn't complementary-clash.
 const NULLARBOR_SCRUB_DAY = {
   sky:        new THREE.Color().setRGB(0.30, 0.55, 0.82),
-  hazeColor:  new THREE.Vector3(0.70, 0.80, 0.92),
-  baseColor:  new THREE.Color().setRGB(62/255, 78/255, 52/255),
-  midColor:   new THREE.Color().setRGB(88/255, 104/255, 72/255),
-  tipPale:    new THREE.Color().setRGB(152/255, 160/255, 138/255),
-  tipBright:  new THREE.Color().setRGB(178/255, 184/255, 162/255),
-  specColor:  new THREE.Vector3(0.48, 0.56, 0.52),
+  hazeColor:  new THREE.Vector3(0.38, 0.40, 0.32),
+  baseColor:  new THREE.Color().setRGB(78/255, 80/255, 64/255),
+  midColor:   new THREE.Color().setRGB(102/255, 104/255, 86/255),
+  tipPale:    new THREE.Color().setRGB(118/255, 120/255, 100/255),
+  tipBright:  new THREE.Color().setRGB(132/255, 132/255, 112/255),
+  specColor:  new THREE.Vector3(0.38, 0.40, 0.36),
   lightMin:   0.28,
   aoMin:      0.16,
-  bentBase:   new THREE.Color(52/255, 64/255, 44/255),
-  bentMid:    new THREE.Color(74/255, 88/255, 60/255),
-  bentTipLo:  new THREE.Color(132/255, 140/255, 118/255),
-  bentTipHi:  new THREE.Color(158/255, 166/255, 144/255),
+  bentBase:   new THREE.Color(66/255, 68/255, 54/255),
+  bentMid:    new THREE.Color(88/255, 90/255, 74/255),
+  bentTipLo:  new THREE.Color(108/255, 110/255, 92/255),
+  bentTipHi:  new THREE.Color(122/255, 122/255, 104/255),
 }
 const NULLARBOR_SCRUB_NIGHT = {
   sky:        new THREE.Color().setRGB(0.03, 0.05, 0.12),
@@ -151,44 +152,42 @@ const NULLARBOR_SCRUB_NIGHT = {
   bentTipLo:  new THREE.Color(132/255, 152/255, 180/255),
   bentTipHi:  new THREE.Color(156/255, 178/255, 204/255),
 }
-// Dawn — keep dusty sage body; tips pre-compensate NULLARBOR_WILD_TINT
-// so after mul they read warm silver, not muddy olive peach.
+// Dawn — keep dusty sage body; tips slightly warm (tint no longer crushes R).
 const NULLARBOR_SCRUB_DAWN = {
-  baseColor:  new THREE.Color().setRGB(58/255, 74/255, 54/255),
-  midColor:   new THREE.Color().setRGB(84/255, 100/255, 74/255),
-  tipPale:    new THREE.Color().setRGB(220/255, 156/255, 148/255),
-  tipBright:  new THREE.Color().setRGB(235/255, 172/255, 158/255),
-  specColor:  new THREE.Vector3(0.58, 0.52, 0.48),
-  bentBase:   new THREE.Color(48/255, 60/255, 46/255),
-  bentMid:    new THREE.Color(70/255, 84/255, 62/255),
-  bentTipLo:  new THREE.Color(196/255, 142/255, 134/255),
-  bentTipHi:  new THREE.Color(214/255, 158/255, 146/255),
+  baseColor:  new THREE.Color().setRGB(70/255, 76/255, 62/255),
+  midColor:   new THREE.Color().setRGB(94/255, 98/255, 80/255),
+  tipPale:    new THREE.Color().setRGB(176/255, 160/255, 148/255),
+  tipBright:  new THREE.Color().setRGB(192/255, 176/255, 160/255),
+  specColor:  new THREE.Vector3(0.56, 0.52, 0.48),
+  bentBase:   new THREE.Color(58/255, 64/255, 52/255),
+  bentMid:    new THREE.Color(80/255, 84/255, 68/255),
+  bentTipLo:  new THREE.Color(160/255, 146/255, 134/255),
+  bentTipHi:  new THREE.Color(176/255, 162/255, 148/255),
 }
-// Dusk — bright sage body + warm silver tips (tint-compensated R).
-// Keep luminous so low dusk sun doesn't crush the hummocks.
+// Dusk — dusty sage body + warm silver tips (tint no longer crushes R).
 const NULLARBOR_SCRUB_DUSK = {
-  baseColor:  new THREE.Color().setRGB(72/255, 86/255, 60/255),
-  midColor:   new THREE.Color().setRGB(108/255, 112/255, 82/255),
-  tipPale:    new THREE.Color().setRGB(236/255, 168/255, 148/255),
-  tipBright:  new THREE.Color().setRGB(248/255, 186/255, 160/255),
-  specColor:  new THREE.Vector3(0.70, 0.56, 0.48),
-  bentBase:   new THREE.Color(60/255, 70/255, 52/255),
-  bentMid:    new THREE.Color(92/255, 94/255, 68/255),
-  bentTipLo:  new THREE.Color(216/255, 152/255, 132/255),
-  bentTipHi:  new THREE.Color(232/255, 168/255, 146/255),
+  baseColor:  new THREE.Color().setRGB(80/255, 84/255, 66/255),
+  midColor:   new THREE.Color().setRGB(108/255, 108/255, 86/255),
+  tipPale:    new THREE.Color().setRGB(188/255, 168/255, 148/255),
+  tipBright:  new THREE.Color().setRGB(204/255, 184/255, 160/255),
+  specColor:  new THREE.Vector3(0.64, 0.54, 0.48),
+  bentBase:   new THREE.Color(68/255, 72/255, 56/255),
+  bentMid:    new THREE.Color(92/255, 94/255, 74/255),
+  bentTipLo:  new THREE.Color(172/255, 154/255, 134/255),
+  bentTipHi:  new THREE.Color(188/255, 170/255, 148/255),
 }
 const NULLARBOR_SCRUB_RAIN_DAY = {
-  baseColor:  new THREE.Color().setRGB(56/255, 70/255, 48/255),
-  midColor:   new THREE.Color().setRGB(78/255, 92/255, 64/255),
-  tipPale:    new THREE.Color().setRGB(136/255, 144/255, 124/255),
-  tipBright:  new THREE.Color().setRGB(158/255, 166/255, 146/255),
-  specColor:  new THREE.Vector3(0.42, 0.50, 0.46),
+  baseColor:  new THREE.Color().setRGB(68/255, 70/255, 56/255),
+  midColor:   new THREE.Color().setRGB(90/255, 92/255, 76/255),
+  tipPale:    new THREE.Color().setRGB(108/255, 110/255, 94/255),
+  tipBright:  new THREE.Color().setRGB(122/255, 122/255, 106/255),
+  specColor:  new THREE.Vector3(0.34, 0.36, 0.32),
   lightMin:   0.24,
   aoMin:      0.12,
-  bentBase:   new THREE.Color(46/255, 56/255, 40/255),
-  bentMid:    new THREE.Color(66/255, 78/255, 54/255),
-  bentTipLo:  new THREE.Color(118/255, 126/255, 106/255),
-  bentTipHi:  new THREE.Color(140/255, 148/255, 128/255),
+  bentBase:   new THREE.Color(56/255, 58/255, 46/255),
+  bentMid:    new THREE.Color(76/255, 78/255, 64/255),
+  bentTipLo:  new THREE.Color(98/255, 100/255, 86/255),
+  bentTipHi:  new THREE.Color(112/255, 112/255, 98/255),
 }
 const NULLARBOR_SCRUB_RAIN_NIGHT = {
   baseColor:  new THREE.Color().setRGB(48/255, 60/255, 82/255),
@@ -1336,6 +1335,9 @@ export function createWeatherSystem({
     mixBridgeVec(rainMat.uniforms.uRainColor.value,
       SUNNY_DAWN.hazeColor, RAIN_DAWN.streakColor, SUNNY_DUSK.hazeColor, RAIN_DUSK.streakColor)
     rainMat.uniforms.uRainT.value = isSnow ? 0 : r
+    if (groundMaterial.uniforms.uRainT) {
+      groundMaterial.uniforms.uRainT.value = isSnow ? 0 : r
+    }
 
     if (snowMat) {
       _wVecSunny.set(0.92, 0.95, 0.99)

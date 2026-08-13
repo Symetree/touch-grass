@@ -57,9 +57,10 @@ export const SVALBARD_WILD_TINT = Object.freeze({
 })
 
 // Nullarbor only — dusty sage / silvery bluebush on view 3 (refs).
+// Keep RGB mul close so terracotta soil doesn't vibrate against lime.
 export const NULLARBOR_WILD_TINT = Object.freeze({
-  tintMul: [0.68, 0.98, 0.88],
-  tintAdd: [-0.028, 0.018, 0.028],
+  tintMul: [0.88, 0.90, 0.82],
+  tintAdd: [-0.008, 0.006, 0.004],
 })
 
 // Chernobyl only — rust-red overgrown wild on view 6.

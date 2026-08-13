@@ -19,21 +19,26 @@ Barley-like tall grass field: cursor trail, travelling wind gusts, grass cutting
 | `proto/src/three/cylBrush.js` | Cylinder mow/sow stroke: shortest-arc U + wrap split |
 | `proto/src/game/tiangong.js` | Tray pitch/gap/spin uniforms + GLSL keep |
 | `proto/public/assets/earth/` | Blue Marble, topology bump, clouds (offline) |
-| `proto/src/three/waterMirror.js` | Planar grass+clover reflection RT (Everglades) |
+| `proto/src/three/water.js` | Everglades standing-water mesh (Beer-Lambert + wake + reflection) |
+| `proto/src/three/waterMirror.js` | Planar far-LOD grass reflection RT (Everglades) |
 | `proto/src/three/radiationSign.js` | Chernobyl-only radiation warning prop (canvas trefoil) |
 | `proto/src/game/lot.js` | Backyard mown lawn — `LOT_GLSL`, mow tunables, `uLotActive` gate |
 | `proto/scripts/verify-lot-removal.mjs` | Headless checks for §61 lot removal + mow lawn |
 | `proto/src/three/mow.js` | Continuous mow HalfFloat ping-pong RT |
 | `proto/src/three/field.js` | Maturity DataTexture bridge (12 Hz) |
 | `proto/src/components/SceneDevPanel.jsx` | `?dev` combined camera + terrain Card |
+| `proto/src/components/ClimateStrip.jsx` | Shared climate icon+label strip (PlotRow + SeedPicker) |
 | `proto/scripts/verify-pinned-grid.mjs` | Grid pin / economy invariance checks |
+| `proto/scripts/verify-climate-strip.mjs` | Plot climate readout labels + icon keys vs brief table |
 | `proto/scripts/shot-ground-water-define.mjs` | Ground-water `#define` identity harness (`before` / `after` / `recheck` / `bench`) |
+| `proto/scripts/shot-clover-geometry.mjs` | Clover geo before/after stills + `cloverMs` bench |
 | `.cursor/design.md` | Colour values, TOD targets, geometry |
 | `.cursor/context.md` | This file |
 | `.cursor/brief-grid.md` | Pin-grid brief (landed) |
 | `.cursor/brief-water-swap.md` | Everglades water + Normandy terrain gates (landed) |
-| `.cursor/brief-ground-shader-perf.md` | Ground-frag register pressure; `GROUND_STANDING_WATER` compile-out (landed) |
-| `.cursor/brief-planar-reflection.md` | Real planar mirror (landed) |
+| `.cursor/brief-ground-shader-perf.md` | Ground-frag register pressure; dry-plot compile-out then water-mesh split (landed) |
+| `.cursor/brief-water-mesh-split.md` | Everglades water on its own mesh (landed) |
+| `.cursor/brief-plot-climate-readout.md` | Plot climate labels + icons in PlotRow (landed) |
 | `.cursor/brief-tiangong-cylinder.md` | View-7 cylindrical lab (landed) |
 | `.cursor/brief-tiangong-window.md` | Earth through end window via three-globe (landed) |
 | `.cursor/brief-aspect.md` | Aspect / safe-area brief (next; assumes pinned grid) |
@@ -224,10 +229,10 @@ Independent gates in `terrain.js` (other plots stay inert):
 - **Land shape** (`terrainEverglades`): baked `uBedMap` (192² float R, 1 texel/sample) + procedural fallback (2 lite-noise taps). Ground flat N + `vBed` varying (frag does not re-noise). Organic warp/meander — not stacked sines.
 - **Day palette** (`EVERGLADES_WATER_DAY`): sapphire deep body + clear cerulean sky-in-water (aerial marsh refs); warm marl bed at the grass lip. TOD bridges dawn·dusk·night like Nullarbor soil; rain day stays cooler/greyer.
 - Ground water: flat open-water normals (wakes/shore only — ambient ripple/noise normals quilted a diamond lattice); optical depth crushed mid-channel so Beer-Lambert does not paint bathymetry cells; night sparse hash star glints (`uStarReflect`, floored Fresnel weight).
-- **Planar reflection** (`waterMirror.js`): full-res RT; hard UV/luma `step`; near field lifts Fg (floor ~0.48) + darker `uReflectDarken` 0.09 so close-up shore streaks read. **Never `.copy()` into grass `projectionMatrix`**.
+- **Planar reflection** (`waterMirror.js`): full-res RT; hard UV/luma `step`; near field lifts Fg (floor ~0.48) + darker `uReflectDarken` 0.09 so close-up shore streaks read. **Never `.copy()` into grass `projectionMatrix`**. Mirror pass draws **far + veryFar grass only** — clover (~3.7 ms) and `grassNear` stay off `REFLECTION_LAYER`; neither is visibly missed in the water (clover reads as lawn; near-blade detail crawls on ripples). Step-1 scissor is a no-op at the locked camera (coverage 1.0).
 - Canopy shade on dry bank / shallow lip.
 - Defaults (dev-tunable via Scene panel): Amp **0.8**, Water **0.03**, Depth **2**.
-- **Compile-out on dry plots.** The 227-line `if (uWaterLevel > 0.0)` block in `groundFragShader` is wrapped in `#if GROUND_STANDING_WATER` (`#if`, not `#ifdef` — Three.js `#define NAME 0` is still defined). `waterLevelForView` is 0 on views 0,1,3–7; those programs omit the block so they do not pay its register pressure. Everglades (view 2) keeps the block. Both programs are pre-warmed at init; `renderer.compile()` runs on a dry/wet flip before that frame draws.
+- **Own mesh.** Standing water is `water.js` — a flat plane at `Y = uWaterLevel`, CustomBlending (not `transparent`, so it sorts under grass). Ground keeps a ~15-line bank darken (`dryShade` / `wetLip`). `GROUND_STANDING_WATER` stays 0 on every plot.
 
 ### Cursor over water
 
@@ -249,9 +254,52 @@ Independent gates in `terrain.js` (other plots stay inert):
 Plot-dressing prop — **view index 6 only** (`radiationSign.js`, wired from `index.js`).
 
 - Mustard triangle + ISO trefoil (60° annular blades, central disc) on a canvas texture; square plane + alpha (no triangle UV warp).
-- Post matches sign yellow (`#c9a832`).
+- Post matches sign yellow (`#c9a832`). Unlit `MeshBasicMaterial` — `sync(view, weather)` multiplies post + map by TOD (peach dawn, sunset dusk, dim navy night).
 - Placement: mid-X, nearer third of the field (`depthT ≈ 0.72`); Y from `terrainHeightJS`.
-- `sync(view)` toggles visibility; no economy / interaction hooks.
+- Visibility gated to view 6; no economy / interaction hooks.
+
+---
+
+## Plot-local fireflies
+
+Derived from climate axes in `plots.js` (`fireflyHabitat`), not a per-plot table.
+`index.js` consumes it; `fireflies.js` only takes an active count (buffers stay at
+`FF_PERM` / `FF_TEMP` / `FF_GLOW`).
+
+    warmth   : temp −1 → 0    temp 0 → 0.7    temp +1 → 1
+    moisture : water −1 → 0   water 0 → 0.8   water +1 → 1
+    shelter  : wind +1 → 0.2  wind 0 → 1      wind −1 → 1
+    chance   = warmth × moisture × shelter
+    density  = chance²  (Everglades 1.0 swarm; temperate handful; Nullarbor specks)
+
+| Plot | chance | notes |
+|------|--------|--------|
+| Everglades | 1.00 | every clear night, full count |
+| Backyard / Normandy / Chernobyl | 0.56 | some nights, sparse |
+| Nullarbor | 0.16 | rare |
+| Sinai / Svalbard | 0.00 | never |
+| Tiangong | 0.00 | `p.airless`, same never-spawn gate |
+
+Night roll is deterministic (`plot.key` + `floor(t / cycleSec)`). Rain/storm fade them (`rainT > 0.5`). Chance-0 nights snap `fireflyFadeT` to 0 and skip sim — not mesh-hidden.
+
+---
+
+## Plot climate readout
+
+Labels + icons — climate is authored and static (`axisPos` reads `PLOTS`, nothing writes it).
+`climateStrip(p)` in `plots.js` returns `{ axis, label, value, icon }[]` in `AXIS_KEYS`
+order (`icon` is a lucide export *name*, not a component — `plots.js` must not import lucide).
+The same helper describes a **species** (`climateStrip(sp)`): empty climate is Temperate.
+`ClimateStrip.jsx` maps names → glyphs. Plot dropdown: list is icon+text, trigger is icons only.
+Seed picker shows those traits instead of a "thrives here" fit line (sort is still by fit).
+Mild (all `|v| < 0.25`) is **"Temperate"** (`Thermometer`). Poles that don't name the quality
+(`Low` / `High`) append the axis (`Low gravity`). Unowned preview rows show the full strip.
+
+Sky rule: weather icons contain a cloud or sun; climate never uses a standalone cloud/sun/`Snowflake`
+(`Snowflake` is already the cold-weather glyph). Cold → `ThermometerSnowflake`, Waterlogged → `Droplets`
+(not `Waves` — `ZodiacAquarius` already owns the wavy-line shape for Barren). Colour tints icon and
+label to the pole (Hot orange, Cold indigo, Rich lime, Waterlogged sky, Arid sand, Barren ochre,
+Windswept cyan, Irradiated yellow, Low gravity violet, Temperate teal); the · stays muted.
 
 ---
 
@@ -278,7 +326,7 @@ Wiring lives in `index.js` (per-frame, from `game.S.run.view`). Shaders:
 - `uWildCover`: Nullarbor **0.36**, Sinai **0.08**
 - `uGroundGrain`: **1** ochre soil (Nullarbor), **2** sand (Sinai)
 - Terrain amp: Nullarbor **0.18**, Sinai **2.6** (transverse dunes)
-- Nullarbor scrub: `NULLARBOR_SCRUB_*` sky/haze/blade palette + `NULLARBOR_WILD_TINT` (near-even RGB so day sage doesn't clash with terracotta); height ×0.78, clump ×2.1; mode **3** hummocks; cream flecks + soft sun in ground grain. Day haze is dusty sage (not pale sky); far LOD pulls toward mid body so distant hummocks don't bleach.
+- Nullarbor scrub: `NULLARBOR_SCRUB_*` sky/haze/blade palette + `NULLARBOR_WILD_TINT` (olive-sage mul, not grey-even); height ×0.78, clump ×2.1; mode **3** hummocks; cream flecks + soft sun in ground grain. Day haze is dusty olive (not pale taupe); far LOD pulls toward mid body so distant hummocks don't bleach.
 - Nullarbor TOD (`weather.js` + ground grain in `scene.js`):
   - Soil/sky/haze bridges: peach dawn / amber dusk / moonlit navy (`NULLARBOR_SOIL_*`, `NULLARBOR_*_SKY/HAZE`)
   - Scrub tracks TOD: day sage → tint-compensated dawn/dusk tip cast (`NULLARBOR_SCRUB_DAWN/DUSK`) → readable periwinkle night (`NULLARBOR_SCRUB_NIGHT` + soft `NULLARBOR_GRASS_NIGHT` wash)
@@ -312,7 +360,7 @@ Slumps use terrain height + coarse clump noise — grass on rolls, open snow bet
 | Piece | Detail |
 |-------|--------|
 | Terrain | Amp **0.4** — flat overgrown plain |
-| Grass palette | `CHERNOBYL_GRASS_*` — dark rust-red baseline, grey-pink overcast sky |
+| Grass palette | `CHERNOBYL_GRASS_*` — brighter rust day; cooler peach dawn (low `lightMin`); sunset-orange / violet dusk; blue night (`weather.js`) |
 | Wild tint | `CHERNOBYL_WILD_TINT` — pushes red, cuts green (not in global `wild`) |
 | Patch colours | `CHERNOBYL_PATCH_BROWN` / `CHERNOBYL_PATCH_GREEN` — spatial noise in frag shader mixes rust, chocolate brown, and dark olive-green (green stronger at blade base) |
 | Height | `uWildMode = 2`, `uWildHeightScale = 1.52`, `uWildClumpBoost = 2.65` |
@@ -361,7 +409,7 @@ Verify: `node scripts/verify-pinned-grid.mjs` · `node scripts/verify-lot-remova
 
 ## UI (proto)
 
-Hud / shop / research in React. Plot switcher is a **top-center flag + location dropdown** (shared `PANEL` / `CHROME_TRIGGER` in `lib/chrome.js`). Bottom ModeBar holds **coins** above cut/sow, sow seed popover, and Shop bag (about/info archived). Seed tip + 1–9 `armSeedNth` removed. Dialog header peers **Shop | Research** (`E` / `R`). **Wheel still switches plots** (ignores shop/menus); rail UI removed. Scene `?dev`: FPS, **Scene** Card. Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
+Hud / shop / research in React. Plot switcher is a **top-center flag + location dropdown** (shared `PANEL` / `CHROME_TRIGGER` in `lib/chrome.js`). SkyChip always reserves TOD + weather columns so Day stays aligned; airless (`weather === 'none'`) reads **No weather** with `CloudOff`, not a missing chip and not Clear. Seed picker lists climate traits (`climateStrip` on the species, same glyphs as PlotRow) instead of a "thrives here" fit line; sort is still by fit. Name row holds coins / grow / seed in fixed columns so values align; traits sit on the line below. Bottom ModeBar is a two-row pill: coins over four cells (cut · sow · armed seed · shop). Seed chip is always visible; opening it switches to sow. Seed tip + 1–9 `armSeedNth` removed. Dialog header peers **Shop | Research** (`E` / `R`). **Wheel still switches plots** (ignores shop/menus); rail UI removed. Scene `?dev`: FPS, **Scene** Card. Mode cursors cut/sow on the grass canvas. Backtick (`Hide UI`) hides all game chrome for screenshots.
 
 ---
 
@@ -394,7 +442,7 @@ Cylindrical module: grass on the inner wall in tray patches, charcoal deck in th
 
 **Lab crop** — Tiangong-only natural green by day; cooler/darker blue-green under night Earthshine (`TIANGONG_GRASS_NIGHT` + frag winLit). Height/lean compressed for even trays. Kajiya-Kay strip spill on blades (`STRIP_LIGHT_GLSL`).
 
-**Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear (weather fade gated off for view 7 + sim skipped — not mesh-hidden). Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts). Coin motes (`core.js` / HUD overlay) also low-g: ~3s life, brief soft pop, long free-float like clips, then ease-in accelerate to the HUD chip.
+**Vacuum physics** — no ambient/gust sway (`uAmbientStrength` 0 + shader hard-gate; idle `ambientX` no longer leaks at strength 0). Fireflies never appear: `p.airless` yields chance 0 (`fireflyHabitat`), same never-fade-in/spawn gate as Sinai / empty nights — not a second view-7 mechanism. Cut clips use micro-g (~6% gravity, long linger, low drag). Clip floor is per-spawn (tube trough is below y=0 — a hard floor at 0 killed middle-screen bursts). Coin motes (`core.js` / HUD overlay) also low-g: ~3s life, brief soft pop, long free-float like clips, then ease-in accelerate to the HUD chip.
 
 **Cursor / trail** — tube UV is rest **θ / 2π** (arc length), matching grass `fieldUV` — not `R·sin(θ)` (that crushed wall brush size and left the trough particle-starved). Each frame after `uCylSpin`, `refreshCylTrailUV()` re-derives UV; spin-only drift syncs `prevMowUV` so holding still point-stamps instead of stroking a long arc. Mow/sow/brush strokes use **shortest-arc U** (`cylBrush.js`) and split at the 0/1 seam — a linear lerp across the wrap was cutting the entire ring. Cut clips spawn at the ray hit.
 
@@ -407,7 +455,7 @@ Do **not** mount `globe.gl`'s own renderer. Do **not** set atmosphere `hollowRad
 ## Animation loop (proto rAF)
 
 1. Gust → grass uniforms.
-2. Plot TOD/weather sync + transitions; terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign / earth window / Tiangong deck `sync(view)`.
+2. Plot TOD/weather sync + transitions (firefly tonight-gate first so snap/fade match this frame); terrain/water uniforms for view; lot uniforms (`uLotActive` on view 0); radiation sign `sync(view, weather)` / earth window / Tiangong deck `sync(view)`.
 3. After `uCylSpin`: `refreshCylTrailUV()` → trail + mow update; machine markers; consume mow stamps; pointer brush → core (gated by water).
 4. Water wake seeds + splash; rain-on-water ripple births (`syncRippleSplashes`); field texture fill (throttled); clips; fireflies; rain/snow.
 5. Planar mirror pass (if water on) → main render.
@@ -429,9 +477,11 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 | Mow full-screen stamps | Avoid scissor ping-pong corruption |
 | Field fill 12 Hz | Maturity bridge cost; cutAt snapshot reuses one buffer |
 | Pinned grid | Economy invariant to window size |
-| Reflection cull | `uReflectReach` early-out in grass/clover vert (~⅓ do real work) |
+| Reflection cull | `uReflectReach` early-out in grass vert (~⅓ do real work) |
+| Reflection LOD | Clover + `grassNear` off `REFLECTION_LAYER`; far/veryFar only |
+| Clover geo | 20 verts/instance (ellipse-quad leaflets + 1-seg stem); `DoubleSide` (flat cards; FrontSide culled them) |
 | Everglades bed bake | `uBedMap` 192² — 1 texel vs multi-tap procedural noise on ground/grass |
-| Ground water `#define` | `GROUND_STANDING_WATER` compiles the standing-water block out on dry plots (register pressure, not ALU). Everglades unchanged. |
+| Everglades water mesh | Own material in `water.js` — ground no longer compiles the 227-line water block |
 
 ---
 
@@ -463,8 +513,8 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 - Keying city-light boost on warmth (`r−b`) — night-map cities are cool gray; use luma and reject blue wash.
 - Hiding fireflies with `mesh.visible = false` on Tiangong — gate fade/sim so they never appear instead.
 - Driving Everglades rain rings from a small CPU hit list (`uRainHits`) so droplets and ripples share slots — thins the marsh to a handful of circles. Keep dense `rainHash` rings; spawn droplets at ring birth instead.
-- Leaving the Everglades water block in `groundFragShader` on dry plots (`uWaterLevel = 0` only skips execution). The block's *presence* inflates register allocation and costs ~20 ms on every ground pixel. Compile it out with `#if GROUND_STANDING_WATER`.
-- `#ifdef GROUND_STANDING_WATER` with Three.js `defines: { NAME: 0 }` — the macro is still defined, so the block stays in. Use `#if NAME`.
+- Leaving the Everglades water block in `groundFragShader`. The block's *presence* inflates register allocation (~20 ms) even when `uWaterLevel = 0`. Water is a separate mesh (`water.js`); ground keeps only bank darken.
+- `transparent: true` on the water mesh — Three.js draws all transparents after opaque grass, so water would cover blades. Use CustomBlending with `transparent: false` and renderOrder between ground and grass.
 - Baking `valueNoise` into a texture to speed the ground frag — those taps sit inside `uLotActive` / `uWaterLevel`; toggling both off saves **0.4 ms**. The cost is the water block existing.
 - Trusting `gpuMs` from `devPanels.js` (`EXT_disjoint_timer_query_webgl2` returns a frozen constant). Use the `readPixels` bench in `brief-ground-shader-perf.md`. If puppeteer reports SwiftShader, shots are valid for identity only.
 
@@ -473,6 +523,5 @@ Sim steps on a **wall-clock interval** (`App.jsx`, ~40 ms) so machines keep runn
 ## Not in build / deferred
 
 - `brief-aspect.md` — 16:9 render + 16:10 safe area + Tauri aspect lock (grid pin is the prerequisite).
-- `brief-ground-shader-perf.md` step 2 — Everglades still pays the water block; split water onto its own mesh (or shrink live state). Step 1 (dry-plot compile-out) landed.
 - Canvas 2D field draw as primary view — retired; `render.js` orphaned.
 - Camera intro pan.

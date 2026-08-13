@@ -11,8 +11,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { fmt } from '@/lib/fmt'
 import { PANEL, CHROME_TRIGGER } from '@/lib/chrome'
+import { climateStrip } from '@/game/plots.js'
+import { ClimateStrip } from '@/components/ClimateStrip.jsx'
 import { Tractor, Pause, Play, Magnet, ChevronDown,
-         Sun, Moon, Cloud, CloudRain, CloudLightning, Snowflake, Sunrise, Sunset } from 'lucide-react'
+         Sun, Moon, Cloud, CloudOff, CloudRain, CloudLightning, Snowflake, Sunrise, Sunset } from 'lucide-react'
 
 const LABEL_HOLD_MS = 2600
 
@@ -47,11 +49,15 @@ function PlotFlag({ plotKey, country, className = '' }) {
   )
 }
 
-function PlotRow({ plot, muted = false }) {
+function PlotRow({ plot, muted = false, iconsOnly = false }) {
+  const parts = climateStrip(plot)
   return (
     <span className={`flex min-w-0 items-center gap-2 ${muted ? 'opacity-60' : ''}`}>
       <PlotFlag plotKey={plot.key} country={plot.country} className="text-[0.95em]" />
-      <span className="truncate text-[12px] leading-none">{plot.name}</span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-[12px] leading-none">{plot.name}</span>
+        <ClimateStrip parts={parts} iconsOnly={iconsOnly} />
+      </span>
     </span>
   )
 }
@@ -97,7 +103,7 @@ function PlotPicker({ snap, onGoto }) {
           aria-label="Select plot"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <PlotRow plot={current} muted={viewingUnclaimed} />
+            <PlotRow plot={current} muted={viewingUnclaimed} iconsOnly />
             {viewingUnclaimed && (
               <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Unclaimed</span>
             )}
@@ -138,32 +144,32 @@ function PlotPicker({ snap, onGoto }) {
 // rather than decoration — it tells you which species are priming. (§19.4)
 function SkyChip({ cond, labels = false }) {
   const { isDay, isDusk, isDawn, weather } = cond
-  // Falling water is SNOW on cold ground (§51), and a sealed station has no
-  // weather at all — so it reports only whether the sun is on it.
+  // Falling water is SNOW on cold ground (§51). A sealed station has no
+  // weather — that is a real reading, not a missing chip, so Day stays aligned.
   const cold = !!cond.coldness
   const wet = weather === 'rain' || weather === 'storm'
+  const none = weather === 'none'
 
   const tod = isDusk ? 'Dusk' : isDawn ? 'Dawn' : isDay ? 'Day' : 'Night'
   const TodIcon = isDusk ? Sunset : isDawn ? Sunrise : isDay ? Sun : Moon
   const todTone = isDusk || isDawn ? 'text-orange-300'
     : isDay ? 'text-amber-200' : 'text-indigo-300'
 
-  let wx = null
-  let WxIcon = null
-  if (weather !== 'none') {
-    if (weather === 'storm') {
-      wx = cold ? 'Blizzard' : 'Storm'
-      WxIcon = cold ? Snowflake : CloudLightning
-    } else if (weather === 'rain') {
-      wx = cold ? 'Snow' : 'Rain'
-      WxIcon = cold ? Snowflake : CloudRain
-    } else {
-      wx = 'Clear'
-      WxIcon = Cloud
-    }
+  let wx = 'Clear'
+  let WxIcon = Cloud
+  if (none) {
+    wx = 'No weather'
+    WxIcon = CloudOff
+  } else if (weather === 'storm') {
+    wx = cold ? 'Blizzard' : 'Storm'
+    WxIcon = cold ? Snowflake : CloudLightning
+  } else if (weather === 'rain') {
+    wx = cold ? 'Snow' : 'Rain'
+    WxIcon = cold ? Snowflake : CloudRain
   }
 
-  const caption = wx ? `${tod} · ${wx}` : tod
+  const caption = `${tod} · ${wx}`
+  const wxTone = wet ? 'text-sky-300' : 'text-muted-foreground'
 
   return (
     <div
@@ -175,16 +181,10 @@ function SkyChip({ cond, labels = false }) {
         <TodIcon className="size-3.5 shrink-0" aria-hidden />
         {labels && <span className="truncate">{tod}</span>}
       </span>
-      {WxIcon && (
-        <span
-          className={`inline-flex items-center gap-1 ${
-            wet ? 'text-sky-300' : 'text-muted-foreground'
-          } ${labels ? 'w-[5rem]' : ''}`}
-        >
-          <WxIcon className="size-3.5 shrink-0" aria-hidden />
-          {labels && <span className="truncate">{wx}</span>}
-        </span>
-      )}
+      <span className={`inline-flex items-center gap-1 ${wxTone} ${labels ? 'w-[6.25rem]' : ''}`}>
+        <WxIcon className="size-3.5 shrink-0" aria-hidden />
+        {labels && <span className="truncate">{wx}</span>}
+      </span>
     </div>
   )
 }

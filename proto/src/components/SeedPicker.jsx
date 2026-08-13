@@ -1,20 +1,15 @@
 import { useId, useMemo } from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { SPECIES, RARITIES } from '@/game/config'
+import { climateStrip } from '@/game/plots.js'
+import { ClimateStrip } from '@/components/ClimateStrip.jsx'
 import { Flower2, Lock, Sparkles, Sun, Moon, ChevronUp } from 'lucide-react'
 
 const dur = (s) => (s >= 60 ? `${Math.round(s / 60)}m` : `${Math.round(s)}s`)
 const coin = (v) => (v >= 100 ? String(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
 
-const FIT = (f) =>
-  f > 0.75 ? { label: 'Thrives here', tone: 'text-lime-300' }
-  : f > 0.45 ? { label: 'Suits this climate', tone: 'text-lime-300/70' }
-  : f > 0.20 ? { label: 'Struggles here', tone: 'text-amber-300/80' }
-  : { label: 'Barely grows here', tone: 'text-muted-foreground' }
-
 /**
- * Accessible seed chooser for sow mode — listbox in a popover anchored to
- * the ModeBar sow control (replaces the old HUD tooltip table).
+ * Armed-seed chip + listbox popover. Lives in the ModeBar seed cell.
  */
 export function SeedPicker({ snap, onArm, open, onOpenChange }) {
   const listId = useId()
@@ -38,7 +33,7 @@ export function SeedPicker({ snap, onArm, open, onOpenChange }) {
         <button
           type="button"
           id="btn-seed"
-          className="inline-flex h-7 max-w-[9.5rem] items-center gap-1.5 rounded-lg px-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted"
+          className="inline-flex h-9 w-full items-center justify-center gap-1.5 px-2 text-left outline-none transition-colors hover:bg-white/[0.06] focus-visible:bg-white/[0.06] aria-expanded:bg-white/[0.07]"
           aria-label={armedSp ? `Sowing ${armedSp.name}. Choose a different seed.` : 'Choose seed'}
           aria-haspopup="listbox"
           aria-expanded={open}
@@ -46,7 +41,7 @@ export function SeedPicker({ snap, onArm, open, onOpenChange }) {
           title="Choose seed"
         >
           <span
-            className="size-2.5 shrink-0 rounded-full ring-1 ring-black/20"
+            className="size-2 shrink-0 rounded-full ring-1 ring-black/20"
             style={{ background: armedRar?.css }}
             aria-hidden
           />
@@ -82,9 +77,10 @@ export function SeedPicker({ snap, onArm, open, onOpenChange }) {
 
               {g.items.map((r) => {
                 const selected = snap.armed === r.ti
-                const ft = FIT(r.fit)
+                const traits = climateStrip(r.sp)
+                const traitText = traits.map((p) => p.label).join(' · ')
                 const label = r.unlocked
-                  ? `${r.sp.name}, ${ft.label}, sells ${coin(r.sell * r.primeMult)}, grows in ${dur(r.growSec)}, ${snap.seeds[r.ti]} seed held`
+                  ? `${r.sp.name}, ${traitText}, sells ${coin(r.sell * r.primeMult)}, grows in ${dur(r.growSec)}, ${snap.seeds[r.ti]} seed held`
                   : `${r.sp.name}, locked`
 
                 return (
@@ -117,22 +113,31 @@ export function SeedPicker({ snap, onArm, open, onOpenChange }) {
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span className={`truncate text-[13px] ${selected ? 'font-medium' : ''}`}>
-                          {r.sp.name}
+                      <span className="flex items-center gap-2">
+                        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <span className={`truncate text-[13px] ${selected ? 'font-medium' : ''}`}>
+                            {r.sp.name}
+                          </span>
+                          {r.priming && <Flower2 className="size-3 shrink-0 text-lime-300" aria-hidden />}
                         </span>
-                        {r.priming && <Flower2 className="size-3 shrink-0 text-lime-300" aria-hidden />}
+                        {r.unlocked && (
+                          <span className="flex shrink-0 items-center gap-2 text-[10px] leading-none text-muted-foreground">
+                            <span className="w-8 text-right tabular-nums text-amber-200/90">
+                              {coin(r.sell * r.primeMult)}
+                            </span>
+                            <span className="inline-flex w-9 items-center gap-0.5 tabular-nums">
+                              {r.growsBy === 'day' ? <Sun className="size-2.5 shrink-0" aria-hidden /> : null}
+                              {r.growsBy === 'night' ? <Moon className="size-2.5 shrink-0" aria-hidden /> : null}
+                              {!r.growsBy && <span className="size-2.5 shrink-0" aria-hidden />}
+                              {dur(r.growSec)}
+                            </span>
+                            <span className="w-14 text-right tabular-nums">{snap.seeds[r.ti]} seed</span>
+                          </span>
+                        )}
                       </span>
                       {r.unlocked ? (
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-                          <span className={ft.tone}>{ft.label}</span>
-                          <span className="tabular-nums text-amber-200/90">{coin(r.sell * r.primeMult)}</span>
-                          <span className="inline-flex items-center gap-0.5 tabular-nums">
-                            {r.growsBy === 'day' ? <Sun className="size-2.5" aria-hidden /> : null}
-                            {r.growsBy === 'night' ? <Moon className="size-2.5" aria-hidden /> : null}
-                            {dur(r.growSec)}
-                          </span>
-                          <span className="tabular-nums">{snap.seeds[r.ti]} seed</span>
+                        <span className="mt-0.5 block">
+                          <ClimateStrip parts={traits} />
                         </span>
                       ) : snap.discovery[r.ti] ? (
                         <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-muted-foreground">

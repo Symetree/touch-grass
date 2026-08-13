@@ -292,6 +292,93 @@ export const weatherName = (p, w) => {
   if (w === 'rain')  return cold ? 'snow' : 'rain'
   return w
 }
+
+// Climate readout — non-zero axes in AXIS_KEYS order, labels from AXES poles.
+// Mild (every |v| < threshold) is a real state, not a blank. Pole words that
+// do not name the quality (Low / High) take the axis name. Temp +pos is Hot
+// so it pairs with Cold; AXES.pos 'Heat' is the species-side noun.
+const CLIMATE_AXIS_MIN = 0.25
+const POLE_NEEDS_AXIS = new Set(['Low', 'High'])
+
+// Lucide export names as strings — Hud maps these. Weather owns cloud/sun/
+// Snowflake; climate never uses those glyphs. Unused poles (Sheltered,
+// Shielded, High gravity) still return a part so a future plot does not
+// crash; they have no designed glyph yet.
+const CLIMATE_ICON = {
+  Temperate:     'Thermometer',
+  Cold:          'ThermometerSnowflake',
+  Hot:           'ThermometerSun',
+  Arid:          'DropletOff',
+  Waterlogged:   'Droplets',
+  Rich:          'Sprout',
+  Barren:        'ZodiacAquarius',
+  Windswept:     'Wind',
+  Irradiated:    'Radiation',
+  'Low gravity': 'Feather',
+}
+
+export function climateStrip(p) {
+  const c = p?.climate || {}
+  const parts = []
+  for (const axis of AXIS_KEYS) {
+    const value = c[axis] ?? 0
+    if (Math.abs(value) < CLIMATE_AXIS_MIN) continue
+    const def = AXES[axis]
+    let label = value < 0 ? def.neg : def.pos
+    if (axis === 'temp' && value > 0) label = 'Hot'
+    if (POLE_NEEDS_AXIS.has(label)) label = `${label} ${def.name.toLowerCase()}`
+    parts.push({ axis, label, value, icon: CLIMATE_ICON[label] ?? null })
+  }
+  if (parts.length === 0) {
+    return [{ axis: null, label: 'Temperate', value: 0, icon: CLIMATE_ICON.Temperate }]
+  }
+  return parts
+}
+
+// Fireflies need warmth, moisture, and shelter from wind — the same climate
+// axes the plot already carries (§21). Chance (does tonight have any) and
+// density (how many) both fall out of that product, so this is not a per-plot
+// table. Vacuum cannot host an insect: exclude on `p.airless`, the same
+// predicate weatherName uses, not on the plot key.
+function axisLerp(v, atNeg, atZero, atPos) {
+  const x = v ?? 0
+  if (x <= 0) return atNeg + (atZero - atNeg) * (x + 1)
+  return atZero + (atPos - atZero) * x
+}
+
+export function fireflyHabitat(p) {
+  if (!p || p.airless) {
+    return { chance: 0, density: 0, warmth: 0, moisture: 0, shelter: 0 }
+  }
+  const c = p.climate || {}
+  const warmth   = axisLerp(c.temp  ?? 0, 0.0, 0.7, 1.0)
+  const moisture = axisLerp(c.water ?? 0, 0.0, 0.8, 1.0)
+  const shelter  = axisLerp(c.wind  ?? 0, 1.0, 1.0, 0.2)
+  const chance   = warmth * moisture * shelter
+  // Same product, squared: Everglades (1.0) keeps the swarm; temperate 0.56
+  // nights stay a handful; Nullarbor's rare 0.16 night is a few specks.
+  const density  = chance * chance
+  return { chance, density, warmth, moisture, shelter }
+}
+
+export function fireflyDayNumber(p, tMs) {
+  const cycle = p?.cycleSec || 1
+  return Math.floor((tMs || 0) / 1000 / cycle)
+}
+
+export function fireflyNightOn(p, dayNumber) {
+  const { chance } = fireflyHabitat(p)
+  if (chance <= 0) return false
+  if (chance >= 1) return true
+  // Deterministic per plot-night so save/reload mid-evening cannot flip.
+  let h = 2166136261
+  const s = `${p.key}:${dayNumber | 0}`
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) / 4294967296) < chance
+}
 // Land is the MINORITY sink — it raises a ceiling that machines then cost real
 // money to fill, so pricing it as the main purchase would double-charge for the
 // same income.

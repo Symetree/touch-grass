@@ -1475,7 +1475,7 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
       up: { ...S.run.up }, ownedCount: S.run.ownedCount, view: idx, maxPlots: PLOTS.length,
       unlocked: [...S.meta.unlocked], discovery: SPECIES.map((_, i) => discoveryProgress(i)),
       mode, turn,
-      plot: { key: p.key, name: p.name, country: p.country, blurb: p.blurb }, climate,
+      plot: { key: p.key, name: p.name, country: p.country, blurb: p.blurb, climate: p.climate }, climate,
       cond: c,
       // Owned + next unclaimed — flag picker rows need each plot's own sky.
       plotOptions: Array.from(
@@ -1487,6 +1487,7 @@ export function createGame({ storage = null, width = 1600, height = 900, devMode
             key: pl.key,
             name: pl.name,
             country: pl.country,
+            climate: pl.climate,
             unclaimed: i >= S.run.ownedCount,
             cond: conditions(i),
           }

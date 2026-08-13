@@ -7,6 +7,7 @@ export {
   THRIVE, THRIVE_WIDTH, MISFIT_GROWTH, MISFIT_VALUE, MISMATCH,
   RICH_VALUE, BARREN_SLOW, BARREN_TOLERATED,
   WINDY_SEED, WINDY_TOLERATED, LOWG_VALUE, LOWG_GROWTH, LOWG_TOLERATED, OFF_PHASE, PHASE_NORM, landCost,
+  fireflyHabitat, fireflyNightOn, fireflyDayNumber, climateStrip,
 } from './plots.js'
 
 import { SPECIES as _SP } from './species.js'

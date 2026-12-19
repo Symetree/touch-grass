@@ -1,0 +1,94 @@
+{
+  "palette": [
+    "#132d33",
+    "#214a3f",
+    "#336946",
+    "#48844d",
+    "#659b5b",
+    "#83b062",
+    "#adc560",
+    "#d8d667"
+  ],
+  "bg": "#2b7b8c",
+  "soil": "#2a2a22",
+  "paint": {
+    "largeScale": 0.1,
+    "largeLo": 0.385,
+    "largeHi": 0.591,
+    "medScale": 0.45,
+    "medAmt": 0.1438,
+    "darkScale": 1,
+    "darkThresh": 0.63,
+    "darkAmt": 0,
+    "yellowScale": 0.3,
+    "yellowThresh": 0.66,
+    "yellowAmt": 0.1,
+    "edge": 0.03,
+    "streakScale": 0.35,
+    "streakAmt": 0.323,
+    "streakStretch": 6
+  },
+  "light": {
+    "sunAz": 210,
+    "sunEl": 40,
+    "slopeK": 0.6431,
+    "cloudShadow": 0.3,
+    "tipLift": 0.0663,
+    "rootDark": 0.0967,
+    "sheen": 0.2514,
+    "sheenView": 0.06,
+    "deepBlade": 0.04,
+    "deepSkew": 3,
+    "nearShade": 0.14,
+    "nearDist": 4,
+    "gustLift": 0.1,
+    "jitter": 0.03,
+    "fog": 0.012
+  },
+  "clouds": {
+    "count": 5,
+    "size": 5.2,
+    "stretch": 1.4,
+    "speed": 0.22,
+    "soft": 0.04,
+    "puff": 0.18,
+    "sway": 0.06,
+    "domain": 30
+  },
+  "blades": {
+    "density": 950,
+    "perClump": 8,
+    "clumpR": 0.11,
+    "height": 0.5,
+    "heightVar": 0.35,
+    "width": 0.075,
+    "taper": 1,
+    "fan": 0.32,
+    "bend": 1.7,
+    "facing": 0.85,
+    "yawJitter": 1,
+    "comb": 0.55,
+    "combDeg": 270,
+    "combTurn": 0.5,
+    "combScale": 0.12
+  },
+  "wind": {
+    "strength": 0.5,
+    "dirDeg": 25,
+    "gustScale": 0.16,
+    "gustSpeed": 0.55,
+    "flutter": 0.12
+  },
+  "mow": {
+    "height": 0.16,
+    "regrow": 60,
+    "lift": 0.07,
+    "stripe": 0.1,
+    "radius": 0.5
+  },
+  "view": {
+    "camera": "low",
+    "renderScale": 1,
+    "ref": ""
+  }
+}

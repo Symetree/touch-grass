@@ -20,18 +20,29 @@ Gradient direction: darker at front (`depthT = 1`), lighter toward horizon (`dep
 | Near / front (`uGroundNear`) | `(0.039, 0.078, 0.024)` | (10, 20, 6) | `#0a1406` |
 | Far / back (`uGroundFar`) | `(0.082, 0.149, 0.055)` | (21, 38, 14) | `#15260e` |
 
-**Night** (current `transitionTo` targets):
+**Night** (current terrestrial `SUNNY_NIGHT` targets — brighter blue than the old charcoal void; Tiangong does **not** use these):
 
 | Role | vec3 (0–1) | RGB | Hex |
 |------|-----------|-----|-----|
-| Near / front (`uGroundNear`) | `(0.012, 0.020, 0.047)` | (3, 5, 12) | `#03050c` |
-| Far / back (`uGroundFar`) | `(0.078, 0.135, 0.207)` | (20, 35, 53) | `#142335` |
+| Near / front (`uGroundNear`) | `(0.05, 0.075, 0.145)` | (13, 19, 37) | `#0d1325` |
+| Far / back (`uGroundFar`) | `(0.12, 0.18, 0.32)` | (31, 46, 82) | `#1f2e52` |
 
-Night near matches night sky clear colour exactly — intentional front-of-frame anchor.
-
-Night far is tuned to **~100% of day far WCAG relative luminance** (was `#0a1220` at ~38%), shifted to the blue hue of the night grass palette (`#16263a` family) so the horizon ground reads at similar brightness to day, not as a dark void.
+Night far stays in the blue grass-family so the horizon reads as lit moonlight, not a black void. Tiangong keeps black clear + `TIANGONG_GRASS_NIGHT`.
 
 `DAY_SNAPSHOT` captures `groundNear` / `groundFar` from uniforms **after** `groundMaterial` init.
+
+### Sinai TOD (view 5) — sand lighting in `scene.js` + palettes in `weather.js`
+
+Bridge palettes (`SUNNY_DAWN` / `SUNNY_DUSK`) are slightly darker lower-light. Sinai overrides soil/sky/haze (and night scrub) per TOD:
+
+| TOD | Sand / light | Notes |
+|-----|----------------|-------|
+| **Day** | Golden honey soil; hard N·L; hot peach-gold lit faces + cool mauve lees | Lateral + lower sun so transverse dunes split warm/cool |
+| **Dawn** | Peach-gold crests / cool blue bowls; soft wrap | East + low sun; peach-rose lit + residual-night blue lee |
+| **Dusk** | Gold crests / steel-blue bowls; soft wrap | West + low sun; orange lit + steel-indigo lee |
+| **Night** | Near-black navy bowls / pale lavender-blue crests | Lateral moonlight; soft wrap; quiet grain in lee; dark navy sky + low haze; `SINAI_GRASS_NIGHT` |
+
+Dawn/dusk detection in the sand shader uses strong E/W heading + low `uSunElev` (Sinai day/night lateral sun must not false-trigger twilight). Night uses low elev without that E/W twilight gate. Sand albedo is fine tonal grain only — large-scale `valueNoise` macro blotches read as blurry dark spots.
 
 ---
 
@@ -92,9 +103,10 @@ Lerped during TOD transition alongside grass palette (`transitionFrom.hazeColor`
 | Element | Day | Night |
 |---------|-----|-------|
 | `html, body` background | `#040a01` | same |
-| Loading overlay | `#0d1a09` | N/A |
 | Icon buttons | light glass | `rgba(28, 42, 68, …)` blue |
 | Info card | light glass | blue-shifted |
+
+Proto has **no loading overlay** (scene starts immediately). Legacy `index.html` still uses `#0d1a09` for its loader.
 
 ---
 
@@ -186,12 +198,16 @@ Applied in the grass and ground shaders on top of normal haze. Strength `= (0.72
 
 ### Night targets (`transitionTo` when `isNight`)
 
+Terrestrial plots (`SUNNY_NIGHT`). Tiangong overrides grass + clear colour separately.
+
 ```js
-sky:        new THREE.Color(3/255,  5/255,  12/255)  // #03050c
-groundNear: new THREE.Color(0x03050c)                 // matches sky
-groundFar:  new THREE.Color().setRGB(0.078, 0.135, 0.207)  // #142335 — day-far luminosity, blue hue
-hazeColor:  new THREE.Vector3(0.08, 0.10, 0.18)
-sunDir:     new THREE.Vector2(0.3, 0.15)  // normalised on CPU after lerp
+sky:        new THREE.Color().setRGB(0.035, 0.055, 0.14)
+groundNear: new THREE.Color().setRGB(0.05, 0.075, 0.145)
+groundFar:  new THREE.Color().setRGB(0.12, 0.18, 0.32)
+hazeColor:  new THREE.Vector3(0.16, 0.22, 0.38)
+lightMin:   0.55
+sunDir:     new THREE.Vector2(-0.45, 0.55)  // normalised on CPU after lerp
+sunElev:    0.26
 ```
 
 ---
@@ -226,6 +242,7 @@ Grass/mow/trail UV reciprocals: `uFieldInvW = 1 / (fieldMaxX - fieldMinX)`, `uFi
 | FOV | 35 |
 
 **No intro animation** — camera starts at final pose. Constants `CAM_INTRO_END_*` name the locked pose only.
+**No loading screen in proto** — first rAF runs the full sim/render; no headphones bar or min-duration fade.
 
 ---
 

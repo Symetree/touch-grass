@@ -1,0 +1,94 @@
+// Every tunable number lives here. The panel edits this object; presets save copies of it.
+// Starting values come from the reference measurements (shadows teal ~150°, mids green
+// ~120°, lights yellow-green ~95°, values held between ~0.35 and ~0.75).
+
+export const DEFAULTS = {
+  // the hue-shifted ramp every grass colour is read from: index 0 deepest shade .. last highlight
+  // fitted to the references' own value-sorted ramps (scripts/match.py --ramp), extended down to blue-teal
+  palette: ['#132d33', '#214a3f', '#336946', '#48844d', '#659b5b', '#83b062', '#adc560', '#d8d667'],
+  bg: '#2b7b8c', // haze colour far out
+  paint: {
+    largeScale: 0.1, // big colour masses (metres^-1)
+    largeLo: 0.385,
+    largeHi: 0.591,
+    medScale: 0.45,
+    medAmt: 0.144,
+    darkScale: 1, // deep teal clusters
+    darkThresh: 0.63,
+    darkAmt: 0, // dark grass clusters: off, darks now come from cloud shadow
+    yellowScale: 0.3, // pale yellow-green flushes
+    yellowThresh: 0.66,
+    yellowAmt: 0.1,
+    edge: 0.03, // softness of patch edges (0 = hard)
+    streakScale: 0.35, // brush-stroke streaks laid along the comb
+    streakAmt: 0.16, // kept faint by choice; the fit wanted 0.32, which read as wood grain
+    streakStretch: 6,
+  },
+  light: {
+    sunAz: 210, // degrees, 0 = +x
+    sunEl: 40,
+    slopeK: 0.643, // how much the terrain's slope to the sun moves colour along the ramp
+    cloudShadow: 0.3,
+    tipLift: 0.066, // tips lighter than bases
+    rootDark: 0.097, // bases darker: depth between blades
+    sheen: 0.251, // tone gained by blades leaning toward the sun
+    sheenView: 0.06, // blades leaning toward the viewer show their darker underside
+    deepBlade: 0.04, // how far the shadiest blades drop
+    deepSkew: 3, // higher = fewer deep blades
+    nearShade: 0.14, // foreground darkening (perspective view only)
+    nearDist: 4,
+    gustLift: 0.1, // gusts brighten the tips as they pass
+    jitter: 0.03, // per-blade tone variation inside a mass
+    fog: 0.012,
+    fogStart: 16, // metres from the camera before haze begins
+  },
+  // cumulus shadow footprints drifting with the wind (cloudShadow above sets how deep they go)
+  clouds: { count: 5, size: 5.2, stretch: 1.4, speed: 0.22, density: 0.6, soft: 0.8, puff: 0.18, sway: 0.06, domain: 30 },
+  blades: {
+    density: 650, // blades per m^2 (lighter: 950 looked nearly the same and cost 1.4 ms more)
+    perClump: 8,
+    clumpR: 0.11,
+    height: 0.5,
+    heightVar: 0.35,
+    width: 0.09,
+    taper: 1.0,
+    fan: 0.32, // lean outward from the clump centre
+    bend: 1.7, // curvature exponent
+    facing: 0.85, // 0 random yaw .. 1 every blade faces the camera
+    yawJitter: 1.0, // radians of spread around the camera-facing yaw
+    comb: 0.55, // steady lean along a slowly turning flow field
+    combDeg: 270,
+    combTurn: 0.5,
+    combScale: 0.12,
+  },
+  wind: { strength: 0.5, dirDeg: 25, gustScale: 0.16, gustSpeed: 0.55, flutter: 0.12 },
+  mow: { height: 0.16, regrow: 60, lift: 0.07, stripe: 0.1, radius: 0.5 },
+  // the game camera: perspective, low and close, orbiting a focus point on the ground
+  // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (A / D),
+  // and the map ends where the widest view does
+  cam: { pitch: 32, dist: 9, fov: 35, minDist: 5, maxDist: 13 },
+  // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
+  // does: the foreground blurs fast, the distance approaches a maximum.
+  dof: { on: true, band: 0.2, aperture: 1.6, maxBlur: 22, sideFrom: 0.45, sideAmt: 0.55, sideBottom: 0.3, debug: false, lowCam: false },
+  // level of detail. Near blades fill a squared ellipse around the focus that is sized from the
+  // camera each frame (screen bottom to where blur has set in); far blades, sparse and wide, fill
+  // a ring beyond; past that the ground takes the canopy's tone. All of it fades by dithering.
+  lod: { nearTile: 21, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 36, farRadius: 17, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
+  // interaction fades with blur: full strength where sharp, none where the blur is at blurHi
+  interact: { blurLo: 0.05, blurHi: 0.5 },
+  view: { camera: 'game', renderScale: 1, ref: '' },
+}
+
+export function clone(o) {
+  return JSON.parse(JSON.stringify(o))
+}
+
+// merge a saved preset over the defaults, so presets survive new fields being added
+export function merged(saved) {
+  const out = clone(DEFAULTS)
+  for (const [k, v] of Object.entries(saved || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k]) Object.assign(out[k], v)
+    else out[k] = v
+  }
+  return out
+}

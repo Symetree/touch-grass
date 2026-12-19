@@ -1,0 +1,291 @@
+/*
+ * Ported from index.html's <style> block. Two deliberate departures from
+ * the original, both flagged in the report:
+ *
+ * 1. The global `* { cursor: none !important }` / `cursor: none !important`
+ *    rules are dropped — cursor.js is ported but intentionally unmounted
+ *    (proto already has CSS-based cursors), so a global "no cursor" rule
+ *    would leave the pointer invisible with nothing drawn in its place.
+ *    The "OS default pointer over UI chrome" overrides that only existed to
+ *    counteract that global rule are dropped for the same reason.
+ * 2. The bare `canvas { ... }` and `html, body { ... }` selectors are scoped
+ *    to `.grass-canvas-root` instead, since this stylesheet now shares the
+ *    page with the rest of the React app instead of owning the whole
+ *    document. Same computed styles apply to the canvas either way.
+ */
+
+.grass-canvas-root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #040a01;
+}
+.grass-canvas-root canvas {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#custom-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 42px;
+  height: 42px;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  display: none;
+  transform: translate(-50%, -50%) scale(1);
+}
+#custom-cursor img,
+#custom-cursor-hand,
+#custom-cursor-sci {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#custom-cursor img[hidden] {
+  display: none;
+}
+
+#ff-dev-panel {
+  display: none;
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 200;
+  width: 220px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#ff-dev-panel .ff-dev-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 12px;
+  color: #fff;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  opacity: 0.9;
+}
+#ff-dev-panel .ff-dev-header:hover {
+  opacity: 1;
+}
+#ff-dev-panel .ff-dev-chevron {
+  font-size: 10px;
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+#ff-dev-panel.ff-dev-collapsed .ff-dev-chevron {
+  transform: rotate(-90deg);
+}
+#ff-dev-panel .ff-dev-body {
+  padding: 0 12px 10px;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+}
+#ff-dev-panel.ff-dev-collapsed .ff-dev-body {
+  display: none;
+}
+#ff-dev-panel .ff-dev-body label {
+  display: block;
+  margin: 6px 0 2px;
+  opacity: 0.85;
+}
+#ff-dev-panel .ff-dev-body input[type="range"] {
+  width: 100%;
+  margin: 0 0 2px;
+  accent-color: #ffffff;
+}
+#ff-dev-panel .ff-dev-val {
+  opacity: 0.65;
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+#ff-dev-panel .ff-dev-body input[type="number"] {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
+#ff-dev-panel .ff-dev-body button {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  cursor: pointer;
+}
+#ff-dev-panel .ff-dev-body button:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+#grass-dev-panel {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+#grass-dev-panel.grass-dev-collapsed .ff-dev-chevron {
+  transform: rotate(-90deg);
+}
+#grass-dev-panel .grass-dev-body {
+  padding: 0 12px 10px;
+}
+#grass-dev-panel.grass-dev-collapsed .grass-dev-body {
+  display: none;
+}
+#grass-dev-panel .dev-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+#grass-dev-panel .dev-row label {
+  flex: 0 0 52px;
+  opacity: 0.85;
+}
+#grass-dev-panel .dev-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: #ffffff;
+}
+#grass-dev-panel .dev-row input[type="number"] {
+  flex: 0 0 58px;
+  width: 58px;
+  padding: 3px 4px;
+  font: inherit;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
+#grass-dev-panel #grass-apply-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  cursor: pointer;
+}
+#grass-dev-panel #grass-apply-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+#info-card {
+  position: fixed;
+  bottom: calc(20px + 48px + 8px); left: 50%; right: auto; margin-left: -103px;
+  width: 206px;
+  background: rgba(255,255,255,0.55);
+  color: rgba(0,0,0,0.82);
+  border-radius: 10px;
+  padding: 18px 18px 18px 16px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 17px;
+  flex-direction: column;
+  gap: 11px;
+  border: 1px solid rgba(255,255,255,0.30);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.30),
+              0 6px 16px rgba(0,0,0,0.18),
+              0 2px 4px rgba(0,0,0,0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  z-index: 101;
+  transition: background 2s ease, border-color 2s ease,
+              box-shadow 2s ease, color 2s ease;
+  display: none;
+  transform-origin: bottom center;
+}
+#info-card.night {
+  background: rgba(28, 42, 68, 0.90);
+  color: rgba(200, 220, 255, 0.92);
+  border: 1px solid rgba(140, 170, 220, 0.30);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.70),
+              0 6px 18px rgba(0,0,0,0.50),
+              0 0 0 1px rgba(100,140,200,0.12),
+              0 2px 4px rgba(0,0,0,0.35);
+}
+#info-card.night a {
+  color: rgba(180, 210, 255, 0.90);
+}
+#info-card.night .info-title {
+  color: rgba(220, 235, 255, 0.95);
+}
+#info-card.visible,
+#info-card.opening,
+#info-card.closing { display: flex; }
+#info-card.visible:not(.opening):not(.closing) {
+  opacity: 1;
+  transform: none;
+  border-radius: 10px;
+}
+#info-card.opening {
+  animation: cardMorphIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+#info-card.closing {
+  animation: cardMorphOut 0.2s cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  pointer-events: none;
+}
+@keyframes cardMorphIn {
+  from {
+    opacity: 0;
+    transform: scale(0.65) translateY(12px);
+    border-radius: 24px;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    border-radius: 10px;
+  }
+}
+@keyframes cardMorphOut {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    border-radius: 10px;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.65) translateY(12px);
+    border-radius: 24px;
+  }
+}
+#info-card p { margin: 0 0 10px; }
+#info-card p:last-child { margin: 0; }
+#info-card a { color: #111; }
+#info-card strong { font-style: italic; }
+
+.info-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 16px; font-weight: 600; margin-bottom: 12px;
+}
+.info-title svg { width: 20px; height: 20px; flex-shrink: 0; }

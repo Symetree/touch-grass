@@ -1,0 +1,611 @@
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { DEFAULTS, clone, merged } from './params.js'
+import { createLut, createFields, terrainHeight } from './fields.js'
+import { buildBlades } from './grass.js'
+import * as S from './shaders.js'
+import { createPanel } from './panel.js'
+
+THREE.ColorManagement.enabled = false
+
+const params = new URLSearchParams(location.search)
+const P = params.get('preset') ? merged(JSON.parse(decodeURIComponent(params.get('preset')))) : clone(DEFAULTS)
+
+// ---- renderer --------------------------------------------------------------------------------
+const canvas = document.getElementById('view')
+// no canvas MSAA: the scene renders into a multisampled target, then the depth-of-field passes
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace // colours are authored in display space
+renderer.getContext().getExtension('EXT_float_blend') // the mow texture blends in 32-bit float
+const hexVec = (hex, v = new THREE.Vector3()) => {
+  const n = parseInt(hex.slice(1), 16)
+  return v.set(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255)
+}
+const D2R = Math.PI / 180
+
+// ---- fields ----------------------------------------------------------------------------------
+const lut = createLut()
+const fields = createFields(renderer)
+const GROUND_R = 64 // ground disc when panning is on (the field is endless)
+
+const U = {
+  uTime: { value: 0 },
+  uNow: { value: 0 },
+  uPaint: { value: fields.paintTex },
+  uDyn: { value: fields.dynTex },
+  uTerrain: { value: fields.terrainTex },
+  uMow: { value: fields.mowTex() },
+  uLut: { value: lut.tex },
+  uPaintRect: { value: fields.W.paint.rect },
+  uDynRect: { value: fields.W.dyn.rect },
+  uTerrRect: { value: fields.W.terrain.rect },
+  uEditRect: { value: fields.W.edit.rect },
+  uPaintMean: { value: new THREE.Vector4() },
+  uSunDir: { value: new THREE.Vector3() },
+  uLight: { value: new THREE.Vector4() },
+  uLight2: { value: new THREE.Vector4() },
+  uMowP: { value: new THREE.Vector4() },
+  uCamPos: { value: new THREE.Vector3() },
+  uCamRight: { value: new THREE.Vector2(1, 0) },
+  uCamFwd: { value: new THREE.Vector2(0, -1) },
+  uNearC: { value: new THREE.Vector4(0, 0, 7, 7) },
+  uNearFade: { value: 0.3 },
+  uFarC: { value: new THREE.Vector4(0, 0, 16, 4) },
+  uThin: { value: new THREE.Vector4(9, 0.25, 0, 0) },
+  uBrush: { value: new THREE.Vector4() },
+  uWindDir: { value: new THREE.Vector2(1, 0) },
+  uWind: { value: new THREE.Vector4() },
+  uBlade: { value: new THREE.Vector4() },
+  uBlade2: { value: new THREE.Vector4() },
+  uCursor: { value: new THREE.Vector4(0, 0, 0, 1) },
+  uCombAmt: { value: 0 },
+  uSheen: { value: new THREE.Vector4() },
+  uShade: { value: new THREE.Vector4() },
+  uBg: { value: new THREE.Vector3() },
+  uGroundOrigin: { value: new THREE.Vector2() },
+  uGroundR: { value: GROUND_R },
+}
+const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
+
+// ---- scene -------------------------------------------------------------------------------------
+const scene = new THREE.Scene()
+
+// the ground: a grid that follows the focus, fine in the middle and coarse at the rim
+{
+  const N = 220
+  const g = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2)
+  const a = g.attributes.position
+  const warp = (u) => Math.sign(u) * Math.pow(Math.abs(u), 1.6) // unit disc; the shader scales it to uGroundR
+  for (let i = 0; i < a.count; i++) {
+    const x = a.getX(i), z = a.getZ(i)
+    const r = Math.max(Math.abs(x), Math.abs(z)), l = Math.hypot(x, z)
+    const k = l > 1e-6 ? r / l : 1 // square grid pulled into a disc
+    a.setXYZ(i, warp(x * k), 0, warp(z * k))
+  }
+  const ground = new THREE.Mesh(g, mat(S.groundVert, S.groundFrag))
+  ground.frustumCulled = false
+  scene.add(ground)
+}
+
+const bladeMat = (mode) => mat(S.bladeVert, S.toneFrag, { side: THREE.DoubleSide }, {
+  uTile: { value: new THREE.Vector4(0, 0, 1, mode) },
+  uBladeK: { value: new THREE.Vector2(1, 1) },
+})
+const near = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(0))
+const far = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(1))
+for (const m of [near, far]) { m.frustumCulled = false; scene.add(m) }
+function rebuildBlades() {
+  const B = P.blades, L = P.lod
+  near.geometry.dispose()
+  near.geometry = buildBlades({ tile: L.nearTile, density: B.density, perClump: B.perClump, clumpR: B.clumpR, rows: 5 })
+  near.material.uniforms.uTile.value.z = L.nearTile
+  far.geometry.dispose()
+  far.geometry = buildBlades({ tile: L.farTile, density: L.farDensity, perClump: Math.max(2, Math.round(B.perClump / 2)), clumpR: B.clumpR * 1.6, rows: 3, seed: 11 })
+  far.material.uniforms.uTile.value.z = L.farTile
+}
+
+// ---- depth of field ----------------------------------------------------------------------------
+// 8-bit colour, 4x MSAA, and a depth texture the blur passes read
+const sceneRT = new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) })
+const halfOpts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }
+const halfRT = new THREE.WebGLRenderTarget(1, 1, halfOpts)
+const blurRT = new THREE.WebGLRenderTarget(1, 1, halfOpts)
+const DOF = { uDof: { value: new THREE.Vector4() }, uSide: { value: new THREE.Vector4() }, uDepth: { value: sceneRT.depthTexture }, uClip: { value: new THREE.Vector2(0.1, 300) } }
+const post = (frag, u) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.bakeVert, fragmentShader: frag, uniforms: { ...DOF, ...u }, depthTest: false, depthWrite: false })
+const cocMat = post(S.cocFrag, { uScene: { value: sceneRT.texture } })
+const gatherMat = post(S.gatherFrag, { uHalf: { value: halfRT.texture }, uTexel: { value: new THREE.Vector2() } })
+const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 } })
+const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
+postQuad.frustumCulled = false
+const postScene = new THREE.Scene().add(postQuad)
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+function pass(material, rt) {
+  postQuad.material = material
+  renderer.setRenderTarget(rt)
+  renderer.render(postScene, postCam)
+}
+
+// ---- cameras -----------------------------------------------------------------------------------
+// low: the orbit camera used for the reference-match views
+const low = new THREE.PerspectiveCamera(38, 1, 0.05, 300)
+low.position.set(0, 1.5, 9.5)
+const controls = new OrbitControls(low, canvas)
+controls.target.set(0, 0.15, 0)
+controls.enableDamping = true
+controls.enablePan = false
+controls.minDistance = 1.5
+controls.maxDistance = 30
+controls.maxPolarAngle = 1.53
+controls.update()
+
+// game: perspective, close and low, orbiting a focus point on the ground. Zoom and turns ease in.
+const game = new THREE.PerspectiveCamera(P.cam.fov, 1, 0.1, 300)
+const G = {
+  goal: { x: 0, z: 0, yaw: 0, pitch: P.cam.pitch, dist: P.cam.dist },
+  cur: { x: 0, z: 0, yaw: 0, pitch: P.cam.pitch, dist: P.cam.dist },
+  y: 0,
+}
+function clampGoal() {
+  const g = G.goal, C = P.cam
+  g.dist = Math.min(C.maxDist, Math.max(C.minDist, g.dist))
+  g.pitch = C.pitch // the tilt is fixed: only zoom and turn are the player's
+}
+function placeGame(dt) {
+  const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 9)
+  for (const key of ['x', 'z', 'yaw', 'pitch', 'dist']) G.cur[key] += (G.goal[key] - G.cur[key]) * k
+  const c = G.cur
+  G.y += (terrainHeight(c.x, c.z) - G.y) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)) // ride the ground softly
+  const pitch = c.pitch * D2R, yaw = c.yaw * D2R
+  const fh = Math.cos(pitch) * c.dist
+  game.position.set(c.x - Math.sin(yaw) * fh, G.y + Math.sin(pitch) * c.dist, c.z + Math.cos(yaw) * fh)
+  game.lookAt(c.x, G.y, c.z)
+  if (game.fov !== P.cam.fov) { game.fov = P.cam.fov; game.updateProjectionMatrix() }
+}
+const camera = () => (P.view.camera === 'game' ? game : low)
+// The focus stays at the origin and the tilt is fixed, so the map only needs to reach as far as the
+// camera can ever see: the top corners of the screen at the farthest zoom, on a wide screen.
+function mapRadius() {
+  const C = P.cam, p = C.pitch * D2R, half = (C.fov * D2R) / 2, d = C.maxDist
+  const dep = p - half
+  if (dep < 0.03) return GROUND_R
+  const h = Math.sin(p) * d, slant = h / Math.sin(dep)
+  const ahead = h / Math.tan(dep) - Math.cos(p) * d
+  const side = slant * Math.tan(half) * Math.max(game.aspect, 16 / 9)
+  // + room for dips in the terrain (a 0.5 m dip carries a grazing ray ~3 m further) and the edge fade
+  return Math.min(GROUND_R, (Math.hypot(ahead, side) + 2) * 1.25)
+}
+const bounded = () => P.view.camera === 'game'
+const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.z) : v.copy(controls.target))
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * P.view.renderScale)
+  renderer.setSize(w, h, false)
+  canvas.style.width = w + 'px'
+  canvas.style.height = h + 'px'
+  const W = renderer.domElement.width, H = renderer.domElement.height
+  sceneRT.setSize(W, H)
+  halfRT.setSize(W >> 1, H >> 1)
+  blurRT.setSize(W >> 1, H >> 1)
+  gatherMat.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1))
+  for (const c of [low, game]) { c.aspect = w / h; c.updateProjectionMatrix() }
+}
+window.addEventListener('resize', resize)
+
+// named poses for the reference-match tool and quick looks (low camera)
+const VIEWS = {
+  low: { pos: [0, 1.5, 9.5], target: [0, 0.15, 0], fov: 38 },
+  ref1: { pos: [0.4, 1.15, 7.2], target: [0, 0.35, 0], fov: 42 }, // eye level, looking across
+  ref2: { pos: [0, 0.75, 7.6], target: [0, 0.55, -2], fov: 45 }, // crouched, looking into the distance
+  ref4: { pos: [-2.5, 7.5, 10.5], target: [0, 0, 0.5], fov: 40 }, // high three-quarter
+}
+function setView(name) {
+  const v = typeof name === 'string' ? VIEWS[name] : name
+  if (!v) return
+  P.view.camera = 'low'
+  controls.enabled = true
+  low.position.set(...v.pos)
+  controls.target.set(...v.target)
+  low.fov = v.fov
+  low.updateProjectionMatrix()
+  controls.update()
+}
+// jump the game camera there (no easing)
+function setGame(o = {}) {
+  P.view.camera = 'game'
+  controls.enabled = false
+  Object.assign(G.goal, o)
+  G.goal.x = G.goal.z = 0 // the focus never moves
+  clampGoal()
+  Object.assign(G.cur, G.goal)
+  G.y = terrainHeight(G.cur.x, G.cur.z)
+  placeGame(-1)
+}
+
+// ---- uniforms from params ------------------------------------------------------------------------
+const _sun = new THREE.Vector3()
+function syncUniforms() {
+  const L = P.light, B = P.blades, W = P.wind, M = P.mow
+  const az = L.sunAz * D2R, el = L.sunEl * D2R
+  U.uSunDir.value.copy(_sun.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)))
+  U.uLight.value.set(L.slopeK, L.cloudShadow, L.tipLift, L.rootDark)
+  U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart)
+  U.uMowP.value.set(M.height, M.regrow, M.lift, M.stripe)
+  const wd = W.dirDeg * D2R
+  U.uWindDir.value.set(Math.cos(wd), Math.sin(wd))
+  U.uWind.value.set(W.strength, W.flutter, 0, 0)
+  U.uBlade.value.set(B.height, B.width, B.fan, B.taper)
+  U.uBlade2.value.set(B.bend, B.heightVar, B.yawJitter, B.facing)
+  U.uCombAmt.value = B.comb
+  U.uSheen.value.set(L.sheen, L.sheenView, 0, 0)
+  U.uShade.value.set(L.deepBlade, L.deepSkew, L.nearShade, L.nearDist)
+  U.uNearFade.value = P.lod.fade
+  far.material.uniforms.uBladeK.value.set(P.lod.farWidth, P.lod.farHeight)
+  fields.paintMean(P, U.uPaintMean.value)
+  hexVec(P.bg, U.uBg.value)
+  renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+  compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
+  compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
+  clampGoal()
+}
+
+function onChange(kind) {
+  if (kind === 'lut' || kind === 'all') lut.set(P.palette)
+  if (kind === 'paint' || kind === 'all') fields.bakePaint(P)
+  if (kind === 'blades' || kind === 'all') rebuildBlades()
+  if (kind === 'size' || kind === 'all') resize()
+  if (kind === 'ref' || kind === 'all') showRef()
+  controls.enabled = P.view.camera === 'low'
+  syncUniforms()
+  hud.stats()
+}
+
+// ---- focus, blur and level of detail ------------------------------------------------------------
+const _f = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3()
+// the lens: how blurred a point at view distance d is (0 sharp .. 1 fully), exactly as the DOF pass sees it
+const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+// sideways blur at screen x, y (-1 .. 1; y = -1 is the bottom), as cocAt() in the shader
+const sideBlur = (x, y = 0) => (blurOn() ? smooth(P.dof.sideFrom, 1, Math.abs(x)) * P.dof.sideAmt * (P.dof.sideBottom + (1 - P.dof.sideBottom) * smooth(0, 0.55, (y + 1) / 2)) : 0)
+const blurOn = () => P.dof.on && (P.view.camera === 'game' || P.dof.lowCam)
+function blurAt(d, F, x = 0, y = 0) {
+  const rel = Math.abs(d - F) / Math.max(d, 1e-3)
+  const a = Math.min(1, Math.max(0, (rel - P.dof.band) * P.dof.aperture))
+  return Math.max(a, sideBlur(x, y))
+}
+// how strongly the tools act at a ground point: full where sharp, easing out through the blur
+function reachAt(x, z) {
+  const cam = camera(), F = cam.position.distanceTo(focusPoint(_f))
+  const d = cam.position.distanceTo(_p.set(x, terrainHeight(x, z), z))
+  _p.project(cam)
+  const I = P.interact
+  const t = Math.min(1, Math.max(0, (blurAt(d, F, _p.x, _p.y) - I.blurLo) / (I.blurHi - I.blurLo)))
+  return 1 - t * t * (3 - 2 * t)
+}
+// Size the near zone from the camera each frame: from the screen's bottom edge (where the ground
+// first shows) out to where the blur reaches lod.blurReach. Far blades take over beyond, in the blur.
+function updateZones() {
+  const cam = camera(), L = P.lod
+  focusPoint(_f)
+  const F = cam.position.distanceTo(_f)
+  cam.getWorldDirection(_d)
+  const fwd = U.uCamFwd.value.set(_d.x, _d.z)
+  if (fwd.lengthSq() < 1e-6) fwd.set(0, -1)
+  fwd.normalize()
+  U.uCamRight.value.set(-fwd.y, fwd.x)
+  const h = Math.max(0.3, cam.position.y - _f.y)
+  const fh = Math.hypot(_f.x - cam.position.x, _f.z - cam.position.z)
+  const pitch = Math.atan2(h, fh), half = (cam.fov * D2R) / 2
+  const bottom = pitch + half < Math.PI / 2 - 0.01 ? h / Math.tan(pitch + half) : 0
+  const back = Math.max(1.5, fh - bottom + 1.2) // focus to the screen's bottom edge, plus blade lean
+  const rel = P.dof.band + L.blurReach / Math.max(P.dof.aperture, 0.01)
+  const dReach = rel < 0.95 ? F / (1 - rel) : F * 20
+  const ahead = Math.max(2, Math.sqrt(Math.max(0, dReach * dReach - h * h)) - fh + 1)
+  // the squared ellipse reaches 2^(1/4) x its radius on the diagonal: keep that inside the tile at any yaw
+  const maxR = (L.nearTile / 2 - 0.3) / 1.19
+  // radius so the fully dense part (inside the edge fade) spans back..ahead; when the tile caps it,
+  // keep the foreground covered and let the far end come in sooner
+  const solid = 1 - L.fade
+  const along = Math.min(maxR, (back + ahead) / 2 / solid)
+  // across: out to where the side blur reaches the same amount (or the screen edge)
+  let xReach = 1
+  if (blurOn() && P.dof.sideAmt > L.blurReach) {
+    let lo = P.dof.sideFrom, hi = 1
+    for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (sideBlur(m) < L.blurReach) lo = m; else hi = m }
+    xReach = lo
+  }
+  const wide = Math.min(maxR, (dReach * Math.tan(half) * cam.aspect * xReach + 1) / solid)
+  const c = along * solid - back
+  U.uNearC.value.set(_f.x + fwd.x * c, _f.z + fwd.y * c, wide, along)
+  near.material.uniforms.uTile.value.x = U.uNearC.value.x
+  near.material.uniforms.uTile.value.y = U.uNearC.value.y
+  // far ring: from just behind the near zone out into the blur
+  let fr = Math.min(L.farRadius, L.farTile / 2 - 0.3)
+  let fc = fr - back - 2
+  if (bounded()) { // keep the far ring inside the map
+    const R = mapRadius()
+    if (fc + fr > R) { fr = Math.max(4, (R + back + 2) / 2); fc = fr - back - 2 }
+  }
+  U.uFarC.value.set(_f.x + fwd.x * fc, _f.z + fwd.y * fc, fr, fr * 0.3)
+  far.material.uniforms.uTile.value.x = U.uFarC.value.x
+  far.material.uniforms.uTile.value.y = U.uFarC.value.y
+  // thin the near blades past the focus (lod.thinFrom x the focus distance)
+  U.uThin.value.set(F * L.thinFrom, L.thinMin, _f.y, 0)
+  // the lens
+  DOF.uDof.value.set(F, P.dof.band, P.dof.aperture, (P.dof.maxBlur / 2) * (renderer.domElement.height / 1080))
+  DOF.uClip.value.set(cam.near, cam.far)
+  DOF.uSide.value.set(P.dof.sideFrom, P.dof.sideAmt, P.dof.sideBottom, 0)
+}
+
+// ---- HUD, tools, input ------------------------------------------------------------------------
+const state = { tool: 'look', paused: false, time: 0, now: 0, cursorK: 0, reach: 1 }
+const hudEl = document.getElementById('hud')
+hudEl.innerHTML = `
+  <div class="tools">
+    <button data-tool="look" title="hover to part the grass">1 Look</button>
+    <button data-tool="mow" title="drag to mow">2 Mow</button>
+    <button data-tool="lighten" title="paint the colour field lighter">3 Paint +</button>
+    <button data-tool="darken" title="paint the colour field darker">4 Paint −</button>
+    <button data-act="cam" title="C">Camera: <b></b></button>
+    <button data-act="clear" title="clear painting and mowing">Clear</button>
+  </div>
+  <div class="hint">A / D to turn · wheel to zoom</div>
+  <div class="stats"></div>`
+const statsEl = hudEl.querySelector('.stats')
+const hintEl = hudEl.querySelector('.hint')
+const camLabel = hudEl.querySelector('[data-act=cam] b')
+const refEl = document.getElementById('ref')
+const hud = {
+  stats() {
+    camLabel.textContent = P.view.camera
+    hintEl.style.display = P.view.camera === 'game' ? '' : 'none'
+    hintEl.textContent = 'A / D to turn · wheel to zoom'
+    for (const b of hudEl.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === state.tool)
+  },
+}
+function showRef() {
+  refEl.style.display = P.view.ref ? 'block' : 'none'
+  if (P.view.ref) refEl.src = '/refs/' + P.view.ref
+}
+function setTool(t) {
+  state.tool = t
+  controls.mouseButtons = { LEFT: t === 'look' ? THREE.MOUSE.ROTATE : null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+  hud.stats()
+}
+function toggleCam() {
+  P.view.camera = P.view.camera === 'game' ? 'low' : 'game'
+  onChange('camera')
+  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+}
+hudEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (!b) return
+  if (b.dataset.tool) setTool(b.dataset.tool)
+  if (b.dataset.act === 'cam') toggleCam()
+  if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.bakePaint(P) }
+})
+const keys = new Set()
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return
+  const k = { 1: 'look', 2: 'mow', 3: 'lighten', 4: 'darken' }[e.key]
+  if (k) setTool(k)
+  if (e.key === 'c' || e.key === 'C') toggleCam()
+  if (e.key === '`') panel.gui.show(panel.gui._hidden)
+  if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
+  if (e.key === ' ') state.paused = !state.paused
+  keys.add(e.key.toLowerCase())
+})
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
+window.addEventListener('blur', () => keys.clear())
+
+// picking: walk the camera ray onto the terrain
+const ray = new THREE.Raycaster()
+const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+const hitV = new THREE.Vector3()
+function pick(cx, cy) {
+  const ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1)
+  ray.setFromCamera(ndc, camera())
+  plane.constant = -focusPoint(_f).y
+  if (!ray.ray.intersectPlane(plane, hitV)) return null
+  for (let i = 0; i < 12; i++) {
+    plane.constant = -terrainHeight(hitV.x, hitV.z)
+    if (!ray.ray.intersectPlane(plane, hitV)) return null
+  }
+  return hitV.distanceTo(ray.ray.origin) < 120 ? { x: hitV.x, z: hitV.z } : null
+}
+const pointer = { over: false, down: false, last: null, x: 0, z: 0 }
+function strokeTo(h) {
+  const from = pointer.last || h
+  const dx = h.x - from.x, dz = h.z - from.z
+  const len = Math.hypot(dx, dz)
+  const n = Math.max(1, Math.ceil(len / (P.mow.radius * 0.3)))
+  const dir = len > 1e-4 ? [dx / len, dz / len] : [0, 0]
+  const R = state.tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6
+  for (let i = 1; i <= n; i++) {
+    const x = from.x + (dx * i) / n, z = from.z + (dz * i) / n
+    const k = reachAt(x, z) // the brush weakens as it moves into the blur
+    if (k < 0.01) continue
+    if (state.tool === 'mow') fields.mowAt(x, z, R, state.now, dir[0] * k, dir[1] * k, P.mow.regrow * k)
+    else fields.paintAt(x, z, R, (state.tool === 'lighten' ? 0.012 : -0.012) * k)
+  }
+  if (state.tool !== 'mow') fields.bakePaint(P, [Math.min(from.x, h.x) - R, Math.min(from.z, h.z) - R, Math.max(from.x, h.x) + R, Math.max(from.z, h.z) + R])
+  pointer.last = h
+}
+canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+canvas.addEventListener('pointermove', (e) => {
+  const h = pick(e.clientX, e.clientY)
+  pointer.over = !!h
+  if (h) { pointer.x = h.x; pointer.z = h.z }
+  if (pointer.down && h && state.tool !== 'look') strokeTo(h)
+})
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || state.tool === 'look') return
+  pointer.down = true
+  pointer.last = null
+  const h = pick(e.clientX, e.clientY)
+  if (h) strokeTo(h)
+})
+window.addEventListener('pointerup', () => { pointer.down = false; pointer.last = null })
+canvas.addEventListener('pointerleave', () => (pointer.over = false))
+canvas.addEventListener('wheel', (e) => {
+  if (P.view.camera !== 'game') return
+  e.preventDefault()
+  G.goal.dist *= Math.exp(e.deltaY * 0.0012)
+  clampGoal()
+}, { passive: false })
+function keyMove(dt) {
+  if (P.view.camera !== 'game' || !keys.size) return
+  // the game camera's only controls: A / D turn around the focus (the wheel zooms)
+  G.goal.yaw += ((keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0)) * 70 * dt
+}
+
+// ---- loop ----------------------------------------------------------------------------------
+const perf = { last: performance.now(), acc: 0, frames: 0, fps: 0 }
+function frameUniforms() {
+  const cam = camera()
+  focusPoint(_f)
+  fields.follow(_f.x, _f.z)
+  U.uMow.value = fields.mowTex()
+  const t = fields.W.terrain.texel * 4 // the ground grid follows the focus in whole terrain texels
+  U.uGroundOrigin.value.set(Math.round(_f.x / t) * t, Math.round(_f.z / t) * t)
+  U.uGroundR.value = bounded() ? mapRadius() : GROUND_R
+  updateZones()
+  U.uCamPos.value.copy(cam.position)
+  U.uTime.value = state.time
+  U.uNow.value = state.now
+  // the cursor parts the grass and shows the brush, both easing out as the blur takes over
+  if (pointer.over) state.reach = reachAt(pointer.x, pointer.z)
+  const k = state.cursorK * state.reach
+  U.uCursor.value.set(pointer.x, pointer.z, k, P.mow.radius * 1.4)
+  const R = state.tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6
+  U.uBrush.value.set(pointer.x, pointer.z, R, state.tool === 'look' ? 0 : k)
+  fields.bakeDyn(P, state.time, U.uWindDir.value)
+}
+function render() {
+  frameUniforms()
+  // the low camera serves the reference-match views, which have no depth of field
+  const blur = blurOn()
+  compMat.uniforms.uOn.value = blur ? 1 : 0
+  compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
+  renderer.setRenderTarget(sceneRT)
+  renderer.clear()
+  renderer.render(scene, camera())
+  if (blur || P.dof.debug) {
+    pass(cocMat, halfRT)
+    pass(gatherMat, blurRT)
+  }
+  pass(compMat, null)
+}
+function frame(now) {
+  requestAnimationFrame(frame)
+  const dt = Math.min(0.05, (now - perf.last) / 1000)
+  perf.last = now
+  if (!state.paused) state.time += dt
+  state.now += dt
+  state.cursorK += ((pointer.over ? 1 : 0) - state.cursorK) * Math.min(1, dt * 6)
+  keyMove(dt)
+  if (P.view.camera === 'low') controls.update()
+  else placeGame(dt)
+  render()
+  perf.acc += dt
+  perf.frames++
+  if (perf.acc > 0.5) {
+    perf.fps = perf.frames / perf.acc
+    statsEl.textContent = `${perf.fps.toFixed(0)} fps · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}`
+    perf.acc = 0
+    perf.frames = 0
+  }
+}
+
+// ---- go ----------------------------------------------------------------------------------------
+const panel = createPanel(P, onChange)
+if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() }
+setTool('look')
+resize()
+onChange('all')
+setGame()
+if (params.get('view')) setView(params.get('view'))
+else if (params.get('cam') === 'low') { P.view.camera = 'low'; onChange('camera') }
+requestAnimationFrame(frame)
+
+// for the scripts in scripts/: deterministic frames, views, strokes, timing
+window.__paint = {
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, sceneRT,
+  apply: (next) => panel.apply(merged(next)),
+  setView,
+  setGame,
+  setCamera: (c) => (c === 'game' ? setGame() : (P.view.camera = 'low', onChange('camera'))),
+  reachAt,
+  mapRadius,
+  // render one frame at a fixed animation time (for stills and A/B)
+  frameAt(t, now = state.now) { state.time = t; state.now = now; render() },
+  mow(points, radius = P.mow.radius) {
+    let last = null
+    for (const [x, z] of points) {
+      if (last) {
+        const dx = x - last[0], dz = z - last[1], len = Math.hypot(dx, dz)
+        const n = Math.max(1, Math.ceil(len / (radius * 0.3)))
+        for (let i = 1; i <= n; i++) {
+          const px = last[0] + (dx * i) / n, pz = last[1] + (dz * i) / n, k = reachAt(px, pz)
+          if (k > 0.01) fields.mowAt(px, pz, radius, state.now, (dx / len) * k, (dz / len) * k, P.mow.regrow * k)
+        }
+      }
+      last = [x, z]
+    }
+  },
+  // hue/value histogram of the grass in a screen box (fractions), same bins and mask as match.py
+  measure(box) {
+    const gl = renderer.getContext()
+    const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight
+    const x0 = Math.floor(box[0] * W), x1 = Math.floor(box[2] * W)
+    const y0 = Math.floor((1 - box[3]) * H), y1 = Math.floor((1 - box[1]) * H)
+    const w = x1 - x0, h = y1 - y0
+    const px = new Uint8Array(w * h * 4)
+    gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    const hist = new Float64Array(24 * 16), sh = new Float64Array(16)
+    const vals = []
+    let n = 0
+    for (let i = 0; i < w * h; i += 2) {
+      const r = px[i * 4] / 255, g = px[i * 4 + 1] / 255, b = px[i * 4 + 2] / 255
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn + 1e-9
+      let hue = mx === r ? ((((g - b) / d) % 6) + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+      hue *= 60
+      const sat = mx > 0 ? (mx - mn) / (mx + 1e-9) : 0
+      if ((hue > 178 && hue < 260 && sat > 0.3) || sat <= 0.12) continue
+      const hb = Math.floor(((hue - 40) / 160) * 24), vb = Math.min(15, Math.floor(mx * 16))
+      if (hb >= 0 && hb < 24) hist[hb * 16 + vb]++
+      sh[Math.min(15, Math.floor(sat * 16))]++
+      vals.push(mx)
+      n++
+    }
+    for (let i = 0; i < hist.length; i++) hist[i] /= n || 1
+    for (let i = 0; i < 16; i++) sh[i] /= n || 1
+    vals.sort((a, b) => a - b)
+    const q = (f) => vals[Math.floor(f * (vals.length - 1))] || 0
+    return { hist: Array.from(hist), sat: Array.from(sh), p5: q(0.05), p50: q(0.5), p95: q(0.95), cover: n / ((w * h) / 2) }
+  },
+  // fraction of the dyn window in cloud shadow, sampled at several times
+  shadowCover(times = [0, 20, 40, 60, 80, 100, 120, 140]) {
+    const rt = fields.dynRT, n = rt.width, buf = new Uint16Array(n * n * 4), out = []
+    for (const t of times) {
+      fields.bakeDyn(P, t, U.uWindDir.value)
+      renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf)
+      let sh = 0
+      for (let i = 0; i < n * n; i += 3) sh += 1 - THREE.DataUtils.fromHalfFloat(buf[i * 4 + 1])
+      out.push(sh / (n * n / 3))
+    }
+    return { mean: +(out.reduce((a, b) => a + b) / out.length).toFixed(3), min: +Math.min(...out).toFixed(3), max: +Math.max(...out).toFixed(3) }
+  },
+  // median ms per frame with a GPU sync each frame
+  bench(n = 120) {
+    const gl = renderer.getContext(), px = new Uint8Array(4), times = []
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now()
+      state.time += 1 / 60
+      render()
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      times.push(performance.now() - t0)
+    }
+    times.sort((a, b) => a - b)
+    return { msMedian: +times[n >> 1].toFixed(2), blades: [near.geometry.instanceCount, far.geometry.instanceCount], size: [renderer.domElement.width, renderer.domElement.height] }
+  },
+}

@@ -239,6 +239,64 @@ canvas {
   background: rgba(255, 255, 255, 0.25);
 }
 
+#cam-dev-panel {
+  display: none;
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  z-index: 200;
+  width: 260px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  border-radius: 4px;
+  padding: 8px 12px 10px;
+}
+#cam-dev-panel .cam-dev-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: bold;
+  opacity: 0.9;
+}
+#cam-dev-panel .dev-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+#cam-dev-panel .dev-row label {
+  flex: 0 0 52px;
+  opacity: 0.85;
+}
+#cam-dev-panel .dev-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: #ffffff;
+}
+#cam-dev-panel .dev-row input[type="number"] {
+  flex: 0 0 58px;
+  width: 58px;
+  padding: 3px 4px;
+  font: inherit;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
+#cam-dev-panel #cam-log {
+  margin-top: 6px;
+  font-size: 10px;
+  opacity: 0.65;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-all;
+}
+
 .ui-btn {
   position: fixed;
   width: 36px; height: 36px;
@@ -543,6 +601,35 @@ canvas {
 <div id="fps-dev"></div>
 <div id="perf-dev"></div>
 <div id="ff-dev-panel"></div>
+<div id="cam-dev-panel">
+  <div class="cam-dev-title">Camera (dev)</div>
+  <div class="dev-row">
+    <label>FOV</label>
+    <input type="range" id="cam-fov" min="10" max="90" step="0.5">
+    <input type="number" id="cam-fov-n" min="10" max="90" step="0.5">
+  </div>
+  <div class="dev-row">
+    <label>Cam Y</label>
+    <input type="range" id="cam-y" min="1" max="60" step="0.5">
+    <input type="number" id="cam-y-n" min="1" max="60" step="0.5">
+  </div>
+  <div class="dev-row">
+    <label>Cam Z</label>
+    <input type="range" id="cam-z" min="-20" max="30" step="0.5">
+    <input type="number" id="cam-z-n" min="-20" max="30" step="0.5">
+  </div>
+  <div class="dev-row">
+    <label>At Y</label>
+    <input type="range" id="cam-lay" min="-10" max="20" step="0.5">
+    <input type="number" id="cam-lay-n" min="-10" max="20" step="0.5">
+  </div>
+  <div class="dev-row">
+    <label>At Z</label>
+    <input type="range" id="cam-laz" min="-80" max="0" step="0.5">
+    <input type="number" id="cam-laz-n" min="-80" max="0" step="0.5">
+  </div>
+  <div id="cam-log">—</div>
+</div>
 <div id="custom-cursor" aria-hidden="true">
   <img id="custom-cursor-hand" src="assets/Hand32.svg" width="32" height="32" alt="">
   <img id="custom-cursor-sci" src="assets/Sci32.svg" width="32" height="32" alt="" hidden>
@@ -1770,7 +1857,8 @@ const camera = new THREE.PerspectiveCamera(
   200
 );
 camera.position.set(0, CAM_INTRO_END_Y, CAM_INTRO_END_Z);
-camera.lookAt(0, CAM_LOOK_Y, CAM_LOOK_Z);
+const _camLookupAt = new THREE.Vector3(0, CAM_LOOK_Y, CAM_LOOK_Z);
+camera.lookAt(_camLookupAt);
 camera.aspect = 16 / 9;
 camera.updateProjectionMatrix();
 
@@ -1812,6 +1900,8 @@ uniform float uFieldInvD;
 uniform sampler2D uMowMap;
 uniform float uCutHeight;
 uniform float uHazeDensity;
+uniform float uMowActive;
+uniform float uTrailActive;
 
 attribute float aHeight;
 attribute float aWidth;
@@ -1845,7 +1935,7 @@ void main() {
     (instanceX - uFieldMinX) * uFieldInvW,
     (instanceZ - uFieldMinZ) * uFieldInvD
   );
-  float mowIntensity = texture2D(uMowMap, fieldUV).r;
+  float mowIntensity = uMowActive > 0.5 ? texture2D(uMowMap, fieldUV).r : 0.0;
   // Cut phase (0.5-1.0): stays at 50% height.
   // Regrowth phase (0.0-0.5): linearly returns to full height.
   float effectiveHeightScale;
@@ -1867,7 +1957,7 @@ void main() {
   float windUvY = mowIntensity > 0.01 ? min(uv.y, effectiveHeightScale) : uv.y;
   float windStrength = pow(windUvY, 2.0);
 
-  vec4 trailSample = texture2D(uTrail, fieldUV);
+  vec4 trailSample = uTrailActive > 0.5 ? texture2D(uTrail, fieldUV) : vec4(0.0);
   float trailIntensity = trailSample.b;
   vec2 trailDir = trailSample.rg * 2.0 - 1.0;
 
@@ -2047,7 +2137,7 @@ void main() {
 const grassMaterial = new THREE.ShaderMaterial({
   vertexShader,
   fragmentShader,
-  side: THREE.DoubleSide,
+  side: THREE.FrontSide,
   uniforms: {
     projectionMatrix: { value: camera.projectionMatrix },
     modelViewMatrix:  { value: new THREE.Matrix4() },
@@ -2089,6 +2179,8 @@ const grassMaterial = new THREE.ShaderMaterial({
     uRainFogColor:    { value: new THREE.Vector3(0.72, 0.75, 0.68) },
     uRainFogStrength: { value: 0.0 },
     uPerfMode:        { value: 0.0 },
+    uMowActive:       { value: 0.0 },
+    uTrailActive:     { value: 0.0 },
   },
 });
 
@@ -3374,6 +3466,41 @@ const FF_NIGHT_DELAY = ${FF_NIGHT_DELAY};
     populateGrassInstances(newNear, newFar, newVFar);
     console.log(`Grass counts updated — near: ${newNear} far: ${newFar} vfar: ${newVFar}`);
   });
+
+  const camPanel = document.getElementById('cam-dev-panel');
+  camPanel.style.display = 'block';
+
+  const camControls = [
+    { slider: 'cam-fov',  num: 'cam-fov-n',  get: () => camera.fov,       set: v => { camera.fov = v; camera.updateProjectionMatrix(); } },
+    { slider: 'cam-y',    num: 'cam-y-n',    get: () => camera.position.y, set: v => { camera.position.y = v; camera.lookAt(_camLookupAt); } },
+    { slider: 'cam-z',    num: 'cam-z-n',    get: () => camera.position.z, set: v => { camera.position.z = v; camera.lookAt(_camLookupAt); } },
+    { slider: 'cam-lay',  num: 'cam-lay-n',  get: () => _camLookupAt.y,      set: v => { _camLookupAt.y = v; camera.lookAt(_camLookupAt); } },
+    { slider: 'cam-laz',  num: 'cam-laz-n',  get: () => _camLookupAt.z,      set: v => { _camLookupAt.z = v; camera.lookAt(_camLookupAt); } },
+  ];
+
+  function updateCamLog() {
+    document.getElementById('cam-log').textContent =
+      `pos(${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)}) ` +
+      `lookAt(${_camLookupAt.x.toFixed(1)}, ${_camLookupAt.y.toFixed(1)}, ${_camLookupAt.z.toFixed(1)}) ` +
+      `fov:${camera.fov.toFixed(1)}`;
+  }
+
+  camControls.forEach(({ slider, num, get, set }) => {
+    const s = document.getElementById(slider);
+    const n = document.getElementById(num);
+    s.value = n.value = get();
+    const update = v => {
+      const val = parseFloat(v);
+      if (isNaN(val)) return;
+      set(val);
+      s.value = n.value = val;
+      updateCamLog();
+    };
+    s.addEventListener('input', () => update(s.value));
+    n.addEventListener('input', () => update(n.value));
+  });
+
+  updateCamLog();
 }
 
 const clipBladeGeo = new THREE.PlaneGeometry(1, 1, 1, 3);
@@ -4022,6 +4149,9 @@ function animate() {
   }
   if (mowHasActive && (mowElapsed - lastMowTime) > MAX_REGROW_TIME) mowHasActive = false;
   // ────────────────────────────────────────────────────────────────────────
+
+  grassMaterial.uniforms.uMowActive.value   = mowHasActive ? 1.0 : 0.0;
+  grassMaterial.uniforms.uTrailActive.value = trailHasResidual ? 1.0 : 0.0;
 
   updateTrail();
   updateMow(safeDelta);

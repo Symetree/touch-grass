@@ -1,0 +1,5 @@
+# §11 housekeeping — these have been polluting git status since the start
+.DS_Store
+**/.DS_Store
+node_modules/
+dist/

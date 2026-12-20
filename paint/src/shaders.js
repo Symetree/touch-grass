@@ -624,8 +624,7 @@ float headW(float kind, float u) {
   if (kind < 1.5) return pow(sin(3.14159 * u), 0.8) * 0.45;                      // spike: a slim spindle
   if (kind < 2.5) return sin(3.14159 * pow(u, 0.6));                               // open panicle
   if (kind < 3.5) return smoothstep(0.0, 0.2, u) * smoothstep(1.0, 0.78, u) * 0.6; // foxtail: a soft cylinder
-  if (kind < 4.5) return pow(1.0 - u, 0.6) * smoothstep(0.0, 0.3, u) * 0.8;         // plume: full low, fine at the tip
-  return sqrt(max(0.0, 1.0 - (2.0 * u - 1.0) * (2.0 * u - 1.0)));                  // globe: a round flower head
+  return pow(1.0 - u, 0.6) * smoothstep(0.0, 0.3, u) * 0.8;                        // plume: full low, fine at the tip
 }
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
 void main() {
@@ -636,9 +635,10 @@ void main() {
   vis *= 1.0 - smoothstep(keep - 0.1, keep, fract(aClump.z * 31.7 + 0.53) * 0.92);
   if (vis <= 0.001) { none(); return; }
   Plant pl = plantAt(r);
-  vec4 s2 = spRow(pl.id, 2);
-  if (aClump.z >= s2.y) { none(); return; }
-  vec4 s0 = spRow(pl.id, 0), s1 = spRow(pl.id, 1), s3 = spRow(pl.id, 3), s4 = spRow(pl.id, 4);
+  vec4 s2 = spRow(pl.id, 2), s4 = spRow(pl.id, 4);
+  // clover (a runner) draws its own flowers with its leaves (trefoilVert)
+  if (aClump.z >= s2.y || abs(s4.z - 3.0) < 0.5) { none(); return; }
+  vec4 s0 = spRow(pl.id, 0), s1 = spRow(pl.id, 1), s3 = spRow(pl.id, 3);
   vec3 mw = mowAt(r, s1.x * (1.0 - s1.y));
   float e = min(pl.age / s1.x, s1.y + (1.0 - s1.y) * mw.x);
   float stem = smoothstep(0.75, 0.86, e) * (1.0 - pl.wither) * (1.0 - pl.cut);
@@ -675,9 +675,9 @@ void main() {
   float u = clamp((t - HEAD0) / (1.0 - HEAD0), 0.0, 1.0);
   float stemW = 0.014 * (1.0 - 0.4 * t);
   // spikelets: a panicle's outline steps in and out most, a plume's a little, a spike's barely
-  float zig = mix(s2.z > 1.5 && s2.z < 2.5 ? 0.55 : s2.z > 4.5 ? 0.8 : s2.z > 3.5 ? 0.7 : s2.z < 1.5 ? 0.8 : 1.0, 1.0, position.z);
-  // an open panicle is airy: narrower than its envelope; a globe is as wide as it is tall
-  float size = s2.z > 4.5 ? 0.16 * H : s2.z > 1.5 && s2.z < 2.5 ? 0.03 : 0.045;
+  float zig = mix(s2.z > 1.5 && s2.z < 2.5 ? 0.55 : s2.z > 3.5 ? 0.7 : s2.z < 1.5 ? 0.8 : 1.0, 1.0, position.z);
+  // an open panicle is airy: narrower than its envelope
+  float size = s2.z > 1.5 && s2.z < 2.5 ? 0.03 : 0.045;
   float w = max(stemW, headW(s2.z, u) * size * zig * head * (t > HEAD0 ? 1.0 : 0.0)) * inversesqrt(keep) * mix(0.4, 1.0, vis);
   p.xz += side * position.x * w;
 
@@ -689,11 +689,9 @@ void main() {
   tone += rayLift(vec3(r.x, ter.x, r.y), dyn);
   // the head stands above the canopy in the open light: lighter than the leaves below it
   tone += t * uLight.z * mix(0.5, 1.0, dyn.g) * 1.3 + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
-  // a clover head's lower florets are older, folding down and shaded under the fresh ones on top
-  if (s2.z > 4.5) tone -= (1.0 - u) * 0.14 * step(HEAD0, t);
   vTone = tone;
   vRows = vec2(s2.x, s2.w);
-  vMix = step(HEAD0 - 0.001, t) * (s2.z > 4.5 ? mix(0.3, 0.92, ripe) * smoothstep(0.0, 0.3, u) : mix(0.15, 0.8, ripe));
+  vMix = step(HEAD0 - 0.001, t) * mix(0.15, 0.8, ripe);
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
@@ -705,9 +703,17 @@ void main() {
 // Three leaves per plant: one at its centre, then one out along each of two runners as the plant
 // spreads (white clover creeps over the ground on stolons and puts up a leaf at each node). A leaf comes
 // up folded, its leaflets pressed upward together on a short stalk, then the stalk lengthens and the
-// leaflets open out flat (centre leaf 4-30% of the grow time, the runners' 30-55% and 50-75%). The
-// flowers are seed stalks with a round head (75-100%). Leaves lie nearly flat and tip a little toward
-// the camera (posture) so they read from above; each has a paler centre, the white clover's chevron.
+// leaflets open out flat (centre leaf 4-30% of the grow time, the runners' 30-55% and 50-75%).
+// The leaves keep the field's painted look. A leaf lies nearly flat in the world, tipped its own way and
+// a little toward the sun (the leaflets follow the light): fixed in the world, so nothing turns with the
+// camera, and the game's low camera still sees their faces. Each leaf takes its tone from the painted
+// field where it stands, as a blade does, so the field's gradients, flushes and cloud shadows run on
+// across the patch; a leaf facing the sun sits higher on the ramp, one facing away lower, and the low
+// leaves sit in the shade of the high ones, so the leaves read as painted dabs without any patch going
+// dark.
+// The flower (75-100%, on one plant in fifty): a thin stem from the plant's centre, then a small
+// head painted as two flat shapes, its lowest lobes drooping and blushing rose-tan as it ripens
+// (flowerAt).
 // The mower takes the leaves that stand above its height; they come back folded and open again as the
 // plant regrows from its runners.
 export const trefoilVert = NOISE + FIELDS + /* glsl */ `
@@ -720,17 +726,114 @@ out float vFog;
 flat out vec2 vRows;
 out float vMix;
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
+// the flower: from 75% of the grow time a stem rises from the plant's centre and leans with the wind
+// and the cursor; then the head opens: a green bud swells, and its florets open from the bottom up
+// into a cream head. A head is a ball of florets, painted as two flat shapes: its outline, seven soft
+// lobes in the head's shade (the florets show only there, as the grass's blades show only at a mass's
+// edge), and a dab of light over most of it, toward the sun, so the shade is a crescent. As the head ripens its lowest lobes droop and blush the
+// spent accent (dusty rose-tan), each head a little further on than the next (white clover's florets
+// brown and hang down from the bottom of the head up). A head looks the same from every side, so it
+// is drawn facing the eye, hanging with gravity; its light follows the sun, not the camera.
+void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, float keep) {
+  if (aClump.w >= s2.y) { none(); return; }
+  vec3 mw = mowAt(c, s1.x * (1.0 - s1.y));
+  float e = min(pl.age / s1.x, s1.y + (1.0 - s1.y) * mw.x);
+  float stem = smoothstep(0.75, 0.86, e) * (1.0 - pl.wither) * (1.0 - pl.cut);
+  if (stem < 0.002) { none(); return; }
+  float open = smoothstep(0.84, 0.97, e), ripe = smoothstep(0.92, 1.0, e);
+  float h2 = fract(aClump.w * 17.31 + 0.7);
+  int part = position.z < 4.5 ? -1 : int(position.z - 4.5); // -1 stem, 0 the head, 1 its light
+  vec4 ter = terrainAt(c), dyn = dynAt(c), pf = paintAt(c);
+  float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
+  float along = dot(c, uWindDir);
+  float flutter = sin(uTime * 3.1 + along * 1.6 + h2 * 6.2831853);
+  vec2 lean = uWindDir * uWind.x * s1.w * (0.25 + 1.1 * dyn.r + 1.4 * uWind.y * flutter) + pushAt(c).xy * uPushK.x * 0.8;
+  float l = length(lean);
+  if (l > 1.1) lean *= 1.1 / l;
+  float l2 = min(dot(lean, lean), 1.0);
+  vec3 base = vec3(c.x, ter.x, c.y);
+  float t = part < 0 ? position.y : 1.0;
+  float bt = pow(t, 1.8);
+  vec3 p = base + vec3(lean.x * H * bt, H * t * (1.0 - 0.42 * l2 * t), lean.y * H * bt);
+  float grow = inversesqrt(keep) * mix(0.4, 1.0, vis);
+
+  float tone;
+  vRows = vec2(s2.x, s2.w);
+  vMix = 0.0;
+  if (part < 0) {
+    // the stem: a thin card facing the camera, the leaves' colours, darker low down
+    vec2 cd = camDirXZ(c);
+    p.xz += vec2(-cd.y, cd.x) * position.x * 0.0045 * grow;
+    tone = baseTone(pf.r, ter.yzw, dyn) + t * uLight.z * mix(0.5, 1.0, dyn.g) - (1.0 - t) * (1.0 - t) * uLight.w - 0.03;
+  } else {
+    vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 camB = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+    float R = 0.115 * H * grow * mix(0.4, 1.0, open);
+    // the light falls on the head from the sun's side (as it crosses the screen) and from the sky above
+    vec2 ls = vec2(dot(uSunDir, camR), dot(uSunDir, camU));
+    vec2 toLight = normalize(ls + vec2(0.0, 0.45));
+    // in a cloud's shadow the sun-side steps sink and the head goes flat
+    float lit = smoothstep(0.35, 1.0, dyn.g);
+    float flush = (baseTone(pf.r, ter.yzw, dyn) - uPaintMean.x) * 0.4 + (h2 - 0.5) * 0.04;
+    vMix = mix(0.15, 1.0, open);
+    int f = part - 2; // -2 the head, -1 its light
+    vec2 q;
+    float depth = 0.0;
+    if (f == -2) {
+      // the head: its lobed outline in the head's shade, a cool pale green, a touch lighter at the
+      // rim on the sun's side; it fills out from the bottom up as it opens
+      float rim = step(0.01, dot(position.xy, position.xy));
+      float ht = position.y * 0.5 + 0.5;
+      q = position.xy * mix(0.6, 1.0, smoothstep(ht * 0.4, ht * 0.4 + 0.5, open));
+      float facing = smoothstep(-0.4, 0.9, dot(normalize(position.xy + vec2(1e-4)), toLight)) * lit * rim;
+      tone = 0.63 + 0.06 * facing + flush;
+      // a ripe head's lowest florets hang down and turn the spent accent (dusty rose-tan): its lower
+      // lobes droop and blush toward the rim, up to this head's own share (about one head in eight
+      // still fresh, the rest up to half spent)
+      float level = ripe * max(0.0, 0.6 * fract(h2 * 5.7 + 0.3) - 0.08);
+      if (level > 0.001) {
+        float sp = rim * (1.0 - smoothstep(level - 0.2, level, ht));
+        q.y -= 0.18 * sp;
+        q.x *= 1.0 - 0.1 * sp;
+        tone -= 0.06 * sp;
+        vRows = vec2(s4.w, s2.w);
+        vMix = 1.0 - sp;
+      }
+    } else {
+      // the light: a cream dab over most of the head, leaving its shade a crescent away from the sun
+      float k = smoothstep(0.4, 0.9, open);
+      if (k < 0.01) { none(); return; }
+      q = (position.xy * 0.72 + toLight * 0.17) * k;
+      depth = 0.3;
+      tone = 0.66 + 0.17 * lit + flush;
+    }
+    p += (camR * q.x + camU * q.y) * R + camB * R * depth;
+  }
+  tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(base - uCamPos)));
+  tone += rayLift(base, dyn) + brushRing(c) * 0.22;
+  vTone = tone;
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vFog = fogAt(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
 void main() {
+  // only the centre leaf's instance carries the plant's flower
+  bool flower = position.z > 3.5;
+  if (flower && aClump.z > 0.1) { none(); return; }
   vec2 c = uTile.xy + mod(aClump.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
   float rnd = fract(aClump.w * 13.7 + aLeaf.w * 3.1 + 0.31);
   float vis = smoothstep(rnd * 0.7, rnd * 0.7 + 0.3, nearZone(c));
   float keep = keepAt(c);
   vis *= 1.0 - smoothstep(keep - 0.1, keep, fract(aClump.w * 31.7 + aLeaf.w * 7.7 + 0.53) * 0.92);
+  // fewer, larger leaves than there are clumps, so gaps show between them and each reads as three
+  if (!flower && fract(aClump.w * 7.13 + aLeaf.w * 0.37 + 0.2) > 0.45) { none(); return; }
   if (vis <= 0.001) { none(); return; }
   Plant pl = plantAt(c);
   vec4 s4 = spRow(pl.id, 4);
   if (abs(s4.z - 3.0) > 0.5) { none(); return; }
   vec4 s0 = spRow(pl.id, 0), s1 = spRow(pl.id, 1), s2 = spRow(pl.id, 2);
+  if (flower) { flowerAt(c, pl, s0, s1, s2, s4, vis, keep); return; }
   float g = pl.age / s1.x;
   float k = aClump.z * 3.0;
   float st = k < 0.5 ? 0.04 : k < 1.5 ? 0.3 : 0.5;
@@ -752,7 +855,7 @@ void main() {
   // a leaf standing above the mower's height was taken: it comes back folded and opens again
   if (Hfull > cut) u *= mix(0.15, 1.0, mw.x * (1.0 - pl.cut));
   float H = Hfull * mix(0.2, 1.0, u) * sink * mix(0.6, 1.0, vis);
-  float L = 0.075 * s0.y * (0.85 + 0.3 * fract(aLeaf.w * 7.3)) * mix(0.3, 1.0, u) * inversesqrt(keep) * mix(0.4, 1.0, vis);
+  float L = 0.09 * s0.y * (0.85 + 0.3 * fract(aLeaf.w * 7.3)) * mix(0.3, 1.0, u) * inversesqrt(keep) * mix(0.4, 1.0, vis);
 
   // wind and the cursor's push carry the leaf over on its stalk
   float along = dot(r, uWindDir);
@@ -763,6 +866,13 @@ void main() {
   if (ll > 0.9) lean *= 0.9 / ll;
   vec3 top = vec3(r.x + lean.x * H * 0.6, ter.x + H * (1.0 - 0.3 * dot(lean, lean)), r.y + lean.y * H * 0.6);
 
+  // the leaf's set in the world: its face turned its own way by 10-26 degrees, and toward the sun by
+  // posture (about 10 degrees), settling in as it opens; the wind rocks it a little
+  float ta = fract(aLeaf.w * 3.71 + aClump.w * 1.93) * 6.2831853;
+  vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-4));
+  vec2 face = vec2(cos(ta), sin(ta)) * (0.18 + 0.28 * fract(aLeaf.w * 9.17)) + sunXZ * 0.18 * s0.z;
+  face = face * u + lean * 0.3;
+
   vec2 cd = camDirXZ(r);
   vec3 p;
   float band = 0.0;
@@ -771,27 +881,35 @@ void main() {
     vec2 side = vec2(-cd.y, cd.x);
     vec3 base = vec3(r.x, ter.x, r.y);
     p = mix(base, top, position.y);
-    p.xz += side * position.x * 0.006;
+    p.xz += side * position.x * 0.0045;
   } else {
     // a leaflet: along its midrib from the leaf's centre, folded up toward the others while young,
     // nearly flat once open (a slight cup), trembling a little in the wind
     float a = aLeaf.z + position.z * 2.0943951;
     vec2 ax = vec2(cos(a), sin(a)), ac = vec2(-ax.y, ax.x);
-    float fold = mix(1.25, 0.12, u) + 0.06 * flutter * uWind.x + 0.5 * pl.wither;
+    float fold = mix(1.25, 0.1, u) + 0.06 * flutter * uWind.x + 0.5 * pl.wither;
     vec3 dir = vec3(ax.x * cos(fold), sin(fold), ax.y * cos(fold));
     p = top + dir * position.y * L + vec3(ac.x, 0.0, ac.y) * position.x * L * 0.62 * mix(0.55, 1.0, u);
-    // the whole leaf tips toward the camera so its face reads from the game's view
-    p.y -= dot(p.xz - top.xz, cd) * 0.55 * s0.z;
-    band = max(0.0, 1.0 - 2.2 * length(vec2(position.x, position.y - 0.5)));
+    p.y -= dot(p.xz - top.xz, face);
+    band = position.y - 0.55;
   }
 
-  // tone: the canopy's, as an upper blade has it (a leaf faces the sky), a paler centre band,
-  // paler while it opens; the stalk darker
+  // tone: the painted field's where the leaf stands, as for a blade; then its light: higher on the
+  // ramp the more it faces the sun (and only in sunlight), the field's sheen, the low leaves darker
+  // than the high ones as a blade's root is darker than its tip, each leaflet a touch lighter toward
+  // its tip, paler while it opens; the stalk a little darker low down
   float sun = mix(0.2, 1.0, dyn.g);
-  float tone = baseTone(pf.r, ter.yzw, dyn) + (fract(aLeaf.w * 5.31) - 0.5) * uLight2.y * 1.2;
-  tone += uLight.z * mix(0.5, 1.0, dyn.g) * 0.85 + band * 0.07 * sun + (1.0 - u) * 0.05;
-  tone += sheenAt(pf, dyn, cd) * 0.6 * sun * s1.z;
-  tone -= position.z > 2.5 ? 0.12 : 0.0;
+  vec3 n = normalize(vec3(face.x, 1.0, face.y));
+  float t = mix(0.5, 1.0, aLeaf.w) * mix(0.6, 1.0, u);
+  if (position.z > 2.5) t *= mix(0.55, 1.0, position.y);
+  float tone = baseTone(pf.r, ter.yzw, dyn) + (fract(aLeaf.w * 5.31) - 0.5) * uLight2.y;
+  tone += (dot(n, uSunDir) - uSunDir.y) * 0.3 * sun;
+  // the sheen the whole mass shares, as the grass around it has (its sun side only: nothing that
+  // changes as the camera turns)
+  vec2 shared = pf.gb * uCombAmt + uWindDir * uWind.x * (0.2 + 0.9 * dyn.r);
+  tone += dot(shared, sunXZ) * uSheen.x * (0.35 + 0.65 * t) * sun * s1.z;
+  tone += t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w;
+  tone += band * 0.04 * sun + (1.0 - u) * 0.04;
   float camDist = length(top - uCamPos);
   tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
   tone += brushRing(r) * 0.22 + rayLift(vec3(r.x, ter.x, r.y), dyn);
@@ -938,8 +1056,9 @@ void main() {
   // its plants fill in (over the first 40% of their grow time)
   vec3 gs = groundSpecies(vXZ);
   float dom = gs.z > 0.5 ? gs.y : gs.x;
-  // under a low carpet (clover) the gaps show its lower leaves in shade, not the deep roots of a sward
-  if (abs(spRow(dom, 4).z - 3.0) < 0.5) k = max(k, 0.5);
+  // under a low carpet (clover) the gaps show its lower leaves, not the deep roots of a sward: nearly
+  // the canopy's tone, so a clover patch is no darker (nor bluer) than the grass around it
+  if (abs(spRow(dom, 4).z - 3.0) < 0.5) k = max(k, 0.8);
   float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
   float gx = clamp(tone, 0.002, 0.998);
   vec3 c = mix(texture(uLut, vec2(gx, lutY(spRow(gs.x, 2).x))).rgb, texture(uLut, vec2(gx, lutY(spRow(gs.y, 2).x))).rgb, gs.z);

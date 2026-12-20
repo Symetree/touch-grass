@@ -416,10 +416,8 @@ hudEl.innerHTML = `
     <button data-act="speed" title="F: world speed 1× / 2× / 4× (wind, clouds, godrays, growth, the day)">Speed: <b></b></button>
   </div>
   <div class="sow"><button data-act="sow" title="sow with left-drag (or hold S)">Sow</button><span class="swatches"></span><b class="spname"></b></div>
-  <div class="hint"></div>
   <div class="stats"></div>`
 const statsEl = hudEl.querySelector('.stats')
-const hintEl = hudEl.querySelector('.hint')
 const camLabel = hudEl.querySelector('[data-act=cam] b')
 const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.tod b'), dayEl = hudEl.querySelector('.tod span')
@@ -457,8 +455,6 @@ const hud = {
     hud.clock()
     hud.speed()
     camLabel.textContent = P.view.camera
-    hintEl.style.display = P.view.camera === 'game' ? '' : 'none'
-    hintEl.textContent = 'left-drag to mow · hold S (or Sow) and left-drag to sow · right-drag or A / D to turn · wheel to zoom'
     hud.swatches()
   },
 }

@@ -191,14 +191,36 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   each of two runners (`trefoilVert`, `buildTrefoils`). A leaf comes up folded, its three leaflets
   pressed upward together on a short stalk, then the stalk lengthens and the leaflets open out
   nearly flat (centre leaf 4–30% of the 16 s grow time, the runners' 30–55% and 50–75%, so the plant
-  visibly spreads). Leaves tip a little toward the camera so their faces read from above, and have a
-  paler centre, white clover's chevron. A fifth of plants flower (75–100%): a stem with a green bud
-  that opens into a round, cream-white head of florets, the lower ones older and shaded. The mower
+  visibly spreads). Each leaflet is a plain egg shape, broad end out. A leaf lies nearly flat in the
+  world, tipped its own way by 10–26° and about 10° toward the sun (clover's leaflets follow the
+  light, and the species plan tilts them toward the light so the low camera sees their faces). Its
+  set is fixed in the world, so leaves don't turn or re-tilt as the camera turns. Only about 45% of
+  plants put up leaves, larger ones, so gaps show between them and each leaf reads as three.
+  Leaves are painted like blades: each takes its tone from the painted field where it stands, so
+  the field's gradients, light flushes and cloud shadows run on across a patch. A leaf facing the
+  sun sits higher on the ramp and one facing away lower, the low leaves sit a little under the high
+  ones, and leaves share the field's sun sheen, so the leaves read as separate dabs without the
+  patch going dark at any hour.
+  One plant in fifty flowers (75–100%), so heads are sparse accents, like the flower dots in
+  reference 1: a thin stem from the plant's centre and a small head, drawn with the leaves rather
+  than as a seed stalk. A white clover head is a globe of many small florets, painted as two flat
+  shapes: its outline, seven round scallops in the head's shade (a cool pale green; the florets show
+  only there, the way blades show only at a mass's edge), and a dab of light over most of it toward
+  the sun, so the shade is a crescent on the far side. Its light is a soft warm cream, never paper
+  white, so a head sits in the field's tones rather than standing out from them. In a cloud's shadow the light dab sinks
+  toward the shade. A head looks the same from every side, so it faces the eye and hangs with
+  gravity, but its light follows the sun. A bud swells and turns from green to cream, filling out from
+  the bottom up; as it ripens its lowest scallops droop and blush dusty rose-tan (the 'clover aged'
+  accent), from the bottom of the head up, each head its own way along (about one in eight still
+  fresh, the rest up to half spent). The mower
   takes the leaves standing above its height and the flowers; the runners lie under it, so clover
   regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
-  Cut clover throws small leaf bits rather than blade tops. Leaves are a cooler, deeper green than
-  the grass; the ground under clover reads as its lower leaves in shade. In the far ring (in the
-  blur) low blades in clover's colour stand in for its leaves.
+  Cut clover throws small leaf bits rather than blade tops. Leaves are the grass's own colours a
+  touch cooler and greyer (the species plan's shift, 8° / ×0.86 / +0.01); a patch is set apart by
+  its shape, not by a darker colour, since dark only comes from cloud shadow. The ground under clover
+  is nearly the canopy's tone (its lower leaves, not the deep roots of a sward), so at noon, dusk and
+  dawn a patch measures as light as the grass around it. In the far ring (in the blur) low blades in
+  clover's colour stand in for its leaves.
 - **Shape** (per species, against Fescue): height, blade width, how far the blades follow the clump's
   fan and the comb (Ryegrass stands combed upright), droop (Wild and Snowbend lie over), height
   spread and tufting (Wild's patchiness), taper, root darkening (Ashgrass), sheen (Ryegrass ×1.6)
@@ -208,7 +230,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   whole patches yellow, cyan or white; a species keeps their direction at a fraction of their size
   (hue ×0.35 up to 25°, lightness halfway, chroma ¾ of the way down but only halfway up), so all
   stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Heads and
-  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white). All rows sit in
+  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
 - **HUD.** A swatch per species you can sow, in its colour as the light has it now. Picking one turns
@@ -221,7 +243,9 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   grows, so only the clumps under a clover sowing are drawn: every cell sown with a runner (plus a
   margin for the sowing's soft rim) is kept until Clear, and the near tile's clumps there are
   copied into the drawn instances. At 3042×1842: 7.8 ms default (unchanged), 8.0 ms with a 1.5 m
-  clover patch (3.4k leaves), 7.35 ms with the whole field clover.
+  clover patch (3.4k leaves), 7.35 ms with the whole field clover. With today's leaves and floret
+  heads, at 2709×1842: 7.0–7.3 ms default, 7.1 ms with a 1.5 m clover patch, 8.2 ms with the whole
+  field clover.
 
 ## Smooth turning
 

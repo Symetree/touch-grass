@@ -3,12 +3,13 @@
 //   CAM='({ x: s * 3, yaw: s * 10 })' moves the game camera: a JS expression of s (seconds into the clip)
 import { mkdirSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
+import { fileURLToPath } from 'node:url'
 const [view = 'ref2', out = '.shots/clip.mp4', secs = '6', width = '1280'] = process.argv.slice(2)
 const W = Number(width), H = Math.round((W * 9) / 16)
-const dir = new URL('../.shots/clipframes/', import.meta.url).pathname
+const dir = fileURLToPath(new URL('../.shots/clipframes/', import.meta.url))
 rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true })
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: W, height: H, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: W, height: H, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 await page.evaluate((v) => { const g = window.__paint; g.state.paused = true; if (v === 'game') g.setCamera('game'); else { g.setView(v); g.setCamera('low') } }, view)

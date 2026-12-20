@@ -1,10 +1,10 @@
 // Interleaved frame cost of named setups in the game view. Each case is JS run before benching
 // (g = window.__paint); every case starts from a reload.   node scripts/probe.mjs cases.json [rounds]
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
 import { readFileSync } from 'node:fs'
 const cases = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 const R = Number(process.argv[3] || 3)
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 const res = Object.fromEntries(Object.keys(cases).map((k) => [k, []]))

@@ -93,6 +93,10 @@ transitions, as spiky fringes.
     its neighbours.
 
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
+
+The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it on macOS, Windows or Linux
+(set `CHROME=<path to the executable>` to override) and picks the WebGL backend: Metal on macOS, Direct3D 11 on Windows.
+
 | | |
 |---|---|
 | `node scripts/shot.mjs <tag> [views]` | stills at 1920×1080 → `.shots/<tag>/` (views: low game ref1 ref2 ref4). `PRESET=file.json` or inline JSON |

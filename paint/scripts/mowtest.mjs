@@ -1,11 +1,12 @@
 // Mowing and the brush through the focus: a real mouse drag in the game view from the bottom of
 // the screen (near blur) up through the sharp band into the far blur. The cut should be full in the
 // sharp band and fade out smoothly into the blur, never cut off. Shots to .shots/mow/.
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
+import { fileURLToPath } from 'node:url'
 import { mkdirSync } from 'node:fs'
-const OUT = new URL('../.shots/mow/', import.meta.url).pathname
+const OUT = fileURLToPath(new URL('../.shots/mow/', import.meta.url))
 mkdirSync(OUT, { recursive: true })
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })

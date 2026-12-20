@@ -11,7 +11,6 @@ const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 await page.evaluate(() => { const g = window.__paint; g.setGame({ x: 0, z: 0, yaw: 0 }); g.state.paused = true })
-await page.keyboard.press('2')
 // brush strength along the screen's height (what the ring and the cut get)
 const reach = []
 for (const y of [1060, 950, 800, 650, 540, 430, 300, 180, 60]) {

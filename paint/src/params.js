@@ -7,6 +7,10 @@ export const DEFAULTS = {
   // fitted to the references' own value-sorted ramps (scripts/match.py --ramp), extended down to blue-teal
   palette: ['#132d33', '#214a3f', '#336946', '#48844d', '#659b5b', '#83b062', '#adc560', '#d8d667'],
   bg: '#2b7b8c', // haze colour far out
+  // time of day: the sun's path and a colour key per part of the day (src/daylight.js). Midday
+  // (10:00-15:00) is the tuned look above unchanged; at 12:00 the sun is exactly at light.sunAz / sunEl.
+  // speed = game hours per real minute (0 holds the hour)
+  tod: { on: true, hour: 12, speed: 0 },
   paint: {
     largeScale: 0.1, // big colour masses (metres^-1)
     largeLo: 0.385,
@@ -43,7 +47,9 @@ export const DEFAULTS = {
     fogStart: 16, // metres from the camera before haze begins
   },
   // cumulus shadow footprints drifting with the wind (cloudShadow above sets how deep they go)
-  clouds: { count: 5, size: 5.2, stretch: 1.4, speed: 0.22, density: 0.6, soft: 0.8, puff: 0.18, sway: 0.06, domain: 30 },
+  // perHour: seconds of drift each hour of the day adds, so the clouds race by when the day runs
+  // and move along when the hour is dragged (a day at 2 h/min drifts them 4x as fast)
+  clouds: { count: 5, size: 5.2, stretch: 1.4, speed: 0.22, density: 0.6, soft: 0.8, puff: 0.18, sway: 0.06, domain: 30, perHour: 90 },
   // sporadic godrays: hazy beams slanting down along the sun onto the light grass (ramp step `step` and up)
   // within `spread` of the focus. Each of `count` beams shows for `life` of its cycle (about `period` s),
   // easing in, holding with a slow flicker, easing out, then lands on another light spot; on average
@@ -67,9 +73,24 @@ export const DEFAULTS = {
     combScale: 0.12,
   },
   wind: { strength: 0.5, dirDeg: 25, gustScale: 0.16, gustSpeed: 0.55, flutter: 0.12 },
-  mow: { height: 0.16, regrow: 60, lift: 0.07, stripe: 0.1, radius: 0.5 },
+  // a mown plant regrows on its species' clock (species.js: grow time x (1 - its regrow stage))
+  mow: { height: 0.16, lift: 0.07, stripe: 0.1, radius: 0.5 },
+  // species (species.js). field: what grows everywhere nothing was sown; sow: what the sow brush
+  // plants. Sowing cuts what grows there to stubble (with clippings); the stubble sinks away and the
+  // new plants come up together from seed, each starting up to `jitter` s apart.
+  // speed: grow-time multiplier (2 = everything grows twice as fast). fescueStalks: share of
+  // Fescue clumps that send up seed stalks (0 keeps today's look).
+  species: { field: 'fescue', sow: 'rye', jitter: 0.6, speed: 1, radius: 0.9, fescueStalks: 0 },
+  // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
+  // its motion), then spring back with a little overshoot once it passes. spring = how fast they
+  // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)
+  push: { strength: 1, radius: 0.7, sweep: 0.6, spring: 4.5, damping: 0.62, grab: 16, variety: 0.4 },
+  // clippings: what the mower cuts off, tossed back behind the stroke; they fall, lie on the cut
+  // grass and fade. tops = cut blade tops per m² of full-height grass cut (of 650 blades), flecks =
+  // small chopped bits per m²
+  clip: { tops: 160, flecks: 30, fling: 1, size: 1, settle: 15 },
   // the game camera: perspective, low and close, orbiting a focus point on the ground
-  // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (A / D),
+  // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does
   cam: { pitch: 32, dist: 9, fov: 35, minDist: 5, maxDist: 13 },
   // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
@@ -80,8 +101,9 @@ export const DEFAULTS = {
   // a ring beyond; past that the ground takes the canopy's tone. All of it fades by dithering.
   lod: { nearTile: 21, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 36, farRadius: 17, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
   // interaction fades with blur: full strength where sharp, none where the blur is at blurHi
-  interact: { blurLo: 0.05, blurHi: 0.5 },
-  view: { camera: 'game', renderScale: 1, ref: '' },
+  // drag: what a left-drag does (mow; the paint tools are for tuning the look)
+  interact: { blurLo: 0.05, blurHi: 0.5, drag: 'mow' },
+  view: { camera: 'game', renderScale: 1, ref: '', pacing: 'auto' },
 }
 
 export function clone(o) {

@@ -123,6 +123,19 @@ export function createPanel(P, onChange) {
   on(spF.add(P.species, 'speed', 0.25, 4, 0.05).name('grow speed ×'), 'live')
   on(spF.add(P.species, 'fescueStalks', 0, 0.5, 0.01).name('Fescue seed stalks'), 'live')
 
+  const snF = gui.addFolder('Snowfield (map M)')
+  on(snF.add(P.snow, 'weather', { clear: 'clear', flurries: 'flurries', snowfall: 'snowfall', blizzard: 'blizzard' }).name('weather (W)').listen(), 'live')
+  on(snF.add(P.snow, 'change', 0.25, 8, 0.05).name('cover changes ×'), 'live')
+  on(snF.add(P.snow, 'depth', 0.1, 1.2, 0.01).name('depth (m)'), 'live')
+  on(snF.add(P.snow, 'tufts', 0, 0.6, 0.01).name('tufts standing through'), 'live')
+  on(snF.add(P.snow, 'relief', 0, 6, 0.1).name('drift relief'), 'live')
+  on(snF.add(P.snow, 'shade', 0, 0.8, 0.01).name('shadow depth'), 'live')
+  on(snF.add(P.snow, 'refill', 5, 200, 1).name('mown path fills in (s of snowfall)'), 'live')
+  on(snF.add(P.snow, 'flakes', 0, 6000, 50).name('flakes (blizzard)'), 'live')
+  on(snF.add(P.snow, 'trees', 0, 1, 0.01).name('tree shadows'), 'live')
+  on(snF.add(P.snow, 'mountains', 0, 1, 0.01).name('mountain shadow'), 'live')
+  on(snF.add(P.snow, 'sunLow', 0.3, 1, 0.01).name('winter sun height ×'), 'live')
+
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push
   on(pushF.add(Pu, 'strength', 0, 1.5, 0.01), 'live')
@@ -208,6 +221,6 @@ export function createPanel(P, onChange) {
     onChange('all')
   }
 
-  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, pushF, clipF, camf, lodf, pr]) f.close()
+  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, snF, pushF, clipF, camf, lodf, pr]) f.close()
   return { gui, apply }
 }

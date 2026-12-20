@@ -21,6 +21,8 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
+| `M` (or **Map**) | the summer Meadow ↔ the winter Snowfield (`?map=snow` opens straight into it); each visit starts the field afresh |
+| `W` (or **Weather**, on the Snowfield) | clear → flurries → snowfall → blizzard; the snow cover eases toward what each leaves |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
 
@@ -264,6 +266,77 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
 - Checked with `scripts/poptest.mjs` (time frozen, the camera turned 0.01° a step): nothing in the
   grass jumps as the view turns. The default field changes 0–2 pixels a step; sown patches only
   their high-contrast edges by a fraction of a pixel.
+
+## The Snowfield (a second map)
+**Map** (`M`) switches between the summer Meadow and the winter Snowfield. `?map=snow` in the URL
+opens straight into the Snowfield. The Snowfield is always winter and its own stretch of country:
+the terrain and painted-mass noise is read from another place, so it has different hills. Switching
+starts the field afresh, with no mowing or sowing carried over.
+
+The Meadow is unchanged. Every snow path is gated on uniforms that are 0 there. The identity check
+against the old field shows 0 pixels changed, and so does a Meadow → Snowfield → Meadow round trip.
+
+**Weather.** **Weather** (`W`) picks one of four conditions. The look eases into the new weather
+over about 4 s, and the snow cover moves toward what that weather leaves:
+
+| Weather | Cover it leaves | Look |
+|---|---|---|
+| Clear and still | patchy (0.58): about half the straw shows, and the wind and sun thin deeper snow over about 3 min | crisp sun, full tree and mountain shadows, godrays, light wind |
+| Light flurries | a blanket with tufts poking through (0.8) | sun still out, a few flakes |
+| Steady snowfall | full blanket (1) | overcast: the light flattens, shadows fade, the snow goes soft lavender-grey, steady flakes |
+| Heavy snow / blizzard | deep (1.35): only a few tips stand through, and it builds within a minute | strong wind, driven flakes drawn as dashes, the distance whitens |
+
+The rates and looks are in `WEATHER` (daylight.js), and *Snowfield → cover changes ×* speeds the
+cover up or down.
+
+**Colour.** The palettes were measured from three painted winter references: a midday valley with
+mountains, a birch wood with a fox, and a pine wood at golden hour. The references aren't in the
+repo. Snow gets its own ramp row, and the Snowfield has its own key at every hour of the time of day:
+- **Midday:** snow from slate-lavender shade up to a cream light (never paper white). The straw is
+  golden tan, from the first reference's tufts.
+- **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
+- **Evening and sunset:** lilac shade and apricot light, from the pine reference.
+- **Night and blue hour:** the same structure, moved toward blue.
+
+The grass is straw, with no clover flowers in winter. The sun stands lower (*winter sun height*),
+which lengthens every shadow.
+
+**How the cover lies.**
+- **Burial:** the blades sink into the snow, drifts first and hollows last. A blade wholly under the
+  snow isn't drawn, so the Snowfield costs less than the Meadow.
+- **Tufts:** single plants and loose clusters in the hollows stand through (*tufts standing
+  through*), as straw sprigs dot the snow in the first reference. Past a full blanket, fewer stand
+  through and they stand lower.
+- **Snow line:** the blades blend into the snow's tone where they meet it, and frost lightens their
+  tips (more while it snows).
+
+The snow's tone comes from the land's slope, broad drifts (a slow noise baked beside the paint
+map) and shade. Shadows on snow shift down its own ramp toward blue; they never darken toward black.
+
+**Shadows of what's off the field.** There's no foliage. Instead, the cloud-shadow bake also casts:
+- **A forest:** a seeded ring of 48 pines and birches 40–56 m out, as soft trunk stripes, tiered
+  pine cones and lacy birch crowns.
+- **A mountain skyline:** peaks to the south-west and south-east. Their shadow edge sweeps across
+  the field in the morning and around noon, and the low western hills let the evening gold in.
+
+The shadow lengths follow the sun: crown shadows near the centre at midday, long trunk shadows
+streaking across at low sun. They fade under cloud.
+
+**Snowfall.** Flakes are instanced soft discs in a box around the focus. They drift with the wind,
+are lit at the top of the snow's ramp and fogged to the sky. None is drawn right against the lens,
+where the blur would blow it up.
+
+**Mowing in snow.** A stroke clears a path: thin snow over straw stubble, with a spray of snow
+thrown up alongside the clippings (fewer grass tops fly, since only the tufts stand above the snow).
+The path fills back in on the snowfall's own clock: over about 40 s in steady snowfall (*mown path
+fills in*), faster in a blizzard, and hardly at all while it's clear.
+
+**Cost.** In the editor view: Meadow 4.8 ms; Snowfield 3.5–3.8 ms in every weather, because the
+buried blades are skipped.
+
+The *Snowfield* folder in the panel holds every setting. For stills: `__paint.setMap('snow')`,
+`__paint.weather(key, settle)` (settle jumps straight to that weather's cover and look) and
+`__paint.coverTo(c)`.
 
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure

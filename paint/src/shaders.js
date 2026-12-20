@@ -74,10 +74,11 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 export const terrainBakeFrag = TERRAIN + /* glsl */ `
 uniform vec4 uRect;
 uniform float uTexel;
+uniform vec2 uLand; // where in the noise this map's country lies
 in vec2 vUv;
 out vec4 o;
 void main() {
-  vec2 p = uRect.xy + vUv * uRect.zw;
+  vec2 p = uRect.xy + vUv * uRect.zw + uLand;
   float e = uTexel;
   float hx = theight(p + vec2(e, 0.0)) - theight(p - vec2(e, 0.0));
   float hz = theight(p + vec2(0.0, e)) - theight(p - vec2(0.0, e));
@@ -86,7 +87,8 @@ void main() {
 `
 
 // the painted colour field: big masses, mid variation, teal clusters (off by default), yellow
-// flushes, streaks along the comb, plus hand painting (uHand, fixed edit window)
+// flushes, streaks along the comb, plus hand painting (uHand, fixed edit window); in alpha, the lie
+// of the snow's drifts
 export const paintBakeFrag = NOISE + /* glsl */ `
 uniform vec4 uRect;
 uniform vec4 uEditRect;
@@ -96,10 +98,11 @@ uniform vec4 uPaintC; // yellowScale, yellowThresh, yellowAmt, edge
 uniform vec4 uStreak; // scale, amount, stretch, -
 uniform vec4 uComb;   // base dir (rad), turn (rad), flow scale, -
 uniform sampler2D uHand;
+uniform vec2 uLand; // where in the noise this map's country lies
 in vec2 vUv;
 out vec4 o;
 void main() {
-  vec2 p = uRect.xy + vUv * uRect.zw;
+  vec2 w = uRect.xy + vUv * uRect.zw, p = w + uLand;
   float e = max(uPaintC.w, 1e-3);
   float t = mix(uPaintA.y, uPaintA.z, smoothstep(0.3, 0.7, fbm(p * uPaintA.x + 3.1)));
   t += (fbm(p * uPaintA.w + 11.7) - 0.5) * uPaintB.x;
@@ -112,13 +115,16 @@ void main() {
   // streaks: tone noise stretched along the comb, like brush strokes laid with the grain
   vec2 q = vec2(dot(p, cd) * uStreak.x, dot(p, vec2(-cd.y, cd.x)) * uStreak.x * uStreak.z);
   t += (fbm(q + 91.0) - 0.5) * uStreak.y;
-  vec2 hu = (p - uEditRect.xy) / uEditRect.zw;
+  vec2 hu = (w - uEditRect.xy) / uEditRect.zw;
   if (all(greaterThan(hu, vec2(0.0))) && all(lessThan(hu, vec2(1.0)))) t += clamp(texture(uHand, hu).r, -0.6, 0.6);
-  o = vec4(t, cd, 1.0);
+  // the lie of the snow (only snow reads it): soft drifts over metres, high where it piles up
+  float lie = fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
+  o = vec4(t, cd, lie);
 }
 `
 
-// per frame: wind gusts (r) and cloud light (g, 1 = sunlit)
+// per frame: wind gusts (r) and cloud light (g, 1 = sunlit). With snow, the light also falls through a
+// forest and past mountains out of view (treeShade, mountainShade)
 // Cloud shadows are cumulus footprints: each cloud is a core plus a ring of round lobes, stretched
 // along the drift, wrapped over a domain. Lobes breathe slowly (sway); a little noise puckers the
 // outline. High clouds: the edge is a wide penumbra and density lets some sun through.
@@ -131,8 +137,74 @@ uniform vec4 uCloud;  // size (m), stretch, drift (m/s), edge softness (m)
 uniform vec4 uCloud2; // count, puff, sway, domain (m)
 uniform float uCloudDensity;
 uniform float uCloudT; // the clouds' own clock: real time plus the time of day's passing
+uniform vec3 uSunDir;
+uniform vec4 uWoods;  // how dark the trees' shadows fall, the mountains', -, - (0 = none: no snow)
+const int NTREE = 48;
+uniform vec4 uTreeA[NTREE]; // x, z, height, crown radius (height 0: no tree)
+uniform vec4 uTreeB[NTREE]; // 0 pine / 1 birch, seed, crown base (share of the height), trunk radius
 in vec2 vUv;
 out vec4 o;
+// Snow: a forest stands in a ring around the clearing, 40-56 m out, past where the ground ends, and a
+// range of mountains far off; only their shadows reach the field. A tree's shadow runs away from the
+// sun, as long as the tree is tall over the tangent of the sun's height: its trunk a straight stripe,
+// then its crown: a pine's a cone narrowing to the tip in tiers of branches, a birch's a round crown
+// of bare branches the sun comes through in flecks. The penumbra widens away from the tree.
+float treeShade(vec2 p) {
+  vec2 sd = -normalize(uSunDir.xz + vec2(1e-5));
+  vec2 sp = vec2(-sd.y, sd.x);
+  float k = sqrt(max(1.0 - uSunDir.y * uSunDir.y, 0.0)) / max(uSunDir.y, 0.03);
+  float s = 0.0;
+  for (int i = 0; i < NTREE; i++) {
+    vec4 A = uTreeA[i];
+    if (A.z <= 0.0) continue;
+    vec2 v = p - A.xy;
+    float a = dot(v, sd), b = dot(v, sp), H = A.z, R = A.w;
+    if (a < -R || a > H * k + R || abs(b) > R + 0.6) continue;
+    vec4 B = uTreeB[i];
+    float pen = 0.06 + max(a, 0.0) * 0.01;
+    float z = a / k; // the height on the tree this part of the shadow comes from
+    float c0 = H * B.z;
+    float trunk = (1.0 - smoothstep(B.w - pen, B.w + pen, abs(b))) * smoothstep(-0.3, 0.0, a) * (1.0 - smoothstep(c0 + 0.5, c0 + 1.5, z));
+    float crown;
+    if (B.x < 0.5) {
+      float r = R * clamp((H - z) / (H - c0), 0.0, 1.0) * smoothstep(c0 - 0.5, c0 + 1.0, z);
+      r *= 0.72 + 0.28 * smoothstep(-0.4, 0.8, sin(z * 1.7 + B.y));
+      r *= 0.85 + 0.3 * vnoise(vec2(a * 0.6, b * 1.5) + B.y);
+      crown = 1.0 - smoothstep(r - pen, r + pen, abs(b));
+    } else {
+      float rv = (H - c0) * 0.5;
+      float along = sqrt(R * R + rv * rv * k * k);
+      float d = length(vec2((a - (c0 + rv) * k) / along, b / R));
+      crown = 1.0 - smoothstep(1.0 - pen / R, 1.0 + pen / R, d);
+      // the branches' lace, stretched along the shadow as the light comes in low
+      crown *= 0.15 + 0.85 * smoothstep(0.42, 0.56, fbm(vec2(a / (1.0 + 0.5 * k), b) * 1.4 + B.y));
+    }
+    s = max(s, max(trunk, crown));
+  }
+  return s;
+}
+float sq(float x) { return x * x; }
+float wrapDeg(float d) { return d - 360.0 * floor(d / 360.0 + 0.5); }
+// the mountains' skyline seen from the clearing: degrees above the horizon at azimuth az (degrees, as
+// the sun's): low hills all round, a tall peak just past the noon sun with a shoulder beside it, and
+// another peak where the morning sun climbs, all with smaller teeth along their slopes
+float skyline(float az) {
+  float e = 3.0 + 1.6 * fbm(vec2(az * 0.08, 3.0));
+  e += 27.0 * exp(-0.5 * sq(wrapDeg(az - 213.0) / 5.0));
+  e += 13.0 * exp(-0.5 * sq(wrapDeg(az - 234.0) / 9.0));
+  e += 20.0 * exp(-0.5 * sq(wrapDeg(az - 160.0) / 8.0));
+  return e * (0.9 + 0.2 * fbm(vec2(az * 0.7, 7.0)));
+}
+// in the mountains' shadow where the sun stands lower than their skyline seen from p (420 m off: the
+// line toward the sun meets the range a little to one side, and it stands a little higher nearer to it)
+float mountainShade(vec2 p) {
+  const float D = 420.0;
+  vec2 s = normalize(uSunDir.xz + vec2(1e-5));
+  float el = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
+  float az = degrees(atan(s.y, s.x)) + degrees((s.x * p.y - s.y * p.x) / D);
+  float e = degrees(atan(tan(radians(skyline(az))) * D / (D - dot(p, s))));
+  return 1.0 - smoothstep(-0.6, 0.6, el - e);
+}
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -173,7 +245,10 @@ void main() {
   float g = fbm(vec2(along * uGust.x - uTime * uGust.y, across * uGust.x * 0.45 + uTime * 0.02));
   g = smoothstep(0.32, 0.78, g);
   float shade = uCloud2.x > 0.5 ? 1.0 - smoothstep(-uCloud.w, uCloud.w, cloudSdf(p, d)) : 0.0;
-  o = vec4(g, 1.0 - shade * uCloudDensity, 0.0, 1.0);
+  float light = 1.0 - shade * uCloudDensity;
+  if (uWoods.x > 0.0) light *= 1.0 - treeShade(p) * uWoods.x;
+  if (uWoods.y > 0.0) light *= 1.0 - mountainShade(p) * uWoods.y;
+  o = vec4(g, light, 0.0, 1.0);
 }
 `
 
@@ -357,7 +432,7 @@ float inside(vec2 uv, float m) { vec2 a = abs(uv - 0.5); return 1.0 - smoothstep
 vec4 terrainAt(vec2 xz) { return texture(uTerrain, rectUv(xz, uTerrRect)); }
 vec4 paintAt(vec2 xz) {
   vec2 uv = rectUv(xz, uPaintRect);
-  return mix(vec4(uPaintMean.x, uPaintMean.yz, 1.0), texture(uPaint, uv), inside(uv, 0.06));
+  return mix(vec4(uPaintMean.x, uPaintMean.yz, 0.5), texture(uPaint, uv), inside(uv, 0.06));
 }
 vec4 dynAt(vec2 xz) {
   vec2 uv = rectUv(xz, uDynRect);
@@ -481,6 +556,44 @@ float rayLift(vec3 p, vec4 dyn) {
   }
   return min(s, 1.0) * uRayP.y * smoothstep(0.45, 0.95, dyn.g);
 }
+// ---- snow (P.snow) ----
+uniform vec4 uSnow;  // how much has fallen (0..1), frost on the blades, ground cover, winter
+uniform vec4 uSnowK; // depth (m), tuft threshold, drift relief, shadow depth on the snow's ramp
+uniform vec4 uSnowC; // a cleared path fills back in over (s of steady snowfall), the snow's ramp row, the snowfall's clock, -
+uniform vec4 uSnowW; // the weather: sun (1 clear .. low overcast), how deep the tufts stand in it (share of the blanket), -, -
+// how much of the snow a mower stroke has cleared at xz (1 just cut .. 0 filled back in): the mow
+// texture's b keeps the snowfall's clock when it was cut, so a path fills only while it snows
+float snowCleared(vec2 xz) {
+  vec2 uv = rectUv(xz, uEditRect);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+  float at = texture(uMow, uv).b;
+  if (at <= 0.0) return 0.0; // never cut
+  return 1.0 - smoothstep(0.0, uSnowC.x, uSnowC.z - at);
+}
+// how deep the snow lies at xz (m). lie: the drifts there (paint alpha), h: a hash of the plant.
+// The drifts fill first and the hollows last; in the hollows it lies shallow, and tufts stand
+// through it there.
+float snowDepth(vec2 xz, float lie, float h) {
+  // tufts: loose clusters (the hollows, a finer noise) of single plants (the hash) standing through
+  float tn = 0.4 * (1.0 - lie) + 0.35 * spNoise(xz * 1.1 + 5.3) + 0.25 * h;
+  float tuft = smoothstep(uSnowK.y - 0.05, uSnowK.y + 0.05, tn);
+  float full = mix(1.0, uSnowW.y, tuft) * (0.85 + 0.3 * h);
+  float prog = smoothstep(0.0, 1.0, clamp((uSnow.x - 0.12 - 0.3 * (1.0 - lie)) / 0.58, 0.0, 1.0));
+  return uSnowK.x * full * prog * (1.0 - snowCleared(xz));
+}
+// the snow's tone on its own ramp: lit by the land's slope, tipped by the drifts' relief (so they
+// shade softly with the low sun), and the shade of clouds, trees and mountains, where only sky light
+// is left on it. (Not the painted tone: its comb streaks read as fingerprint swirls on bare snow.)
+float snowTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) {
+  // the slope over 1.2 m: only the broad drifts, so the snow stays calm
+  const float E = 1.2;
+  vec2 g = vec2(paintAt(xz + vec2(E, 0.0)).a - paintAt(xz - vec2(E, 0.0)).a, paintAt(xz + vec2(0.0, E)).a - paintAt(xz - vec2(0.0, E)).a) / (2.0 * E);
+  vec3 ns = normalize(normalize(n) + vec3(-g.x, 0.0, -g.y) * uSnowK.z);
+  // under cloud the sun's modelling fades and the snow sits lower and even, a soft lavender-grey (so the
+  // flakes, at the ramp's light, read against it)
+  float t = 0.85 - 0.2 * (1.0 - uSnowW.x) + (dot(ns, uSunDir) - uSunDir.y) * 0.7 * mix(0.3, 1.0, dyn.g) * uSnowW.x;
+  return t - (1.0 - dyn.g) * uSnowK.w;
+}
 `
 
 // ---- blades ------------------------------------------------------------------------------
@@ -500,10 +613,14 @@ out float vTone;
 out float vFog;
 flat out vec2 vRows; // ramp rows: the species', and the one it mixes toward (withering)
 out float vMix;
+out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
+out float vSnowTone; // the snow's tone there
 
 void main() {
   vRows = vec2(0.0);
   vMix = 0.0;
+  vSnow = 0.0;
+  vSnowTone = 0.0;
   // wrap the tile around its centre: the field is endless and blades stay put in the world
   vec2 r = uTile.xy + mod(aRoot.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
   float nz = nearZone(r);
@@ -542,6 +659,14 @@ void main() {
   // the mower cuts at one height whatever grows there
   float hf = mix(uMowP.x / s0.x, 1.0, grow);
   float H = uBlade.x * s0.x * (1.0 + (aSeed.x - 0.5) * 2.0 * uBlade2.y * s3.x) * hf * vis * uBladeK.y * lf * sink * tuft;
+  // snow lies sd m deep over this clump: the blade stands in it (its surface hides what is under it),
+  // and a blade wholly under it is not drawn
+  vec4 pf = paintAt(r);
+  float sd = 0.0;
+  if (uSnow.x > 0.0) {
+    sd = snowDepth(cpos, pf.a, aClump.w);
+    if (H < sd) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
+  }
 
   // facing: mostly toward the camera so every blade shows its width (no aliasing slivers)
   vec2 cd = camDirXZ(r);
@@ -552,7 +677,6 @@ void main() {
   // lean: clump fan + comb + wind (steady + gust + flutter) + mower + the cursor's push
   float along = dot(r, uWindDir);
   float flutter = sin(uTime * 2.6 + along * 1.6 + aSeed.w * 6.2831853);
-  vec4 pf = paintAt(r);
   // a young plant stands upright; its blades fan out as it fills in
   float fanG = smoothstep(0.3, 0.8, g);
   vec2 lean = aRoot.zw * uBlade.z * s0.z * fanG + pf.gb * uCombAmt * (0.75 + 0.5 * aSeed.y) * s0.z;
@@ -580,6 +704,8 @@ void main() {
   float l2 = min(dot(lean, lean), 1.0);
   float drop = mix(0.42 * l2, 1.0 - sqrt(max(1.0 - min(l2, 0.96), 0.0)), smoothstep(0.36, 0.81, l2));
   p.y += H * t * (1.0 - drop * t);
+  float above = H * t * (1.0 - drop * t) - sd; // how far this point of the blade stands above the snow
+  p.y -= sd;
   float w = uBlade.y * uBladeK.x * s0.y * (0.7 + 0.6 * aSeed.y) * pow(1.0 - t, uBlade.w * s3.y) * mix(0.6, 1.0, hf) * mix(0.4, 1.0, vis) * inversesqrt(keep) * mix(0.45, 1.0, lf);
   p.xz += side * position.x * w * 0.5;
 
@@ -592,10 +718,17 @@ void main() {
   tone -= uShade.x * pow(fract(aSeed.w * 7.13 + aSeed.y * 3.71 + aSeed.x * 1.37), uShade.y);
   float camDist = length(vec3(r.x, ter.x, r.y) - uCamPos);
   tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
-  tone += brushRing(r) * 0.22 + rayLift(vec3(r.x, ter.x, r.y), dyn);
+  float rl = rayLift(vec3(r.x, ter.x, r.y), dyn);
+  tone += brushRing(r) * 0.22 + rl;
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
+  if (uSnow.x > 0.0) {
+    // the blade melts into the snow where it stands in it, and holds a little on its upper part
+    float line = sd > 0.0 ? 1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above) : 0.0;
+    vSnow = max(line, uSnow.y * (0.25 + 0.6 * t) * (0.5 + 0.5 * pf.a));
+    vSnowTone = snowTone(r, ter.yzw, dyn, pf) + t * 0.03 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist)) + rl;
+  }
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
@@ -618,6 +751,8 @@ out float vTone;
 out float vFog;
 flat out vec2 vRows;
 out float vMix;
+out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
+out float vSnowTone; // the snow's tone there
 const float HEAD0 = 0.66;
 // half-width of a head at u (0 its base .. 1 its tip), as a share of the head's full width
 float headW(float kind, float u) {
@@ -626,7 +761,7 @@ float headW(float kind, float u) {
   if (kind < 3.5) return smoothstep(0.0, 0.2, u) * smoothstep(1.0, 0.78, u) * 0.6; // foxtail: a soft cylinder
   return pow(1.0 - u, 0.6) * smoothstep(0.0, 0.3, u) * 0.8;                        // plume: full low, fine at the tip
 }
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; vSnow = 0.0; vSnowTone = 0.0; }
 void main() {
   vec2 r = uTile.xy + mod(aClump.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
   float rnd = fract(aClump.z * 13.7 + 0.31);
@@ -650,6 +785,8 @@ void main() {
   vec4 dyn = dynAt(r);
   vec4 pf = paintAt(r);
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
+  float sd = uSnow.x > 0.0 ? snowDepth(r, pf.a, aClump.z) : 0.0;
+  if (H < sd) { none(); return; }
 
   vec2 cd = camDirXZ(r);
   float yaw = atan(cd.y, cd.x) + (h2 - 0.5) * 0.6;
@@ -672,6 +809,8 @@ void main() {
   p.xz += lean * H * bt;
   float l2 = min(dot(lean, lean), 1.0);
   p.y += H * t * (1.0 - 0.42 * l2 * t);
+  float above = H * t * (1.0 - 0.42 * l2 * t) - sd;
+  p.y -= sd;
   float u = clamp((t - HEAD0) / (1.0 - HEAD0), 0.0, 1.0);
   float stemW = 0.014 * (1.0 - 0.4 * t);
   // spikelets: a panicle's outline steps in and out most, a plume's a little, a spike's barely
@@ -692,6 +831,12 @@ void main() {
   vTone = tone;
   vRows = vec2(s2.x, s2.w);
   vMix = step(HEAD0 - 0.001, t) * mix(0.15, 0.8, ripe);
+  vSnow = 0.0;
+  vSnowTone = 0.0;
+  if (uSnow.x > 0.0) {
+    vSnow = max(sd > 0.0 ? 1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above) : 0.0, uSnow.y * 0.5 * t);
+    vSnowTone = snowTone(r, ter.yzw, dyn, pf) + t * 0.03 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist)) + rayLift(vec3(r.x, ter.x, r.y), dyn);
+  }
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
@@ -725,7 +870,9 @@ out float vTone;
 out float vFog;
 flat out vec2 vRows;
 out float vMix;
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
+out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
+out float vSnowTone; // the snow's tone there
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; vSnow = 0.0; vSnowTone = 0.0; }
 // the flower: from 75% of the grow time a stem rises from the plant's centre and leans with the wind
 // and the cursor; then the head opens: a green bud swells, and its florets open from the bottom up
 // into a cream head. A head is a ball of florets, painted as two flat shapes: its outline, seven soft
@@ -735,7 +882,7 @@ void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; v
 // brown and hang down from the bottom of the head up). A head looks the same from every side, so it
 // is drawn facing the eye, hanging with gravity; its light follows the sun, not the camera.
 void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, float keep) {
-  if (aClump.w >= s2.y) { none(); return; }
+  if (aClump.w >= s2.y || uSnow.w > 0.5) { none(); return; } // none in winter
   vec3 mw = mowAt(c, s1.x * (1.0 - s1.y));
   float e = min(pl.age / s1.x, s1.y + (1.0 - s1.y) * mw.x);
   float stem = smoothstep(0.75, 0.86, e) * (1.0 - pl.wither) * (1.0 - pl.cut);
@@ -752,6 +899,8 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   if (l > 1.1) lean *= 1.1 / l;
   float l2 = min(dot(lean, lean), 1.0);
   vec3 base = vec3(c.x, ter.x, c.y);
+  float sd = uSnow.x > 0.0 ? snowDepth(c, pf.a, h2) : 0.0;
+  if (H < sd) { none(); return; }
   float t = part < 0 ? position.y : 1.0;
   float bt = pow(t, 1.8);
   vec3 p = base + vec3(lean.x * H * bt, H * t * (1.0 - 0.42 * l2 * t), lean.y * H * bt);
@@ -810,9 +959,20 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
     }
     p += (camR * q.x + camU * q.y) * R + camB * R * depth;
   }
-  tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(base - uCamPos)));
-  tone += rayLift(base, dyn) + brushRing(c) * 0.22;
+  float near = uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(base - uCamPos)));
+  float rl = rayLift(base, dyn);
+  tone -= near;
+  tone += rl + brushRing(c) * 0.22;
   vTone = tone;
+  vSnow = 0.0;
+  vSnowTone = 0.0;
+  if (uSnow.x > 0.0) {
+    // the stem stands in the snow as a blade does; the head stays itself
+    float above = p.y - ter.x - sd;
+    vSnow = part < 0 ? 1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above) : 0.0;
+    vSnowTone = snowTone(c, ter.yzw, dyn, pf) - 0.5 * near + rl;
+    p.y -= sd;
+  }
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -855,6 +1015,8 @@ void main() {
   // a leaf standing above the mower's height was taken: it comes back folded and opens again
   if (Hfull > cut) u *= mix(0.15, 1.0, mw.x * (1.0 - pl.cut));
   float H = Hfull * mix(0.2, 1.0, u) * sink * mix(0.6, 1.0, vis);
+  float sd = uSnow.x > 0.0 ? snowDepth(c, pf.a, aClump.w) : 0.0;
+  if (H < sd) { none(); return; }
   float L = 0.09 * s0.y * (0.85 + 0.3 * fract(aLeaf.w * 7.3)) * mix(0.3, 1.0, u) * inversesqrt(keep) * mix(0.4, 1.0, vis);
 
   // wind and the cursor's push carry the leaf over on its stalk
@@ -912,10 +1074,20 @@ void main() {
   tone += band * 0.04 * sun + (1.0 - u) * 0.04;
   float camDist = length(top - uCamPos);
   tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
-  tone += brushRing(r) * 0.22 + rayLift(vec3(r.x, ter.x, r.y), dyn);
+  float rl = rayLift(vec3(r.x, ter.x, r.y), dyn);
+  tone += brushRing(r) * 0.22 + rl;
   vTone = tone;
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * 0.85;
+  vSnow = 0.0;
+  vSnowTone = 0.0;
+  if (uSnow.x > 0.0) {
+    // a leaf stands in the snow as a blade does, and its flat face holds more of it
+    float above = p.y - ter.x - sd;
+    vSnow = max(sd > 0.0 ? 1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above) : 0.0, uSnow.y * 0.8);
+    vSnowTone = snowTone(r, ter.yzw, dyn, pf) - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist)) + rl;
+    p.y -= sd;
+  }
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
@@ -938,6 +1110,8 @@ out float vTone;
 out float vFog;
 flat out vec2 vRows;
 out float vMix;
+out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
+out float vSnowTone; // the snow's tone there
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() {
   float len = iShape.x * iShape.z, wid = iShape.y * iShape.z;
@@ -961,9 +1135,17 @@ void main() {
   if (!top) tone += uMowP.z; // fresh chopped bits are lighter
   vec3 n = qrot(iQuat, vec3(0.0, 0.0, 1.0));
   tone += (abs(dot(n, uSunDir)) - 0.5) * (top ? 0.04 : 0.1) * sun;
-  vTone = tone + rayLift(iPos, dyn);
+  float rl = rayLift(iPos, dyn);
+  vTone = tone + rl;
   vRows = vec2(iExtra.z, 0.0);
   vMix = 0.0;
+  // snow the mower threw up: lit as the snow it came from, a touch lighter in the air
+  vSnow = 0.0;
+  vSnowTone = 0.0;
+  if (abs(iExtra.z - uSnowC.y) < 0.5) {
+    vSnow = 1.0;
+    vSnowTone = snowTone(xz, ter.yzw, dyn, pf) + 0.05 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(iPos - uCamPos))) + rl;
+  }
   vFog = fogAt(wp);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
@@ -974,15 +1156,19 @@ export const toneFrag = /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
 uniform vec4 uSpK; // w: rows in the ramp texture
+uniform vec4 uSnowC; // y: the snow's row
 in float vTone;
 in float vFog;
 flat in vec2 vRows; // the species' row and the one it mixes toward by vMix (a head, withering)
 in float vMix;
+in float vSnow;     // how much of it is snow, and the snow's tone there
+in float vSnowTone;
 out vec4 o;
 void main() {
   float x = clamp(vTone, 0.002, 0.998);
   vec3 c = texture(uLut, vec2(x, (vRows.x + 0.5) / uSpK.w)).rgb;
   if (vMix > 0.001) c = mix(c, texture(uLut, vec2(x, (vRows.y + 0.5) / uSpK.w)).rgb, vMix);
+  if (vSnow > 0.001) c = mix(c, texture(uLut, vec2(clamp(vSnowTone, 0.002, 0.998), (uSnowC.y + 0.5) / uSpK.w)).rgb, min(vSnow, 1.0));
   o = vec4(mix(c, uBg, vFog), 1.0);
 }
 `
@@ -1033,11 +1219,13 @@ void main() {
 `
 // Under the near blades the ground is the dark root layer. Where blades thin out (far ring) and
 // stop (beyond), it takes on the canopy's own tone, so the field doesn't go dark in the distance.
+// Snow covers it as it settles.
 export const groundFrag = FIELDS + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec2 uGroundOrigin;
 uniform float uGroundR;
 uniform vec3 uBg;
+uniform vec4 uShade;
 in vec2 vXZ;
 in vec3 vN;
 in vec3 vWP;
@@ -1062,8 +1250,78 @@ void main() {
   float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
   float gx = clamp(tone, 0.002, 0.998);
   vec3 c = mix(texture(uLut, vec2(gx, lutY(spRow(gs.x, 2).x))).rgb, texture(uLut, vec2(gx, lutY(spRow(gs.y, 2).x))).rgb, gs.z);
+  if (uSnow.z > 0.0) {
+    // snow on the ground, with the painter's darker foreground as the grass has; where a mower stroke
+    // has just cleared it, it lies thin and the cut straw shows through
+    float st = snowTone(vXZ, vN, dyn, pf) - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
+    st += rayLift(vWP, dyn) + brushRing(vXZ) * 0.22;
+    vec3 sc = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
+    c = mix(c, sc, uSnow.z * (1.0 - 0.6 * snowCleared(vXZ)));
+  }
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
+}
+`
+
+// ---- snowfall: flakes drifting down in a box around the focus --------------------------------------
+// One small round dab each, facing the camera, in the snow's light; the depth of field blurs the near
+// ones into soft discs, as in the references. Drawn opaque with alpha to coverage, so they have depth.
+export const flakeVert = /* glsl */ `
+in vec4 aFlake; // place in the box (x, z 0..1), height phase, size and speed
+uniform float uFlakeT; // the snowfall's clock (world time)
+uniform vec4 uFlake;   // box width (m), height (m), fall speed (m/s), flake size (m)
+uniform vec4 uFlake2;  // focus xyz, flakes drawn
+uniform float uStreak; // how far a driven flake smears along its flight (0 round .. 3)
+uniform vec2 uWindDir;
+uniform vec4 uWind;
+uniform vec3 uCamPos;
+uniform vec4 uLight2;
+out vec2 vUv;
+out float vFog;
+out float vTone;
+void main() {
+  vUv = position.xy;
+  vFog = 0.0;
+  vTone = 0.0;
+  if (float(gl_InstanceID) >= uFlake2.w) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float ph = aFlake.w * 37.0;
+  float y = uFlake.y * (1.0 - fract(aFlake.z + uFlakeT * uFlake.z * (0.7 + 0.6 * aFlake.w) / uFlake.y));
+  // carried along by the wind as they fall, each swaying its own way
+  float drift = (0.25 + 0.8 * uWind.x) * (0.7 + 0.5 * fract(ph));
+  vec2 xz = aFlake.xy * uFlake.x + uWindDir * drift * uFlakeT;
+  xz += vec2(sin(uFlakeT * 1.3 + ph), cos(uFlakeT * 1.1 + ph * 1.7)) * 0.3;
+  xz = uFlake2.xz + mod(xz - uFlake2.xz + 0.5 * uFlake.x, uFlake.x) - 0.5 * uFlake.x;
+  vec3 c = vec3(xz.x, uFlake2.y - 0.3 + y, xz.y);
+  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  float d = length(c - uCamPos);
+  // none right against the lens (the depth of field would blow them up into discs)
+  float s = uFlake.w * (0.6 + 0.8 * fract(ph * 3.1)) * smoothstep(1.2, 4.0, d);
+  // drawn along its flight on screen, smeared by the streak (a blizzard drives them into dashes)
+  vec3 vel = vec3(uWindDir.x * drift, -uFlake.z * (0.7 + 0.6 * aFlake.w), uWindDir.y * drift);
+  vec2 sv = vec2(dot(vel, camR), dot(vel, camU));
+  vec2 dir = dot(sv, sv) > 1e-6 ? normalize(sv) : vec2(0.0, 1.0);
+  vec2 q = dir * position.y * (1.0 + uStreak) + vec2(dir.y, -dir.x) * position.x; // a turn, not a mirror (the quad keeps facing us)
+  vec3 p = c + (camR * q.x + camU * q.y) * s;
+  vFog = 0.6 * (1.0 - exp(-max(d - uLight2.w, 0.0) * uLight2.z)); // lit, they hold out in the haze a little longer
+  vTone = 0.93 + 0.06 * fract(ph * 5.3);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+export const flakeFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform vec4 uSpK;
+uniform vec4 uSnowC;
+uniform vec3 uBg;
+in vec2 vUv;
+in float vFog;
+in float vTone;
+out vec4 o;
+void main() {
+  float a = 1.0 - smoothstep(0.5, 1.0, length(vUv));
+  if (a <= 0.01) discard;
+  vec3 c = texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb;
+  o = vec4(mix(c, uBg, vFog), a);
 }
 `
 

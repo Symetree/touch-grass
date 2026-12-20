@@ -15,7 +15,10 @@ function tnoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 const tfbm = (x, y) => tnoise(x, y) * 0.55 + tnoise(x * 2.03 + 13.1, y * 2.03 + 5.2) * 0.28 + tnoise(x * 4.1 + 7.7, y * 4.1 + 1.3) * 0.17
+// where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0)
+export const land = { x: 0, z: 0 }
 export function terrainHeight(x, z) {
+  x += land.x; z += land.z
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 
@@ -42,8 +45,8 @@ export function createLut() {
       data[o + i * 4 + 3] = 255
     }
   }
-  function set(stops) {
-    rowStops = rows(stops)
+  function set(stops, snow) {
+    rowStops = rows(stops, snow)
     rowStops.forEach((st, r) => fillRow(r, st))
     tex.needsUpdate = true
   }
@@ -80,6 +83,31 @@ function fieldWindow(size, res) {
   }
 }
 
+// The snow's forest, out of view: groves of pines and birches in a ring 40-56 m out, with open
+// stretches between them, so their shadows come across the snow as stripes and cones with sun between.
+// A: x, z, height, crown radius; B: 0 pine / 1 birch, seed, crown base (share of the height), trunk
+// radius. Fixed (seeded), padded with height-0 trees to NTREE.
+const NTREE = 48
+function forest() {
+  let seed = 20261220
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const A = [], B = []
+  const groves = 11
+  for (let g = 0; g < groves && A.length < NTREE; g++) {
+    const c = ((g + 0.6 * rnd()) / groves) * Math.PI * 2, spread = 0.12 + 0.22 * rnd()
+    const n = 3 + Math.floor(rnd() * 5)
+    for (let k = 0; k < n && A.length < NTREE; k++) {
+      const a = c + (rnd() - 0.5) * spread, r = 40 + 16 * rnd(), pine = rnd() < 0.6
+      const H = pine ? 20 + 12 * rnd() : 13 + 7 * rnd()
+      const R = pine ? 2.2 + 1.4 * rnd() : 3 + 2 * rnd()
+      A.push(new THREE.Vector4(Math.cos(a) * r, Math.sin(a) * r, H, R))
+      B.push(new THREE.Vector4(pine ? 0 : 1, rnd() * 100, pine ? 0.3 : 0.45, pine ? 0.22 : 0.15))
+    }
+  }
+  while (A.length < NTREE) { A.push(new THREE.Vector4()); B.push(new THREE.Vector4()) }
+  return { A, B }
+}
+
 export function createFields(renderer) {
   const half = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }
   const W = {
@@ -110,8 +138,10 @@ export function createFields(renderer) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel } })
+  const uLand = { value: new THREE.Vector2() }
+  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand })
   const paintMat = mat(paintBakeFrag, {
+    uLand,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -121,6 +151,7 @@ export function createFields(renderer) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   })
+  const woods = forest()
   const dynMat = mat(dynBakeFrag, {
     uRect: { value: W.dyn.rect },
     uTime: { value: 0 },
@@ -130,6 +161,10 @@ export function createFields(renderer) {
     uCloud2: { value: new THREE.Vector4() },
     uCloudDensity: { value: 1 },
     uCloudT: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uWoods: { value: new THREE.Vector4() },
+    uTreeA: { value: woods.A },
+    uTreeB: { value: woods.B },
   })
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
@@ -177,6 +212,13 @@ export function createFields(renderer) {
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMat, terrainRT)
+  // move to another map's stretch of country: its own hills and painted masses
+  function setLand(x, z, P) {
+    land.x = x; land.z = z
+    uLand.value.set(x, z)
+    bakeTerrain()
+    bakePaint(P)
+  }
   let lastP = null
   // worldBox [x0, z0, x1, z1]: rebake only the texels a brush stroke touched
   function bakePaint(P, worldBox) {
@@ -207,8 +249,12 @@ export function createFields(renderer) {
     return out.set((p.largeLo + p.largeHi) / 2 + p.yellowAmt * 0.2, Math.cos(a), Math.sin(a), 0)
   }
   // cloudTime: the clouds' clock (defaults to the wind's)
-  function bakeDyn(P, time, windDir, cloudTime = time) {
+  // woods: the snow's forest and mountains out of view ({ sun, trees, mountains }: the sun's direction
+  // and how dark their shadows fall, 0 = none)
+  function bakeDyn(P, time, windDir, cloudTime = time, woods = null) {
     const u = dynMat.uniforms
+    u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
+    if (woods) u.uSunDir.value.copy(woods.sun)
     u.uTime.value = time
     u.uCloudT.value = cloudTime
     u.uWindDir.value.copy(windDir)
@@ -264,9 +310,11 @@ export function createFields(renderer) {
     stamp.set((x - r.x) / r.z, (z - r.y) / r.w, radius / r.z, radius / r.w)
     bake(material, rt)
   }
-  // a mower pass: the grass here is fully regrown at now + regrow; the lean follows the stroke
-  function mowAt(x, z, radius, now, dx, dz, regrow) {
-    mowStamp.uniforms.uVal.value.set(dx * 0.55, dz * 0.55, 0, now + regrow)
+  // a mower pass: the grass here is fully regrown at now + regrow; the lean follows the stroke; b keeps
+  // when it was cut (cleared: when the snow it threw up started to settle back, for a weaker stroke
+  // a little before now)
+  function mowAt(x, z, radius, now, dx, dz, regrow, cleared = now) {
+    mowStamp.uniforms.uVal.value.set(dx * 0.55, dz * 0.55, cleared, now + regrow)
     stampAt(mowStamp, mowRT[cur.mow], x, z, radius)
   }
   // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
@@ -299,7 +347,7 @@ export function createFields(renderer) {
   pushRT.forEach(clearRT)
 
   return {
-    W, dynRT,
+    W, dynRT, paintRT,
     terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
@@ -309,6 +357,6 @@ export function createFields(renderer) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    bakePaint, paintMean, bakeDyn, follow, mowAt, paintAt, clearHand, clearMow,
+    bakePaint, paintMean, bakeDyn, setLand, follow, mowAt, paintAt, clearHand, clearMow,
   }
 }

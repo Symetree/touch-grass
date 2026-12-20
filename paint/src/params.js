@@ -81,6 +81,17 @@ export const DEFAULTS = {
   // speed: grow-time multiplier (2 = everything grows twice as fast). fescueStalks: share of
   // Fescue clumps that send up seed stalks (0 keeps today's look).
   species: { field: 'fescue', sow: 'rye', jitter: 0.6, speed: 1, radius: 0.9, fescueStalks: 0 },
+  // the Snowfield map (Map button, M): winter light (keys in daylight.js, from the snow references), a
+  // lower sun, and the shadows of a forest and mountains out of view. weather (Weather button, W):
+  // clear / flurries / snowfall / blizzard (WEATHER in daylight.js); the snow cover eases toward what
+  // each leaves, from patchy to deep, `change` times as fast. depth: the blanket (m) at full cover;
+  // in the drifts' hollows tufts (about `tufts` of the field) stand through it. A mower stroke clears
+  // the snow it cuts and throws it up; falling snow fills the path back in over `refill` s of
+  // steady snowfall. relief: how much the drifts shape the light; shade: how far the shadows on it
+  // fall along the snow's ramp. flakes: in the air in a blizzard (fewer in lighter weather).
+  // trees / mountains: how dark their shadows (0 = none); sunLow: the sun's height in winter as a
+  // share of summer's.
+  snow: { weather: 'flurries', change: 1, depth: 0.75, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

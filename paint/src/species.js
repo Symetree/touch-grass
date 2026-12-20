@@ -85,12 +85,14 @@ export const built = (s) => BUILT.has(s.form)
 
 // ---- colour rows -------------------------------------------------------------------------------
 // Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..18 are the
-// species, then one row per accent. Fescue's row is row 0 exactly: an identity shift is copied, never
-// sent through OKLab, so today's grass keeps every bit of its colour.
+// species, then one row per accent, then the snow's own ramp (not turned from the grass's: it comes
+// from the snow keys in daylight.js). Fescue's row is row 0 exactly: an identity shift is copied,
+// never sent through OKLab, so today's grass keeps every bit of its colour.
 export const ROW = { base: 0 }
 SPECIES.forEach((s, i) => (ROW[s.key] = 1 + i))
 Object.keys(ACCENTS).forEach((k, i) => (ROW[k] = 1 + SPECIES.length + i))
-export const LUT_ROWS = 1 + SPECIES.length + Object.keys(ACCENTS).length
+ROW.snow = 1 + SPECIES.length + Object.keys(ACCENTS).length
+export const LUT_ROWS = ROW.snow + 1
 
 const D2R = Math.PI / 180
 // The game's shifts were set for its own colour space and, taken at face value in OKLab, turn whole
@@ -113,11 +115,12 @@ export function turn(stops, [hue, chroma, light]) {
     return fromOklab([Math.min(0.98, L * light), (A * c - B * s) * chroma, (A * s + B * c) * chroma])
   })
 }
-// every row's stops, for the ramp `stops` as the time of day has it
-export function rows(stops) {
+// every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
+export function rows(stops, snow) {
   const out = [stops.slice()]
   for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
   for (const a of Object.values(ACCENTS)) out.push(turn(stops, a))
+  out.push((snow || stops).slice())
   return out
 }
 

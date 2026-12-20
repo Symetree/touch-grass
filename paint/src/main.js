@@ -5,7 +5,7 @@ import { createLut, createFields, createSpeciesTable, terrainHeight } from './fi
 import { buildBlades, buildStalks, buildTrefoils } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
-import { sunAt, keyAt, clock } from './daylight.js'
+import { sunAt, keyAt, clock, WEATHER } from './daylight.js'
 import * as S from './shaders.js'
 import { createPanel } from './panel.js'
 
@@ -85,6 +85,11 @@ const U = {
   uRayP: { value: new THREE.Vector4() },
   uRayCol: { value: new THREE.Vector3() },
   uRayTime: { value: 0 },
+  // the Snowfield's snow (see stepSnow)
+  uSnow: { value: new THREE.Vector4() },
+  uSnowK: { value: new THREE.Vector4() },
+  uSnowC: { value: new THREE.Vector4(40, ROW.snow, 0, 0) },
+  uSnowW: { value: new THREE.Vector4(1, 0.35, 0, 0) },
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
 
@@ -125,6 +130,27 @@ trefoils.frustumCulled = false
 scene.add(trefoils)
 const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), terrainHeight)
 scene.add(clippings.mesh)
+// snowflakes: a quad each, as many as P.snow.flakes can ask for; only the first uFlake2.w are drawn
+const FLAKES_MAX = 6000
+const flakes = (() => {
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  const a = new Float32Array(FLAKES_MAX * 4)
+  for (let i = 0; i < a.length; i++) a[i] = Math.random()
+  g.setAttribute('aFlake', new THREE.InstancedBufferAttribute(a, 4))
+  g.instanceCount = FLAKES_MAX
+  const m = new THREE.Mesh(g, mat(S.flakeVert, S.flakeFrag, { alphaToCoverage: true }, {
+    uFlakeT: { value: 0 },
+    uFlake: { value: new THREE.Vector4(26, 8, 0.9, 0.022) },
+    uFlake2: { value: new THREE.Vector4() },
+    uStreak: { value: 0 },
+  }))
+  m.frustumCulled = false
+  m.visible = false
+  scene.add(m)
+  return m
+})()
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   near.geometry.dispose()
@@ -286,6 +312,14 @@ function syncUniforms() {
   hexVec(P.bg, U.uBg.value)
   renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
   U.uPushK.value.set(P.push.strength, P.push.variety, 0, 0)
+  // past a full blanket (deep) the snow lies deeper, fewer tufts stand through and those stand
+  // lower in it. The tufts' share of the field is a threshold on the noise that places them (mean 0.5,
+  // spread ~0.13). Under cloud the shadows on it fade with the light.
+  const deep = snow.deep, x = snow.wx
+  U.uSnowK.value.set(P.snow.depth * (1 + 0.1 * deep), 0.5 + (0.5 - P.snow.tufts * (1 - 0.4 * deep)) * 0.36, P.snow.relief, P.snow.shade * (0.3 + 0.7 * x.sun))
+  U.uSnowC.value.set(P.snow.refill, ROW.snow, snow.clock, 0)
+  U.uSnowW.value.set(x.sun, 0.35 + 0.1 * deep, 0, 0)
+  snowUniforms()
   U.uRayP.value.set(P.rays.air, P.rays.ground, P.rays.height, P.rays.streaks)
   hexVec(P.rays.color, U.uRayCol.value)
   compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
@@ -296,10 +330,18 @@ function syncUniforms() {
 // Time of day on top of the tuned values: the blended colour key, the sun (or moon), how much the
 // light shapes the tone, and the godray haze. At midday it changes nothing.
 function applyDay() {
-  if (!P.tod.on) return
-  const k = keyAt(P, P.tod.hour)
-  lut.set(k.palette)
-  sunAt(P, P.tod.hour, U.uSunDir.value)
+  // the Snowfield brings in its own keys (with the time of day off, at noon's)
+  const straw = smooth(0.05, 0.6, snow.s)
+  if (!P.tod.on && snow.w <= 0 && straw <= 0) {
+    if (snow.applied.w > 0 || snow.applied.s > 0) { lut.set(P.palette); hud.swatches() } // back on the meadow
+    snow.applied.w = snow.w
+    snow.applied.s = snow.s
+    return
+  }
+  const hour = P.tod.on ? P.tod.hour : 12
+  const k = keyAt(P, hour, snow.w, straw)
+  lut.set(k.palette, k.snow)
+  sunAt(P, hour, U.uSunDir.value, 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
   U.uSheen.value.x *= k.shade
@@ -311,11 +353,108 @@ function applyDay() {
   // beam at its tuned (midday) length instead of letting it stretch across the field
   U.uRayP.value.z *= Math.min(1, U.uSunDir.value.y / Math.sin(P.light.sunEl * D2R))
   hexVec(k.rayCol, U.uRayCol.value)
+  if (snow.w > 0) {
+    // the weather: under cloud the light flattens and its shadows and godrays fade; snowfall whitens the
+    // distance toward the snow's own light, and a blizzard's wind drives everything
+    const x = snow.wx
+    U.uLight.value.x *= 0.35 + 0.65 * x.sun
+    U.uLight.value.y *= 0.2 + 0.8 * x.sun
+    U.uSheen.value.x *= x.sun
+    U.uRayP.value.x *= x.rays
+    U.uRayP.value.y *= x.rays
+    U.uLight2.value.z *= 1 + 2.5 * x.haze
+    U.uLight2.value.w *= 1 - 0.5 * x.haze
+    // toward the snow's mid lavender-grey, so the white flakes still read against it
+    U.uBg.value.lerp(hexVec(k.snow[3], _bg), Math.min(1, 0.4 * (1 - x.sun) + 0.3 * x.haze))
+    renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+    U.uWind.value.x *= x.wind
+  }
   day.applied = P.tod.hour
   day.name = k.name
+  snow.applied.w = snow.w
+  snow.applied.s = snow.s
   hud.swatches()
 }
 const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 0 }
+const _bg = new THREE.Vector3()
+
+// ---- maps and the Snowfield's weather -------------------------------------------------------------
+// Two maps, each its own stretch of country (land: where in the terrain and paint noise it lies): the
+// summer Meadow and the winter Snowfield. Switching starts the field afresh (no mowing or sowing
+// carried over).
+const MAPS = { meadow: { name: 'Meadow', land: [0, 0] }, snow: { name: 'Snowfield', land: [173.3, -91.7] } }
+const world = { map: 'meadow' }
+// w: the winter light and the woods' shadows (1 on the Snowfield); cover: the snow lying (0.58 patchy
+// .. 1 a blanket with tufts .. 1.35 deep), easing toward what the weather leaves; s, deep: the
+// cover as the shaders take it (how far it has settled 0..1, past the blanket 0..1); wx: the
+// weather's look, eased (WEATHER); clock: the snowfall's clock, running as fast as it snows (a mown
+// path fills back in by it)
+const NEUTRAL = { fall: 0, sun: 1, woods: 1, rays: 1, haze: 0, wind: 1 }
+const snow = { w: 0, cover: 0, s: 0, deep: 0, wx: { ...NEUTRAL }, clock: 1000, applied: { w: -1, s: -1, key: '' } }
+const weatherOf = (key) => WEATHER.find((c) => c.key === key) ?? WEATHER[1]
+function setCover(c) {
+  snow.cover = c
+  snow.s = Math.min(1, c)
+  snow.deep = Math.min(1, Math.max(0, c - 1) / 0.35)
+}
+function stepSnow(dt) {
+  if (world.map !== 'snow') return
+  const c = weatherOf(P.snow.weather)
+  const e = Math.min(1, dt / 4)
+  for (const k in NEUTRAL) snow.wx[k] += (c[k] - snow.wx[k]) * e
+  // the cover rises while it snows and thins as wind and sun work on it
+  const d = c.cover - snow.cover
+  const step = (d > 0 ? c.rise : c.thin) * P.snow.change * dt
+  setCover(snow.cover + Math.sign(d) * Math.min(Math.abs(d), step))
+  snow.clock += dt * (0.03 + snow.wx.fall / 0.5) // in steady snowfall (fall 0.5) a path fills in over P.snow.refill s
+  const key = [snow.cover, ...Object.values(snow.wx)].map((v) => v.toFixed(3)).join()
+  if (key !== snow.applied.key) {
+    const was = snow.applied.key.split(',').map(Number), now = key.split(',').map(Number)
+    if (!snow.applied.key || now.some((v, i) => Math.abs(v - was[i]) > 0.004)) {
+      snow.applied.key = key
+      syncUniforms()
+    }
+  }
+  snowUniforms()
+}
+// what the shaders read of it each frame: settled, frost on the blades (more while it snows), ground
+// cover, winter; and the snowfall's clock
+function snowUniforms() {
+  const s = snow.s
+  U.uSnow.value.set(s, (0.15 + 0.45 * Math.min(1, snow.wx.fall)) * smooth(0, 0.3, s), smooth(0, 0.25, s), snow.w)
+  U.uSnowC.value.z = snow.clock
+}
+function clearField() {
+  fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P)
+  clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
+}
+// go to a map: its land, a fresh field, and on the Snowfield its snow already lying as the weather leaves it
+function setMap(name) {
+  if (!MAPS[name]) return
+  world.map = name
+  const m = MAPS[name]
+  fields.setLand(m.land[0], m.land[1], P)
+  clearField()
+  const winter = name === 'snow'
+  const c = weatherOf(P.snow.weather)
+  snow.w = winter ? 1 : 0
+  setCover(winter ? c.cover : 0)
+  for (const k in NEUTRAL) snow.wx[k] = winter ? c[k] : NEUTRAL[k]
+  snow.applied.key = ''
+  G.y = terrainHeight(G.cur.x, G.cur.z)
+  snowUniforms()
+  syncUniforms()
+  hud.stats()
+}
+function toggleMap() { setMap(world.map === 'snow' ? 'meadow' : 'snow') }
+// the Snowfield's next weather (clear → flurries → snowfall → blizzard → clear)
+function cycleWeather() {
+  if (world.map !== 'snow') return
+  const i = WEATHER.findIndex((c) => c.key === P.snow.weather)
+  P.snow.weather = WEATHER[(i + 1) % WEATHER.length].key
+  hud.map()
+  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+}
 
 function onChange(kind) {
   if (kind === 'lut' || kind === 'all') { lut.set(P.palette); hud.swatches() }
@@ -414,6 +553,8 @@ hudEl.innerHTML = `
     <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05"><b></b><span></span></label>
     <button data-act="play" title="T: let the day run">▶</button>
     <button data-act="speed" title="F: world speed 1× / 2× / 4× (wind, clouds, godrays, growth, the day)">Speed: <b></b></button>
+    <button data-act="map" title="M: the summer Meadow or the winter Snowfield">Map: <b></b></button>
+    <button data-act="weather" title="W: the Snowfield's weather: clear, flurries, snowfall, blizzard; the snow cover follows it">Weather: <b></b></button>
   </div>
   <div class="sow"><button data-act="sow" title="sow with left-drag (or hold S)">Sow</button><span class="swatches"></span><b class="spname"></b></div>
   <div class="stats"></div>`
@@ -423,6 +564,7 @@ const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.tod b'), dayEl = hudEl.querySelector('.tod span')
 const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
+const mapEl = hudEl.querySelector('[data-act=map]'), weatherEl = hudEl.querySelector('[data-act=weather]')
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.swatches'), spNameEl = hudEl.querySelector('.spname')
 // the species you can sow so far (forms not built yet are left out)
 swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"></button>`).join('')
@@ -451,9 +593,16 @@ const hud = {
     speedEl.querySelector('b').textContent = `${state.speed}×`
     speedEl.classList.toggle('on', state.speed > 1)
   },
+  // the map, and on the Snowfield its weather
+  map() {
+    mapEl.querySelector('b').textContent = MAPS[world.map].name
+    weatherEl.style.display = world.map === 'snow' ? '' : 'none'
+    weatherEl.querySelector('b').textContent = weatherOf(P.snow.weather).name
+  },
   stats() {
     hud.clock()
     hud.speed()
+    hud.map()
     camLabel.textContent = P.view.camera
     hud.swatches()
   },
@@ -488,7 +637,9 @@ hudEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'cam') toggleCam()
   if (b.dataset.act === 'play') togglePlay()
   if (b.dataset.act === 'speed') cycleSpeed()
-  if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P); clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true }
+  if (b.dataset.act === 'map') toggleMap()
+  if (b.dataset.act === 'weather') cycleWeather()
+  if (b.dataset.act === 'clear') clearField()
   if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
   if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
 })
@@ -498,6 +649,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'c' || e.key === 'C') toggleCam()
   if (e.key === 't' || e.key === 'T') togglePlay()
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMap()
+  if ((e.key === 'w' || e.key === 'W') && !e.repeat) cycleWeather()
   if (e.key === '`') panel.gui.show(panel.gui._hidden)
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
@@ -635,13 +788,17 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const M = P.mow
   // the grass under the stroke's centre sets its regrow time (each plant then regrows on its own clock)
   const here = speciesAt(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))), RG = regrowS(P, here)
-  if (sowId < 0) fields.mowAt(x, z, R, state.now, dx * k, dz * k, RG * k)
+  // in snow the stroke clears it, stamped with the snowfall's clock (a weaker stroke as if a little
+  // while ago, so less)
+  if (sowId < 0) fields.mowAt(x, z, R, state.now, dx * k, dz * k, RG * k, snow.clock - (1 - k) * P.snow.refill)
   const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), after = smooth(0, 1, 1 - k)
   const C = P.clip, B = P.blades, cam = camera().position, area = CELL * CELL
   const sp = SPECIES[here]
   const cutH = Math.min(1, M.height / sp.h) // the mower cuts at one height whatever grows there
   const now = cutH + (1 - cutH) * after // blade height left, as a fraction
   const o = { tops: 0, flecks: 0, dx, dz, H: B.height * sp.h, was: 1, now, width: B.width * (sp.w ?? 1), heightVar: B.heightVar, camX: cam.x, camZ: cam.z, row: ROW[sp.key] }
+  // under snow only the tufts standing through it have tops to lose
+  const above = 1 - 0.85 * smooth(0.2, 0.9, snow.s)
   const i0 = Math.floor((x - R) / CELL), i1 = Math.floor((x + R) / CELL)
   const j0 = Math.floor((z - R) / CELL), j1 = Math.floor((z + R) / CELL)
   for (let i = i0; i <= i1; i++) {
@@ -658,10 +815,15 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       o.was = cutH + (1 - cutH) * g
       // clover's cut leaves fly as small bits, not as blade tops
       const runner = sp.form === 'runner'
-      o.tops = runner ? 0 : Math.floor(lost * area * C.tops + Math.random())
-      o.flecks = Math.floor(lost * area * C.flecks * (runner ? 1.6 : 1) + Math.random())
+      o.tops = runner ? 0 : Math.floor(lost * area * C.tops * above + Math.random())
+      o.flecks = Math.floor(lost * area * C.flecks * (runner ? 1.6 : 1) * above + Math.random())
       if (o.tops + o.flecks) clippings.emit((i + 0.5) * CELL, (j + 0.5) * CELL, CELL, o, C)
     }
+  }
+  // the snow it cuts through is thrown up with the clippings: small bits in the snow's colour
+  if (sowId < 0 && snow.s > 0.05) {
+    const n = Math.floor(Math.PI * R * R * C.flecks * 2.5 * k * smooth(0.05, 0.5, snow.s) * 0.2 + Math.random())
+    if (n) clippings.emit(x, z, R * 1.4, { ...o, tops: 0, flecks: n, now: 0.05, row: ROW.snow }, C)
   }
   if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
 }
@@ -858,6 +1020,7 @@ const gpuName = (() => {
   const m = /ANGLE \([^,]*, ([^(]*?)\s*(\(0x|Direct3D|,)/.exec(r)
   return (m ? m[1] : r).replace(/\((TM|R)\)/g, '').trim()
 })()
+const woods = { sun: new THREE.Vector3(), trees: 0, mountains: 0 }
 function frameUniforms() {
   const cam = camera()
   focusPoint(_f)
@@ -889,7 +1052,18 @@ function frameUniforms() {
     day.cloud += dh * P.clouds.perHour
   }
   day.lastHour = P.tod.hour
-  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud)
+  woods.sun.copy(U.uSunDir.value)
+  woods.trees = snow.w * P.snow.trees * snow.wx.woods
+  woods.mountains = snow.w * P.snow.mountains * snow.wx.woods
+  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 ? woods : null)
+  // snowflakes in a box around the focus
+  const fu = flakes.material.uniforms
+  fu.uFlakeT.value = state.time
+  fu.uFlake2.value.set(_f.x, _f.y, _f.z, world.map === 'snow' ? Math.min(FLAKES_MAX, Math.round(P.snow.flakes * snow.wx.fall)) : 0)
+  fu.uFlake.value.z = 0.9 * (1 + 0.6 * snow.wx.haze) // a blizzard drives them down faster, smeared into dashes
+  fu.uStreak.value = 1.5 * snow.wx.haze
+  fu.uFlake.value.w = 0.02 * (1 + 0.15 * snow.wx.haze)
+  flakes.visible = fu.uFlake2.value.w > 0
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
 }
 function render() {
@@ -961,6 +1135,7 @@ function frame(now) {
     P.tod.hour = (P.tod.hour + (worldDt * P.tod.speed) / 60) % 24
     if (Math.abs(P.tod.hour - day.applied) > 0.004) { syncUniforms(); hud.clock() }
   }
+  stepSnow(worldDt)
   const wd = P.wind.strength * 0.9
   clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
@@ -985,13 +1160,29 @@ if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide(
 resize()
 onChange('all')
 setGame()
+if (params.get('map') === 'snow') setMap('snow')
 if (params.get('view')) setView(params.get('view'))
 else if (params.get('cam') === 'low') { P.view.camera = 'low'; onChange('camera') }
 requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, snow, flakes, world,
+  setMap,
+  // the Snowfield's weather by key; settle: jump the cover and the look straight to it
+  weather(key, settle = false) {
+    P.snow.weather = weatherOf(key).key
+    if (settle && world.map === 'snow') {
+      const c = weatherOf(key)
+      setCover(c.cover)
+      for (const k in NEUTRAL) snow.wx[k] = c[k]
+      snow.applied.key = ''
+      snowUniforms(); syncUniforms()
+    }
+    hud.map()
+  },
+  // set the Snowfield's cover directly (0.58 patchy .. 1 blanket .. 1.35 deep)
+  coverTo(c) { setCover(c); snow.applied.key = ''; snowUniforms(); syncUniforms() },
   // sow species `key` along a path of [x, z] points (as a sowing drag does)
   sow(key, points, radius = P.species.radius) {
     P.species.sow = key
@@ -1020,6 +1211,7 @@ window.__paint = {
   step(n = 1, dt = 1 / 60) {
     for (let i = 0; i < n; i++) {
       state.time += dt; state.now += dt; state.dt = dt
+      stepSnow(dt)
       clippings.update(dt, U.uWindDir.value.x * P.wind.strength * 0.9, U.uWindDir.value.y * P.wind.strength * 0.9)
       keyMove(dt)
       if (P.view.camera === 'game') placeGame(dt)

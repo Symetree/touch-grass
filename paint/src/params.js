@@ -44,6 +44,11 @@ export const DEFAULTS = {
   },
   // cumulus shadow footprints drifting with the wind (cloudShadow above sets how deep they go)
   clouds: { count: 5, size: 5.2, stretch: 1.4, speed: 0.22, density: 0.6, soft: 0.8, puff: 0.18, sway: 0.06, domain: 30 },
+  // sporadic godrays: hazy beams slanting down along the sun onto the light grass (ramp step `step` and up)
+  // within `spread` of the focus. Each of `count` beams shows for `life` of its cycle (about `period` s),
+  // easing in, holding with a slow flicker, easing out, then lands on another light spot; on average
+  // count x life are in view. A beam is a bundle of finer shafts (`streaks` sets how much they vary).
+  rays: { count: 3, period: 30, life: 0.55, spread: 7, step: 6, radius: 0.8, height: 3, air: 0.6, ground: 0.1, streaks: 0.75, color: '#e4e08c' },
   blades: {
     density: 650, // blades per m^2 (lighter: 950 looked nearly the same and cost 1.4 ms more)
     perClump: 8,

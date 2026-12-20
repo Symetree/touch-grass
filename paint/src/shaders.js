@@ -212,6 +212,41 @@ out vec4 o;
 void main() { o = uVal; }
 `
 
+// ---- godrays: a few narrow beams slanting down along the sun, at random spots ---------------------
+// Each beam is an axis through its ground spot along the sun direction with a Gaussian profile of
+// radius r. Its strength fades in and out over its life (set per frame on the CPU), and it fades
+// where its ground spot lies in cloud shade.
+const RAYS = /* glsl */ `
+#define NRAYS 6
+uniform vec4 uRayA[NRAYS]; // ground spot xyz, radius (m)
+uniform float uRayS[NRAYS]; // strength 0..1 (0 = off)
+uniform vec4 uRayP; // air haze, ground lift, height the haze fades out by (m), streak depth
+uniform float uRayTime;
+// squared distance from p to beam i's axis
+float rayD2(vec3 p, int i) {
+  vec3 w = p - uRayA[i].xyz;
+  float ws = dot(w, uSunDir);
+  return dot(w, w) - ws * ws;
+}
+float rayHash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float rayNoise(float x) {
+  float i = floor(x), f = x - i;
+  return mix(rayHash(i), rayHash(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+// A beam is a bundle of finer shafts, as light through broken cloud is: brightness varies across the
+// beam (never along it), so it reads as streaks running down the light. x = metres across the beam.
+float rayStreaks(float x, int i, float time) {
+  float seed = dot(uRayA[i].xz, vec2(3.7, 5.3));
+  float n = 0.6 * rayNoise(x * 2.4 + seed) + 0.4 * rayNoise(x * 6.1 + seed * 1.7 + time * 0.07);
+  return mix(1.0 - uRayP.w, 1.0, smoothstep(0.25, 0.75, n));
+}
+// metres across beam i at p (horizontal, perpendicular to the sun)
+float rayAcross(vec3 p, int i) {
+  vec3 u = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)) + vec3(1e-5));
+  return dot(p - uRayA[i].xyz, u);
+}
+`
+
 // ---- shared by blades and ground -----------------------------------------------------------------
 const FIELDS = /* glsl */ `
 uniform sampler2D uPaint;
@@ -297,6 +332,17 @@ float brushRing(vec2 xz) {
   return uBrush.w * (1.0 - smoothstep(0.0, w, abs(d - uBrush.z)));
 }
 float fogAt(vec3 wp) { return 1.0 - exp(-max(length(wp - uCamPos) - uLight2.w, 0.0) * uLight2.z); }
+` + RAYS + /* glsl */ `
+// how far a beam lifts the grass tone at p (sunlit grass only: shade has no direct sun to carry it)
+float rayLift(vec3 p, vec4 dyn) {
+  float s = 0.0;
+  for (int i = 0; i < NRAYS; i++) {
+    if (uRayS[i] <= 0.0) continue;
+    float r = uRayA[i].w;
+    s += uRayS[i] * exp(-rayD2(p, i) / (r * r)) * rayStreaks(rayAcross(p, i), i, uRayTime);
+  }
+  return min(s, 1.0) * uRayP.y * smoothstep(0.45, 0.95, dyn.g);
+}
 `
 
 // ---- blades ------------------------------------------------------------------------------
@@ -370,7 +416,7 @@ void main() {
   tone -= uShade.x * pow(fract(aSeed.w * 7.13 + aSeed.y * 3.71 + aSeed.x * 1.37), uShade.y);
   float camDist = length(vec3(r.x, ter.x, r.y) - uCamPos);
   tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
-  tone += brushRing(r) * 0.22;
+  tone += brushRing(r) * 0.22 + rayLift(vec3(r.x, ter.x, r.y), dyn);
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w;
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -390,6 +436,32 @@ out vec4 o;
 void main() {
   vec3 c = texture(uLut, vec2(clamp(vTone, 0.002, 0.998), 0.5)).rgb;
   o = vec4(mix(c, uBg, vFog), 1.0);
+}
+`
+
+// ---- godray probe: the canopy's visible tone on a coarse grid around the focus ----------------------
+// Read back on the CPU when a beam needs a new spot, so beams land on the light grass (ramp steps 6-7).
+// r = tone now (the ramp's 0..1, blade tips' sheen and light included), g = cloud light,
+// b = the lasting tone: the same in full sun with average wind, so spots are picked by the paint and
+// the land, not by a passing gust.
+export const rayProbeFrag = FIELDS + /* glsl */ `
+uniform vec4 uProbeRect;
+float canopyTone(vec4 pf, vec4 ter, vec4 dyn, vec2 xz, float t) {
+  float sun = mix(0.2, 1.0, dyn.g);
+  float tone = baseTone(pf.r, ter.yzw, dyn) + sheenAt(pf, dyn, camDirXZ(xz)) * (0.35 + 0.65 * t) * sun;
+  return tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun;
+}
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 xz = uProbeRect.xy + vUv * uProbeRect.zw;
+  vec4 ter = terrainAt(xz);
+  vec4 dyn = dynAt(xz);
+  vec4 pf = paintAt(xz);
+  float t = 0.75; // upper blade: what the eye reads as the field's colour
+  vec4 calm = vec4(0.3, 1.0, 0.0, 1.0);
+  float tone = canopyTone(pf, ter, dyn, xz, t);
+  o = vec4(tone, dyn.g, canopyTone(pf, ter, calm, xz, t), 1.0);
 }
 `
 
@@ -432,7 +504,7 @@ void main() {
   float canopy = base + uLight.z * 0.6 + sheenAt(pf, dyn, camDirXZ(vXZ)) * 0.7 * sun + dyn.r * uLight2.x * 0.5 * sun;
   float nz = nearZone(vXZ) * mix(0.35, 1.0, keepAt(vXZ));
   float k = mix(0.65, 1.0, 1.0 - farZone(vXZ)) * (1.0 - nz);
-  float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22;
+  float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
   vec3 c = texture(uLut, vec2(clamp(tone, 0.002, 0.998), 0.5)).rgb;
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
@@ -467,8 +539,58 @@ float cocAt(float d, vec2 uv) {
   return (rel < 0.0 && a >= b ? -1.0 : 1.0) * max(a, b);
 }
 `
+// Godray haze: each pixel's camera ray, from the eye to the surface it hits, is integrated through
+// every beam's Gaussian profile in closed form (the squared distance to a beam axis is quadratic
+// along the ray, so the integral is an erf). The colour leans toward the haze colour, never past it.
+const RAY_AIR = /* glsl */ `
+uniform vec3 uSunDir;
+uniform sampler2D uDyn;
+uniform vec4 uDynRect;
+uniform vec3 uCamPos;
+uniform mat4 uInvProj, uCamWorld;
+uniform vec3 uRayCol;
+` + RAYS + /* glsl */ `
+float erfa(float x) { return tanh(1.2027606 * x); }
+vec3 withRays(vec3 col, vec2 uv, float depth) {
+  if (uRayP.x <= 0.0) return col;
+  vec4 q = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dv = normalize(q.xyz / q.w);
+  vec3 v = normalize(mat3(uCamWorld) * dv);
+  float T = min(depth / max(-dv.z, 1e-3), 80.0);
+  float vs = dot(v, uSunDir);
+  float A = max(1.0 - vs * vs, 0.02);
+  float sum = 0.0;
+  for (int i = 0; i < NRAYS; i++) {
+    if (uRayS[i] <= 0.0) continue;
+    vec3 G = uRayA[i].xyz;
+    float r = uRayA[i].w;
+    vec3 w0 = uCamPos - G;
+    float ws = dot(w0, uSunDir);
+    float B = dot(w0, v) - ws * vs;
+    float C = dot(w0, w0) - ws * ws;
+    float tc = -B / A;
+    float dmin2 = max(C - B * B / A, 0.0);
+    if (dmin2 > 9.0 * r * r) continue;
+    float k = sqrt(A) / r;
+    // path length through the beam in units of its own width, so a beam seen across reads about 1
+    float through = 0.5 * (erfa((T - tc) * k) - erfa(-tc * k)) / sqrt(A);
+    // even along its length: it only eases in just above the grass, where the light lands, and
+    // thins out toward uRayP.z
+    vec3 pc = uCamPos + clamp(tc, 0.0, T) * v;
+    float h = pc.y - G.y;
+    float fade = smoothstep(-0.1, 0.7, h) * (1.0 - smoothstep(0.35 * uRayP.z, uRayP.z, h));
+    fade *= rayStreaks(rayAcross(pc, i), i, uRayTime);
+    // a beam the camera stands in would wash the whole view: haze within a few metres of the eye fades
+    fade *= smoothstep(1.5, 4.5, tc);
+    vec2 duv = (G.xz - uDynRect.xy) / uDynRect.zw;
+    float lit = smoothstep(0.45, 0.95, texture(uDyn, duv).g);
+    sum += uRayS[i] * lit * fade * through * exp(-dmin2 / (r * r));
+  }
+  return mix(col, uRayCol, clamp(sum * uRayP.x, 0.0, 0.4));
+}
+`
 // full -> half resolution, CoC into alpha
-export const cocFrag = COC + /* glsl */ `
+export const cocFrag = COC + RAY_AIR + /* glsl */ `
 uniform sampler2D uScene;
 in vec2 vUv;
 out vec4 o;
@@ -477,7 +599,7 @@ void main() {
   vec2 t = 0.25 / vec2(textureSize(uDepth, 0)) * 2.0;
   float d = min(min(viewDepth(vUv + vec2(-t.x, -t.y)), viewDepth(vUv + vec2(t.x, -t.y))),
                 min(viewDepth(vUv + vec2(-t.x, t.y)), viewDepth(vUv + vec2(t.x, t.y))));
-  o = vec4(texture(uScene, vUv).rgb, cocAt(d, vUv));
+  o = vec4(withRays(texture(uScene, vUv).rgb, vUv, d), cocAt(d, vUv));
 }
 `
 // Scatter-as-gather disc blur at half resolution. A tap counts when its own blur disc reaches this
@@ -512,7 +634,7 @@ void main() {
   o = vec4(acc / ws, clamp(nearW / float(N) * 2.5, 0.0, 1.0));
 }
 `
-export const compositeFrag = COC + /* glsl */ `
+export const compositeFrag = COC + RAY_AIR + /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBlur;
 uniform float uOn;
@@ -521,11 +643,12 @@ in vec2 vUv;
 out vec4 o;
 void main() {
   vec4 s = texture(uScene, vUv);
-  float c = cocAt(viewDepth(vUv), vUv);
-  vec3 col = s.rgb;
+  float d = viewDepth(vUv);
+  float c = cocAt(d, vUv);
+  vec3 col = withRays(s.rgb, vUv, d);
   if (uOn > 0.5) {
     vec4 b = texture(uBlur, vUv);
-    col = mix(s.rgb, b.rgb, max(smoothstep(0.0, 0.18, abs(c)), b.a));
+    col = mix(col, b.rgb, max(smoothstep(0.0, 0.18, abs(c)), b.a));
   }
   if (uDebug > 0.5) col = mix(col, c < 0.0 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.45, 0.2), abs(c) * 0.75);
   o = vec4(col, 1.0);

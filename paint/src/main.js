@@ -405,7 +405,7 @@ function updateZones() {
 }
 
 // ---- HUD, tools, input ------------------------------------------------------------------------
-const state = { paused: false, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
+const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
 hudEl.innerHTML = `
   <div class="tools">
@@ -413,6 +413,7 @@ hudEl.innerHTML = `
     <button data-act="clear" title="clear painting and mowing">Clear</button>
     <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05"><b></b><span></span></label>
     <button data-act="play" title="T: let the day run">▶</button>
+    <button data-act="speed" title="F: world speed 1× / 2× / 4× (wind, clouds, godrays, growth, the day)">Speed: <b></b></button>
   </div>
   <div class="sow"><button data-act="sow" title="sow with left-drag (or hold S)">Sow</button><span class="swatches"></span><b class="spname"></b></div>
   <div class="hint"></div>
@@ -423,6 +424,7 @@ const camLabel = hudEl.querySelector('[data-act=cam] b')
 const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.tod b'), dayEl = hudEl.querySelector('.tod span')
 const playEl = hudEl.querySelector('[data-act=play]')
+const speedEl = hudEl.querySelector('[data-act=speed]')
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.swatches'), spNameEl = hudEl.querySelector('.spname')
 // the species you can sow so far (forms not built yet are left out)
 swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"></button>`).join('')
@@ -446,8 +448,14 @@ const hud = {
     spNameEl.textContent = sp ? sp.name : ''
     sowEl.classList.toggle('on', sow.on)
   },
+  // the world's speed, highlighted while it runs fast
+  speed() {
+    speedEl.querySelector('b').textContent = `${state.speed}×`
+    speedEl.classList.toggle('on', state.speed > 1)
+  },
   stats() {
     hud.clock()
+    hud.speed()
     camLabel.textContent = P.view.camera
     hintEl.style.display = P.view.camera === 'game' ? '' : 'none'
     hintEl.textContent = 'left-drag to mow · hold S (or Sow) and left-drag to sow · right-drag or A / D to turn · wheel to zoom'
@@ -467,6 +475,12 @@ function togglePlay() {
   syncUniforms()
   hud.clock()
 }
+// run the world 1× → 2× → 4× → 1× (frame() scales its clocks)
+const SPEEDS = [1, 2, 4]
+function cycleSpeed() {
+  state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length]
+  hud.speed()
+}
 function toggleCam() {
   P.view.camera = P.view.camera === 'game' ? 'low' : 'game'
   onChange('camera')
@@ -477,6 +491,7 @@ hudEl.addEventListener('click', (e) => {
   if (!b) return
   if (b.dataset.act === 'cam') toggleCam()
   if (b.dataset.act === 'play') togglePlay()
+  if (b.dataset.act === 'speed') cycleSpeed()
   if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P); clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true }
   if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
   if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
@@ -486,6 +501,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return
   if (e.key === 'c' || e.key === 'C') toggleCam()
   if (e.key === 't' || e.key === 'T') togglePlay()
+  if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
   if (e.key === '`') panel.gui.show(panel.gui._hidden)
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
@@ -939,15 +955,18 @@ function frame(now) {
   paceCheck(now, now - perf.last)
   const dt = Math.min(0.05, (now - perf.last) / 1000)
   perf.last = now
-  if (!state.paused) state.time += dt
-  state.now += dt
+  // the world runs at the chosen speed (1×, 2×, 4×): wind, clouds, godrays, regrowth, growth, the day
+  // and the clippings. The camera, the cursor and its push (state.dt) and the frame pacing stay real-time.
+  const worldDt = dt * state.speed
+  if (!state.paused) state.time += worldDt
+  state.now += worldDt
   state.dt = dt
   if (P.tod.on && P.tod.speed > 0) {
-    P.tod.hour = (P.tod.hour + (dt * P.tod.speed) / 60) % 24
+    P.tod.hour = (P.tod.hour + (worldDt * P.tod.speed) / 60) % 24
     if (Math.abs(P.tod.hour - day.applied) > 0.004) { syncUniforms(); hud.clock() }
   }
   const wd = P.wind.strength * 0.9
-  clippings.update(dt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
+  clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
   if (P.view.camera === 'low') controls.update()
   else placeGame(dt)

@@ -19,7 +19,8 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
 | wheel | zoom (5–13 m); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
-| time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes |
+| time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×) |
+| `F` (or **Speed**) | world speed 1× → 2× → 4× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
 

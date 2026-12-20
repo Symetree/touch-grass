@@ -3,7 +3,7 @@
 A standalone high-fidelity prototype of the painterly grass look (references 1, 2 and 4 in
 `public/refs/`). Shares no code with `proto/` or `pixel/`. A gently rolling field with no sky, props
 or flowers, seen through a low, close, Tiny Glade-style camera with tilt-shift depth of field. The
-camera only turns (A / D) and zooms (wheel) around a fixed focus, and the map ends just past what it
+camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the map ends just past what it
 can ever see.
 
 ```
@@ -14,17 +14,19 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 ## Controls
 | | |
 |---|---|
-| game camera (default) | A / D turn around the focus · wheel zooms (5–13 m). Nothing is draggable; the tilt is set in the panel |
-| `1` Look | hover only in the game camera; drag orbits the low camera |
-| `2` Mow | drag to mow; grass regrows over *regrow (s)* |
-| `3` / `4` Paint ± | paint the colour field lighter / darker by hand |
+| left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
+| `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's swatches; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
+| right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
+| wheel | zoom (5–13 m); the tilt is set in the panel |
+| hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
+| time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
-| hover | blades part around the cursor; the brush ring shows for Mow and Paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
 
 In the game camera every tool is full strength in the sharp band and fades smoothly through the
 blur (*Game camera & focus → tools fade from / gone at blur*): the ring dims, pushing weakens, mowing
-cuts shallower and paint goes on thinner. Nothing stops abruptly.
+cuts shallower and paint goes on thinner. Nothing stops abruptly. Hand paint (lighter / darker) is a
+tuning tool: pick it in *Mowing → left drag*.
 
 The panel (lil-gui) edits every parameter live. **Presets** saves named looks in localStorage and
 copies or pastes them as JSON. **View → reference overlay** pins a reference in the corner.
@@ -48,6 +50,7 @@ transitions, as spiky fringes.
   - About a third of the plot is shaded at any moment; `scripts/cover.mjs` measures this.
   - They are high clouds, so the shade is light and the edge is a wide penumbra rather than a line. `density 0.6` lets 40% of the sun through, and `soft 0.8 m` sets the fade. Raise density and lower soft to get crisp, blade-fringed shadows back.
   - Inside a shadow, sheen, tip light, gust glints and most of the slope light fade, so shadows are flat teal masses.
+  - They drift on their own clock: real time plus *drift per hour of day* (90 s) for every hour the day moves, played or dragged. So they race by when the day runs (4× at 2 h/min) and move along when the slider is dragged; gusts stay on real time.
 - **Godrays** are sporadic, subtle beams of hazy light slanting down along the sun onto the light grass.
   - Each of `count` beams runs its own cycle (`period` ±20%). At the start of a cycle it lands on a spot whose
     lasting tone (paint, land and sun, without passing gusts or clouds) reaches ramp step `step` (default 6,
@@ -62,6 +65,25 @@ transitions, as spiky fringes.
     metres of the camera, and leans toward the haze colour, never past it (at most 40%).
   - Where a beam lands, sunlit grass moves up the ramp by `ground`.
   - Cost: about 1 ms with all six beams on (4070, 3186×1842).
+- **Time of day** (`tod`, `src/daylight.js`). The sun rises at 6:00 in the east, peaks at 12:30 and
+  sets at 19:00 in the west; at 12:00 it stands exactly at *sun azimuth / elevation*, and 10:00-15:00 is
+  the tuned look unchanged (palette, haze, godray colour), so the reference fits still hold. Away from
+  midday a colour key per part of the day replaces the ramp, blended in OKLab so transitions stay clean
+  (an sRGB blend from gold to blue passes through grey):
+
+  | hour | key | ramp ends (shade → light) | light shapes the tone | godrays |
+  |---|---|---|---|---|
+  | 20:36-4:48 | night | blue-black → muted blue-green, values low and close | 0.55 | none |
+  | 5:36, 19:24 | blue hour | deep blue → grey-sage | 0.4 | faint |
+  | 6:42 | morning gold | blue-teal → warm gold | 1.0 | most (morning haze) |
+  | 10:00-15:00 | midday | the tuned ramp: teal → yellow-green | 1.0 | as tuned |
+  | 17:30 | evening gold | blue-teal → amber | 1.15 | strong, amber |
+  | 18:30 | sunset | violet → orange-pink | 0.85 | rosy |
+
+  *light shapes the tone* scales slope shading, sheen and cloud shade: high where the sun is low and
+  directional, low under diffuse sky light. Below the horizon the light turns, through the blue hour, to
+  a moon high on the other side. The godray haze fades out by a height, and a low sun puts that height
+  far along the beam, so beams are capped at their midday length rather than stretching across the field.
 - **Light** shifts tone along the ramp instead of darkening:
   - slope to the sun;
   - sheen;
@@ -73,7 +95,31 @@ transitions, as spiky fringes.
 
 ## The game camera, the endless field and the blur
 - **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
-  on the ground (zoom 5–13 m). A / D turn and the wheel zooms, both easing in.
+  on the ground (zoom 5–13 m). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
+  all easing in.
+- **Cursor bend** (`push`). A 24 m window at 6.25 cm around the focus holds a damped spring per texel:
+  how far the grass there is bent, and how fast that is changing. Under the cursor the spring's rest
+  point is the parted shape (out from the centre, peaking at a third of the radius, plus a sweep along
+  the cursor's motion that grows with its speed) and it is stiff (*give way*), so the grass parts at
+  once; once the cursor passes it is soft and lightly underdamped (*spring back*, *damping*), so the
+  grass is upright again in about 0.6 s, swings gently past by under a tenth and has settled by 1.5 s. The
+  cursor is swept along its path since the last frame, so a fast flick parts everything it crossed.
+  Each blade gives a little more or less and lags or leads a touch (*per-blade variety*). Past a lean
+  of about 0.6 a blade arcs over, keeping its length, instead of stretching sideways.
+- **Clippings** (`clip`, `src/clippings.js`). Each pass of the mower checks a 12.5 cm grid of
+  regrow times kept beside the mow texture, and every cell it cuts throws its clippings from that very
+  cell, in proportion to how much grass stood there, so nothing flies off grass that was already cut.
+  - *Blade tops* are what the cut takes off: each starts where a blade top was, as tall as the part
+    above the cut, with the blade's taper and its tone from the cut to the tip (a little less of the
+    dark lower blade, which reads as dark chunks in the air), standing and facing the camera as blades
+    do. It hangs there for a few hundredths of a second, then is tossed up and back along the stroke,
+    tips over the way it is thrown and falls. So the grass looks sliced rather than vanishing.
+    160 per m² of full-height grass (a quarter of the blades).
+  - *Flecks* are small chopped bits flung higher, tumbling fast, a touch lighter (fresh cut).
+  - All drift with the wind, land on the stubble, turn to lie flat, and shrink away after *lie for (s)*.
+  - One instanced quad each, up to 8000, simulated on the CPU: a normal stroke keeps a few hundred
+    in flight (well under 0.5 ms); the full 8000 in the air at once costs 2.5 ms, lying 0.4 ms. No
+    measurable GPU cost.
 - **Depth of field** (`dof`, game camera only unless *blur the low camera too*). Blur follows a lens: `(d − F) / d` against the focus distance F, so the
   foreground blurs fast and the distance approaches a maximum. A band of ±0.2 stays fully sharp
   (about the middle third of the screen at any zoom). A half-resolution scatter-as-gather disc blur
@@ -106,6 +152,130 @@ transitions, as spiky fringes.
   - A clip that turns 144° while zooming 6–12 m shows no pops: no frame changes more than 1% beyond
     its neighbours.
 
+## Species
+
+The game's eighteen species come in as data on six shared growth forms (`src/species.js`; the plan,
+research and per-species table are in the *Grass species in the paint style* doc). So far two forms
+are built: **tuft**, carrying seven species (Wild, Fescue, Ryegrass, Moonfescue, Snowbend,
+Stormgrass, Ashgrass), and **runner**, carrying Clover. Today's grass *is* Fescue: everything else is defined against it, and the
+default field renders as before (`scripts/ident.mjs`: under 100 of 2 million pixels move, by at
+most 5/255, from shader rounding at blade edges; no 16×16 block changes).
+
+- **Where they grow.** A species field over the edit window (512², 9.4 cm) holds, per texel, the
+  species that stood there, the one sown, and when. Unsown ground grows the panel's *whole field*
+  species. The sow brush sows every texel near its centre and fewer toward its rim, so a sowing
+  blends into its neighbours.
+- **Cut, then grow.** The sow brush cuts what grows under it the moment it passes, as the mower
+  does, with clippings in the old grass's colour. Cells already growing the sown species are left
+  alone. The stubble holds for 0.3 s and then sinks into the ground over 0.8 s. At 1.1 s every plant in
+  the sowing starts from seed at once, each up to *sprout jitter (s)* (0.6 s) apart. Neighbours tend
+  to sprout together (a hash of where each stands mixed with low-frequency noise). The bare ground
+  keeps the old grass's colour and turns to the new species' over the first 40% of its grow time.
+  A sowing's ragged rim (fewer plants toward the edge) stays.
+- **Growth, not scaling.** A tuft grows leaf by leaf, as grass does (the Zadoks / BBCH stages): a
+  pale spike, then the main shoot's leaves one at a time, each lengthening out of its sheath
+  (10–45% of the grow time), then the tillers around it (45–75%) as the clump fans out from
+  upright. Left to grow, a share of clumps sends up a **seed stalk** (75–100%): the stem rises with
+  the head inside it, the head pushes out, then ripens from green to its own colour and nods.
+  Heads come in four shapes (spike, open panicle, foxtail, plume); panicles and plumes step in and
+  out along their outline, spikelet by spikelet. Fescue sends up none by default (*Fescue seed
+  stalks*), so the default field keeps its look.
+- **Grow times** map the game's 25–380 s onto 10–40 s on a log scale, keeping its order: Wild 10 s,
+  Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Stormgrass 37 s, Ashgrass 40 s
+  (*grow speed ×* scales them all). A mown plant regrows from the stubble over 90% of its grow
+  time (Fescue 12.6 s; it was a flat 60 s before species), and its seed stalks only come back once
+  it has grown that far again. The mower cuts at one height whatever grows there.
+- **Clover** (runner). White clover creeps over the ground on stolons and puts up a leaf at each node,
+  so a clover plant grows no blades: it is three trefoil leaves, one at its centre and one out along
+  each of two runners (`trefoilVert`, `buildTrefoils`). A leaf comes up folded, its three leaflets
+  pressed upward together on a short stalk, then the stalk lengthens and the leaflets open out
+  nearly flat (centre leaf 4–30% of the 16 s grow time, the runners' 30–55% and 50–75%, so the plant
+  visibly spreads). Leaves tip a little toward the camera so their faces read from above, and have a
+  paler centre, white clover's chevron. A fifth of plants flower (75–100%): a stem with a green bud
+  that opens into a round, cream-white head of florets, the lower ones older and shaded. The mower
+  takes the leaves standing above its height and the flowers; the runners lie under it, so clover
+  regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
+  Cut clover throws small leaf bits rather than blade tops. Leaves are a cooler, deeper green than
+  the grass; the ground under clover reads as its lower leaves in shade. In the far ring (in the
+  blur) low blades in clover's colour stand in for its leaves.
+- **Shape** (per species, against Fescue): height, blade width, how far the blades follow the clump's
+  fan and the comb (Ryegrass stands combed upright), droop (Wild and Snowbend lie over), height
+  spread and tufting (Wild's patchiness), taper, root darkening (Ashgrass), sheen (Ryegrass ×1.6)
+  and how hard gusts move it (Stormgrass ×1.6).
+- **Colour.** Never a species' own: each gets the live ramp (the palette as the time of day has it)
+  turned in OKLab, so the day reaches every species. The game's shifts, taken at face value, turned
+  whole patches yellow, cyan or white; a species keeps their direction at a fraction of their size
+  (hue ×0.35 up to 25°, lightness halfway, chroma ¾ of the way down but only halfway up), so all
+  stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Heads and
+  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white). All rows sit in
+  one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
+  day; Fescue's row is an exact copy of row 0.
+- **HUD.** A swatch per species you can sow, in its colour as the light has it now. Picking one turns
+  sowing on; **Sow** toggles it, or hold `S`.
+- **Cost.** Nothing measurable for the tufts: 7.2 ms a frame default, 6.5 ms with the near field
+  sown Wild (the most seed stalks), 6.85 ms with the whole field Ashgrass (RTX 4070 laptop,
+  2709×1842). Seed stalks are one card per clump (18k, near tile only, and none past the clumps that
+  could carry one); plants that are not there yet collapse in the vertex shader. Clover's trefoils
+  would cost ~1.6 ms of vertex work drawn over the whole near tile (107k leaves) even where none
+  grows, so only the clumps under a clover sowing are drawn: every cell sown with a runner (plus a
+  margin for the sowing's soft rim) is kept until Clear, and the near tile's clumps there are
+  copied into the drawn instances. At 3042×1842: 7.8 ms default (unchanged), 8.0 ms with a 1.5 m
+  clover patch (3.4k leaves), 7.35 ms with the whole field clover.
+
+## Smooth turning
+
+- **The cursor while the view moves.** Turning or zooming slides the ground under a still cursor.
+  Each frame the cursor's spot is found again from where it sits on screen, so the brush ring stays
+  under it and a held mow or sow keeps working through a turn. Its push on the grass lifts while the
+  view moves (quickly, ~0.07 s) and settles back once it stops (~0.3 s): before, the ground sweeping
+  past read as a very fast flick and dragged a parting wave across the field, and with A / D the
+  parted hollow stayed where it was in the world and slid away from the cursor.
+- **Frame pacing** (*frame pacing* in View: auto, every refresh, 60, 30). On a 240 Hz laptop screen
+  with ~8 ms frames, frames landed 2 or 3 refreshes apart at random (8 / 12 / 17 ms), and anything
+  moving juddered. In auto, after 2 s of watching, if more than 10% of frames run late it draws on
+  every second refresh, then every third if that still isn't enough, so frames come evenly spaced:
+  here a steady 120 fps (342 of 352 frames 8.3 ms apart while turning). The HUD says *even pacing*
+  when it is on. A 60 Hz screen is left alone. A resize or a new render scale starts it over.
+- Checked with `scripts/poptest.mjs` (time frozen, the camera turned 0.01° a step): nothing in the
+  grass jumps as the view turns. The default field changes 0–2 pixels a step; sown patches only
+  their high-contrast edges by a fraction of a pixel.
+
+## Research: palettes for the time of day
+The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure
+black, nothing neon. What the sources agree on, and how each point shaped the keys:
+- **Tiny Glade** (the camera's model) is described as warm, dynamic lighting with a vibrant pastel
+  palette, and lets players set the hour on a 24-hour clock; its developers replaced three hand-tuned
+  presets (noon, sunset, midnight) with times of day that all hold together and blend smoothly into
+  each other. Hence a continuous clock with blended keys, not three looks.
+- **Golden hour** (low sun) is warm light, about 2000-3000 K against roughly 5500 K at midday, and the
+  shade facing away from it turns relatively bluish (Gurney). So the warm end moves to gold and amber
+  while the cool end stays blue-teal, and the contrast between them is the day's strongest.
+- **Blue hour** is cool (9000-12000 K) and nearly shadowless, in blues, teals and violets. So the ramp
+  goes blue-to-sage, low in contrast, with the light-driven shading turned well down.
+- **Moonlight** is the sun's white light, yet painters render it bluish or greenish: night vision moves
+  to the rods (the Purkinje shift), and the eye's peak sensitivity shifts toward blue, so greens hold
+  up while reds and warms sink to near black. So night is desaturated blue-green, low and compressed in
+  value, never pure black.
+- **Ghibli** backgrounds change colour by time of day, avoid neon and electric greens, and blend grass
+  into the ground despite its different shade; general practice is to match the light's colour to the
+  sky's. So every key keeps the ramp's structure (only its ends move), and the distance haze follows
+  each key's sky.
+- Between golden hour and blue hour a straight blend goes grey-olive, so a rosy sunset key (orange-pink
+  lights, violet shade) sits between them.
+
+Sources: [Tiny Glade review (indie-hive)](https://indie-hive.com/tiny-glade/),
+[Tiny Glade review (Gameluster)](https://gameluster.com/?p=107947),
+[Tiny Glade lighting update (80.lv)](https://80.lv/articles/tiny-glade-s-update-with-movable-clutter-multiple-lights-is-here/),
+[Gurney, golden hour](https://gurneyjourney.blogspot.com/2008/01/golden-hour.html),
+[Gurney, is moonlight blue?](https://gurneyjourney.blogspot.com/2008/01/is-moonlight-blue.html),
+[Purkinje effect](https://en.wikipedia.com/wiki/Purkinje_shift),
+[golden vs blue hour (PhotographyTalk)](https://www.photographytalk.com/blue-hour-vs-golden-hour-for-landscape-photography),
+[blue hour (PetaPixel)](https://petapixel.com/blue-hour/),
+[how Miyazaki uses colour (No Film School)](https://nofilmschool.com/2017/07/how-hayao-miyazaki-uses-color-tell-stories),
+[Ghibli art style analysis](https://doncorgi.com/blog/studio-ghibli-art-style-analysis/),
+[Ghibli-style environment (80.lv)](https://80.lv/articles/working-on-an-environment-in-ghibli-style/),
+[daylight colour through the day (TRILUX)](https://trilux.com/en/lighting-practice/indoor-lighting/general-requirements/light-and-non-visual-effects/daylight).
+
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
 
 The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it on macOS, Windows or Linux
@@ -123,8 +293,12 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/bench.mjs` | median GPU-synced ms per frame per view |
 | `node scripts/abbench.mjs '<A>' '<B>'` | A/B two settings in one session, interleaved, so machine load hits both alike |
 | `node scripts/mowtest.mjs` | real mouse strokes from the near blur through the focus into the far blur; prints tool strength by screen height and width |
-| `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that only A / D and the wheel move the camera |
+| `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that right-drag, A / D and the wheel move the camera and left / middle drags don't |
 | `node scripts/parts.mjs`, `probe.mjs cases.json` | frame cost with parts hidden / of any named setups |
+| `node scripts/ident.mjs save <tag>`, `diff <a> <b>`, `png <tag>` | pixel-exact stills of the default field (read straight from the drawing buffer), and how two differ, per pixel and in 16×16 block averages: proves a change leaves today's look alone |
+| `node scripts/stages.mjs <tag> [species] [times]` | growth contact sheet: sows a patch of each species near the focus, stills at times after sowing → `.shots/stages/<tag>.png` (`DIST`, `HOUR`, `JIT` sprout jitter, `DOF=1`, `RAD` sowing radius, `MOWAT` mows across at that time, `ZOOM=1` the middle at full resolution) |
+| `node scripts/poptest.mjs <tag> [deg] [steps]` | pops while turning: time frozen, the camera turned in sub-pixel steps; counts pixels that change a lot per step and marks them (`SOW=1`, `DOF=1`, `CROP=x,y` for a zoomed before/after/difference) |
+| `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `node scripts/vsold.mjs` | the game view against the previous version (serve `.shots/oldsite` on :5191) |
 | `CAM='({yaw: s*18, dist: 9})' node scripts/clip.mjs game out.mp4 8` | clip with a scripted camera move |
 

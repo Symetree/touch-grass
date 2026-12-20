@@ -38,14 +38,18 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
   const rand = mulberry32(seed)
   const n0 = Math.max(1, Math.round(tile / Math.sqrt(perClump / density)))
   const spacing = tile / n0 // exact divisor of the tile: clumps tile seamlessly across the wrap
-  const roots = []
+  const roots = [], clumps = [], clumpOf = []
   for (let j = 0; j < n0; j++) {
     for (let i = 0; i < n0; i++) {
       const cx = (i + 0.5 + (rand() - 0.5) * 0.9) * spacing
       const cz = (j + 0.5 + (rand() - 0.5) * 0.9) * spacing
       const clumpH = rand(), clumpTone = rand()
       const n = Math.max(2, Math.round(perClump * (0.6 + rand() * 0.8)))
+      // the clump's own hash (not from `rand`, so every other attribute stays as it was)
+      const ch = hash2(i, j, seed)
+      clumps.push(cx, cz, ch, 0)
       for (let b = 0; b < n; b++) {
+        clumpOf.push(cx, cz, b / n, ch)
         const a = rand() * Math.PI * 2
         const rr = Math.sqrt(rand())
         const ox = Math.cos(a) * rr, oz = Math.sin(a) * rr
@@ -64,6 +68,83 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
   const g = bladeGeometry(rows)
   g.setAttribute('aRoot', new THREE.InstancedBufferAttribute(root, 4))
   g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 4))
+  // clump centre, the blade's place in the clump's leaf order (0 = the first leaf), clump hash
+  g.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(clumpOf), 4))
   g.instanceCount = count
+  g.userData.clumps = clumps
+  return g
+}
+
+function hash2(i, j, seed) {
+  let h = Math.imul(i + 1013, 374761393) ^ Math.imul(j + 7919, 668265263) ^ Math.imul(seed + 17, 2246822519)
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+// One seed-stalk card per clump: rows close together where the head is, so its outline reads.
+// position.z marks every other head row as a spikelet (1) or the gap between two (0), so a panicle's
+// outline steps in and out instead of reading as one solid shape.
+// Only clumps whose hash is under `maxShare` can ever carry one, so the rest cost nothing.
+export function buildStalks(clumps, maxShare = 0.5) {
+  // finer rows up the head: its outline steps in and out row by row (spikelets, florets)
+  const ts = [0, 0.3, 0.55, 0.66, 0.7, 0.74, 0.78, 0.82, 0.86, 0.9, 0.93, 0.96]
+  const pos = []
+  ts.forEach((t, i) => { const z = t > 0.6 && i % 2 === 0 ? 1 : 0; pos.push(-1, t, z, 1, t, z) })
+  pos.push(0, 1, 0)
+  const idx = [], rows = ts.length
+  for (let i = 0; i < rows - 1; i++) {
+    const a = i * 2
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+  }
+  idx.push((rows - 1) * 2, (rows - 1) * 2 + 1, rows * 2)
+  const inst = []
+  for (let i = 0; i < clumps.length; i += 4) if (clumps[i + 2] < maxShare) inst.push(clumps[i], clumps[i + 1], clumps[i + 2], 0)
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4))
+  g.instanceCount = inst.length / 4
+  return g
+}
+
+// Clover: a trefoil leaf per instance, three per clump (one at the plant's centre and one out along
+// each of two runners), placed and grown in the vertex shader. A leaflet is a fan around its middle:
+// rounded, widest past halfway, a slight notch at the tip. position: x across (-1..1 as a share of the
+// half-width), y from where it joins the leaf stalk (0) to its tip (1), z the leaflet (0..2), or 3 for
+// the leaf stalk (x -1..1, y 0 ground .. 1 leaf).
+export function buildTrefoils(clumps, perClump = 3, seed = 11) {
+  const side = [[0.12, 0.2], [0.4, 0.5], [0.68, 0.58], [0.9, 0.42]] // [along, half-width]
+  const outline = [[0, 0]]
+  for (const [y, w] of side) outline.push([w, y])
+  outline.push([0.2, 1.0], [0, 0.95], [-0.2, 1.0])
+  for (const [y, w] of side.slice().reverse()) outline.push([-w, y])
+  const pos = [], idx = []
+  for (let l = 0; l < 3; l++) {
+    const c = pos.length / 3
+    pos.push(0, 0.5, l)
+    for (const [x, y] of outline) pos.push(x, y, l)
+    const n = outline.length
+    for (let i = 0; i < n; i++) idx.push(c, c + 1 + i, c + 1 + ((i + 1) % n))
+  }
+  const p = pos.length / 3
+  pos.push(-1, 0, 3, 1, 0, 3, -1, 1, 3, 1, 1, 3)
+  idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2)
+  const rand = mulberry32(seed)
+  const clump = [], leaf = []
+  for (let i = 0; i < clumps.length; i += 4) {
+    const a0 = rand() * Math.PI * 2, a1 = a0 + Math.PI * (0.6 + rand() * 0.8)
+    for (let k = 0; k < perClump; k++) {
+      clump.push(clumps[i], clumps[i + 1], k / perClump, clumps[i + 2])
+      // runner direction, how far out along it, the leaf's own turn, a size/height jitter
+      const out = k === 0 ? 0.015 : k === 1 ? 0.1 + rand() * 0.04 : 0.13 + rand() * 0.05
+      leaf.push(k === 2 ? a1 : a0 + (rand() - 0.5) * 0.4, out, rand() * Math.PI * 2, rand())
+    }
+  }
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(clump), 4))
+  g.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(new Float32Array(leaf), 4))
+  g.instanceCount = clump.length / 4
   return g
 }

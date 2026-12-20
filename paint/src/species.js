@@ -1,0 +1,145 @@
+// The game's eighteen species, as data on six growth forms (see README, "Species").
+//
+// Every species is defined against Fescue, which is today's grass and stays exactly as tuned. Shapes
+// come from proto/blade-shapes.html (heights, posture, colour shift); grow times map the game's
+// 25-380 s onto 10-40 s on a log scale, keeping the order. A species' colours are never its own: its
+// ramp is the live ramp (the palette as the time of day has it) turned in OKLab by `shift`
+// [hue degrees, chroma x, lightness x], so the day reaches every species.
+//
+//   form      tuft | cereal | panicle | runner | culm | spine (tuft and runner are built so far)
+//   growT     seconds from seed to fully grown; mown plants regrow over growT x (1 - regrow)
+//   h, w      height and blade width x Fescue
+//   posture   how much of the clump's fan and the comb the blades follow (rye stands combed upright)
+//   droop     extra lean outward from the clump (limp blades lie over)
+//   hVar      blade-to-blade height spread x Fescue's; clump: tufts of shared height (Wild's patchiness)
+//   taper     taper exponent x Fescue's (lower = blunter tip); root: root darkening x
+//   sheen     sun sheen x; wind: how hard gusts move it
+//   stalk     seed stalks: share of clumps that send one up, head shape, head colour, height x the
+//             plant, how far the ripe head nods
+//
+// A runner (clover) grows no blades: each plant is a few trefoil leaves on creeping runners (stolons).
+// For it, w is the leaf's size, posture how far its leaves tip toward the camera (they lie flat), and
+// its stalk is a flower stem with a round head.
+
+import { oklab, fromOklab } from './daylight.js'
+
+export const FORMS = ['tuft', 'cereal', 'panicle', 'runner', 'culm', 'spine']
+export const BUILT = new Set(['tuft', 'runner'])
+
+// head shapes, as the stalk shader knows them
+export const HEADS = { none: 0, spike: 1, panicle: 2, foxtail: 3, plume: 4, globe: 5 }
+
+// accent ramps: the live ramp turned further, for heads, flowers and withering
+export const ACCENTS = {
+  straw: [-40, 0.5, 1.06],
+  paleStraw: [-35, 0.45, 1.12],
+  foxtail: [-30, 0.3, 1.2],
+  ashPlume: [175, 0.35, 1.08],
+  redHead: [-80, 0.5, 1.02], // red fescue's heads: a muted purple-straw
+  wither: [-45, 0.5, 1.0], // an old plant giving way to the new: dry straw, not rust
+  cloverWhite: [-25, 0.2, 1.32], // white clover's heads: cream white, the light end near white
+}
+
+const T = (o) => ({ form: 'tuft', regrow: 0.1, h: 1, w: 1, posture: 1, droop: 0, hVar: 1, clump: 0, taper: 1, root: 1, sheen: 1, wind: 1, shift: [0, 1, 1], stalk: null, ...o })
+// runners regrow fast after a cut: the stolons lie under the mower and only the leaves go
+const R = (o) => ({ form: 'runner', regrow: 0.45, h: 1, w: 1, posture: 1, droop: 0, hVar: 1, clump: 0, taper: 1, root: 1, sheen: 1, wind: 1, shift: [0, 1, 1], stalk: null, ...o })
+// shift lightness is given as the game's lift (+/- on 0..1) and applied as a factor on L
+const lift = (x) => 1 + x * 2
+
+export const SPECIES = [
+  T({ key: 'wild', name: 'Wild', real: 'annual meadow grass', growT: 10, h: 0.7, w: 1.2, posture: 1.3, droop: 0.5, hVar: 1.6, clump: 0.35,
+    shift: [-14, 0.78, lift(-0.02)], stalk: { share: 0.5, head: 'panicle', accent: 'paleStraw', h: 1.0, nod: 0.3 } }),
+  T({ key: 'fescue', name: 'Fescue', real: 'red fescue', growT: 14,
+    stalk: { share: 0, head: 'panicle', accent: 'redHead', h: 1.3, nod: 0.15 } }),
+  T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.6,
+    shift: [-14, 1.14, lift(0.035)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
+  // clover's leaves are a cooler, deeper green than the grass around them (the game's shift was
+  // nearly none, so it is set here)
+  R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 0.6,
+    shift: [34, 0.95, lift(-0.035)], stalk: { share: 0.2, head: 'globe', accent: 'cloverWhite', h: 1.35, nod: 0 } }),
+  { key: 'sunwheat', name: 'Sunwheat', real: 'bread wheat', form: 'cereal', growT: 23, h: 1.5, shift: [-48, 0.88, lift(0.04)] },
+  { key: 'rainreed', name: 'Rainreed', real: 'common reed', form: 'panicle', growT: 36, h: 1.8, shift: [14, 0.66, lift(-0.01)] },
+  { key: 'bamboo', name: 'Bamboo', real: 'running bamboo', form: 'culm', growT: 26, h: 2, shift: [2, 0.94, lift(0.02)] },
+  T({ key: 'moonfescue', name: 'Moonfescue', real: 'blue fescue', growT: 23, h: 1.4, w: 0.9, posture: 1.4, droop: 0.35,
+    shift: [104, 0.45, lift(0.03)], stalk: { share: 0.35, head: 'panicle', accent: 'straw', h: 1.1, nod: 0.15 } }),
+  T({ key: 'stormgrass', name: 'Stormgrass', real: 'marram', growT: 37, h: 1.9, w: 1.2, posture: 1.3, droop: 0.4, wind: 1.6,
+    shift: [30, 0.72, lift(-0.05)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.15, nod: 0.1 } }),
+  { key: 'duskbloom', name: 'Duskbloom', real: 'spinifex', form: 'spine', growT: 25, h: 1.2, shift: [-26, 0.52, lift(-0.01)] },
+  { key: 'barley', name: 'Barley', real: 'six-row barley', form: 'cereal', growT: 25, h: 1.4, shift: [-38, 0.98, lift(0.04)] },
+  { key: 'sandthorn', name: 'Sandthorn', real: 'Ephedra', form: 'spine', growT: 31, h: 1.1, shift: [-30, 0.6, 1] },
+  { key: 'caesia', name: 'Caesia', real: 'pale grass-lily', form: 'panicle', growT: 30, h: 1.2, shift: [58, 0.32, lift(0.02)] },
+  T({ key: 'ashgrass', name: 'Ashgrass', real: 'reed-grass', growT: 40, h: 2.0, w: 1.35, posture: 1.1, droop: 0.3, root: 1.8, trick: true,
+    shift: [168, 0.32, lift(-0.1)], stalk: { share: 0.4, head: 'plume', accent: 'ashPlume', h: 1.2, nod: 0.1 } }),
+  { key: 'stalwart', name: 'Stalwart', real: 'dwarf wheat', form: 'cereal', growT: 27, h: 0.6, shift: [-40, 1, lift(0.05)] },
+  { key: 'halflight', name: 'Halflight', real: 'orbit-grown', form: 'panicle', growT: 37, h: 2.0, trick: true, shift: [148, 0.54, lift(-0.04)] },
+  { key: 'dawnbrome', name: 'Dawnbrome', real: 'nodding brome', form: 'panicle', growT: 25, h: 1.4, shift: [-20, 0.52, lift(-0.01)] },
+  T({ key: 'snowbend', name: 'Snowbend', real: 'arctic foxtail', growT: 26, h: 1.25, w: 1.2, posture: 2.0, droop: 0.9,
+    shift: [42, 0.28, lift(0.06)], stalk: { share: 0.3, head: 'foxtail', accent: 'foxtail', h: 1.15, nod: 0.2 } }),
+]
+export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
+export const FESCUE = SP.fescue
+export const built = (s) => BUILT.has(s.form)
+
+// ---- colour rows -------------------------------------------------------------------------------
+// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..18 are the
+// species, then one row per accent. Fescue's row is row 0 exactly: an identity shift is copied, never
+// sent through OKLab, so today's grass keeps every bit of its colour.
+export const ROW = { base: 0 }
+SPECIES.forEach((s, i) => (ROW[s.key] = 1 + i))
+Object.keys(ACCENTS).forEach((k, i) => (ROW[k] = 1 + SPECIES.length + i))
+export const LUT_ROWS = 1 + SPECIES.length + Object.keys(ACCENTS).length
+
+const D2R = Math.PI / 180
+// The game's shifts were set for its own colour space and, taken at face value in OKLab, turn whole
+// patches yellow, cyan or white. A species keeps their direction at a fraction of their size: hue x0.35
+// (at most 25 degrees, so every species stays one green family), lightness halfway, and chroma three
+// quarters of the way down (greying reads as silver and sits in this style) but only halfway up. The
+// two whose colour is their trick (Ashgrass, Halflight) keep all of it. Accents are taken at full size.
+export const SHIFT = { hue: 0.35, hueMax: 25, greyer: 0.75, richer: 0.5, light: 0.5 }
+export function speciesShift([hue, chroma, light], trick) {
+  if (trick) return [hue, chroma, light]
+  const h = Math.max(-SHIFT.hueMax, Math.min(SHIFT.hueMax, hue * SHIFT.hue))
+  return [h, 1 + (chroma - 1) * (chroma < 1 ? SHIFT.greyer : SHIFT.richer), 1 + (light - 1) * SHIFT.light]
+}
+export function turn(stops, [hue, chroma, light]) {
+  if (hue === 0 && chroma === 1 && light === 1) return stops.slice()
+  const h = hue * D2R
+  const c = Math.cos(h), s = Math.sin(h)
+  return stops.map((hex) => {
+    const [L, A, B] = oklab(hex)
+    return fromOklab([Math.min(0.98, L * light), (A * c - B * s) * chroma, (A * s + B * c) * chroma])
+  })
+}
+// every row's stops, for the ramp `stops` as the time of day has it
+export function rows(stops) {
+  const out = [stops.slice()]
+  for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
+  for (const a of Object.values(ACCENTS)) out.push(turn(stops, a))
+  return out
+}
+
+// ---- the table the shaders read: 5 texels per species ------------------------------------------
+//   0: h, w, posture, droop
+//   1: grow seconds (after the speed), regrow stage, sheen, wind
+//   2: LUT row, stalk share, head shape, head LUT row
+//   3: hVar, taper, clump, root
+//   4: stalk height, nod, form, -
+export const TAB_W = 5
+export function table(P, out = new Float32Array(TAB_W * 4 * SPECIES.length)) {
+  const speed = Math.max(0.05, P.species.speed)
+  SPECIES.forEach((s, i) => {
+    const st = s.stalk || { share: 0, head: 'none', accent: 'straw', h: 1, nod: 0 }
+    const share = s.key === 'fescue' ? P.species.fescueStalks : st.share
+    const v = [
+      s.h, s.w ?? 1, s.posture ?? 1, s.droop ?? 0,
+      s.growT / speed, s.regrow ?? 0.1, s.sheen ?? 1, s.wind ?? 1,
+      ROW[s.key], built(s) ? share : 0, HEADS[st.head], ROW[st.accent],
+      s.hVar ?? 1, s.taper ?? 1, s.clump ?? 0, s.root ?? 1,
+      st.h, st.nod, FORMS.indexOf(s.form), 0,
+    ]
+    out.set(v, i * TAB_W * 4)
+  })
+  return out
+}
+// seconds a mown plant of species i takes to regrow
+export const regrowS = (P, i) => (SPECIES[i].growT * (1 - (SPECIES[i].regrow ?? 0.1))) / Math.max(0.05, P.species.speed)

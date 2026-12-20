@@ -1,4 +1,4 @@
-// Real input on the game camera: only the wheel (zoom) and A / D (turn) move it; drags must not.
+// Real input on the game camera: the wheel zooms, right-drag and A / D turn; left (mow) and middle drags must not move it.
 import { launch } from './chrome.mjs'
 const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
@@ -7,10 +7,11 @@ await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 const cam = () => page.evaluate(() => { const c = window.__paint.G.goal; return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])) })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 console.log('start       ', await cam())
-for (const button of ['left', 'right', 'middle']) {
-  await page.mouse.move(960, 540); await page.mouse.down({ button }); for (let i = 1; i <= 10; i++) await page.mouse.move(960 - i * 30, 540 + i * 20); await page.mouse.up({ button })
-}
-console.log('3 drags     ', await cam(), '(must be unchanged)')
+const drag = async (button) => { await page.mouse.move(960, 540); await page.mouse.down({ button }); for (let i = 1; i <= 10; i++) await page.mouse.move(960 - i * 30, 540 + i * 20); await page.mouse.up({ button }) }
+for (const button of ['left', 'middle']) await drag(button)
+console.log('left, middle', await cam(), '(must be unchanged)')
+await drag('right')
+console.log('right drag  ', await cam(), '(yaw down ~83: 300 px left, pitch and zoom unchanged)')
 for (const k of ['w', 's', 'q', 'e']) { await page.keyboard.down(k); await wait(300); await page.keyboard.up(k) }
 console.log('W S Q E     ', await cam(), '(must be unchanged)')
 await page.keyboard.down('d'); await wait(500); await page.keyboard.up('d')

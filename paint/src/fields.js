@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag } from './shaders.js'
+import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, sowFrag } from './shaders.js'
+import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
 function ihash(x, y) {
@@ -23,23 +24,40 @@ function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
+// One row per ramp: row 0 the live ramp, then each species' turn of it and the accents (species.js).
+// Shaders sample a row at its texel centre, so rows never bleed into each other.
 export function createLut() {
-  const data = new Uint8Array(256 * 4)
-  const tex = new THREE.DataTexture(data, 256, 1, THREE.RGBAFormat)
+  const data = new Uint8Array(256 * 4 * LUT_ROWS)
+  const tex = new THREE.DataTexture(data, 256, LUT_ROWS, THREE.RGBAFormat)
   tex.magFilter = tex.minFilter = THREE.LinearFilter
   tex.colorSpace = THREE.NoColorSpace
-  function set(stops) {
-    const cols = stops.map(hexRgb)
+  let rowStops = []
+  function fillRow(r, stops) {
+    const cols = stops.map(hexRgb), o = r * 256 * 4
     for (let i = 0; i < 256; i++) {
       const f = (i / 255) * (cols.length - 1)
       const k = Math.min(cols.length - 2, Math.floor(f)), u = f - k
       const s = u * u * (3 - 2 * u) // smoothstep between stops so the ramp has no visible kinks
-      for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.round(cols[k][c] + (cols[k + 1][c] - cols[k][c]) * s)
-      data[i * 4 + 3] = 255
+      for (let c = 0; c < 3; c++) data[o + i * 4 + c] = Math.round(cols[k][c] + (cols[k + 1][c] - cols[k][c]) * s)
+      data[o + i * 4 + 3] = 255
     }
+  }
+  function set(stops) {
+    rowStops = rows(stops)
+    rowStops.forEach((st, r) => fillRow(r, st))
     tex.needsUpdate = true
   }
-  return { tex, set }
+  // a row's colour at tone t, for swatches
+  const at = (r, t) => { const i = Math.round(t * 255) * 4 + r * 1024; return `rgb(${data[i]},${data[i + 1]},${data[i + 2]})` }
+  return { tex, set, at, rows: () => rowStops }
+}
+
+// the species table as a float texture: TAB_W texels per species, one species per row
+export function createSpeciesTable() {
+  const data = new Float32Array(TAB_W * 4 * SPECIES.length)
+  const tex = new THREE.DataTexture(data, TAB_W, SPECIES.length, THREE.RGBAFormat, THREE.FloatType)
+  tex.magFilter = tex.minFilter = THREE.NearestFilter
+  return { tex, set(P) { table(P, data); tex.needsUpdate = true } }
 }
 
 // ---- field windows that follow the focus --------------------------------------------------------
@@ -69,6 +87,7 @@ export function createFields(renderer) {
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
     dyn: fieldWindow(80, 512), // 15.6 cm: gusts and the soft cloud penumbra
     edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
+    push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
@@ -77,7 +96,12 @@ export function createFields(renderer) {
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
   const handRT = [new THREE.WebGLRenderTarget(512, 512, half), new THREE.WebGLRenderTarget(512, 512, half)]
-  const cur = { mow: 0, hand: 0 }
+  // what grows where, over the edit window at 9.4 cm: r old species + 1 (0 = the field's species),
+  // g incoming species + 1 (0 = none), b when it was sown. Float, for the time.
+  const spRT = [new THREE.WebGLRenderTarget(512, 512, mowOpts), new THREE.WebGLRenderTarget(512, 512, mowOpts)]
+  // the push spring steps every frame, reading last frame's state
+  const pushRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const cur = { mow: 0, hand: 0, push: 0, sp: 0 }
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -105,6 +129,7 @@ export function createFields(renderer) {
     uCloud: { value: new THREE.Vector4() },
     uCloud2: { value: new THREE.Vector4() },
     uCloudDensity: { value: 1 },
+    uCloudT: { value: 0 },
   })
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
@@ -117,6 +142,16 @@ export function createFields(renderer) {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
   const fill = mat(fillFrag, { uVal: { value: new THREE.Vector4() } })
+  const pushMat = mat(pushSimFrag, {
+    uPrev: { value: null },
+    uRect: { value: W.push.rect },
+    uPrevRect: { value: W.push.prev },
+    uSeg: { value: new THREE.Vector4() },
+    uPushC: { value: new THREE.Vector4() },
+    uVelDir: { value: new THREE.Vector2() },
+    uSpring: { value: new THREE.Vector4() },
+  })
+  const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
   const shift = mat(/* glsl */ `
     uniform sampler2D uSrc;
     uniform vec2 uOff;
@@ -171,9 +206,11 @@ export function createFields(renderer) {
     const p = P.paint, a = (P.blades.combDeg * Math.PI) / 180
     return out.set((p.largeLo + p.largeHi) / 2 + p.yellowAmt * 0.2, Math.cos(a), Math.sin(a), 0)
   }
-  function bakeDyn(P, time, windDir) {
+  // cloudTime: the clouds' clock (defaults to the wind's)
+  function bakeDyn(P, time, windDir, cloudTime = time) {
     const u = dynMat.uniforms
     u.uTime.value = time
+    u.uCloudT.value = cloudTime
     u.uWindDir.value.copy(windDir)
     u.uGust.value.set(P.wind.gustScale, P.wind.gustSpeed, 0, 0)
     const c = P.clouds
@@ -181,6 +218,24 @@ export function createFields(renderer) {
     u.uCloud2.value.set(P.light.cloudShadow > 0 ? c.count : 0, c.puff, c.sway, c.domain)
     u.uCloudDensity.value = c.density
     bake(dynMat, dynRT)
+  }
+
+  // One step of the push spring around (x, z). c = { ax, az, bx, bz (this frame's cursor segment),
+  // radius, strength, sweep, vx, vz (travel direction) }; P.push gives the springs.
+  function stepPush(x, z, dt, c, Pp) {
+    const w = W.push, t = w.texel
+    w.prev.copy(w.rect)
+    w.cx = Math.round(x / t) * t
+    w.cz = Math.round(z / t) * t
+    w.rect.set(w.cx - w.size / 2, w.cz - w.size / 2, w.size, w.size)
+    const u = pushMat.uniforms
+    u.uPrev.value = pushRT[cur.push].texture
+    u.uSeg.value.set(c.ax, c.az, c.bx, c.bz)
+    u.uPushC.value.set(c.radius, c.strength, c.sweep, Math.min(dt, 1 / 30))
+    u.uVelDir.value.set(c.vx, c.vz)
+    u.uSpring.value.set(Pp.spring, Pp.damping, Pp.grab, 0)
+    cur.push = 1 - cur.push
+    bake(pushMat, pushRT[cur.push])
   }
 
   // ---- follow the focus: returns what moved ----
@@ -194,7 +249,7 @@ export function createFields(renderer) {
   function follow(x, z) {
     const moved = { terrain: false, paint: false, edit: false }
     if (W.terrain.follow(x, z, 16, 20)) { bakeTerrain(); moved.terrain = true }
-    if (W.edit.follow(x, z, 6, 8)) { shiftEdit(mowRT, 'mow'); shiftEdit(handRT, 'hand'); moved.edit = true }
+    if (W.edit.follow(x, z, 6, 8)) { shiftEdit(mowRT, 'mow'); shiftEdit(handRT, 'hand'); shiftEdit(spRT, 'sp'); moved.edit = true }
     if (W.paint.follow(x, z, 8, 14) || moved.edit) { if (lastP) bakePaint(lastP); moved.paint = true }
     const t = W.dyn.texel // the dyn window snaps to its own texels every frame
     W.dyn.cx = Math.round(x / t) * t
@@ -214,6 +269,17 @@ export function createFields(renderer) {
     mowStamp.uniforms.uVal.value.set(dx * 0.55, dz * 0.55, 0, now + regrow)
     stampAt(mowStamp, mowRT[cur.mow], x, z, radius)
   }
+  // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
+  // species, and when a sowing counts as come in (`settle`), which decide what already stands there
+  // settle: seconds after which a sowing counts as come in (sowing again over it then cuts the new plants)
+  function sowAt(x, z, radius, id, now, fieldId, settle) {
+    const r = W.edit.rect
+    sowMat.uniforms.uSrc.value = spRT[cur.sp].texture
+    sowMat.uniforms.uStamp.value.set((x - r.x) / r.z, (z - r.y) / r.w, radius / r.z, radius / r.w)
+    sowMat.uniforms.uVal.value.set(id + 1, now, fieldId + 1, settle)
+    cur.sp = 1 - cur.sp
+    bake(sowMat, spRT[cur.sp])
+  }
   function paintAt(x, z, radius, amount) {
     handStamp.uniforms.uAmount.value = amount
     stampAt(handStamp, handRT[cur.hand], x, z, radius)
@@ -224,16 +290,25 @@ export function createFields(renderer) {
   }
   const clearHand = () => handRT.forEach(clearRT)
   const clearMow = () => mowRT.forEach(clearRT)
+  const clearSpecies = () => spRT.forEach(clearRT)
 
   bakeTerrain()
   clearHand()
   clearMow()
+  clearSpecies()
+  pushRT.forEach(clearRT)
 
   return {
     W, dynRT,
     terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
+    pushTex: () => pushRT[cur.push].texture,
+    pushRT: () => pushRT[cur.push],
+    stepPush,
     mowRT: () => mowRT[cur.mow],
+    spTex: () => spRT[cur.sp].texture,
+    spRT: () => spRT[cur.sp],
+    sowAt, clearSpecies,
     bakePaint, paintMean, bakeDyn, follow, mowAt, paintAt, clearHand, clearMow,
   }
 }

@@ -1,13 +1,19 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
-import { createLut, createFields, terrainHeight } from './fields.js'
-import { buildBlades } from './grass.js'
+import { createLut, createFields, createSpeciesTable, terrainHeight } from './fields.js'
+import { buildBlades, buildStalks, buildTrefoils } from './grass.js'
+import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
+import { createClippings } from './clippings.js'
+import { sunAt, keyAt, clock } from './daylight.js'
 import * as S from './shaders.js'
 import { createPanel } from './panel.js'
 
 THREE.ColorManagement.enabled = false
 
+// sowing cuts the old plants to stubble, which holds 0.3 s and sinks away over 0.8 s before the new
+// plants start from seed (shaders: plantAt)
+const SOW_CUT = 1.1
 const params = new URLSearchParams(location.search)
 const P = params.get('preset') ? merged(JSON.parse(decodeURIComponent(params.get('preset')))) : clone(DEFAULTS)
 
@@ -25,6 +31,7 @@ const D2R = Math.PI / 180
 
 // ---- fields ----------------------------------------------------------------------------------
 const lut = createLut()
+const spTable = createSpeciesTable()
 const fields = createFields(renderer)
 const GROUND_R = 64 // ground disc when panning is on (the field is endless)
 
@@ -35,7 +42,16 @@ const U = {
   uDyn: { value: fields.dynTex },
   uTerrain: { value: fields.terrainTex },
   uMow: { value: fields.mowTex() },
+  uPush: { value: fields.pushTex() },
+  uPushRect: { value: fields.W.push.rect },
+  uPushK: { value: new THREE.Vector4() },
   uLut: { value: lut.tex },
+  // species: what grows where (fields), the table of their shapes (species.js), the field's species,
+  // sprout jitter, cut-to-sprout time, and the ramp rows
+  uSpField: { value: fields.spTex() },
+  uSpTab: { value: spTable.tex },
+  uSpK: { value: new THREE.Vector4(SP.fescue, 0.6, SOW_CUT, LUT_ROWS) },
+  uWitherRow: { value: ROW.wither },
   uPaintRect: { value: fields.W.paint.rect },
   uDynRect: { value: fields.W.dyn.rect },
   uTerrRect: { value: fields.W.terrain.rect },
@@ -57,7 +73,6 @@ const U = {
   uWind: { value: new THREE.Vector4() },
   uBlade: { value: new THREE.Vector4() },
   uBlade2: { value: new THREE.Vector4() },
-  uCursor: { value: new THREE.Vector4(0, 0, 0, 1) },
   uCombAmt: { value: 0 },
   uSheen: { value: new THREE.Vector4() },
   uShade: { value: new THREE.Vector4() },
@@ -100,11 +115,26 @@ const bladeMat = (mode) => mat(S.bladeVert, S.toneFrag, { side: THREE.DoubleSide
 const near = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(0))
 const far = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(1))
 for (const m of [near, far]) { m.frustumCulled = false; scene.add(m) }
+// seed stalks over the near blades' clumps (they wrap with the near tile)
+const stalks = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.stalkVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
+stalks.frustumCulled = false
+scene.add(stalks)
+// clover's trefoil leaves, three per near clump (only drawn where clover grows)
+const trefoils = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.trefoilVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
+trefoils.frustumCulled = false
+scene.add(trefoils)
+const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), terrainHeight)
+scene.add(clippings.mesh)
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   near.geometry.dispose()
   near.geometry = buildBlades({ tile: L.nearTile, density: B.density, perClump: B.perClump, clumpR: B.clumpR, rows: 5 })
   near.material.uniforms.uTile.value.z = L.nearTile
+  stalks.geometry.dispose()
+  stalks.geometry = buildStalks(near.geometry.userData.clumps)
+  trefoils.geometry.dispose()
+  trefoils.geometry = buildTrefoils(near.geometry.userData.clumps)
+  indexTrefoils()
   far.geometry.dispose()
   far.geometry = buildBlades({ tile: L.farTile, density: L.farDensity, perClump: Math.max(2, Math.round(B.perClump / 2)), clumpR: B.clumpR * 1.6, rows: 3, seed: 11 })
   far.material.uniforms.uTile.value.z = L.farTile
@@ -198,7 +228,7 @@ function resize() {
   gatherMat.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1))
   for (const c of [low, game]) { c.aspect = w / h; c.updateProjectionMatrix() }
 }
-window.addEventListener('resize', resize)
+window.addEventListener('resize', () => { resize(); paceReset() })
 
 // named poses for the reference-match tool and quick looks (low camera)
 const VIEWS = {
@@ -238,7 +268,10 @@ function syncUniforms() {
   U.uSunDir.value.copy(_sun.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)))
   U.uLight.value.set(L.slopeK, L.cloudShadow, L.tipLift, L.rootDark)
   U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart)
-  U.uMowP.value.set(M.height, M.regrow, M.lift, M.stripe)
+  // the ground regrows on the field species' clock (each plant on its own species')
+  U.uMowP.value.set(M.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
+  U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
+  spTable.set(P)
   const wd = W.dirDeg * D2R
   U.uWindDir.value.set(Math.cos(wd), Math.sin(wd))
   U.uWind.value.set(W.strength, W.flutter, 0, 0)
@@ -252,18 +285,43 @@ function syncUniforms() {
   fields.paintMean(P, U.uPaintMean.value)
   hexVec(P.bg, U.uBg.value)
   renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+  U.uPushK.value.set(P.push.strength, P.push.variety, 0, 0)
   U.uRayP.value.set(P.rays.air, P.rays.ground, P.rays.height, P.rays.streaks)
   hexVec(P.rays.color, U.uRayCol.value)
   compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
   compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
   clampGoal()
+  applyDay()
 }
+// Time of day on top of the tuned values: the blended colour key, the sun (or moon), how much the
+// light shapes the tone, and the godray haze. At midday it changes nothing.
+function applyDay() {
+  if (!P.tod.on) return
+  const k = keyAt(P, P.tod.hour)
+  lut.set(k.palette)
+  sunAt(P, P.tod.hour, U.uSunDir.value)
+  U.uLight.value.x *= k.shade
+  U.uLight.value.y *= k.shade
+  U.uSheen.value.x *= k.shade
+  hexVec(k.bg, U.uBg.value)
+  renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+  U.uRayP.value.x *= k.rays
+  U.uRayP.value.y *= k.rays
+  // the haze fades out by a height; with the sun low that height lies far along the beam, so cap the
+  // beam at its tuned (midday) length instead of letting it stretch across the field
+  U.uRayP.value.z *= Math.min(1, U.uSunDir.value.y / Math.sin(P.light.sunEl * D2R))
+  hexVec(k.rayCol, U.uRayCol.value)
+  day.applied = P.tod.hour
+  day.name = k.name
+  hud.swatches()
+}
+const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 0 }
 
 function onChange(kind) {
-  if (kind === 'lut' || kind === 'all') lut.set(P.palette)
+  if (kind === 'lut' || kind === 'all') { lut.set(P.palette); hud.swatches() }
   if (kind === 'paint' || kind === 'all') fields.bakePaint(P)
   if (kind === 'blades' || kind === 'all') rebuildBlades()
-  if (kind === 'size' || kind === 'all') resize()
+  if (kind === 'size' || kind === 'all') { resize(); paceReset() }
   if (kind === 'ref' || kind === 'all') showRef()
   controls.enabled = P.view.camera === 'low'
   syncUniforms()
@@ -347,39 +405,67 @@ function updateZones() {
 }
 
 // ---- HUD, tools, input ------------------------------------------------------------------------
-const state = { tool: 'look', paused: false, time: 0, now: 0, cursorK: 0, reach: 1 }
+const state = { paused: false, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
 hudEl.innerHTML = `
   <div class="tools">
-    <button data-tool="look" title="hover to part the grass">1 Look</button>
-    <button data-tool="mow" title="drag to mow">2 Mow</button>
-    <button data-tool="lighten" title="paint the colour field lighter">3 Paint +</button>
-    <button data-tool="darken" title="paint the colour field darker">4 Paint −</button>
     <button data-act="cam" title="C">Camera: <b></b></button>
     <button data-act="clear" title="clear painting and mowing">Clear</button>
+    <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05"><b></b><span></span></label>
+    <button data-act="play" title="T: let the day run">▶</button>
   </div>
-  <div class="hint">A / D to turn · wheel to zoom</div>
+  <div class="sow"><button data-act="sow" title="sow with left-drag (or hold S)">Sow</button><span class="swatches"></span><b class="spname"></b></div>
+  <div class="hint"></div>
   <div class="stats"></div>`
 const statsEl = hudEl.querySelector('.stats')
 const hintEl = hudEl.querySelector('.hint')
 const camLabel = hudEl.querySelector('[data-act=cam] b')
 const refEl = document.getElementById('ref')
+const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.tod b'), dayEl = hudEl.querySelector('.tod span')
+const playEl = hudEl.querySelector('[data-act=play]')
+const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.swatches'), spNameEl = hudEl.querySelector('.spname')
+// the species you can sow so far (forms not built yet are left out)
+swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"></button>`).join('')
+const sow = { on: false }
+const sowing = () => sow.on || keys.has('s')
+todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; syncUniforms(); hud.clock() })
 const hud = {
+  clock() {
+    todEl.value = P.tod.hour
+    clockEl.textContent = clock(P.tod.hour)
+    dayEl.textContent = P.tod.on ? day.name : 'off'
+    playEl.textContent = P.tod.speed > 0 ? '❚❚' : '▶'
+  },
+  // each swatch in its species' colour as the light has it now
+  swatches() {
+    for (const b of swEl.children) {
+      b.style.background = lut.at(ROW[b.dataset.sp], 0.7)
+      b.classList.toggle('on', b.dataset.sp === P.species.sow)
+    }
+    const sp = SPECIES[SP[P.species.sow]]
+    spNameEl.textContent = sp ? sp.name : ''
+    sowEl.classList.toggle('on', sow.on)
+  },
   stats() {
+    hud.clock()
     camLabel.textContent = P.view.camera
     hintEl.style.display = P.view.camera === 'game' ? '' : 'none'
-    hintEl.textContent = 'A / D to turn · wheel to zoom'
-    for (const b of hudEl.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === state.tool)
+    hintEl.textContent = 'left-drag to mow · hold S (or Sow) and left-drag to sow · right-drag or A / D to turn · wheel to zoom'
+    hud.swatches()
   },
 }
 function showRef() {
   refEl.style.display = P.view.ref ? 'block' : 'none'
   if (P.view.ref) refEl.src = '/refs/' + P.view.ref
 }
-function setTool(t) {
-  state.tool = t
-  controls.mouseButtons = { LEFT: t === 'look' ? THREE.MOUSE.ROTATE : null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
-  hud.stats()
+// left-drag mows, so the low camera turns with the right button too
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+// let the day run (a day in 12 minutes) or hold it
+function togglePlay() {
+  P.tod.speed = P.tod.speed > 0 ? 0 : 2
+  P.tod.on = true
+  syncUniforms()
+  hud.clock()
 }
 function toggleCam() {
   P.view.camera = P.view.camera === 'game' ? 'low' : 'game'
@@ -389,16 +475,17 @@ function toggleCam() {
 hudEl.addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
-  if (b.dataset.tool) setTool(b.dataset.tool)
   if (b.dataset.act === 'cam') toggleCam()
-  if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.bakePaint(P) }
+  if (b.dataset.act === 'play') togglePlay()
+  if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P); clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true }
+  if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
+  if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
 })
 const keys = new Set()
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return
-  const k = { 1: 'look', 2: 'mow', 3: 'lighten', 4: 'darken' }[e.key]
-  if (k) setTool(k)
   if (e.key === 'c' || e.key === 'C') toggleCam()
+  if (e.key === 't' || e.key === 'T') togglePlay()
   if (e.key === '`') panel.gui.show(panel.gui._hidden)
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
@@ -422,40 +509,196 @@ function pick(cx, cy) {
   }
   return hitV.distanceTo(ray.ray.origin) < 120 ? { x: hitV.x, z: hitV.z } : null
 }
-const pointer = { over: false, down: false, last: null, x: 0, z: 0 }
+const pointer = { over: false, down: false, last: null, x: 0, z: 0, turnX: null, sx: -1, sy: -1, inside: false, moving: 0 }
+// What each pass of the mower cut, on a coarse grid of "fully regrown at" times kept beside the GPU's
+// mow texture, so clippings fly only where there was standing grass to cut.
+const CELL = 0.125
+const cutAt = new Map()
+const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768)
+function grownAt(key, R) {
+  const a = cutAt.get(key)
+  if (a === undefined) return 1
+  const c = Math.min(1, Math.max(0, (a - state.now) / Math.max(R, 1e-3)))
+  return smooth(0, 1, 1 - c)
+}
+// What was sown where, on the same grid, beside the GPU's species field: the clippings and the
+// mower's regrow time read the species from it. { old, id, at }: old -1 = the field's species.
+const sown = new Map()
+// Clover's leaves: all 107k trefoil instances cost ~1.6 ms of vertex work even where nothing is clover,
+// so only the clumps that can grow it are drawn. Every cell a runner was sown on (with a margin for the
+// sowing's soft rim) is kept until Clear; the clumps whose centres fall there (on the wrapping near
+// tile, a world spot is its position modulo the tile) are copied into the drawn instances. A clover
+// field draws them all.
+const runnerCells = new Map()
+const tref = { full: null, buckets: null, dirty: true, B: 0.25 }
+function indexTrefoils() {
+  const g = trefoils.geometry, L = P.lod.nearTile, B = tref.B, n = Math.ceil(L / B)
+  tref.full = { clump: g.attributes.aClump.array.slice(), leaf: g.attributes.aLeaf.array.slice(), count: g.instanceCount }
+  tref.buckets = new Map()
+  const per = 3, cl = tref.full.clump
+  for (let c = 0; c < tref.full.count / per; c++) {
+    const x = cl[c * per * 4], z = cl[c * per * 4 + 1]
+    const k = (Math.floor(x / B) % n) * n + (Math.floor(z / B) % n)
+    if (!tref.buckets.has(k)) tref.buckets.set(k, [])
+    tref.buckets.get(k).push(c)
+  }
+  tref.dirty = true
+}
+function updateTrefoils() {
+  tref.dirty = false
+  tref.field = P.species.field
+  const g = trefoils.geometry, F = tref.full
+  if (!F) return
+  const ac = g.attributes.aClump, al = g.attributes.aLeaf
+  if (SPECIES[SP[P.species.field] ?? SP.fescue].form === 'runner') {
+    ac.array.set(F.clump); al.array.set(F.leaf); g.instanceCount = F.count
+  } else {
+    const L = P.lod.nearTile, B = tref.B, n = Math.ceil(L / B), per = 3, pick = new Set()
+    for (const [i, j] of runnerCells.values()) {
+      const lx = ((((i + 0.5) * CELL) % L) + L) % L, lz = ((((j + 0.5) * CELL) % L) + L) % L
+      const bi = Math.floor(lx / B), bj = Math.floor(lz / B)
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const list = tref.buckets.get((((bi + di) % n) + n) % n * n + ((((bj + dj) % n) + n) % n))
+        if (list) for (const c of list) pick.add(c)
+      }
+    }
+    let m = 0
+    for (const c of pick) {
+      ac.array.set(F.clump.subarray(c * per * 4, (c + 1) * per * 4), m * 4)
+      al.array.set(F.leaf.subarray(c * per * 4, (c + 1) * per * 4), m * 4)
+      m += per
+    }
+    g.instanceCount = m
+  }
+  ac.needsUpdate = true
+  al.needsUpdate = true
+}
+function speciesAt(key) {
+  const c = sown.get(key), field = SP[P.species.field] ?? SP.fescue
+  if (!c) return field
+  const cur = state.now > c.at + SOW_CUT + P.species.jitter * 0.5 ? c.id : c.old
+  return cur < 0 ? field : cur
+}
+// how grown the plants on a cell are, from seed (for how much there is to cut): nothing while it is
+// stubble, then the new plants as they come up and grow
+function seedGrownAt(key) {
+  const c = sown.get(key)
+  if (!c) return 1
+  const S = P.species, age = state.now - c.at - SOW_CUT
+  const inShare = Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) // plants of the new species so far
+  const g = Math.min(1, Math.max(0, (age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed)))
+  return inShare * g
+}
+function sowStamp(x, z, R, dx = 0, dz = 0) {
+  const S = P.species, id = SP[S.sow]
+  if (id === undefined) return
+  // cut what grows here first: clippings fly from every cell of another species with grass to cut
+  mowStamp(x, z, R * 0.8, dx, dz, 1, id)
+  if (SPECIES[id].form === 'runner') {
+    const m = R + 0.2, a0 = Math.floor((x - m) / CELL), a1 = Math.floor((x + m) / CELL), b0 = Math.floor((z - m) / CELL), b1 = Math.floor((z + m) / CELL)
+    for (let i = a0; i <= a1; i++) for (let j = b0; j <= b1; j++) {
+      const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z, key = cellKey(i, j)
+      if (cx * cx + cz * cz <= m * m && !runnerCells.has(key)) { runnerCells.set(key, [i, j]); tref.dirty = true }
+    }
+  }
+  fields.sowAt(x, z, R, id, state.now, SP[S.field] ?? SP.fescue, SOW_CUT + S.jitter)
+  const i0 = Math.floor((x - R) / CELL), i1 = Math.floor((x + R) / CELL)
+  const j0 = Math.floor((z - R) / CELL), j1 = Math.floor((z + R) / CELL)
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
+      if (cx * cx + cz * cz > R * R * 0.6) continue
+      const key = cellKey(i, j), c = sown.get(key)
+      if (c && c.id === id) continue
+      const cur = speciesAt(key)
+      if (cur === id) { sown.delete(key); continue }
+      sown.set(key, { old: cur === (SP[S.field] ?? SP.fescue) ? -1 : cur, id, at: state.now })
+    }
+  }
+}
+// one pass of the mower at (x, z) along (dx, dz) at strength k (it fades into the blur)
+// sowId: this is the sow brush cutting before it sows (species sowId): no mow mark is left (the stubble
+// is the sowing's, in the species field), and cells already growing that species aren't cut
+function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
+  const M = P.mow
+  // the grass under the stroke's centre sets its regrow time (each plant then regrows on its own clock)
+  const here = speciesAt(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))), RG = regrowS(P, here)
+  if (sowId < 0) fields.mowAt(x, z, R, state.now, dx * k, dz * k, RG * k)
+  const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), after = smooth(0, 1, 1 - k)
+  const C = P.clip, B = P.blades, cam = camera().position, area = CELL * CELL
+  const sp = SPECIES[here]
+  const cutH = Math.min(1, M.height / sp.h) // the mower cuts at one height whatever grows there
+  const now = cutH + (1 - cutH) * after // blade height left, as a fraction
+  const o = { tops: 0, flecks: 0, dx, dz, H: B.height * sp.h, was: 1, now, width: B.width * (sp.w ?? 1), heightVar: B.heightVar, camX: cam.x, camZ: cam.z, row: ROW[sp.key] }
+  const i0 = Math.floor((x - R) / CELL), i1 = Math.floor((x + R) / CELL)
+  const j0 = Math.floor((z - R) / CELL), j1 = Math.floor((z + R) / CELL)
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
+      if (cx * cx + cz * cz > R * R) continue
+      const key = cellKey(i, j), g = grownAt(key, RG) * seedGrownAt(key)
+      if (sowId >= 0 && speciesAt(key) === sowId) continue
+      if ((cutAt.get(key) ?? -Infinity) >= until) continue
+      cutAt.set(key, until)
+      // the grass cut here flies off from this very cell, as tall as it stood
+      const lost = g - after
+      if (lost <= 0.02) continue
+      o.was = cutH + (1 - cutH) * g
+      // clover's cut leaves fly as small bits, not as blade tops
+      const runner = sp.form === 'runner'
+      o.tops = runner ? 0 : Math.floor(lost * area * C.tops + Math.random())
+      o.flecks = Math.floor(lost * area * C.flecks * (runner ? 1.6 : 1) + Math.random())
+      if (o.tops + o.flecks) clippings.emit((i + 0.5) * CELL, (j + 0.5) * CELL, CELL, o, C)
+    }
+  }
+  if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
+}
+const brushR = (tool) => (tool === 'sow' ? P.species.radius : tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6)
+// a stroke of the left-drag tool from the last point to h
 function strokeTo(h) {
   const from = pointer.last || h
   const dx = h.x - from.x, dz = h.z - from.z
   const len = Math.hypot(dx, dz)
   const n = Math.max(1, Math.ceil(len / (P.mow.radius * 0.3)))
   const dir = len > 1e-4 ? [dx / len, dz / len] : [0, 0]
-  const R = state.tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6
+  const tool = sowing() ? 'sow' : P.interact.drag
+  const R = brushR(tool)
   for (let i = 1; i <= n; i++) {
     const x = from.x + (dx * i) / n, z = from.z + (dz * i) / n
     const k = reachAt(x, z) // the brush weakens as it moves into the blur
     if (k < 0.01) continue
-    if (state.tool === 'mow') fields.mowAt(x, z, R, state.now, dir[0] * k, dir[1] * k, P.mow.regrow * k)
-    else fields.paintAt(x, z, R, (state.tool === 'lighten' ? 0.012 : -0.012) * k)
+    if (tool === 'mow') mowStamp(x, z, R, dir[0], dir[1], k)
+    else if (tool === 'sow') sowStamp(x, z, R * Math.sqrt(k), dir[0], dir[1])
+    else fields.paintAt(x, z, R, (tool === 'lighten' ? 0.012 : -0.012) * k)
   }
-  if (state.tool !== 'mow') fields.bakePaint(P, [Math.min(from.x, h.x) - R, Math.min(from.z, h.z) - R, Math.max(from.x, h.x) + R, Math.max(from.z, h.z) + R])
+  if (tool !== 'mow' && tool !== 'sow') fields.bakePaint(P, [Math.min(from.x, h.x) - R, Math.min(from.z, h.z) - R, Math.max(from.x, h.x) + R, Math.max(from.z, h.z) + R])
   pointer.last = h
 }
-canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-canvas.addEventListener('pointermove', (e) => {
+// left button: mow; right button: turn the game camera (the low camera's OrbitControls turn it there).
+// Read from e.buttons on every event, so pressing one button while holding the other works too.
+function onPointer(e) {
+  pointer.sx = e.clientX
+  pointer.sy = e.clientY
+  pointer.inside = true
   const h = pick(e.clientX, e.clientY)
   pointer.over = !!h
   if (h) { pointer.x = h.x; pointer.z = h.z }
-  if (pointer.down && h && state.tool !== 'look') strokeTo(h)
-})
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || state.tool === 'look') return
-  pointer.down = true
-  pointer.last = null
-  const h = pick(e.clientX, e.clientY)
-  if (h) strokeTo(h)
-})
-window.addEventListener('pointerup', () => { pointer.down = false; pointer.last = null })
-canvas.addEventListener('pointerleave', () => (pointer.over = false))
+  const left = (e.buttons & 1) !== 0, right = (e.buttons & 2) !== 0
+  if (left && !pointer.down) { pointer.down = true; pointer.last = null }
+  if (!left && pointer.down) { pointer.down = false; pointer.last = null }
+  if (pointer.down && h) strokeTo(h)
+  if (right && P.view.camera === 'game') {
+    // drag right and the ground in front swings right with the cursor; one screen height = 300°
+    if (pointer.turnX !== null) G.goal.yaw += ((e.clientX - pointer.turnX) / window.innerHeight) * 300
+    pointer.turnX = e.clientX
+  } else pointer.turnX = null
+}
+canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); onPointer(e) })
+canvas.addEventListener('pointermove', onPointer)
+canvas.addEventListener('pointerup', onPointer)
+canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.last = null; pointer.turnX = null })
+canvas.addEventListener('pointerleave', () => { pointer.over = false; pointer.inside = false })
 canvas.addEventListener('wheel', (e) => {
   if (P.view.camera !== 'game') return
   e.preventDefault()
@@ -464,8 +707,52 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: false })
 function keyMove(dt) {
   if (P.view.camera !== 'game' || !keys.size) return
-  // the game camera's only controls: A / D turn around the focus (the wheel zooms)
+  // A / D turn around the focus too
   G.goal.yaw += ((keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0)) * 70 * dt
+}
+
+// When the camera moves (turning, zooming) the ground slides under a still cursor. Find what the cursor
+// is over now, so the brush ring stays under it and a held mow or sow keeps working along the way; and
+// lift the cursor's push while the view moves, since the ground sweeping past isn't the hand moving
+// through the grass (it read as a fast flick and dragged a parting wave across the field). The push
+// comes back softly once the view settles.
+const camWas = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), set: false }
+function followCursor(dt) {
+  const c = camera()
+  c.updateMatrixWorld()
+  const moved = camWas.set ? c.position.distanceTo(camWas.pos) + c.quaternion.angleTo(camWas.quat) * 6 : 0
+  camWas.pos.copy(c.position)
+  camWas.quat.copy(c.quaternion)
+  camWas.set = true
+  // how much the view is moving: 1 while it turns or zooms, easing to 0 over ~0.3 s once it settles
+  const now = moved / Math.max(dt, 1e-3) > 0.15 || pointer.turnX !== null ? 1 : 0
+  pointer.moving = now ? 1 : Math.max(0, pointer.moving - dt / 0.3)
+  if (!moved || !pointer.inside) return
+  const h = pick(pointer.sx, pointer.sy)
+  pointer.over = !!h
+  if (h) { pointer.x = h.x; pointer.z = h.z }
+  if (pointer.down && h) strokeTo(h)
+}
+// the cursor's push: its path since last frame, its speed and direction, then one spring step
+const trail = { has: false, x: 0, z: 0, vx: 0, vz: 0 }
+function stepPush(dt) {
+  const k = state.cursorK * state.reach
+  let ax = pointer.x, az = pointer.z
+  if (trail.has && Math.hypot(pointer.x - trail.x, pointer.z - trail.z) < 2) { ax = trail.x; az = trail.z }
+  trail.has = pointer.over && pointer.moving === 0 // no sweep or speed from the view moving
+  const s = Math.min(1, dt * 12), idt = 1 / Math.max(dt, 1e-3)
+  trail.vx += ((pointer.x - ax) * idt - trail.vx) * s
+  trail.vz += ((pointer.z - az) * idt - trail.vz) * s
+  trail.x = pointer.x
+  trail.z = pointer.z
+  const speed = Math.hypot(trail.vx, trail.vz)
+  const Pp = P.push
+  fields.stepPush(_f.x, _f.z, dt, {
+    ax, az, bx: pointer.x, bz: pointer.z,
+    radius: Pp.radius, strength: k, sweep: Pp.sweep * Math.min(1, speed / 2.5),
+    vx: speed > 1e-3 ? trail.vx / speed : 0, vz: speed > 1e-3 ? trail.vz / speed : 0,
+  }, Pp)
+  U.uPush.value = fields.pushTex()
 }
 
 // ---- godrays ----------------------------------------------------------------------------------
@@ -564,6 +851,7 @@ function frameUniforms() {
   focusPoint(_f)
   fields.follow(_f.x, _f.z)
   U.uMow.value = fields.mowTex()
+  U.uSpField.value = fields.spTex()
   const t = fields.W.terrain.texel * 4 // the ground grid follows the focus in whole terrain texels
   U.uGroundOrigin.value.set(Math.round(_f.x / t) * t, Math.round(_f.z / t) * t)
   U.uGroundR.value = bounded() ? mapRadius() : GROUND_R
@@ -574,16 +862,27 @@ function frameUniforms() {
   RAYU.uCamWorld.value.copy(cam.matrixWorld)
   U.uTime.value = state.time
   U.uNow.value = state.now
-  // the cursor parts the grass and shows the brush, both easing out as the blur takes over
+  // the cursor parts the grass, and shows the brush while dragging; both ease out into the blur
   if (pointer.over) state.reach = reachAt(pointer.x, pointer.z)
   const k = state.cursorK * state.reach
-  U.uCursor.value.set(pointer.x, pointer.z, k, P.mow.radius * 1.4)
-  const R = state.tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6
-  U.uBrush.value.set(pointer.x, pointer.z, R, state.tool === 'look' ? 0 : k)
-  fields.bakeDyn(P, state.time, U.uWindDir.value)
+  stepPush(state.dt)
+  // while sowing the ring shows where it will land before the drag starts
+  const tool = sowing() ? 'sow' : P.interact.drag
+  U.uBrush.value.set(pointer.x, pointer.z, brushR(tool), pointer.down ? k * 0.45 : tool === 'sow' ? k * 0.3 : 0)
+  // the clouds' clock: the wind's, plus the drift every hour of the day that has passed (played or
+  // dragged; wrapped so midnight is no jump)
+  if (P.tod.on) {
+    let dh = P.tod.hour - day.lastHour
+    dh -= Math.round(dh / 24) * 24
+    day.cloud += dh * P.clouds.perHour
+  }
+  day.lastHour = P.tod.hour
+  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud)
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
 }
 function render() {
+  if (tref.dirty || tref.field !== P.species.field) updateTrefoils()
+  trefoils.visible = trefoils.geometry.instanceCount > 0
   frameUniforms()
   // the low camera serves the reference-match views, which have no depth of field
   const blur = blurOn()
@@ -598,22 +897,68 @@ function render() {
   }
   pass(compMat, null)
 }
+// the cursor's strength: in when it is over the grass and the view is still, out quickly when the
+// view moves, back in gently
+function easeCursor(dt) {
+  const goal = pointer.over ? 1 - pointer.moving : 0
+  state.cursorK += (goal - state.cursorK) * Math.min(1, dt * (goal < state.cursorK ? 14 : 6))
+}
+// Frame pacing. When the GPU can't hold a fast display's every refresh (a 240 Hz laptop screen and
+// ~6-8 ms frames), frames land 1, 2 or 3 refreshes apart at random, and anything moving judders. In
+// auto, after a couple of seconds of watching, it draws on every n-th refresh instead, stepping n up
+// until frames fit, so they come evenly spaced (120 fps on a 240 Hz screen here).
+// If frames still run late (a bigger window, more grass) it steps to the next n. *frame pacing* in
+// View: auto, every refresh, 60 or 30 fps.
+const pace = { raw: [], drawn: [], prevRaw: 0, every: 1, vsync: 16.7, from: 0 }
+function paceFrame(now) {
+  const raw = now - pace.prevRaw
+  pace.prevRaw = now
+  if (raw > 0.5 && raw < 100) { pace.raw.push(raw); if (pace.raw.length > 90) pace.raw.shift() }
+  if (pace.raw.length >= 30) { const s = pace.raw.slice().sort((a, b) => a - b); pace.vsync = s[Math.floor(s.length * 0.1)] }
+  const mode = P.view.pacing
+  const want = mode === '60' ? 1000 / 60 : mode === '30' ? 1000 / 30 : mode === 'auto' ? pace.every * pace.vsync : 0
+  return !(want > pace.vsync * 1.2 && now - perf.last < want - pace.vsync * 0.5) // draw on this refresh?
+}
+function paceCheck(now, iv) {
+  if (P.view.pacing !== 'auto' || pace.vsync > 12.5) return // a 60 Hz screen: missing a refresh is 30 fps, not worth it
+  if (!pace.from) pace.from = now + 2000 // let loading hitches pass
+  if (now < pace.from) return
+  pace.drawn.push(iv)
+  if (pace.drawn.length < 120) return
+  const late = pace.drawn.filter((x) => x > pace.every * pace.vsync * 1.4).length / pace.drawn.length
+  pace.drawn.length = 0
+  if (late < 0.1) return
+  // one step at a time: frames drawn back to back queue up on the GPU and run later than they would
+  // evenly spaced, so the unpaced intervals overstate what is needed
+  pace.every = Math.min(pace.every + 1, Math.floor(34 / pace.vsync))
+}
+function paceReset() { pace.every = 1; pace.drawn.length = 0; pace.from = 0 }
 function frame(now) {
   requestAnimationFrame(frame)
+  if (!paceFrame(now)) return
+  paceCheck(now, now - perf.last)
   const dt = Math.min(0.05, (now - perf.last) / 1000)
   perf.last = now
   if (!state.paused) state.time += dt
   state.now += dt
-  state.cursorK += ((pointer.over ? 1 : 0) - state.cursorK) * Math.min(1, dt * 6)
+  state.dt = dt
+  if (P.tod.on && P.tod.speed > 0) {
+    P.tod.hour = (P.tod.hour + (dt * P.tod.speed) / 60) % 24
+    if (Math.abs(P.tod.hour - day.applied) > 0.004) { syncUniforms(); hud.clock() }
+  }
+  const wd = P.wind.strength * 0.9
+  clippings.update(dt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
   if (P.view.camera === 'low') controls.update()
   else placeGame(dt)
+  followCursor(dt)
+  easeCursor(dt)
   render()
   perf.acc += dt
   perf.frames++
   if (perf.acc > 0.5) {
     perf.fps = perf.frames / perf.acc
-    statsEl.textContent = `${perf.fps.toFixed(0)} fps · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}${gpuName ? ' · ' + gpuName : ''}`
+    statsEl.textContent = `${perf.fps.toFixed(0)} fps${pace.every > 1 && P.view.pacing === 'auto' ? ' (even pacing)' : ''} · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}${gpuName ? ' · ' + gpuName : ''}`
     perf.acc = 0
     perf.frames = 0
   }
@@ -622,7 +967,6 @@ function frame(now) {
 // ---- go ----------------------------------------------------------------------------------------
 const panel = createPanel(P, onChange)
 if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() }
-setTool('look')
 resize()
 onChange('all')
 setGame()
@@ -632,7 +976,21 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, sceneRT,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils,
+  // sow species `key` along a path of [x, z] points (as a sowing drag does)
+  sow(key, points, radius = P.species.radius) {
+    P.species.sow = key
+    let last = null
+    for (const [x, z] of points) {
+      if (!last) sowStamp(x, z, radius)
+      else {
+        const dx = x - last[0], dz = z - last[1], n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (radius * 0.3)))
+        const len = Math.hypot(dx, dz) || 1
+        for (let i = 1; i <= n; i++) sowStamp(last[0] + (dx * i) / n, last[1] + (dz * i) / n, radius, dx / len, dz / len)
+      }
+      last = [x, z]
+    }
+  },
   // godray spots and the canopy tone probe they are picked from (r tone, g cloud light), for tuning
   rays: { slots, probe() { probeFrame = -1; probe(); return { size: PROBE, half: P.rays.spread + 1, data: probeBuf } } },
   apply: (next) => panel.apply(merged(next)),
@@ -643,6 +1001,18 @@ window.__paint = {
   mapRadius,
   // render one frame at a fixed animation time (for stills and A/B)
   frameAt(t, now = state.now) { state.time = t; state.now = now; render() },
+  // advance n frames of dt as the loop does (clippings, the cursor's spring), then draw
+  step(n = 1, dt = 1 / 60) {
+    for (let i = 0; i < n; i++) {
+      state.time += dt; state.now += dt; state.dt = dt
+      clippings.update(dt, U.uWindDir.value.x * P.wind.strength * 0.9, U.uWindDir.value.y * P.wind.strength * 0.9)
+      keyMove(dt)
+      if (P.view.camera === 'game') placeGame(dt)
+      followCursor(dt)
+      easeCursor(dt)
+      render()
+    }
+  },
   mow(points, radius = P.mow.radius) {
     let last = null
     for (const [x, z] of points) {
@@ -651,7 +1021,7 @@ window.__paint = {
         const n = Math.max(1, Math.ceil(len / (radius * 0.3)))
         for (let i = 1; i <= n; i++) {
           const px = last[0] + (dx * i) / n, pz = last[1] + (dz * i) / n, k = reachAt(px, pz)
-          if (k > 0.01) fields.mowAt(px, pz, radius, state.now, (dx / len) * k, (dz / len) * k, P.mow.regrow * k)
+          if (k > 0.01) mowStamp(px, pz, radius, dx / len, dz / len, k)
         }
       }
       last = [x, z]
@@ -711,6 +1081,6 @@ window.__paint = {
       times.push(performance.now() - t0)
     }
     times.sort((a, b) => a - b)
-    return { msMedian: +times[n >> 1].toFixed(2), blades: [near.geometry.instanceCount, far.geometry.instanceCount], size: [renderer.domElement.width, renderer.domElement.height] }
+    return { msMedian: +times[n >> 1].toFixed(2), blades: [near.geometry.instanceCount, far.geometry.instanceCount, stalks.geometry.instanceCount, trefoils.geometry.instanceCount], size: [renderer.domElement.width, renderer.domElement.height] }
   },
 }

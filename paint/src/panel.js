@@ -1,5 +1,6 @@
 import GUI from 'lil-gui'
 import { DEFAULTS, clone, merged } from './params.js'
+import { SPECIES, built } from './species.js'
 
 const STORE = 'paint-presets-v1'
 const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
@@ -13,6 +14,11 @@ export function createPanel(P, onChange) {
   const pal = gui.addFolder('Palette (shade → light)')
   P.palette.forEach((_, i) => on(pal.addColor(P.palette, i).name(`step ${i}`), 'lut'))
   on(pal.addColor(P, 'bg').name('distance haze'), 'live')
+
+  const todF = gui.addFolder('Time of day')
+  on(todF.add(P.tod, 'on').name('on (off = palette & light as set)'), 'lut')
+  on(todF.add(P.tod, 'hour', 0, 24, 0.05).name('hour').listen(), 'live')
+  on(todF.add(P.tod, 'speed', 0, 12, 0.1).name('hours per minute').listen(), 'live')
 
   const pf = gui.addFolder('Painted field')
   const p = P.paint
@@ -49,6 +55,7 @@ export function createPanel(P, onChange) {
   on(cf.add(c, 'puff', 0, 1.2, 0.01).name('outline puckering'), 'live')
   on(cf.add(c, 'sway', 0, 0.2, 0.005).name('lobe sway'), 'live')
   on(cf.add(c, 'domain', 16, 60, 1).name('spacing domain (m)'), 'live')
+  on(cf.add(c, 'perHour', 0, 600, 1).name('drift per hour of day (s)'), 'live')
   const rf = gui.addFolder('Godrays')
   const r = P.rays
   on(rf.add(r, 'count', 0, 6, 1).name('beams'), 'live')
@@ -102,10 +109,36 @@ export function createPanel(P, onChange) {
 
   const mf = gui.addFolder('Mowing')
   on(mf.add(P.mow, 'height', 0.02, 0.8, 0.01).name('cut height'), 'live')
-  on(mf.add(P.mow, 'regrow', 5, 600, 1).name('regrow (s)'), 'live')
   on(mf.add(P.mow, 'lift', 0, 0.3, 0.005).name('cut lightening'), 'live')
   on(mf.add(P.mow, 'stripe', 0, 0.4, 0.005).name('stripe strength'), 'live')
   on(mf.add(P.mow, 'radius', 0.1, 2, 0.01).name('brush radius'), 'live')
+  on(mf.add(P.interact, 'drag', ['mow', 'lighten', 'darken']).name('left drag (paint = tuning)'), 'live')
+
+  const spF = gui.addFolder('Species')
+  const names = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
+  on(spF.add(P.species, 'field', names).name('whole field'), 'live')
+  on(spF.add(P.species, 'sow', names).name('sow brush plants'), 'live')
+  on(spF.add(P.species, 'radius', 0.2, 3, 0.05).name('sow radius (m)'), 'live')
+  on(spF.add(P.species, 'jitter', 0, 3, 0.05).name('sprout jitter (s)'), 'live')
+  on(spF.add(P.species, 'speed', 0.25, 4, 0.05).name('grow speed ×'), 'live')
+  on(spF.add(P.species, 'fescueStalks', 0, 0.5, 0.01).name('Fescue seed stalks'), 'live')
+
+  const pushF = gui.addFolder('Cursor bend')
+  const Pu = P.push
+  on(pushF.add(Pu, 'strength', 0, 1.5, 0.01), 'live')
+  on(pushF.add(Pu, 'radius', 0.2, 2, 0.01).name('radius (m)'), 'live')
+  on(pushF.add(Pu, 'sweep', 0, 1.5, 0.01).name('sweep along motion'), 'live')
+  on(pushF.add(Pu, 'grab', 4, 30, 0.5).name('give way (rad/s)'), 'live')
+  on(pushF.add(Pu, 'spring', 1, 15, 0.1).name('spring back (rad/s)'), 'live')
+  on(pushF.add(Pu, 'damping', 0.05, 1.2, 0.01).name('damping (<1 wobbles)'), 'live')
+  on(pushF.add(Pu, 'variety', 0, 1, 0.01).name('per-blade variety'), 'live')
+
+  const clipF = gui.addFolder('Clippings')
+  on(clipF.add(P.clip, 'tops', 0, 650, 1).name('blade tops per m² cut'), 'live')
+  on(clipF.add(P.clip, 'flecks', 0, 200, 1).name('flecks per m² cut'), 'live')
+  on(clipF.add(P.clip, 'fling', 0, 2.5, 0.01).name('fling'), 'live')
+  on(clipF.add(P.clip, 'size', 0.3, 3, 0.01).name('width (tops) / size (flecks)'), 'live')
+  on(clipF.add(P.clip, 'settle', 1, 60, 0.5).name('lie for (s)'), 'live')
 
   const camf = gui.addFolder('Game camera & focus')
   const C = P.cam, D = P.dof, L = P.lod, I = P.interact
@@ -139,6 +172,7 @@ export function createPanel(P, onChange) {
   const vf = gui.addFolder('View')
   on(vf.add(P.view, 'camera', ['low', 'game']), 'camera')
   on(vf.add(P.view, 'renderScale', 0.5, 2, 0.05).name('render scale'), 'size')
+  on(vf.add(P.view, 'pacing', { auto: 'auto', 'every refresh': 'off', '60 fps': '60', '30 fps': '30' }).name('frame pacing'), 'size')
   on(vf.add(P.view, 'ref', { none: '', 'ref 1 forest': 'ref1-forest.webp', 'ref 2 hill': 'ref2-hill.png', 'ref 4 field': 'ref4-field.webp' }).name('reference overlay'), 'ref')
 
   // ---- presets ----
@@ -174,6 +208,6 @@ export function createPanel(P, onChange) {
     onChange('all')
   }
 
-  for (const f of [pal, pf, lf, cf, bf, wf, mf, camf, lodf, pr]) f.close()
+  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, pushF, clipF, camf, lodf, pr]) f.close()
   return { gui, apply }
 }

@@ -4,6 +4,13 @@ canvas { display: block; }
 #hud .tools { display: flex; gap: 4px; flex-wrap: wrap; }
 #hud button { font: inherit; color: #f4f1e4; background: #1c3a3ccc; border: 1px solid #ffffff30; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
 #hud button.on { background: #4e8c4f; border-color: #c4cd78; }
+#hud .tod { display: flex; align-items: center; gap: 6px; background: #1c3a3ccc; border: 1px solid #ffffff30; border-radius: 6px; padding: 0 9px; }
+#hud .tod input { width: 140px; accent-color: #c4cd78; }
+#hud .tod b { font-variant-numeric: tabular-nums; min-width: 38px; }
+#hud .sow { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+#hud .sow .swatches { display: flex; gap: 3px; }
+#hud .sow .swatches button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid #0004; }
+#hud .sow .swatches button.on { border-color: #f4f1e4; box-shadow: 0 0 0 1px #0006; }
 #hud .stats { margin-top: 6px; opacity: 0.8; }
 #hud .hint { margin-top: 6px; opacity: 0.65; }
 #ref { position: fixed; right: 10px; bottom: 10px; width: 32vw; border: 2px solid #f4f1e4aa; border-radius: 4px; display: none; pointer-events: none; }

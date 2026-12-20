@@ -8,11 +8,12 @@ const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) |
 // Live tuning: every change calls onChange(kind) with what must be redone:
 //   'paint' rebake the colour field, 'blades' rebuild instances, 'lut' rebuild the ramp, 'live' nothing
 export function createPanel(P, onChange) {
-  const gui = new GUI({ title: 'Paint grass  ( ` hides )', width: 300 })
+  const gui = new GUI({ title: 'Field notes  ( ` hides )', width: 300 })
   const on = (ctrl, kind) => ctrl.onChange(() => onChange(kind))
 
   const pal = gui.addFolder('Palette (shade → light)')
   P.palette.forEach((_, i) => on(pal.addColor(P.palette, i).name(`step ${i}`), 'lut'))
+  on(pal.add(P, 'steps', 0, 1, 0.01).name('settle into colours'), 'lut')
   on(pal.addColor(P, 'bg').name('distance haze'), 'live')
 
   const todF = gui.addFolder('Time of day')
@@ -44,6 +45,18 @@ export function createPanel(P, onChange) {
   on(lf.add(l, 'sunEl', 5, 85, 1).name('sun elevation'), 'live')
   on(lf.add(l, 'slopeK', 0, 1, 0.01).name('slope shading'), 'live')
   on(lf.add(l, 'cloudShadow', 0, 0.6, 0.01).name('cloud shade'), 'live')
+  const kf = gui.addFolder('Leaf shade')
+  const k = P.canopy
+  on(kf.add(P.clouds, 'mode', { 'leaves overhead': 'leaves', 'drifting clouds': 'clouds' }).name('shade from'), 'live')
+  on(kf.add(k, 'cover', 0.05, 0.95, 0.01).name('share in shade'), 'live')
+  on(kf.add(k, 'size', 1.5, 20, 0.1).name('mass size (m)'), 'live')
+  on(kf.add(k, 'soft', 0.002, 0.15, 0.001).name('edge softness'), 'live')
+  on(kf.add(k, 'leaf', 0, 2, 0.01).name('leafy outline'), 'live')
+  on(kf.add(k, 'flecks', 0, 1, 0.01).name('sunflecks'), 'live')
+  on(kf.add(k, 'fleck', 0.05, 0.6, 0.005).name('sunfleck size (m)'), 'live')
+  on(kf.add(k, 'flutter', 0, 2, 0.01).name('leaves stir'), 'live')
+  on(kf.add(k, 'density', 0, 1, 0.01).name('sun the leaves stop'), 'live')
+  on(kf.add(k, 'height', 0, 20, 0.1).name('canopy height (m)'), 'live')
   const cf = gui.addFolder('Cloud shadows')
   const c = P.clouds
   on(cf.add(c, 'count', 0, 8, 1).name('clouds'), 'live')
@@ -123,6 +136,11 @@ export function createPanel(P, onChange) {
   on(spF.add(P.species, 'speed', 0.25, 4, 0.05).name('grow speed ×'), 'live')
   on(spF.add(P.species, 'fescueStalks', 0, 0.5, 0.01).name('Fescue seed stalks'), 'live')
 
+  const flF = gui.addFolder('Wildflowers')
+  on(flF.add(P.flowers, 'share', 0, 1, 0.01).name('how many'), 'live')
+  on(flF.add(P.flowers, 'patchy', 0, 1, 0.01).name('in drifts'), 'live')
+  on(flF.add(P.flowers, 'size', 0.3, 3, 0.01).name('head size ×'), 'live')
+  on(flF.add(P.flowers, 'height', 0.3, 1.8, 0.01).name('height ×'), 'live')
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push
   on(pushF.add(Pu, 'strength', 0, 1.5, 0.01), 'live')
@@ -140,6 +158,22 @@ export function createPanel(P, onChange) {
   on(clipF.add(P.clip, 'size', 0.3, 3, 0.01).name('width (tops) / size (flecks)'), 'live')
   on(clipF.add(P.clip, 'settle', 1, 60, 0.5).name('lie for (s)'), 'live')
 
+  const grF = gui.addFolder('Finish (glow, colour)')
+  on(grF.add(P.grade, 'bloom', 0, 1.5, 0.01).name('sunlight glow'), 'live')
+  on(grF.add(P.grade, 'threshold', 0.2, 0.95, 0.01).name('glow from brightness'), 'live')
+  on(grF.addColor(P.grade, 'glow').name('glow colour'), 'live')
+  on(grF.add(P.grade, 'saturation', 0.5, 1.5, 0.01), 'live')
+  on(grF.add(P.grade, 'corners', 0, 1, 0.01).name('corners settle'), 'live')
+  on(grF.addColor(P.grade, 'cornerTint').name('corner colour'), 'live')
+  on(grF.add(P.grade, 'grain', 0, 0.08, 0.001).name('canvas grain'), 'live')
+
+  const pxF = gui.addFolder('Pixel art  ( P )')
+  on(pxF.add(P.pixel, 'on').name('pixel art').listen(), 'size')
+  on(pxF.add(P.pixel, 'lines', 120, 540, 1).name('art pixels down'), 'size')
+  on(pxF.add(P.pixel, 'detail', 1, 4, 1).name('samples each way'), 'size')
+  on(pxF.add(P.pixel, 'colors', 8, 48, 1).name('palette colours'), 'live')
+  on(pxF.add(P.pixel, 'dither', 0, 1, 0.01).name('dither'), 'live')
+  on(pxF.add(P.pixel, 'outline', 0, 1, 0.01).name('dark edges'), 'live')
   const camf = gui.addFolder('Game camera & focus')
   const C = P.cam, D = P.dof, L = P.lod, I = P.interact
   on(camf.add(C, 'fov', 20, 60, 0.5).name('field of view'), 'live')
@@ -172,6 +206,7 @@ export function createPanel(P, onChange) {
   const vf = gui.addFolder('View')
   on(vf.add(P.view, 'camera', ['low', 'game']), 'camera')
   on(vf.add(P.view, 'renderScale', 0.5, 2, 0.05).name('render scale'), 'size')
+  on(vf.add(P.view, 'shadowRes', { 'crisp (1024²)': 1024, 'medium (768²)': 768, 'fast (512²)': 512 }).name('leaf shade detail'), 'live')
   on(vf.add(P.view, 'pacing', { auto: 'auto', 'every refresh': 'off', '60 fps': '60', '30 fps': '30' }).name('frame pacing'), 'size')
   on(vf.add(P.view, 'ref', { none: '', 'ref 1 forest': 'ref1-forest.webp', 'ref 2 hill': 'ref2-hill.png', 'ref 4 field': 'ref4-field.webp' }).name('reference overlay'), 'ref')
 
@@ -208,6 +243,7 @@ export function createPanel(P, onChange) {
     onChange('all')
   }
 
-  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, pushF, clipF, camf, lodf, pr]) f.close()
+  for (const f of [pal, todF, pf, lf, kf, cf, rf, bf, wf, mf, spF, flF, pushF, clipF, grF, pxF, camf, lodf, vf, pr]) f.close()
+  gui.close() // the notebook starts shut: the meadow first, the numbers a click away
   return { gui, apply }
 }

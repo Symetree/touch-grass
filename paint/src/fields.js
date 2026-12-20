@@ -31,18 +31,24 @@ export function createLut() {
   const tex = new THREE.DataTexture(data, 256, LUT_ROWS, THREE.RGBAFormat)
   tex.magFilter = tex.minFilter = THREE.LinearFilter
   tex.colorSpace = THREE.NoColorSpace
-  let rowStops = []
+  let rowStops = [], steps = 0
+  // steps 0: smoothstep between stops, so the ramp has no visible kinks; toward 1 each stop holds over
+  // more of its span and the change between two gathers in the middle, so tones settle into the
+  // palette's colours as a painter's mixed piles (never a hard band: the change keeps a quarter)
   function fillRow(r, stops) {
     const cols = stops.map(hexRgb), o = r * 256 * 4
+    const w = 0.5 - 0.38 * Math.min(1, Math.max(0, steps))
     for (let i = 0; i < 256; i++) {
       const f = (i / 255) * (cols.length - 1)
-      const k = Math.min(cols.length - 2, Math.floor(f)), u = f - k
-      const s = u * u * (3 - 2 * u) // smoothstep between stops so the ramp has no visible kinks
+      const k = Math.min(cols.length - 2, Math.floor(f))
+      const u = Math.min(1, Math.max(0, (f - k - 0.5 + w) / (2 * w)))
+      const s = u * u * (3 - 2 * u)
       for (let c = 0; c < 3; c++) data[o + i * 4 + c] = Math.round(cols[k][c] + (cols[k + 1][c] - cols[k][c]) * s)
       data[o + i * 4 + 3] = 255
     }
   }
-  function set(stops) {
+  function set(stops, st = steps) {
+    steps = st
     rowStops = rows(stops)
     rowStops.forEach((st, r) => fillRow(r, st))
     tex.needsUpdate = true
@@ -58,6 +64,19 @@ export function createSpeciesTable() {
   const tex = new THREE.DataTexture(data, TAB_W, SPECIES.length, THREE.RGBAFormat, THREE.FloatType)
   tex.magFilter = tex.minFilter = THREE.NearestFilter
   return { tex, set(P) { table(P, data); tex.needsUpdate = true } }
+}
+
+// the standard normal's inverse CDF (Acklam's rational approximation, ample for a coverage dial)
+function invNorm(p) {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239]
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572]
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783]
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416]
+  const lo = 0.02425
+  if (p < lo) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1) }
+  if (p > 1 - lo) { const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1) }
+  const q = p - 0.5, r = q * q
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
 }
 
 // ---- field windows that follow the focus --------------------------------------------------------
@@ -85,13 +104,13 @@ export function createFields(renderer) {
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
-    dyn: fieldWindow(80, 512), // 15.6 cm: gusts and the soft cloud penumbra
+    dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
     edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
     push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
-  const dynRT = new THREE.WebGLRenderTarget(512, 512, half)
+  const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
@@ -130,6 +149,10 @@ export function createFields(renderer) {
     uCloud2: { value: new THREE.Vector4() },
     uCloudDensity: { value: 1 },
     uCloudT: { value: 0 },
+    uCan: { value: new THREE.Vector4() },
+    uCan2: { value: new THREE.Vector4() },
+    uCanSun: { value: new THREE.Vector4(1, 0, 1, 1) },
+    uCanShift: { value: new THREE.Vector2() },
   })
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
@@ -206,8 +229,8 @@ export function createFields(renderer) {
     const p = P.paint, a = (P.blades.combDeg * Math.PI) / 180
     return out.set((p.largeLo + p.largeHi) / 2 + p.yellowAmt * 0.2, Math.cos(a), Math.sin(a), 0)
   }
-  // cloudTime: the clouds' clock (defaults to the wind's)
-  function bakeDyn(P, time, windDir, cloudTime = time) {
+  // cloudTime: the clouds' clock (defaults to the wind's); sun: the light's direction (leaf shade)
+  function bakeDyn(P, time, windDir, cloudTime = time, sun = null) {
     const u = dynMat.uniforms
     u.uTime.value = time
     u.uCloudT.value = cloudTime
@@ -217,6 +240,19 @@ export function createFields(renderer) {
     u.uCloud.value.set(c.size, c.stretch, c.speed, c.soft)
     u.uCloud2.value.set(P.light.cloudShadow > 0 ? c.count : 0, c.puff, c.sway, c.domain)
     u.uCloudDensity.value = c.density
+    // leaf shade: the canopy's noise threshold for the wanted cover (fbm plus the leafy outline is ~normal around 0.5, sd ~0.16; measured with shadowCover)
+    const k = P.canopy, leaves = c.mode !== 'clouds'
+    const cover = Math.min(0.98, Math.max(0.02, k.cover))
+    u.uCan.value.set(1 / Math.max(k.size, 0.5), 0.5 + 0.16 * invNorm(1 - cover), k.soft, k.leaf)
+    u.uCan2.value.set(k.flecks, k.fleck, k.flutter, leaves ? 1 : 0)
+    if (leaves) {
+      u.uCloud2.value.x = P.light.cloudShadow > 0 && k.density > 0 ? 1 : 0
+      const sx = sun ? sun.x : 0.6, sy = sun ? Math.max(sun.y, 0.06) : 0.64, sz = sun ? sun.z : -0.4
+      const h = Math.hypot(sx, sz) || 1
+      // a low sun stretches the shade away from it, by 1 / sin(elevation) (capped, so dawn stays legible)
+      u.uCanSun.value.set(sx / h, sz / h, Math.min(3, 1 / Math.max(sy, 1e-3)), k.density)
+      u.uCanShift.value.set((sx / sy) * k.height, (sz / sy) * k.height)
+    }
     bake(dynMat, dynRT)
   }
 
@@ -298,8 +334,16 @@ export function createFields(renderer) {
   clearSpecies()
   pushRT.forEach(clearRT)
 
+  // the dyn bake runs every frame at a fixed cost (about 4 ms at 1024² on an Iris Xe, 1 ms at 512²):
+  // P.view.shadowRes trades the leaf shade's crispness for it
+  function setDynRes(res) {
+    if (dynRT.width === res) return
+    dynRT.setSize(res, res)
+    W.dyn.texel = W.dyn.size / res
+  }
+
   return {
-    W, dynRT,
+    W, dynRT, setDynRes,
     terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,

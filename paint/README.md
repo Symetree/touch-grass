@@ -1,10 +1,14 @@
-# Painted grass — test plot
+# Painted grass — the carriage meadow
 
-A standalone high-fidelity prototype of the painterly grass look (references 1, 2 and 4 in
-`public/refs/`). Shares no code with `proto/` or `pixel/`. A gently rolling field with no sky, props
-or flowers, seen through a low, close, Tiny Glade-style camera with tilt-shift depth of field. The
-camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the map ends just past what it
-can ever see.
+A standalone high-fidelity prototype of the painterly grass look. The look now follows **ref5**
+(`public/refs/ref5-carriage.jpg`): an anime background painting of an abandoned railway carriage
+overgrown by summer. That means lemon-lime grass in full sun under deep teal-green leaf shade, small
+white daisies with blue, orange and a little pink among them, and warm light that glows. References
+1, 2 and 4, which the earlier look was fitted to, are still in `public/refs/`. Shares no code with
+`proto/`. A gently rolling meadow under trees (their shade, no sky or props) is seen through a low,
+close, Tiny Glade-style camera with tilt-shift depth of field. It can be drawn painted or as **pixel
+art** (`P`). The camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the
+map ends just past what it can ever see.
 
 ```
 npm install
@@ -22,21 +26,40 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
+| `P` (or **Paint / Pixel** on the ticket) | painted ↔ pixel art |
+| **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
+
+The HUD is an old carriage ticket (cream card, rust stamp, punched notches either side of a tear line)
+with pixel-art icons and the carriage's white cat sitting on its top edge, flicking its tail and
+blinking now and then. The time slider's track is the day itself: night, blue hour, morning gold, the
+lime midday, evening gold, sunset. Over the meadow the cursor is pixel scissors (mowing), a sprout
+(sowing) or a closed hand (turning). Icons, cat, cursors and the favicon are character maps in
+`src/ui.js`, drawn as crisp SVG rects.
 
 In the game camera every tool is full strength in the sharp band and fades smoothly through the
 blur (*Game camera & focus → tools fade from / gone at blur*): the ring dims, pushing weakens, mowing
 cuts shallower and paint goes on thinner. Nothing stops abruptly. Hand paint (lighter / darker) is a
 tuning tool: pick it in *Mowing → left drag*.
 
-The panel (lil-gui) edits every parameter live. **Presets** saves named looks in localStorage and
-copies or pastes them as JSON. **View → reference overlay** pins a reference in the corner.
+The panel (lil-gui, themed as cream *field notes*, shut at start) edits every parameter live.
+**Presets** saves named looks in localStorage and copies or pastes them as JSON. **View → reference
+overlay** pins a reference in the corner.
 
 ## How the look is made
 Colour comes from a painted field, not from the blade. Each blade reads one tone at its root, then
-runs a short base-to-tip gradient through a hue-shifted ramp (`palette`, blue-teal → yellow). It is
-lit with the terrain's normal, so inside a mass the blades melt together and show only at
-transitions, as spiky fringes.
+runs a short base-to-tip gradient through a hue-shifted ramp (`palette`). It is lit with the terrain's
+normal, so inside a mass the blades melt together and show only at transitions, as spiky fringes.
+
+**The ref5 look** (measured off the reference's grass with canvas reads: half of it is bright, v > 0.75,
+and a fifth deep shade):
+- **Ramp** `#0f2b2c → #183f2b → #275630 → #42702f → #6f9435 → #a8c24c → #d4e36f → #eef6a2`, deep
+  teal-green to pale lemon, with `steps 0.25` (*settle into colours*). Each stop holds over more of
+  its span, so tones gather into the palette's colours the way a painter's mixed piles do.
+- **Light and shade** run harder than the old fit: stronger slope light and leaf shade, darker roots,
+  more deep-shade blades and per-blade jitter, so sunlit grass shows its strokes the way ref5's does.
+- **Leaf shade** replaces the drifting cloud shadows as the dark shapes (below).
+- **Wildflowers** (below), a **glow** on the sunlit grass, and a painter's **finish** (below).
 
 - **Calm shading.** Blades share their mass's colour: per-blade jitter, deep-shade blades and the
   base-to-tip gradient are kept small, and sun sheen follows the lean the whole mass shares, not each
@@ -45,7 +68,14 @@ transitions, as spiky fringes.
   laid along the comb, plus hand painting. It also stores the **comb**: the grass's resting lean
   follows a slowly turning flow field. The old dark grass clusters are off (`darkAmt 0`). Darks come
   only from shadow.
-- **Cloud shadows** are the only dark shapes: cumulus footprints, each a core plus a ring of round
+- **Leaf shade** (`canopy`, *Leaf shade → mode leaves*): the shade of trees overhead. fbm canopy
+  masses are thresholded to the `cover` share (the threshold is placed with an inverse normal, fitted to
+  the noise's measured spread, so `cover 0.38` shades about 38%). The edge is leafy from finer noise.
+  Inside, sunflecks show where light gets through the leaves: round spots stretched along the sun's
+  azimuth by 1/sin(elevation), capped at 3, that twinkle as the leaves flutter. The whole pattern shifts by
+  the sun's direction times the canopy `height`, so the shade slides across the meadow as the hours pass
+  and leans long in the evening.
+- **Cloud shadows** (*mode clouds*, the earlier look): cumulus footprints, each a core plus a ring of round
   lobes, so the outline scallops.
   - They drift gently with the wind and their lobes breathe slightly.
   - About a third of the plot is shaded at any moment; `scripts/cover.mjs` measures this.
@@ -76,15 +106,31 @@ transitions, as spiky fringes.
   |---|---|---|---|---|
   | 20:36-4:48 | night | blue-black → muted blue-green, values low and close | 0.55 | none |
   | 5:36, 19:24 | blue hour | deep blue → grey-sage | 0.4 | faint |
-  | 6:42 | morning gold | blue-teal → warm gold | 1.0 | most (morning haze) |
-  | 10:00-15:00 | midday | the tuned ramp: teal → yellow-green | 1.0 | as tuned |
-  | 17:30 | evening gold | blue-teal → amber | 1.15 | strong, amber |
-  | 18:30 | sunset | violet → orange-pink | 0.85 | rosy |
+  | 6:42 | morning gold | deep teal → lemon gold | 1.1 | most (morning haze) |
+  | 10:00-15:00 | midday | the tuned ramp: deep teal → pale lemon | 1.0 | as tuned |
+  | 17:30 | evening gold | blue-teal → gold | 1.15 | strong, amber |
+  | 18:30 | sunset | violet → orange-pink | 1.1 | rosy, lighter |
+
+  Like the midday look, the golden hours keep the shade deep and the light high, so they read as the
+  same painting in another light rather than a flatter one.
 
   *light shapes the tone* scales slope shading, sheen and cloud shade: high where the sun is low and
   directional, low under diffuse sky light. Below the horizon the light turns, through the blue hour, to
   a moon high on the other side. The godray haze fades out by a height, and a low sun puts that height
   far along the beam, so beams are capped at their midday length rather than stretching across the field.
+- **Wildflowers** (`flowers`): instanced stems with a camera-facing head, the petals drawn in the
+  fragment shader, with alpha to coverage. The kinds are daisy (white, 13 notched petals, gold eye, 45%),
+  forget-me-not (blue, 22%), poppy (orange cup with a dark eye, 15%), buttercup (gold, 10%) and campion
+  (pink, notched, 8%).
+  - They grow in drifts from the terrain's noise, with a third as strays (`share`, `patchy`).
+  - They bloom late in their plant's growth: they open from 55% of the grow time to 90%.
+  - The mower cuts them, sowing replaces them, and clover crowds them out.
+  - Petal colours are LUT rows that hold their own hue (`hold()` in `species.js`) and take only the
+    ramp's lightness, so a poppy stays orange in shade and greys with moonlight.
+- **Finish** (`grade`, *Finish (glow, colour)*): the sunlit grass glows. The bright parts of the
+  half-res frame pass a soft-knee threshold, are blurred at a quarter and an eighth of the resolution,
+  tinted warm, and screen-blended over the frame. Then a touch of saturation, corners that settle
+  into cool shade (`cornerTint`) and a fixed canvas grain.
 - **Light** shifts tone along the ramp instead of darkening:
   - slope to the sun;
   - sheen;
@@ -93,6 +139,25 @@ transitions, as spiky fringes.
   sunlit tips; motion is continuous.
 - **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
+
+## Pixel art (`P`)
+The finished frame (glow, grade and all), drawn as pixel art. *Pixel art* in the panel has the knobs.
+- **Resolution.** `lines` art pixels down the screen (270: 4 screen pixels each at 1080p, so
+  480×270). The canvas itself holds the art pixels and the browser scales it up square with no
+  smoothing. The scene is drawn at `detail` × `detail` samples per art pixel (2: half the screen's
+  resolution) and averaged down. So blades and petals stay steady instead of crawling, and pixel art
+  costs less to draw than the painting.
+- **Palette.** At most `colors` (32) of what the meadow can be at this hour: the live ramp and the
+  midpoint of each pair of its stops, the species growing (the field's and each one sown) and their seed
+  heads, the petals in shade and light, and the light's own colour for the haze. Colours within a
+  just-visible step (OKLab 0.03) are merged. It is rebuilt when the hour, the palette or what is sown
+  changes, so it follows the day.
+- **Dither.** Each art pixel takes the nearest of the two closest palette colours or the second, by a
+  4×4 Bayer threshold, according to how far between them its colour lies. A tone between two colours
+  becomes a checker of the two, and one on a palette colour stays flat. `dither` narrows the mix toward
+  a hard step. The grain is off in pixel art: the dither is the grain.
+- `outline` darkens an art pixel under a much lighter one (lit tips over shade, a petal against the
+  grass).
 
 ## The game camera, the endless field and the blur
 - **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
@@ -306,6 +371,16 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 Re-run `python3 scripts/match.py --export` if the references or their crop boxes change.
 
 ## Where it stands (M4, Chrome, 1920×1080, MSAA)
+- **The ref5 look on an Intel Iris Xe laptop** (Chrome, Windows, game camera, interleaved runs):
+  - At 1920×1080 it is about 10 ms a frame dearer than the previous commit (60 → 70 ms in `vsold`).
+  - Most of that is the dyn bake (gusts, leaf shade and sunflecks), which now runs at 1024² for the
+    leaf shade's crisp outline and sunflecks. It costs 4.2 ms a frame, against 2.9 ms at 768² and 1.5 ms
+    at 512². *View → leaf shade detail* trades the two.
+  - Leaf shade against cloud shadows, the wildflowers and the glow make no difference beyond the noise
+    in `abbench`.
+  - Pixel art draws the scene at half resolution and is about 20% cheaper than painted (108 against
+    139 ms in one `abbench` run).
+  - Single runs on this machine swing by 20% or more, so compare only interleaved runs.
 - **Frame cost, game camera:** about 8 ms with the lens and side blur (against 5.5 ms for the old
   fixed orthographic view and 9.0 ms before the lighter density), measured interleaved. The machine
   sometimes runs everything ~3× slower for minutes at a time, so compare only interleaved runs

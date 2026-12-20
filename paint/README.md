@@ -48,6 +48,20 @@ transitions, as spiky fringes.
   - About a third of the plot is shaded at any moment; `scripts/cover.mjs` measures this.
   - They are high clouds, so the shade is light and the edge is a wide penumbra rather than a line. `density 0.6` lets 40% of the sun through, and `soft 0.8 m` sets the fade. Raise density and lower soft to get crisp, blade-fringed shadows back.
   - Inside a shadow, sheen, tip light, gust glints and most of the slope light fade, so shadows are flat teal masses.
+- **Godrays** are sporadic, subtle beams of hazy light slanting down along the sun onto the light grass.
+  - Each of `count` beams runs its own cycle (`period` ±20%). At the start of a cycle it lands on a spot whose
+    lasting tone (paint, land and sun, without passing gusts or clouds) reaches ramp step `step` (default 6,
+    i.e. the two lightest colours), in sun, within `spread` of the focus, away from the other beams and from
+    the camera. The spots come from a 64² probe of the canopy tone, read back only when a beam lands.
+  - It eases in, holds with a slow flicker (thin cloud passing) and eases out over the first `life` of
+    the cycle; the defaults keep 0–2 in view. A cloud drifting over its spot fades it.
+  - A beam is a bundle of finer shafts: brightness varies across it, never along it (`streaks`).
+  - The haze is integrated along each camera ray through every beam's Gaussian profile in closed form (an
+    erf), in the depth-of-field passes, so blades in front cut it and the blur softens it. It eases in just
+    above the grass, thins out by `height` (3 m keeps the shaft near its landing spot), fades within a few
+    metres of the camera, and leans toward the haze colour, never past it (at most 40%).
+  - Where a beam lands, sunlit grass moves up the ramp by `ground`.
+  - Cost: about 1 ms with all six beams on (4070, 3186×1842).
 - **Light** shifts tone along the ramp instead of darkening:
   - slope to the sun;
   - sheen;
@@ -93,6 +107,10 @@ transitions, as spiky fringes.
     its neighbours.
 
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
+
+The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it on macOS, Windows or Linux
+(set `CHROME=<path to the executable>` to override) and picks the WebGL backend: Metal on macOS, Direct3D 11 on Windows.
+
 | | |
 |---|---|
 | `node scripts/shot.mjs <tag> [views]` | stills at 1920×1080 → `.shots/<tag>/` (views: low game ref1 ref2 ref4). `PRESET=file.json` or inline JSON |

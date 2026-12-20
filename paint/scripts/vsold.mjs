@@ -1,8 +1,8 @@
 // New game camera vs the previous version (served from .shots/oldsite on :5191), alternating
 // in one Chrome so throttling hits both alike.   node scripts/vsold.mjs [rounds=4]
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
 const R = Number(process.argv[2] || 4)
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const pages = {}
 for (const [k, url] of [['old game', 'http://localhost:5191/?clean'], ['new game', 'http://localhost:5190/?clean']]) {
   pages[k] = await browser.newPage()

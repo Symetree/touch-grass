@@ -5,7 +5,7 @@
 // minimise the mean histogram distance. Writes the best set to presets/fit.json.
 // Run `python3 scripts/match.py --export` first if the references or their crop boxes change.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
 
 const args = process.argv.slice(2)
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d)
@@ -62,7 +62,7 @@ function withPalette(params, base) {
 const get = (o, p) => p.split('.').reduce((a, k) => a[k], o)
 const set = (o, p, v) => { const ks = p.split('.'); ks.slice(0, -1).reduce((a, k) => a[k], o)[ks.at(-1)] = v }
 
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })

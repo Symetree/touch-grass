@@ -1,8 +1,8 @@
 // A/B frame cost in one Chrome session, interleaved so throttling hits both alike
 //   node scripts/abbench.mjs '<jsonA>' '<jsonB>' [rounds=4]
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
 const [A = '{}', B = '{}', R = '4'] = process.argv.slice(2)
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 const res = { A: [], B: [] }

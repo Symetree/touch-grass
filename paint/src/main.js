@@ -64,6 +64,12 @@ const U = {
   uBg: { value: new THREE.Vector3() },
   uGroundOrigin: { value: new THREE.Vector2() },
   uGroundR: { value: GROUND_R },
+  // godrays (see updateRays)
+  uRayA: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
+  uRayS: { value: new Array(6).fill(0) },
+  uRayP: { value: new THREE.Vector4() },
+  uRayCol: { value: new THREE.Vector3() },
+  uRayTime: { value: 0 },
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
 
@@ -111,7 +117,9 @@ const halfOpts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THR
 const halfRT = new THREE.WebGLRenderTarget(1, 1, halfOpts)
 const blurRT = new THREE.WebGLRenderTarget(1, 1, halfOpts)
 const DOF = { uDof: { value: new THREE.Vector4() }, uSide: { value: new THREE.Vector4() }, uDepth: { value: sceneRT.depthTexture }, uClip: { value: new THREE.Vector2(0.1, 300) } }
-const post = (frag, u) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.bakeVert, fragmentShader: frag, uniforms: { ...DOF, ...u }, depthTest: false, depthWrite: false })
+// the godray haze is added in the post passes: it needs the beams, the cloud light and the camera ray
+const RAYU = { uRayTime: U.uRayTime, uRayA: U.uRayA, uRayS: U.uRayS, uRayP: U.uRayP, uRayCol: U.uRayCol, uSunDir: U.uSunDir, uDyn: U.uDyn, uDynRect: U.uDynRect, uCamPos: U.uCamPos, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() } }
+const post = (frag, u) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.bakeVert, fragmentShader: frag, uniforms: { ...DOF, ...RAYU, ...u }, depthTest: false, depthWrite: false })
 const cocMat = post(S.cocFrag, { uScene: { value: sceneRT.texture } })
 const gatherMat = post(S.gatherFrag, { uHalf: { value: halfRT.texture }, uTexel: { value: new THREE.Vector2() } })
 const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 } })
@@ -244,6 +252,8 @@ function syncUniforms() {
   fields.paintMean(P, U.uPaintMean.value)
   hexVec(P.bg, U.uBg.value)
   renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+  U.uRayP.value.set(P.rays.air, P.rays.ground, P.rays.height, P.rays.streaks)
+  hexVec(P.rays.color, U.uRayCol.value)
   compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
   compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
   clampGoal()
@@ -458,8 +468,97 @@ function keyMove(dt) {
   G.goal.yaw += ((keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0)) * 70 * dt
 }
 
+// ---- godrays ----------------------------------------------------------------------------------
+// Each beam slot runs its own cycle (period x 0.8-1.2). At the start of a cycle it lands on a spot of
+// light grass near the focus; for the first `life` of the cycle it eases in, holds with a slow flicker
+// (thin cloud passing) and eases out, then waits for its next cycle.
+const hash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x) }
+const PROBE = 64
+const probeRT = new THREE.WebGLRenderTarget(PROBE, PROBE, { type: THREE.FloatType, depthBuffer: false })
+const probeBuf = new Float32Array(PROBE * PROBE * 4)
+const probeMat = mat(S.bakeVert, S.rayProbeFrag, { depthTest: false, depthWrite: false }, { uProbeRect: { value: new THREE.Vector4() } })
+const slots = Array.from({ length: 6 }, () => ({ cycle: NaN, x: 0, y: 0, z: 0, r: 1 }))
+let probeFrame = -1, frameNo = 0
+// the canopy tone on a grid around the focus (read back only when a beam needs a spot)
+function probe() {
+  if (probeFrame === frameNo) return
+  probeFrame = frameNo
+  const half = P.rays.spread + 1
+  probeMat.uniforms.uProbeRect.value.set(_f.x - half, _f.z - half, half * 2, half * 2)
+  const prev = renderer.getRenderTarget()
+  pass(probeMat, probeRT)
+  renderer.readRenderTargetPixels(probeRT, 0, 0, PROBE, PROBE, probeBuf)
+  renderer.setRenderTarget(prev)
+}
+// a spot on light grass: cells weighted by how far their lasting tone reaches into ramp step `step` and up
+// (the ramp runs 0..1 over its 8 colours), in sun now, away from the other beams and from the camera.
+// No light grass in reach: the lightest there is.
+function pickSpot(i, k) {
+  probe()
+  const R = P.rays, half = R.spread + 1, cell = (half * 2) / PROBE
+  const lo = (R.step - 0.5) / 7, hi = (R.step + 0.5) / 7
+  const cam = U.uCamPos.value, sun = U.uSunDir.value
+  const others = slots.filter((o, j) => j !== i && j < R.count && U.uRayS.value[j] > 0)
+  const w = new Float32Array(PROBE * PROBE)
+  let sum = 0, best = -1, bestTone = -Infinity
+  for (let c = 0; c < PROBE * PROBE; c++) {
+    const x = _f.x - half + ((c % PROBE) + 0.5) * cell, z = _f.z - half + (Math.floor(c / PROBE) + 0.5) * cell
+    if (Math.hypot(x - _f.x, z - _f.z) > R.spread) continue
+    if (others.some((o) => Math.hypot(o.x - x, o.z - z) < 2.5)) continue
+    const tone = probeBuf[c * 4 + 2], lit = probeBuf[c * 4 + 1]
+    if (lit < 0.9) continue // not under cloud shade
+    // not where the beam's axis would pass by the camera (it would read as a wash, not a shaft)
+    const cy = terrainHeight(x, z)
+    const wx = cam.x - x, wy = cam.y - cy, wz = cam.z - z, ws = wx * sun.x + wy * sun.y + wz * sun.z
+    if (wx * wx + wy * wy + wz * wz - ws * ws < 16) continue
+    const t = Math.min(1, Math.max(0, (tone - lo) / (hi - lo)))
+    w[c] = t * t * (3 - 2 * t)
+    sum += w[c]
+    if (tone > bestTone) { bestTone = tone; best = c }
+  }
+  let pick = best
+  if (sum > 1e-3) {
+    let u = hash(k, 3) * sum
+    for (let c = 0; c < w.length; c++) { u -= w[c]; if (u <= 0 && w[c] > 0) { pick = c; break } }
+  }
+  const s = slots[i]
+  if (pick < 0) { s.x = _f.x; s.z = _f.z } else {
+    s.x = _f.x - half + ((pick % PROBE) + hash(k, 6)) * cell
+    s.z = _f.z - half + (Math.floor(pick / PROBE) + hash(k, 7)) * cell
+  }
+  s.y = terrainHeight(s.x, s.z)
+  s.r = R.radius * (0.7 + 0.6 * hash(k, 5))
+}
+function updateRays(t) {
+  frameNo++
+  const R = P.rays
+  U.uRayTime.value = t
+  for (let i = 0; i < 6; i++) {
+    if (i >= R.count) { U.uRayS.value[i] = 0; slots[i].cycle = NaN; continue }
+    const per = R.period * (0.8 + 0.4 * hash(i, 1))
+    const u = t / per + hash(i, 2)
+    const cyc = Math.floor(u), x = (u - cyc) / R.life
+    if (x >= 1) { U.uRayS.value[i] = 0; continue }
+    if (cyc !== slots[i].cycle) { slots[i].cycle = cyc; pickSpot(i, i * 101 + cyc) }
+    const ease = (e) => e * e * (3 - 2 * e)
+    const env = ease(Math.min(1, x / 0.3)) * (1 - ease(Math.max(0, (x - 0.55) / 0.45)))
+    const flicker = 0.85 + 0.15 * Math.sin(t * 0.37 + i * 2.1) * Math.sin(t * 0.23 + i * 5.7)
+    const s = slots[i]
+    U.uRayA.value[i].set(s.x, s.y, s.z, s.r)
+    U.uRayS.value[i] = env * flicker
+  }
+}
+
 // ---- loop ----------------------------------------------------------------------------------
 const perf = { last: performance.now(), acc: 0, frames: 0, fps: 0 }
+// the GPU the browser actually renders on, shown in the HUD: on a laptop with two GPUs, Windows may run
+// the browser on the integrated one (Settings → Display → Graphics), which costs several times the frame time
+const gpuName = (() => {
+  const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info')
+  const r = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''
+  const m = /ANGLE \([^,]*, ([^(]*?)\s*(\(0x|Direct3D|,)/.exec(r)
+  return (m ? m[1] : r).replace(/\((TM|R)\)/g, '').trim()
+})()
 function frameUniforms() {
   const cam = camera()
   focusPoint(_f)
@@ -470,6 +569,9 @@ function frameUniforms() {
   U.uGroundR.value = bounded() ? mapRadius() : GROUND_R
   updateZones()
   U.uCamPos.value.copy(cam.position)
+  cam.updateMatrixWorld()
+  RAYU.uInvProj.value.copy(cam.projectionMatrixInverse)
+  RAYU.uCamWorld.value.copy(cam.matrixWorld)
   U.uTime.value = state.time
   U.uNow.value = state.now
   // the cursor parts the grass and shows the brush, both easing out as the blur takes over
@@ -479,6 +581,7 @@ function frameUniforms() {
   const R = state.tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6
   U.uBrush.value.set(pointer.x, pointer.z, R, state.tool === 'look' ? 0 : k)
   fields.bakeDyn(P, state.time, U.uWindDir.value)
+  updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
 }
 function render() {
   frameUniforms()
@@ -510,7 +613,7 @@ function frame(now) {
   perf.frames++
   if (perf.acc > 0.5) {
     perf.fps = perf.frames / perf.acc
-    statsEl.textContent = `${perf.fps.toFixed(0)} fps · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}`
+    statsEl.textContent = `${perf.fps.toFixed(0)} fps · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}${gpuName ? ' · ' + gpuName : ''}`
     perf.acc = 0
     perf.frames = 0
   }
@@ -530,6 +633,8 @@ requestAnimationFrame(frame)
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
   P, U, G, state, renderer, fields, VIEWS, scene, near, far, sceneRT,
+  // godray spots and the canopy tone probe they are picked from (r tone, g cloud light), for tuning
+  rays: { slots, probe() { probeFrame = -1; probe(); return { size: PROBE, half: P.rays.spread + 1, data: probeBuf } } },
   apply: (next) => panel.apply(merged(next)),
   setView,
   setGame,

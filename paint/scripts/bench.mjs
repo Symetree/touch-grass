@@ -1,8 +1,8 @@
 // Frame cost in real Chrome at 1920x1080: median ms per frame (GPU-synced) per view.
 //   node scripts/bench.mjs [runs=3]
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
 const RUNS = Number(process.argv[2] || 3)
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 const out = {}

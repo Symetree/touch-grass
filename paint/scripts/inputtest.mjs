@@ -1,6 +1,6 @@
 // Real input on the game camera: only the wheel (zoom) and A / D (turn) move it; drags must not.
-import puppeteer from 'puppeteer-core'
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+import { launch } from './chrome.mjs'
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })

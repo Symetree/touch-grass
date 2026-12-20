@@ -3,12 +3,13 @@
 //   PRESET=file.json applies a preset first; T=<seconds> fixes the animation clock
 //   GAME='{"x":0,"z":0,"yaw":0,"pitch":32,"dist":9}' places the game camera
 import { mkdirSync, readFileSync } from 'node:fs'
-import puppeteer from 'puppeteer-core'
+import { launch } from './chrome.mjs'
+import { fileURLToPath } from 'node:url'
 const [tag = 'shot', ...views] = process.argv.slice(2)
 const VIEWS = views.length ? views : ['low', 'game']
-const OUT = new URL(`../.shots/${tag}/`, import.meta.url).pathname
+const OUT = fileURLToPath(new URL(`../.shots/${tag}/`, import.meta.url))
 mkdirSync(OUT, { recursive: true })
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
 page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && !m.text().includes('favicon') && console.log('console:', m.text().slice(0, 2000)))
 page.on('pageerror', (e) => console.log('pageerror:', e.message))

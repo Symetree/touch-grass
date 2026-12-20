@@ -1,6 +1,6 @@
 // cloud-shadow coverage of the plot over time:  node scripts/cover.mjs ['{"clouds":{"size":4}}']
-import puppeteer from 'puppeteer-core'
-const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+import { launch } from './chrome.mjs'
+const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'] })
 const page = await browser.newPage()
 page.on('pageerror', (e) => console.log('pageerror:', e.message))
 page.on('console', (m) => m.type() === 'error' && console.log('console:', m.text().slice(0, 800)))

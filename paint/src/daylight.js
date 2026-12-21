@@ -105,7 +105,7 @@ export const DESERT = [
 for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k.same], h: k.h, name: k.name })
 
 // The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
-// water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through sea green, up to
+// water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through clear turquoise, up to
 // the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and
 // at sunset to rose. bed: the silt under the shallows (olive-brown, cooler and darker toward night). sky:
 // the sky overhead, which the water reflects away from the horizon (bg is the haze at it). mist: what
@@ -118,12 +118,12 @@ export const MARSH = [
   { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c8e0', bg: '#48608a', bed: '#2b2c3a', sky: '#6a7aa8', mist: '#5e6a8a',
     cover: ['#141a36', '#1b2645', '#233352', '#2c425f', '#38526b', '#486377', '#5c7584', '#748892'] },
   { h: 6.7, name: 'morning gold', shade: 1.1, rays: 1.4, rayCol: '#f6d68e', bg: '#a6b4b2', bed: '#4a4630', sky: '#e8cc92', mist: '#b8b4a6',
-    cover: ['#12293a', '#173a46', '#1f4d52', '#2d625e', '#477868', '#748c70', '#a8a47a', '#d8c08e'] },
+    cover: ['#10293a', '#133c4a', '#175258', '#1f6a68', '#3a8478', '#6e9a80', '#a8aa80', '#d8c08e'] },
   { h: 10, name: 'midday', shade: 1, rays: 1, rayCol: '#f7e98a', bg: '#a3c2bc', bed: '#4b4a30', sky: '#86bcd4', mist: '#a7b4b8',
-    cover: ['#102c33', '#153d45', '#1b5055', '#256664', '#357c76', '#53948a', '#7fb0a2', '#b0cfc0'] },
+    cover: ['#0b2a3a', '#0e3d4c', '#12545f', '#177073', '#20908c', '#3aaca4', '#6fc6b8', '#ace2d2'] },
   { h: 15, name: 'midday', same: 4 },
   { h: 17.5, name: 'evening gold', shade: 1.15, rays: 1.3, rayCol: '#ffc57a', bg: '#c09a7a', bed: '#4e3e2c', sky: '#f0be84', mist: '#b29a8a',
-    cover: ['#142636', '#1a3742', '#234a4c', '#335c54', '#55705a', '#88845e', '#bf9a66', '#e8b67c'] },
+    cover: ['#122838', '#163b48', '#1c5052', '#2a6660', '#4c7c68', '#84906a', '#bf9e6c', '#e8b67c'] },
   { h: 18.5, name: 'sunset', shade: 1.1, rays: 0.6, rayCol: '#ffb08a', bg: '#b07a78', bed: '#3e3036', sky: '#e8a296', mist: '#9a7e88',
     cover: ['#1a1a35', '#232a46', '#2e3b52', '#40495a', '#5e5a66', '#86687a', '#b47c86', '#e0a093'] },
   { h: 19.4, name: 'blue hour', same: 2 },
@@ -131,6 +131,8 @@ export const MARSH = [
   { h: 24, name: 'night', same: 0 },
 ]
 for (const k of MARSH) if (k.same !== undefined) Object.assign(k, { ...MARSH[k.same], h: k.h, name: k.name })
+// The Stream: the Marsh's water, light and mist at every hour, but its grass is the Meadow's own
+export const STREAM = MARSH.map((k) => ({ ...k, ownGrass: true }))
 
 // The Marsh's weather. level: the share of the land the water stands over once it has settled (within
 // about 15 s): after rain the pools sit low in their hollows, a downpour floods out over the grass
@@ -140,7 +142,7 @@ for (const k of MARSH) if (k.same !== undefined) Object.assign(k, { ...MARSH[k.s
 // water, veils far off), wet (how wet the grass and mud are: deeper in colour), glint (drops on the
 // grass glinting in the sun), mist (low mist lying over the water, in wisps).
 export const RAIN = [
-  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0, wet: 0.55, glint: 1, mist: 0.9 },
+  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0, wet: 0.55, glint: 1, mist: 0.45 },
   { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15, wet: 0.6, glint: 0.3, mist: 0.6 },
   { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55, wet: 0.85, glint: 0.05, mist: 0.4 },
   { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, glint: 0, mist: 0.2 },
@@ -165,12 +167,14 @@ export const WEATHER = [
 // low over the sand .. 1 much of it carried high as dust), shimmer (heat haze over the far sand at
 // midday), fill (how fast the wind smooths a raked trail: × the trail clock), bury (how much loose sand
 // the wind has heaped over the dune grass: 0 settled, more grass showing .. 1 drifted over it; settles
-// within about 10 s).
+// within about 10 s), rain (how hard it falls: it fills the oasis, which dries again after).
 export const DUST = [
-  { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.3, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.04, bury: 0 },
-  { key: 'breezy', name: 'breezy', sun: 1, haze: 0.05, wind: 1.2, drift: 1, grains: 0.3, lift: 0, shimmer: 0.25, fill: 1, bury: 0.5 },
-  { key: 'haze', name: 'dust haze', sun: 0.6, haze: 0.55, wind: 0.7, drift: 0.3, grains: 0.06, lift: 0.5, shimmer: 0, fill: 0.4, bury: 0.25 },
-  { key: 'storm', name: 'sandstorm', sun: 0.25, haze: 1, wind: 2.4, drift: 1.8, grains: 1, lift: 0.75, shimmer: 0, fill: 3, bury: 1 },
+  { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.3, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.04, bury: 0, rain: 0 },
+  { key: 'breezy', name: 'breezy', sun: 1, haze: 0.05, wind: 1.2, drift: 1, grains: 0.3, lift: 0, shimmer: 0.25, fill: 1, bury: 0.5, rain: 0 },
+  { key: 'haze', name: 'dust haze', sun: 0.6, haze: 0.55, wind: 0.7, drift: 0.3, grains: 0.06, lift: 0.5, shimmer: 0, fill: 0.4, bury: 0.25, rain: 0 },
+  { key: 'storm', name: 'sandstorm', sun: 0.25, haze: 1, wind: 2.4, drift: 1.8, grains: 1, lift: 0.75, shimmer: 0, fill: 3, bury: 1, rain: 0 },
+  // a rare desert rain: heavy, under grey cloud, the wind dropped and the sand laid by the wet
+  { key: 'rain', name: 'rain', sun: 0.4, haze: 0.3, wind: 0.7, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.6 },
 ]
 
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
@@ -244,7 +248,8 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
   const W = {
     cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], t)),
     // a map without a grass ramp of its own (the Marsh) keeps the summer one, turned
-    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : key.palette.map(marshGrass),
+    // (the Stream keeps it as it is)
+    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : wa.ownGrass ? key.palette : key.palette.map(marshGrass),
     bg: mixHex(wa.bg, wb.bg, t),
     rayCol: mixHex(wa.rayCol, wb.rayCol, t),
     shade: wa.shade + (wb.shade - wa.shade) * t,

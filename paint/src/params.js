@@ -120,7 +120,7 @@ export const DEFAULTS = {
   // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
-  sand: { weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  sand: { oasis: 6, fills: 20, dries: 45, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
@@ -135,10 +135,19 @@ export const DEFAULTS = {
   // with a head on a stem; pads, how many of the pools' colonies of lily pads; padSize, a pad's radius
   // (m); lilies, the share of pads in flower. The cursor: stir, how hard it pushes the water as it moves
   // (x3 dragging); wake, how much the rings and wake show; spray, how many drops a stroke through the
-  // water throws
-  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
-    reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0.5, padSize: 0.17, lilies: 0.2,
-    stir: 1, wake: 1, spray: 1 },
+  // water throws. The clear water: pebbles, how much of the pools' beds is pebbles and stones (0 plain
+  // silt); caustics, the sun's rippling light on the bed; lines, the thin light lines of the ripples
+  // catching the sky; sparkle, the sun glinting on the ripples; broken, how much the ripples break the
+  // mirrored reeds and banks into dashes; stones, how many real stones lie along the banks and in the
+  // shallows (0 none .. 1 many)
+  marsh: { weather: 'after', change: 1, absorb: 2.4, ripples: 1, near: 0.16, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
+    reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
+    stir: 1, wake: 1, spray: 1, pebbles: 1, caustics: 1, lines: 1, sparkle: 1, broken: 1, stones: 0.5 },
+  // the Stream map (Map list, M): a winding creek through meadow, in the Marsh's weather and with its
+  // water (P.marsh). flow, how fast it runs (× its current: ~0.75 m/s in its middle, faster in the
+  // narrows); riffles, white water where it meets its rocks and along its banks; flecks, foam and leaves
+  // carried down it; rocks, its rocks breaking the surface (0 none)
+  stream: { flow: 1, riffles: 1, flecks: 1, rocks: 1 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

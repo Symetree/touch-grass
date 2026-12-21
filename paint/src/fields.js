@@ -32,13 +32,49 @@ function duneH(x, y) {
 // the Marsh: as marshH() in shaders.js. Low, nearly flat land with broad hollows (pools ~10-15 m across)
 // that run into each other, gentler rises between them, and a little hummocky detail on the banks
 const marshH = (x, y) => (tfbm(x * 0.062 + 3, y * 0.062 + 8) - 0.5) * 1.6 + (tfbm(x * 0.17 + 11, y * 0.17 + 2) - 0.5) * 0.5 + (tfbm(x * 0.47 + 5, y * 0.47 + 1) - 0.5) * 0.1
+// the Stream: as streamC() .. streamH() in shaders.js. A winding creek through meadow, its course in
+// world xz (STREAM_LAND: where its map's noise lies)
+export const STREAM_LAND = [517.3, -233.9]
+export const streamC = (x) => 2.6 * Math.sin(x * 0.16 + 0.7) + 1.4 * Math.sin(x * 0.37 + 2.1) + 0.6 * Math.sin(x * 0.71) - 2.0
+const streamDC = (x) => 0.416 * Math.cos(x * 0.16 + 0.7) + 0.518 * Math.cos(x * 0.37 + 2.1) + 0.426 * Math.cos(x * 0.71)
+const streamHW = (x) => 1.2 + 0.3 * Math.sin(x * 0.23 + 1.3) + 0.15 * Math.sin(x * 0.61)
+function streamH(wx, wz, px, pz) {
+  const dc = streamDC(wx), hw = streamHW(wx)
+  const d = Math.abs((wz - streamC(wx)) / Math.sqrt(1 + dc * dc)), e = d - hw, k = d / hw
+  const bed = -0.42 * Math.pow(Math.max(1 - k * k, 0), 0.7) + (tfbm(px * 0.9 + 3, pz * 0.9 + 1) - 0.5) * 0.06 * (1 - sstep(0.6, 1, k))
+  const bank = 0.28 * sstep(0, 0.9, e) + (tfbm(px * 0.5 + 9, pz * 0.5 + 4) - 0.5) * 0.04 * sstep(0.2, 0.9, e)
+  const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 2.2 * sstep(1.5, 7, e)
+  return (e < 0 ? bed : bank) + hills
+}
+// the Dunes' oasis: as oasisH() and oasisVeg() in shaders.js (o: x, z in the map's noise, d across at
+// the waterline, level)
+const smin = (a, b, k) => { const h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h) }
+function oasisR(px, pz, o) {
+  const dx = px - o.x, dz = pz - o.z
+  const qx = (0.76 * dx - 0.65 * dz) / 1.3, qz = (0.65 * dx + 0.76 * dz) / 0.78
+  const l = Math.hypot(qx, qz), il = 1 / Math.max(l, 1e-4)
+  const edge = 1 + 1.2 * (tfbm(qx * il * 0.95 + 31, qz * il * 0.95 + 7) - 0.5) + 0.3 * (tfbm(px * 0.7 + 13, pz * 0.7 + 29) - 0.5)
+  return l / (0.5 * o.d * edge)
+}
+function oasisH(px, pz, h, o) {
+  const r = oasisR(px, pz, o)
+  return smin(h, r < 1 ? o.level - 0.55 * (1 - r * r) : o.level + 0.35 * (r - 1) * 0.5 * o.d, 0.5)
+}
+function oasisVeg(px, pz, v, o) {
+  const r = oasisR(px, pz, o)
+  return Math.max(v, sstep(0.92, 1.05, r) * (1 - sstep(1.35, 2.1, r + 0.4 * (tfbm(px * 0.4 + 6, pz * 0.4 + 2) - 0.5))))
+}
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh)
-export const land = { x: 0, z: 0, kind: 0 }
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream); oasis: the Dunes' (or null)
+export const land = { x: 0, z: 0, kind: 0, oasis: null }
+// the land without the oasis (where to put it)
+export function duneHeight(x, z) { return duneH(x + land.x, z + land.z)[0] }
 export function terrainHeight(x, z) {
+  const wx = x, wz = z
   x += land.x; z += land.z
-  if (land.kind === 1) return duneH(x, z)[0]
+  if (land.kind === 1) { const h = duneH(x, z)[0]; return land.oasis ? oasisH(x, z, h, land.oasis) : h }
   if (land.kind === 2) return marshH(x, z)
+  if (land.kind === 3) return streamH(wx, wz, x, z)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 // the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
@@ -54,8 +90,8 @@ export function landShares(shares, xz) {
 export function duneVeg(x, z) {
   x += land.x; z += land.z
   const [, hn, amp] = duneH(x, z)
-  const v = Math.max(1 - sstep(0.04, 0.26, hn), 0.7 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.2, 0.5, hn)))
-  return v * sstep(0.4, 0.62, tfbm(x * 0.3 + 17, z * 0.3 + 3))
+  const v = Math.max(1 - sstep(0.04, 0.26, hn), 0.7 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.2, 0.5, hn))) * sstep(0.4, 0.62, tfbm(x * 0.3 + 17, z * 0.3 + 3))
+  return land.oasis ? oasisVeg(x, z, v, land.oasis) : v
 }
 
 // ---- colour ramp ---------------------------------------------------------------------------------
@@ -86,9 +122,9 @@ export function createLut() {
       data[o + i * 4 + 3] = 255
     }
   }
-  function set(stops, snow, st = steps) {
+  function set(stops, snow, st = steps, water = null, lush = null) {
     steps = st
-    rowStops = rows(stops, snow)
+    rowStops = rows(stops, snow, water, lush)
     rowStops.forEach((st, r) => fillRow(r, st))
     tex.needsUpdate = true
   }
@@ -196,10 +232,10 @@ export function createFields(renderer) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const uLand = { value: new THREE.Vector2() }, uKind = { value: 0 }
-  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind })
+  const uLand = { value: new THREE.Vector2() }, uKind = { value: 0 }, uOasis = { value: new THREE.Vector4() }
+  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind, uOasis })
   const paintMat = mat(paintBakeFrag, {
-    uLand, uKind,
+    uLand, uKind, uOasis,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -258,6 +294,7 @@ export function createFields(renderer) {
     uSeg: { value: new THREE.Vector4() },
     uWaveC: { value: new THREE.Vector4() },
     uWaveK: { value: new THREE.Vector4() },
+    uFlow: { value: new THREE.Vector4() },
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
   })
@@ -289,11 +326,19 @@ export function createFields(renderer) {
   const bakeTerrain = () => bake(terrainMat, terrainRT)
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
-    land.x = x; land.z = z; land.kind = kind
+    land.x = x; land.z = z; land.kind = kind; land.oasis = null
     uLand.value.set(x, z)
     uKind.value = kind
+    uOasis.value.set(0, 0, 0, 0)
     bakeTerrain()
     bakePaint(P)
+  }
+  // the Dunes' oasis (o: x, z in the map's noise, d across at the waterline, level), or null for none
+  function setOasis(o) {
+    land.oasis = o
+    uOasis.value.set(o ? o.x : 0, o ? o.z : 0, o ? o.d : 0, o ? o.level : 0)
+    bakeTerrain()
+    if (lastP) bakePaint(lastP)
   }
   let lastP = null
   // worldBox [x0, z0, x1, z1]: rebake only the texels a brush stroke touched
@@ -382,6 +427,7 @@ export function createFields(renderer) {
     const w = W.wave, t = w.texel, u = waveMat.uniforms
     const n = Math.min(3, Math.max(1, Math.ceil(dt * 60))), h = Math.min(dt, 1 / 20) / n
     u.uWaveK.value.set(k.speed, k.damping, k.level, k.pull)
+    u.uFlow.value.x = k.flow ?? 0
     for (let i = 0; i < n; i++) {
       w.prev.copy(w.rect)
       if (i === 0) {
@@ -484,6 +530,6 @@ export function createFields(renderer) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    bakePaint, paintMean, bakeDyn, setLand, follow, mowAt, paintAt, clearHand, clearMow,
+    bakePaint, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
   }
 }

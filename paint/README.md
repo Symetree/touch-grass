@@ -24,8 +24,8 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → back (`?map=snow`, `?map=desert` or `?map=marsh` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm. Marsh: after rain → drizzle → steady rain → downpour, the water rising and falling with it |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → back (`?map=snow`, `?map=desert`, `?map=marsh` or `?map=stream` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → rain (it fills the oasis, which dries after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
@@ -507,6 +507,34 @@ Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/
 [desert photography tips (Adorama)](https://www.adorama.com/alc/desert-photography-tips-to-capture-the-magic/),
 [a stylised desert scene (80.lv)](https://80.lv/articles/working-on-a-stylized-desert-scene-in-unity/).
 
+**The oasis.** In the lowest hollow within 9 m of the middle lies a pool about 6 m across (*Dunes →
+oasis across*; 0 for none). Its outline is no circle (`oasisR`): drawn out along one way, with broad
+lobes and bays round it and smaller coves in its shore. On each visit `placeOasis` (main.js) finds that hollow and sets the water 10 cm
+under the lowest dune anywhere the game camera can see, so no other hollow fills. `oasisH` (shaders.js,
+mirrored in fields.js) then carves a bowl 55 cm deep down to it, its banks rising 35 cm a metre and run
+into the dunes with a smooth minimum. The water is the Marsh's (the same pass): clear turquoise over a pale sandy bed, its own ramp row taking
+the Marsh's at that hour. The Dunes' weather ruffles and dulls it: the wind roughens it, dust haze and a
+sandstorm turn it toward the dust's colour, and flying sand dimples it with rings as rain would.
+
+**Rain, and the oasis filling and drying.** *rain*, the fifth weather on the Dunes, is a rare heavy
+desert rain: grey cloud, the wind dropped, the distance greyed toward the hour's rain mist, streaks
+(a cool grey a little darker than the sand they fall over) and splashes as on the Marsh, rings on the
+water, and all the sand darker while it is wet. The oasis (`stepOasis` in main.js) fills from a dry
+hollow in about *Dunes → oasis fills in rain* (20 s) of it and dries again afterwards in about *oasis
+dries after* (45 s of clear sun; slower under cloud or dust), its level eased so it starts and stops
+softly. As it goes down the sand stays damp and dark below the line it stood at, drying a minute or
+two behind it. The grass round it greens within about 15 s of there being water and turns back to straw
+about half a minute after it has gone, and its reeds come up and die back with it. The map opens with it
+full, as after a rain. While it is dry and not raining the water pass and its reflection are skipped.
+`node scripts/oasisclip.mjs` records the whole cycle (dry, rain, drying) to `.shots/oasis-rain.mp4`, with
+shorter fill and dry times (12 s and 16 s); it sets `state.held`, which keeps the page's own loop off the
+weather so only `__paint.step()` moves it. It takes about 13 minutes here (about 1.5 frames a second), and
+its first second is the camera settling, which can be trimmed.
+Grass rings it out to about twice its radius (`oasisVeg`), turning a lush summer green within a metre or
+so of the water (its own ramp row: the Meadow's at that hour). Reeds stand at the edge (no stones: there are none
+in the dunes), and the sand at the waterline is wet and darker. Seed stalks, trefoils and flowers are no longer drawn under water
+on any map with water.
+
 **Cost.** Game camera, same session: Dunes 7.3 ms against the Meadow's 7.8 ms. Most of the sand
 buries its blades, which are skipped. Another tab was rendering on the same GPU during the bench, so
 both figures run high.
@@ -563,29 +591,33 @@ and lower (`marshGrass`).
 **The water** (`waterFrag`) is drawn over the finished scene, before the blur. Each pixel's view ray
 meets the water plane in closed form; where the scene behind the pixel lies under it, the ray crossed
 water first:
-- *Through it:* what lies under the water (silt, the stems of flooded grass) takes the water's clear teal
-  and closes over toward its deep colour by how much water the ray went through (*water closes over*,
-  2.4 per metre). So the shallows show their bed and the middle of a pool goes deep.
+- *Through it:* what lies under the water (its pebble bed, the stems of flooded grass) is tinted by
+  absorption: the water takes the reds first and the blues last, by how much water the ray went through
+  (*water closes over*, 2.4 per metre), so the stones keep their contrast, only tinted and darkened. The
+  turquoise light the water scatters gathers over it, and only the deepest middle (25-55 cm) goes to the
+  deep teal. The bed is looked up where the surface's tilt bends the ray (refraction), except where that
+  would land on something standing over the water.
 - *On it:* a planar reflection (`renderReflection` in main.js). Each frame the scene is drawn a second
   time, at half resolution, from the camera's mirror image under the water's surface. That camera's near
   plane is tilted onto the surface (an oblique near plane), so nothing under the water gets in, and what
   floats in the surface (lily pads, clippings) is left out. The water pass looks it up where its rippled
-  reflection carries each ray 2.5 m on, so the ripples bend it, then smears it down a little. Where it
+  reflection carries each ray 1.4 m on (once 2.5 m, which broke thin reeds into wiggling ladders), so the ripples bend it, then smears it down a little. Where it
   meets no land it shows the sky: the haze at the horizon, the sky overhead higher up, soft clouds drifting.
   The land and reeds it mirrors hold stronger than the sky (`uReflK`), and the sun's path shows only
   where nothing stands in its way. This replaced a trace through the screen's own image (34 growing steps,
   then 5 halvings), which could mirror only what was on screen. It broke thin reeds into stepped scraps
   and lost whatever stood below the screen's edge.
-- *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.38), so the
+- *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.16, once
+  0.38, whose pale sky washed the clear water milky), so the
   near water shows what is under it, and it grows toward a grazing view (0.92), so the far water is
   mostly sky.
 - *Ripples* run downwind, longer across the wind than along it, over a slow swell. **Wind slicks**, broad
   patches drifting downwind, are rougher and catch more sky beside calm patches that mirror darker, so
   the water lies in a few bands as a painter lays it. Ripples fade into the distance, where they would only shimmer.
 - *Painted, not photographed* (after the stages, to sit with the painted grass; tuned from the game
-  camera): the colour goes by depth in soft bands, a clear jade over the shallows (the bed's grain mostly
-  lost under it, where it had read as grey speckled concrete), a sea green, then the deep teal; over the
-  shallows the mirror gives way so the jade shows, and the water tints what it mirrors with its own
+  camera): the colour goes by depth (*Through it* above; once in soft bands of jade, sea green and deep
+  teal, with the bed's grain mostly lost); over the shallows the mirror gives way so the bed shows, and
+  the water tints what it mirrors with its own
   teal (not at the warm hours, where that only muddied it). **Strokes**: bands across the view break the reflections
   sideways and lighten and darken them a little, as horizontal brush strokes, and break the sun's path
   into dashes. They are fixed on the water and drift slowly downwind, so they stay put as the camera
@@ -599,6 +631,39 @@ water first:
   light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,
   the strokes themselves) fades out by each pixel's width there (`fw`), so the far water stays calm
   instead of shimmering into a grid.
+- *The clear water* (after reference paintings of clear streams and lakes):
+  - *A pebble bed* (`pebbleBed` in groundFrag; *pebbles on the bed*): light, sandy olive between round
+    stones in two sizes (9 cm and 26 cm cells, one stone to a cell, a little oval), in pale sandstone,
+    ochre, rust, slate, olive and umber, lit on their sunward side with a soft shadow on the other, and
+    green weed in patches. Fewer stones in some patches than others. Stones too small to see settle to
+    their average. It runs out onto a pebbly shore a few centimetres over the pools' lowest level.
+  - *Sunlight on the bed* (`caustics`): a network of bright lines where the ripples gather the sun: the
+    borders of cells whose points wander on circles, in two layers, strongly warped so the borders bend.
+    Strongest in the shallows, gone under rain cloud, at night and as the sun sets.
+  - *Ripple light lines* (`rippleLines`): thin light squiggles where ripples catch the sky, contours of a
+    drifting warped field, cut into short pieces and gathered in clusters. Round, so the view's own
+    foreshortening lays them across it (stretched along the wind they stood up as hooks wherever the wind
+    ran across the view). Faint once the sun is low.
+  - *Sun sparkle* (`waterSparkle`): small four-pointed stars flashing a moment on sunlit water, mostly along
+    the sun's path (where a ripple's face turns the sun to the eye), a few anywhere in the sun.
+  - *Broken reflections* (*broken reflections*): where the ripples run, in the slicks most, the strokes
+    shift the mirrored reeds and banks up and down in bands and let the sky through between them, so they
+    break into dashes across the view; their colour is a little richer.
+  - *Stones on the banks* (`stoneVert`, `stoneFrag`, `buildStones`; *stones on the banks*): real ones, a
+    candidate every 55 cm over a 36 m tile, in clusters from 18 cm under the pools' lowest level to 14 cm
+    over it: a sphere pushed out of round, flat underneath, wide and low, sunk into the ground; mostly
+    small, a few boulders. Pale stone, ochre, rust and slate, a warm lit face and a cool shade side, moss
+    on some tops, darker where wet. They stand in the reflection.
+  - The Marsh opens in *after rain* (once drizzle), whose sun shows all of this; its mist is halved, as
+    it hazed the clear water. The `MARSH` palette's water ramp leans turquoise at midday and the golden
+    hours. Cost (1422×935, game camera): about 0.2 ms more for the scene (the bed, the stones) and 0.2 ms
+    more for the water pass.
+- *How deep it stands* is read from the land under it (the terrain texture), not from whatever the pixel
+  shows behind the surface: a reed's stem just under the surface read as shore, and every stem wore a pale
+  sleeve of the bank's rim and shallow colour. The light line at the bank goes by the *distance* to the
+  shore (the depth over the land's slope), so a downpour flooding flat grass a few centimetres deep
+  doesn't turn metres of it pale. The cursor's stirred water is damped at 2.5 a second (once 0.8), so its
+  rings die out before they fill a pool with a fine, lasting chop.
 - Under rain cloud the water greys toward steel. At the golden hours it takes the evening's warm haze and
   reads taupe; that is the palette's (`MARSH` in daylight.js), not the water's mixing.
 
@@ -639,7 +704,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   (Rainreed's), darker low down and lighter up the leaf; they sway in the wind, more in gusts, catch the
   godrays and darken a little in the rain. The heads mix the withered straw's ramp with the orange petals'
   low down, a deep rust brown. The water mirrors them like the banks.
-- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`): a pad every 50 cm or so over a 36 m tile, where
+- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 36 m tile, where
   the land lies 5 cm or more under the pools' lowest level (water that never dries) and a slow noise has a
   colony (*lily pad colonies*). Each floats just over the water's level, so it rides the level up and down
   with the weather, and turns and drifts a little. A pad (*lily pad radius*, 17 cm, larger and smaller)
@@ -669,7 +734,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   it grows back over 20 s.
 - A map change or *clear* calms the water.
 
-**Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
+**Colour.** The water has its own ramp row (`ROW.water`), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
 hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
 overhead the water reflects, and the mist rain fills the distance with (grey-blue, warmer at the golden
@@ -715,6 +780,47 @@ Sources: [rainy surface ripples (deepspacebanana)](https://deepspacebanana.githu
 [painting in the rain (Simon Stephens)](https://simonrobinstephensart.pages.dev/blog/painting-in-the-rain-british-weather-watercolour),
 [painting in the rain 1587-1890 (Eclectic Light)](https://eclecticlight.co/2020/01/25/painting-in-the-rain-1-1587-1890),
 [why bad weather makes great painting (Draw Paint Academy)](https://drawpaintacademy.com/?p=4149).
+
+## The Stream (a fifth map)
+**Map** (`M`) goes on from the Marsh to the Stream; `?map=stream` opens straight into it. A creek
+1.5-3.3 m wide winds through meadow, passing just by the middle, under the Marsh's weather and with its
+water (clear turquoise over pebbles, its light lines, sparkle and reflections; the *Marsh* folder sets
+them). The grass is the Meadow's own, and reeds are fewer along its banks.
+
+**The land.** `streamH` (shaders.js, mirrored in fields.js): its course is a sum of three sines in world
+x (`streamC`), meandering up to about 50° off its line, its half-width wandering 0.75-1.65 m. The bed is
+rounded, 42 cm under the water's line in its middle. The bank rises 28 cm over its first 90 cm, then the
+meadow rolls into low hills farther off, never lower than the bank, so the water stands only in the
+channel. The level goes by the banks rather than by a share of the land: after rain it is at 0, and it
+rises 4 cm a step up to 12 cm in a downpour.
+
+**The current.** It runs toward +x along the course (`streamFlow`): about 0.75 m/s in the middle, faster
+in the narrows, slowing toward the banks, and a third faster again in a downpour (*Stream → current ×*).
+- *Its surface streams downstream.* The ripples, light lines and the light on the bed are carried along it
+  as a flow map: each is read twice, carried for 1.2 s and then started afresh, half a period apart, and
+  the two crossfaded, so faster water never shears it apart. The light lines are drawn out along the
+  current, and the surface is choppier where it runs fast.
+- *Rocks and white water.* One rock in some of the 1.7 m steps along it, off the middle (`streamRock`),
+  breaks the surface by 6-20 cm: a low dome running down into the bed. Where the current meets one, a
+  pillow of foam rises on its upstream side, and white slashes tear off both its flanks and race away
+  behind it, with a V of light ripple lines spreading downstream. A downpour covers the lower rocks, and
+  then the water boils over their tops instead (*Stream → white water*, *rocks in the stream*).
+- *Foam along the banks* where it runs fast, streaked along the current.
+- *Flecks.* Small clusters of foam and the odd leaf float down it, each in its own lane across the stream
+  at that lane's speed, turning a little as they go (*Stream → foam and leaves carried*).
+- *The cursor's wake is carried off.* The stirred water's step reads each texel from where the current
+  brought it from, so rings and wakes drift away downstream.
+
+**Cost.** Game camera, 1422×935, RTX 4070 laptop, timed on the GPU after rain: the scene 4.4 ms and the
+water pass 0.67 ms (the Marsh's 0.84 ms on its own view).
+
+**Where it stands.** Checked from the game camera after rain and in a downpour, at midday and sunset, and
+the oasis in calm, breezy and sandstorm weather and at sunset (the wet sand at its waterline was not
+looked at closely: grass covers most of it). The Marsh looks as it did. No console
+errors on any map. No pixel comparison was run against the commit before.
+
+For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__paint.rocks` is the
+rocks' mesh, `__paint.world.oasis` the Dunes' oasis.
 
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure

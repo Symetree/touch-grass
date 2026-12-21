@@ -608,6 +608,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/bench.mjs` | median GPU-synced ms per frame per view (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/abbench.mjs '<A>' '<B>'` | A/B two settings in one session, interleaved, so machine load hits both alike |
 | `node scripts/compiles.mjs [ms]` | every shader program's cold compile time, slowest first, each alone in a fresh Chrome as a first visit pays it (visits the night, clover, the Snowfield with a mown path and the Dunes to meet the later ones); only those over `ms` |
+| `node scripts/firstuse.mjs` | the first edits after a cold load, in the page's own frame loop (mow, sowing, hand stroke, shift, dusk, the Snowfield and a mown path there): how long each one's call held the page, the programs it added, the worst frame after it, and the WebGL calls over 30 ms with the page's function that made them (`WAIT` s after load, 20; `CONTROL=1`: no background compile) |
 | `node scripts/mowtest.mjs` | real mouse strokes from the near blur through the focus into the far blur; prints tool strength by screen height and width |
 | `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that right-drag, A / D and the wheel move the camera and left / middle drags don't |
 | `node scripts/parts.mjs`, `probe.mjs cases.json` | frame cost with parts hidden / of any named setups |
@@ -635,14 +636,33 @@ Re-run `python3 scripts/match.py --export` if the references or their crop boxes
   trenches, by 1-2 of 255, and the Meadow differs less than two runs of the same code do.
   (`ident.mjs` can't show this, because its beams and flakes move with the load time.) The scripts
   wait up to 3 minutes for a load.
-- **Less compiling mid-game:** after the first frame the page compiles, in the background and one
-  program at a time (`KHR_parallel_shader_compile`), what it hasn't drawn yet: the clover, the flowers,
-  the fireflies, the snowflakes and the trench variant. All are ready about 8 s after load, and frames
-  run about 20% slower until then. After that, dusk and the switch to the Snowfield hold a frame for
-  0.2 s at most (dusk took 0.5 s), and the first mown path in snow or sand no longer waits for the
-  trench variant (up to 41 s). The small passes that stamp a mow or a sowing into the fields
-  (`mowStamp` and `sowMat` in `fields.js`) still compile at first use: 0.6 s at the first mow, and
-  0.1-1.8 s at the first sowing (1.6-1.9 s before).
+- **No stalls at the first edits:** after the first frame the page readies in the background, one
+  program at a time, the programs it hasn't drawn yet (`warmUp` in `fields.js`): first the passes that
+  stamp a mow, a sowing or a hand stroke into the fields or shift them as the camera moves, then the
+  clover, the flowers, the fireflies, the snowflakes and the trench variant. It compiles each
+  (`KHR_parallel_shader_compile`), then makes the queries three.js makes at a program's first draw.
+  Each of those waits for the frames in flight, so in a frame they held it 70-260 ms even for a
+  program compiled in the background. All are ready 9-12 s after load. Until then frames run about
+  20% slower, and the worst frame of the first 15 s is 0.4-0.5 s (0.33-0.37 s with only the compile in
+  the background). After that, in `firstuse.mjs` (three runs), no first edit holds the page: each
+  one's call takes 0-8 ms and adds no program, and the only WebGL calls over 30 ms were the godrays'
+  read-backs, since taken off the frame (below). The clover's first draw hitches nothing either: in
+  three runs of each, the frames after a first clover sowing ran as those after a first grass sowing.
+  With only the compile in the background, the first mow, sowing, hand stroke and shift compiled
+  their pass in their own call, which held the page up to 0.33 s each, and the first draws at dusk, on
+  the Snowfield and in a trench made their queries in a frame. With no background compile, the first
+  sowing and the first mown path in snow each held a frame 1.4-2.1 s (two runs).
+- **No stall when a beam moves:** a beam landing on a new spot (a few times a minute) picks it from a
+  64×64 probe of the canopy's tone around the focus. That probe was read back at once
+  (`readRenderTargetPixels`, after three.js checks the target's type with a `getParameter`), which
+  waited 0.13-0.4 s on the Iris Xe for the frames in flight, so that frame ran 0.13-0.38 s against a
+  median of 33-67 ms. Now, half a second before a beam lands, the probe is drawn and read into a
+  buffer behind a fence after the frame's last draw, and taken a few frames later (`probeStart`,
+  `probeTake` in `main.js`). In 40 s of play no WebGL call waits over 30 ms, where four waited about
+  0.19 s each, and all 10 reads in 30 s took under 10 ms. Chrome serves such a read from its own copy
+  of the buffer only when the fence comes after the frame's last draw: fenced mid-frame, most reads
+  still waited 15-280 ms for the GPU process. The beams land as before: in a minute at 4× speed, 30
+  landings against 31, all on light grass in sun.
 - **The ground's frame cost** is the same or lower on every map, timed on the GPU around its draw
   against the shaders before this work: an open trench draws in about 45 ms against 55 ms.
 - **The ref5 look on an Intel Iris Xe laptop** (Chrome, Windows, game camera, interleaved runs):

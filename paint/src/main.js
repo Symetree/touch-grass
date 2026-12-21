@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
-import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg } from './fields.js'
+import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, warmUp } from './fields.js'
 import { buildBlades, buildStalks, buildTrefoils, buildFlowers } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
@@ -1209,31 +1209,88 @@ const probeRT = new THREE.WebGLRenderTarget(PROBE, PROBE, { type: THREE.FloatTyp
 const probeBuf = new Float32Array(PROBE * PROBE * 4)
 const probeMat = mat(S.bakeVert, S.rayProbeFrag, { depthTest: false, depthWrite: false }, { uProbeRect: { value: new THREE.Vector4() } })
 const slots = Array.from({ length: 6 }, () => ({ cycle: NaN, x: 0, y: 0, z: 0, r: 1 }))
-let probeFrame = -1, frameNo = 0
-// the canopy tone on a grid around the focus (read back only when a beam needs a spot)
-function probe() {
-  if (probeFrame === frameNo) return
-  probeFrame = frameNo
+// the canopy tone on a grid around the focus: draws the probe for the focus now (it's left bound)
+function drawProbe() {
   const half = P.rays.spread + 1
   probeMat.uniforms.uProbeRect.value.set(_f.x - half, _f.z - half, half * 2, half * 2)
-  const prev = renderer.getRenderTarget()
   pass(probeMat, probeRT)
+  return [_f.x - half, _f.z - half, half]
+}
+// Read in the background, so no frame waits on it: half a second before a beam lands on a new spot (or
+// while one waits for its first), the probe is drawn and read into a buffer behind a fence
+// (probeStart), and taken a few frames later, once the GPU has got there (probeTake). A read that waited at once (readRenderTargetPixels) held its
+// frame 0.13-0.4 s on the Iris Xe, for the frames in flight. probeAt: the grid of the last read taken
+// ([x0, z0, half]: its corner and half its width in the world when it was drawn), null until the
+// first is in.
+const gl2 = renderer.getContext()
+const probeIO = { pbo: gl2.createBuffer(), sync: null, rect: null, started: -Infinity }
+gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, probeIO.pbo)
+gl2.bufferData(gl2.PIXEL_PACK_BUFFER, probeBuf.byteLength, gl2.STREAM_READ)
+gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null)
+let probeAt = null
+// Both run after the frame's last draw (frame()), the take first. So Chrome serves the read from its own
+// copy of the buffer, without a round trip to the GPU process: 106 of 108 reads took under 10 ms. With
+// the fence in the middle of the frame (after the cloud bake) most reads waited 15-280 ms for the GPU
+// process, wherever in the frame they came.
+function probeTake() {
+  const io = probeIO
+  if (!io.sync || gl2.getSyncParameter(io.sync, gl2.SYNC_STATUS) !== gl2.SIGNALED) return
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, io.pbo)
+  gl2.getBufferSubData(gl2.PIXEL_PACK_BUFFER, 0, probeBuf)
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null)
+  gl2.deleteSync(io.sync)
+  io.sync = null
+  probeAt = io.rect
+}
+// world seconds until the next beam lands on a new spot (a slot's next cycle); 0 while one waits for a spot
+function nextLanding(t) {
+  const R = P.rays
+  let soon = Infinity
+  for (let i = 0; i < Math.min(6, R.count); i++) {
+    const per = R.period * (0.8 + 0.4 * hash(i, 1)), u = t / per + hash(i, 2), cyc = Math.floor(u)
+    if (cyc !== slots[i].cycle && (u - cyc) / R.life < 1) return 0
+    soon = Math.min(soon, (cyc + 1 - u) * per)
+  }
+  return soon
+}
+function probeStart() {
+  const io = probeIO, now = performance.now()
+  if (io.sync || P.rays.count <= 0 || now - io.started < 500 || (state.paused && probeAt)) return
+  if (nextLanding(state.time) / Math.max(state.speed, 0.01) > 0.5) return
+  io.started = now
+  const prev = renderer.getRenderTarget()
+  io.rect = drawProbe()
+  renderer.state.bindFramebuffer(gl2.FRAMEBUFFER, renderer.properties.get(probeRT).__webglFramebuffer)
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, io.pbo)
+  gl2.readPixels(0, 0, PROBE, PROBE, gl2.RGBA, gl2.FLOAT, 0)
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null)
+  io.sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  gl2.flush()
+  renderer.setRenderTarget(prev)
+}
+// for tuning (window.__paint.rays.probe): the probe for the focus now, read back at once
+function probeNow() {
+  const prev = renderer.getRenderTarget()
+  const rect = drawProbe()
   renderer.readRenderTargetPixels(probeRT, 0, 0, PROBE, PROBE, probeBuf)
   renderer.setRenderTarget(prev)
+  probeAt = rect
 }
 // a spot on light grass: cells weighted by how far their lasting tone reaches into ramp step `step` and up
 // (the ramp runs 0..1 over its 8 colours), in sun now, away from the other beams and from the camera.
-// No light grass in reach: the lightest there is.
+// No light grass in reach: the lightest there is. Read from the last probe taken (probeAt), on its own
+// grid; false while there is none yet.
 function pickSpot(i, k) {
-  probe()
-  const R = P.rays, half = R.spread + 1, cell = (half * 2) / PROBE
+  if (!probeAt) return false
+  const [x0, z0, half] = probeAt
+  const R = P.rays, cell = (half * 2) / PROBE
   const lo = (R.step - 0.5) / 7, hi = (R.step + 0.5) / 7
   const cam = U.uCamPos.value, sun = U.uSunDir.value
   const others = slots.filter((o, j) => j !== i && j < R.count && U.uRayS.value[j] > 0)
   const w = new Float32Array(PROBE * PROBE)
   let sum = 0, best = -1, bestTone = -Infinity
   for (let c = 0; c < PROBE * PROBE; c++) {
-    const x = _f.x - half + ((c % PROBE) + 0.5) * cell, z = _f.z - half + (Math.floor(c / PROBE) + 0.5) * cell
+    const x = x0 + ((c % PROBE) + 0.5) * cell, z = z0 + (Math.floor(c / PROBE) + 0.5) * cell
     if (Math.hypot(x - _f.x, z - _f.z) > R.spread) continue
     if (others.some((o) => Math.hypot(o.x - x, o.z - z) < 2.5)) continue
     const tone = probeBuf[c * 4 + 2], lit = probeBuf[c * 4 + 1]
@@ -1254,14 +1311,14 @@ function pickSpot(i, k) {
   }
   const s = slots[i]
   if (pick < 0) { s.x = _f.x; s.z = _f.z } else {
-    s.x = _f.x - half + ((pick % PROBE) + hash(k, 6)) * cell
-    s.z = _f.z - half + (Math.floor(pick / PROBE) + hash(k, 7)) * cell
+    s.x = x0 + ((pick % PROBE) + hash(k, 6)) * cell
+    s.z = z0 + (Math.floor(pick / PROBE) + hash(k, 7)) * cell
   }
   s.y = terrainHeight(s.x, s.z)
   s.r = R.radius * (0.7 + 0.6 * hash(k, 5))
+  return true
 }
 function updateRays(t) {
-  frameNo++
   const R = P.rays
   U.uRayTime.value = t
   for (let i = 0; i < 6; i++) {
@@ -1270,7 +1327,8 @@ function updateRays(t) {
     const u = t / per + hash(i, 2)
     const cyc = Math.floor(u), x = (u - cyc) / R.life
     if (x >= 1) { U.uRayS.value[i] = 0; continue }
-    if (cyc !== slots[i].cycle) { slots[i].cycle = cyc; pickSpot(i, i * 101 + cyc) }
+    // a new cycle lands on a new spot; until one can be picked (no probe in yet) the beam waits
+    if (cyc !== slots[i].cycle) { if (!pickSpot(i, i * 101 + cyc)) { U.uRayS.value[i] = 0; continue } slots[i].cycle = cyc }
     const ease = (e) => e * e * (3 - 2 * e)
     const env = ease(Math.min(1, x / 0.3)) * (1 - ease(Math.max(0, (x - 0.55) / 0.45)))
     const flicker = 0.85 + 0.15 * Math.sin(t * 0.37 + i * 2.1) * Math.sin(t * 0.23 + i * 5.7)
@@ -1442,27 +1500,21 @@ function paceCheck(now, iv) {
   pace.every = Math.min(pace.every + 1, Math.floor(34 / pace.vsync))
 }
 function paceReset() { pace.every = 1; pace.drawn.length = 0; pace.from = 0 }
-// After the first frame, compile in the background (KHR_parallel_shader_compile) the programs it
-// didn't draw: whatever is hidden for now (the clover until it's sown, the fireflies until dusk, the
-// flowers, the snowflakes) and the ground's trench variant (the first mown path on the Snowfield or
-// the Dunes), so none of them stalls a frame the first time it shows. One at a time, from a moment
-// after load, so they share the processor with the frames rather than crowd them out; each for the
-// scene's target, as it's drawn.
+// After the first frame, ready in the background (fields.js: warmUp) the programs it didn't draw: the
+// field passes drawn only at an edit or a long move (fields.prewarm: a mow's stamp, a sowing, the
+// hand's stamp, the edit window's shift), whatever is hidden for now (the clover until it's sown, the
+// fireflies until dusk, the flowers, the snowflakes) and the ground's trench variant (the first mown
+// path on the Snowfield or the Dunes), so none of them stalls a frame the first time it shows. One at
+// a time, from a moment after load, so they share the processor with the frames rather than crowd
+// them out; each for the target it's drawn into. The field passes go first: they're small, and the
+// first mow can come at once.
 let warm = false
 async function prewarm() {
   warm = true
   await new Promise((r) => setTimeout(r, 1500))
-  const one = (o, m = o.material) => {
-    const rt = renderer.getRenderTarget(), was = o.material
-    renderer.setRenderTarget(sceneRT)
-    o.material = m
-    const done = renderer.compileAsync(o, camera(), scene)
-    o.material = was
-    renderer.setRenderTarget(rt)
-    return done.catch(() => {})
-  }
-  for (const o of scene.children) await one(o)
-  await one(ground, ground.material === groundMats.plain ? groundMats.snow : groundMats.plain)
+  await fields.prewarm()
+  for (const o of scene.children) await warmUp(renderer, o, o.material, camera(), scene, sceneRT)
+  await warmUp(renderer, ground, ground.material === groundMats.plain ? groundMats.snow : groundMats.plain, camera(), scene, sceneRT)
 }
 function frame(now) {
   requestAnimationFrame(frame)
@@ -1490,6 +1542,8 @@ function frame(now) {
   followCursor(dt)
   easeCursor(dt)
   render()
+  probeTake()
+  probeStart()
   if (!warm) prewarm()
   perf.acc += dt
   perf.frames++
@@ -1580,7 +1634,7 @@ window.__paint = {
     }
   },
   // godray spots and the canopy tone probe they are picked from (r tone, g cloud light), for tuning
-  rays: { slots, probe() { probeFrame = -1; probe(); return { size: PROBE, half: P.rays.spread + 1, data: probeBuf } } },
+  rays: { slots, probe() { probeNow(); return { size: PROBE, half: probeAt[2], data: probeBuf } } },
   apply: (next) => panel.apply(merged(next)),
   setView,
   setGame,
@@ -1603,6 +1657,8 @@ window.__paint = {
       followCursor(dt)
       easeCursor(dt)
       render()
+      probeTake()
+      probeStart()
     }
   },
   mow(points, radius = P.mow.radius) {

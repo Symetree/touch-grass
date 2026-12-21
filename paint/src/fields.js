@@ -150,6 +150,22 @@ function forest() {
   return { A, B }
 }
 
+// Ready `material`'s program for `obj` as it's drawn with `cam` in `scene` into `target`, without
+// stalling a frame: compile it in the background (KHR_parallel_shader_compile), then make the queries
+// three.js makes at a program's first draw (its logs, where its uniforms are), which can hold that
+// frame 0.1-0.4 s under Direct3D even once the program is compiled. For the page's background compile
+// after load (main.js: prewarm).
+export async function warmUp(renderer, obj, material, cam, scene, target) {
+  const was = obj.material, prev = renderer.getRenderTarget()
+  obj.material = material
+  renderer.setRenderTarget(target)
+  const done = renderer.compileAsync(obj, cam, scene)
+  obj.material = was
+  renderer.setRenderTarget(prev)
+  await done.catch(() => {})
+  if (material) renderer.properties.get(material).currentProgram?.getUniforms()
+}
+
 export function createFields(renderer) {
   const half = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }
   const W = {
@@ -420,8 +436,16 @@ export function createFields(renderer) {
     W.dyn.texel = W.dyn.size / res
   }
 
+  // For the page's background compile after load (main.js: prewarm): the passes drawn only at an edit
+  // or a long move (a mow's stamp, a sowing, the hand's stamp, the edit window's shift), so the first
+  // of each doesn't stall a frame. One at a time, each as bake() draws it: on the quad, into a field
+  // target (any of them gives the same program).
+  async function prewarm() {
+    for (const m of [mowStamp, sowMat, handStamp, shift]) await warmUp(renderer, quad, m, cam, scene, mowRT[0])
+  }
+
   return {
-    W, dynRT, paintRT, setDynRes,
+    W, dynRT, paintRT, setDynRes, prewarm,
     terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,

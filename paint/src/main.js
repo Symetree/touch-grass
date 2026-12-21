@@ -889,8 +889,9 @@ function updateZones() {
 // ---- HUD, tools, input ------------------------------------------------------------------------
 const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
-// The HUD card, in the proto game's dark theme, with pixel-art icons
+// The HUD, in the proto game's dark theme, with pixel-art icons: the tools card, and under it the time bar
 hudEl.innerHTML = `
+  <div class="dock">
   <section class="ticket" aria-label="Touch Grass">
     <div class="row tools">
       <div class="seg" role="group" aria-label="left-drag tool">
@@ -902,17 +903,19 @@ hudEl.innerHTML = `
     </div>
     <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
     <div class="row world">
-      <label class="pick" title="M: the summer Meadow, the winter Snowfield, the Dunes or the Marsh">Map <select data-act="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm; Marsh: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">Weather <select data-act="weather"></select></label>
-    </div>
-    <div class="tear" aria-hidden="true"></div>
-    <div class="row day">
-      <button data-act="play" class="icon" title="T: let the day run"></button>
-      <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05" aria-label="time of day"></label>
-      <div class="clock"><b></b><span></span></div>
-      <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× / 8× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
+      <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes or the Marsh">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
+      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm; Marsh: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
     </div>
   </section>
+  <section class="timebar row day" aria-label="time">
+    <div class="join" role="group" aria-label="play controls">
+      <button data-act="play" class="icon" title="T: let the day run, or hold it"></button>
+      <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× / 8× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
+    </div>
+    <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05" aria-label="time of day"></label>
+    <div class="clock"><b></b><span></span></div>
+  </section>
+  </div>
   <div class="stats"></div>`
 hudEl.querySelector('.tod').style.setProperty('--day', `linear-gradient(90deg, ${DAY_BAND})`)
 // pixel cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
@@ -923,7 +926,7 @@ const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.clock b'), dayEl = hudEl.querySelector('.clock span')
 const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
-const mowEl = hudEl.querySelector('[data-act=mow]')
+const mowEl = hudEl.querySelector('[data-act=mow]'), segEl = hudEl.querySelector('.tools .seg')
 const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]'), weatherBox = hudEl.querySelector('.pick.wx')
 // pick a map or a weather from its list; then hand the keys back to the field (W, M, space)
 mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
@@ -943,7 +946,7 @@ const hud = {
     if (playEl.dataset.icon !== String(running)) {
       playEl.innerHTML = icon(running ? 'pause' : 'play')
       playEl.dataset.icon = String(running)
-      playEl.classList.toggle('on', running)
+      playEl.setAttribute('aria-label', running ? 'hold the day' : 'let the day run')
     }
   },
   // each swatch in its species' colour as the light has it now
@@ -956,6 +959,8 @@ const hud = {
     spNameEl.textContent = sp ? sp.name : ''
     sowEl.classList.toggle('on', sowing())
     mowEl.classList.toggle('on', !sowing() && P.interact.drag === 'mow')
+    // the switch's thumb slides under whichever is on (and hides if neither is)
+    segEl.dataset.at = sowing() ? 'sow' : P.interact.drag === 'mow' ? 'mow' : 'none'
     document.body.classList.toggle('sowing', sowing())
   },
   // the world's speed, highlighted while it runs fast

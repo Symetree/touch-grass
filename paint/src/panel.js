@@ -186,6 +186,12 @@ export function createPanel(P, onChange) {
   on(maF.add(P.marsh, 'mist', 0, 2, 0.01).name('mist over the water'), 'live')
   on(maF.add(P.marsh, 'wet', 0, 2, 0.01).name('wet grass'), 'live')
   on(maF.add(P.marsh, 'glints', 0, 2, 0.01).name('drops glinting'), 'live')
+  on(maF.add(P.marsh, 'reeds', 0, 1, 0.01).name('reed beds'), 'live')
+  on(maF.add(P.marsh, 'reedHeight', 0.5, 2.5, 0.05).name('reed height (m)'), 'live')
+  on(maF.add(P.marsh, 'cattails', 0, 1, 0.01).name('cattail heads'), 'live')
+  on(maF.add(P.marsh, 'pads', 0, 1, 0.01).name('lily pad colonies'), 'live')
+  on(maF.add(P.marsh, 'padSize', 0.05, 0.4, 0.01).name('lily pad radius (m)'), 'live')
+  on(maF.add(P.marsh, 'lilies', 0, 0.5, 0.01).name('lilies in flower'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

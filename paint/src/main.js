@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, landShares } from './fields.js'
-import { buildBlades, buildStalks, buildTrefoils, buildFlowers } from './grass.js'
+import { buildBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, RAIN } from './daylight.js'
@@ -145,6 +145,24 @@ const stalks = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.stalkVert, S.ton
 stalks.frustumCulled = false
 scene.add(stalks)
 // clover's trefoil leaves, three per near clump (only drawn where clover grows)
+// the Marsh's reed beds and lily pads (only there), each on a tile of its own around the focus
+const reeds = new THREE.Mesh(buildReeds(), mat(S.reedVert, S.toneFrag, { side: THREE.DoubleSide }, {
+  uReedTile: { value: new THREE.Vector4(0, 0, 40, 0.72) }, uReed: { value: new THREE.Vector4() },
+  uReedRows: { value: new THREE.Vector4(ROW.rainreed, ROW.petalOrange, ROW.wither, 0) },
+}))
+reeds.frustumCulled = false
+reeds.visible = false
+scene.add(reeds)
+const lilies = new THREE.Mesh(buildLilies(), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
+  uLilyTile: { value: new THREE.Vector4(0, 0, 36, 0.72) }, uLily: { value: new THREE.Vector4() },
+  uLilyRows: { value: new THREE.Vector4(ROW.base, ROW.cloverWhite, ROW.petalPink, ROW.petalGold) },
+}))
+lilies.frustumCulled = false
+lilies.visible = false
+scene.add(lilies)
+const lilyFlowers = new THREE.Mesh(buildLilies(36, 0.5, 37, true), lilies.material)
+lilyFlowers.frustumCulled = false
+lilies.add(lilyFlowers)
 const trefoils = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.trefoilVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
 trefoils.frustumCulled = false
 scene.add(trefoils)
@@ -1410,6 +1428,17 @@ function frameUniforms() {
   }
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
   rain.visible = flakes.visible && world.map === 'marsh'
+  // the Marsh's plants: reeds in beds along the water's edge, lily pads on the pools; the lilies' flowers
+  // close in the rain and at night
+  reeds.visible = lilies.visible = world.map === 'marsh'
+  if (reeds.visible) {
+    const M = P.marsh, ru = reeds.material.uniforms, lu = lilies.material.uniforms
+    ru.uReedTile.value.x = lu.uLilyTile.value.x = _f.x
+    ru.uReedTile.value.y = lu.uLilyTile.value.y = _f.z
+    ru.uReed.value.set(M.reedHeight, 0.034, M.reeds, M.cattails)
+    const open = marsh.wx.sun * smooth(-0.02, 0.2, U.uSunDir.value.y)
+    lu.uLily.value.set(M.padSize, M.pads, M.lilies, open)
+  }
   if (rain.visible) flakes.visible = false
   // heat haze over the far sand, in calm air with the sun high
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, U.uSunDir.value.y) : 0, state.time, 0, 0)
@@ -1581,7 +1610,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, waterMat, waterRT, world,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, reeds, lilies, waterMat, waterRT, world, camera,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

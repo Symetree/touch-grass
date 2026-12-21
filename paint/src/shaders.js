@@ -1416,6 +1416,222 @@ void main() {
 }
 `
 
+// ---- the Marsh's reeds: beds of reed-mace (cattails) along the water's edge ------------------------
+// One instance per clump, on a grid that wraps around the focus (uReedTile). A clump stands where the
+// land lies in a band around the pools' lowest level (in the shallows and on the wet margin) and in a bed
+// (a slow noise), thinning clump by clump toward a bed's edge, smaller there. Each clump has seven strap
+// leaves arching out (some much more than others) and up to two stems, each with its brown head (the
+// cattail: a soft cylinder) and a fine spike above it. The wind sways them, the gusts more, and the
+// cursor parts them. They take the grass's ramp turned as the common reed's (duller, cooler), the heads
+// a deep rust brown (the orange petals' ramp low down).
+// position: x across (-1..1), y along its part (0..1), z the part: 0..6 a leaf; 7, 8 a stem up to its
+// head; 9, 10 the head; 11, 12 the spike (the stem's k = (z - 7) mod 2)
+export const reedVert = NOISE + FIELDS + /* glsl */ `
+in vec4 aClump; // place on the tile (xz), hash, -
+uniform float uTime;
+uniform vec4 uPushK;
+uniform vec4 uReedTile; // wrap centre xz, tile size, fade start (share of half the tile)
+uniform vec4 uReed;     // height (m), leaf width (m), beds (0 none .. 1 the whole margin), heads (share of stems out)
+uniform vec4 uReedRows; // the leaves' ramp row, the heads' (rust), the heads' (straw), -
+out float vTone;
+out float vFog;
+flat out vec2 vRows;
+out float vMix;
+out float vSnow;
+out float vSnowTone;
+const float HEAD0 = 0.7, HEAD1 = 0.88;
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; vSnow = 0.0; vSnowTone = 0.0; }
+float rh(float x) { return fract(sin(x * 91.345 + 3.1) * 43758.5453); }
+void main() {
+  if (uMarsh.x <= 0.0) { none(); return; }
+  vec2 r = uReedTile.xy + mod(aClump.xy - uReedTile.xy + 0.5 * uReedTile.z, uReedTile.z) - 0.5 * uReedTile.z;
+  float hc = aClump.z;
+  vec4 ter = terrainAt(r);
+  // from 17 cm under the pools' lowest level (standing in the water) to 5 cm over it, in beds
+  float band = smoothstep(uMarsh.z - 0.17, uMarsh.z - 0.11, ter.x) * (1.0 - smoothstep(uMarsh.z + 0.0, uMarsh.z + 0.05, ter.x));
+  float cut = fract(hc * 7.31) * 0.7 + 0.1;
+  if (band <= cut) { none(); return; } // most clumps: off the margin (one texel, before the noise)
+  float bedN = vnoise(r * 0.08 + 3.7) * 0.7 + vnoise(r * 0.29 + 1.1) * 0.3;
+  float bed = smoothstep(1.0 - uReed.z, 1.15 - uReed.z, bedN);
+  float far = 1.0 - smoothstep(uReedTile.w, 1.0, length(r - uReedTile.xy) / (0.5 * uReedTile.z));
+  float vis = band * bed * far;
+  if (vis <= cut) { none(); return; }
+  float grow = smoothstep(cut, cut + 0.3, vis);
+  float part = position.z;
+  bool leaf = part < 6.5;
+  float k = leaf ? part : mod(part - 7.0, 2.0);
+  float ph = hc * 37.0 + k * 1.618 + (leaf ? 0.0 : 100.0);
+  // a stem is out in a share of the clumps (the second in fewer)
+  if (!leaf && rh(ph) > uReed.w * (k < 0.5 ? 1.0 : 0.45)) { none(); return; }
+  float H = uReed.x * (0.75 + 0.5 * fract(hc * 3.7)) * mix(0.5, 1.0, grow) * (leaf ? 0.6 + 0.45 * rh(ph + 2.0) : 1.1);
+  // along the whole plant: a stem's parts share one length
+  float u = leaf ? position.y : part < 8.5 ? position.y * HEAD0 : part < 10.5 ? mix(HEAD0, HEAD1, position.y) : mix(HEAD1, 1.0, position.y);
+  vec2 base = r + (vec2(rh(ph + 4.0), rh(ph + 5.0)) - 0.5) * 0.2;
+  float yaw = rh(ph + 6.0) * 6.2831853;
+  vec2 outD = vec2(cos(yaw), sin(yaw));
+  float arch = leaf ? 0.12 + 0.4 * rh(ph + 7.0) * rh(ph + 7.0) : 0.04;
+  vec4 dyn = dynAt(r);
+  float along = dot(r, uWindDir);
+  float flutter = sin(uTime * (leaf ? 2.3 : 1.6) + along * 0.9 + rh(ph + 8.0) * 6.2831853);
+  vec2 lean = outD * arch + uWindDir * uWind.x * (leaf ? 0.2 : 0.13) * (0.35 + 0.9 * dyn.r + 0.8 * uWind.y * flutter);
+  lean += pushAt(r).xy * uPushK.x * 0.45;
+  float l = length(lean);
+  if (l > 1.0) lean /= l;
+  float bt = u * u;
+  vec3 p = vec3(base.x, ter.x, base.y);
+  p.xz += lean * H * bt;
+  p.y += H * u * (1.0 - 0.45 * dot(lean, lean) * u);
+  // widths: a leaf's strap tapers to its tip; a stem is thin; the head a soft cylinder; the spike finer
+  float w = leaf ? uReed.y * pow(1.0 - u, 0.7) * (0.8 + 0.4 * rh(ph + 9.0))
+          : part < 8.5 ? 0.007 : part < 10.5 ? 0.028 * pow(sin(3.14159 * position.y), 0.3) : 0.004 * (1.0 - position.y);
+  vec2 cd = camDirXZ(base);
+  vec2 side = vec2(-cd.y, cd.x);
+  // a leaf turns its face partly to the camera (a strap, not a sliver), partly across its own arch
+  if (leaf) side = normalize(mix(side, vec2(-outD.y, outD.x), 0.35));
+  p.xz += side * position.x * w * 0.5;
+  // tone: darker low down, lighter up the leaf; cloud shade, gust glints, the godrays, the rain's wet
+  float sun = mix(0.2, 1.0, dyn.g);
+  float tone = 0.3 + 0.42 * u + 0.14 * sun + (rh(ph + 10.0) - 0.5) * 0.14 + (dot(normalize(vec3(outD.x, 1.5, outD.y)), uSunDir) - 0.6) * 0.25 * sun;
+  tone -= (1.0 - dyn.g) * uLight.y;
+  tone += u * dyn.r * uLight2.x * sun;
+  tone += rayLift(vec3(base.x, ter.x, base.y), dyn);
+  tone -= uRain.x * 0.07;
+  vRows = vec2(uReedRows.x);
+  vMix = 0.0;
+  if (!leaf && part > 8.5 && part < 10.5) {
+    // the head: deep brown (the dry straw's ramp toward the rust of the orange petals'), lit on its upper side
+    tone = 0.1 + 0.14 * position.y * sun + 0.1 * sun - (1.0 - dyn.g) * 0.05 + 0.5 * rayLift(vec3(base.x, ter.x, base.y), dyn);
+    vRows = vec2(uReedRows.z, uReedRows.y);
+    vMix = 0.45;
+  }
+  vTone = tone;
+  vSnow = 0.0;
+  vSnowTone = 0.0;
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vFog = fogAt(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+// ---- the Marsh's lily pads: floating on the pools that never dry, in colonies ----------------------
+// One instance per pad, on a grid that wraps around the focus (uLilyTile): out where the land lies 5 cm
+// or more under the pools' lowest level and a slow noise has a colony, riding the water's level as it
+// rises and falls, each turning and drifting a little. A pad is a disc with its notch, veins from its
+// heart, a lighter rim. A share of them carries a water lily: two rings of pointed petals (cream,
+// blushing pink toward their tips) round a golden heart, closing in the rain and at night.
+// position: x y on the part, z the part: 0 the pad (x y in its radii), 1..8 the outer petals, 9..14
+// the inner ones (x across -1..1, y along 0..1), 15 the heart (x y in its radii)
+export const lilyVert = NOISE + FIELDS + /* glsl */ `
+in vec4 aPad; // place on the tile (xz), hash, flower hash (in flower under uLily.z)
+uniform float uTime;
+uniform vec4 uLilyTile; // wrap centre xz, tile size, fade start
+uniform vec4 uLily;     // pad radius (m), colonies (0 none .. 1 every pool), flowers (share of pads), open (0 shut .. 1)
+uniform vec4 uLilyRows; // the pad's ramp row, the petals', their tips', the heart's
+out vec2 vUv;
+flat out float vKind;
+out float vTone;
+out float vFog;
+flat out vec2 vRows;
+out float vMix;
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vKind = 0.0; vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
+float lh(float x) { return fract(sin(x * 78.233 + 1.7) * 43758.5453); }
+void main() {
+  if (uMarsh.x <= 0.0) { none(); return; }
+  vec2 r = uLilyTile.xy + mod(aPad.xy - uLilyTile.xy + 0.5 * uLilyTile.z, uLilyTile.z) - 0.5 * uLilyTile.z;
+  float h = aPad.z;
+  float ground = terrainAt(r).x;
+  float deep = smoothstep(uMarsh.z - 0.05, uMarsh.z - 0.09, ground);
+  float cut = fract(h * 5.77) * 0.7 + 0.05;
+  if (deep <= cut || (position.z > 0.5 && aPad.w >= uLily.z)) { none(); return; } // dry land, or a petal of a pad not in flower
+  float col = smoothstep(1.0 - uLily.y, 1.12 - uLily.y, vnoise(r * 0.13 + 9.1) * 0.75 + vnoise(r * 0.45 + 4.2) * 0.25);
+  float far = 1.0 - smoothstep(uLilyTile.w, 1.0, length(r - uLilyTile.xy) / (0.5 * uLilyTile.z));
+  float vis = deep * col * far;
+  if (vis <= cut) { none(); return; }
+  float part = position.z;
+  float R = uLily.x * (0.6 + 0.7 * lh(h * 3.0)) * mix(0.7, 1.0, vis);
+  float rot = lh(h * 5.0) * 6.2831853 + 0.25 * sin(uTime * 0.13 + h * 40.0);
+  vec2 drift = uWindDir * 0.04 * sin(uTime * 0.31 + h * 23.0) + (vec2(lh(h * 7.0), lh(h * 8.0)) - 0.5) * 0.5;
+  // just over the water (each a hair apart, so overlapping pads don't flicker)
+  vec3 c = vec3(r.x + drift.x, uMarsh.y + 0.004 + 0.002 * lh(h * 9.0), r.y + drift.y);
+  vec4 dyn = dynAt(c.xz);
+  float sun = mix(0.2, 1.0, dyn.g);
+  vec3 p;
+  vec2 dr = vec2(cos(rot), sin(rot));
+  mat2 m = mat2(dr.x, dr.y, -dr.y, dr.x);
+  vMix = 0.0;
+  if (part < 0.5) {
+    p = c + vec3((m * position.xy).x, 0.0, (m * position.xy).y) * R;
+    vUv = position.xy;
+    vKind = 0.0;
+    vRows = vec2(uLilyRows.x);
+    vTone = 0.3 + 0.22 * sun - (1.0 - dyn.g) * uLight.y * 0.6 + (lh(h * 11.0) - 0.5) * 0.12 - uRain.x * 0.05;
+  } else {
+    // the flower: beside the pad's heart, a little over the water
+    vec3 fc = c + vec3((m * vec2(0.25, -0.2)).x, 0.012, (m * vec2(0.25, -0.2)).y) * vec3(R, 1.0, R);
+    float open = uLily.w;
+    if (part > 14.5) {
+      p = fc + vec3(position.x, 0.0, position.y) * 0.014 + vec3(0.0, 0.016 * open, 0.0);
+      vUv = position.xy;
+      vKind = 2.0;
+      vRows = vec2(uLilyRows.w);
+      vTone = 0.55 + 0.3 * sun;
+    } else {
+      bool outer = part < 8.5;
+      float i = outer ? part - 1.0 : part - 9.0;
+      float a = rot + (outer ? i / 8.0 : (i + 0.5) / 6.0) * 6.2831853;
+      vec2 dir = vec2(cos(a), sin(a));
+      // open: the outer petals lie out, the inner ones cup; shut: all stand up together
+      float e = outer ? mix(1.2, 0.3, open) : mix(1.35, 0.85, open);
+      float L = outer ? 0.075 : 0.06;
+      vec3 along = vec3(dir.x * cos(e), sin(e), dir.y * cos(e));
+      vec3 across = vec3(-dir.y, 0.0, dir.x);
+      p = fc + vec3(dir.x, 0.0, dir.y) * 0.008 + along * position.y * L + across * position.x * (outer ? 0.017 : 0.014);
+      vUv = position.xy;
+      vKind = 1.0;
+      vRows = vec2(uLilyRows.y, uLilyRows.z);
+      vMix = position.y * position.y * 0.7;
+      vTone = 0.62 + 0.18 * position.y + 0.2 * sun * (outer ? 1.0 : 0.8);
+    }
+  }
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vFog = fogAt(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+export const lilyFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uBg;
+uniform vec4 uSpK;
+in vec2 vUv;
+flat in float vKind;
+in float vTone;
+in float vFog;
+flat in vec2 vRows;
+in float vMix;
+out vec4 o;
+void main() {
+  float t = vTone;
+  if (vKind < 0.5) {
+    // the pad: a disc with its notch (a wedge to its heart), veins out from the heart, a lighter rim
+    float rr = length(vUv);
+    if (rr > 1.0) discard;
+    float ang = atan(vUv.y, vUv.x);
+    if (abs(ang) < 0.2 && rr > 0.03) discard;
+    t += pow(abs(cos(ang * 7.0)), 24.0) * smoothstep(0.15, 0.7, rr) * 0.06;
+    t += smoothstep(0.8, 0.97, rr) * 0.08 - (1.0 - rr) * 0.05;
+  } else if (vKind < 1.5) {
+    // a petal: pointed at its tip, narrow at its base
+    if (abs(vUv.x) > pow(sin(3.14159 * clamp(vUv.y, 0.0, 1.0) * 0.92 + 0.12), 0.9)) discard;
+  } else {
+    if (length(vUv) > 1.0) discard;
+  }
+  float x = clamp(t, 0.002, 0.998);
+  vec3 c = texture(uLut, vec2(x, (vRows.x + 0.5) / uSpK.w)).rgb;
+  if (vMix > 0.001) c = mix(c, texture(uLut, vec2(x, (vRows.y + 0.5) / uSpK.w)).rgb, vMix);
+  o = vec4(mix(c, uBg, vFog), 1.0);
+}
+`
+
 // ---- wildflowers ---------------------------------------------------------------------------------
 // ref5's meadow: small white daisies, blue forget-me-nots, orange poppies, a few buttercups and pink
 // campion, standing at the top of the grass. They come in drifts: a slow noise thins them (patchy sets
@@ -2350,7 +2566,7 @@ vec3 dropGlints(vec3 col) {
   if (Ps.y < uMarsh.y + 0.01) return col;
   vec2 duv = (Ps.xz - uDynRect.xy) / uDynRect.zw;
   float shade = texture(uDyn, duv).g;
-  float lit = smoothstep(0.3, 0.45, dot(at, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.6, 0.9, shade) * (1.0 - smoothstep(18.0, 32.0, d0));
+  float lit = smoothstep(0.3, 0.45, dot(at, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.6, 0.9, shade) * (1.0 - smoothstep(18.0, 32.0, d0)) * smoothstep(0.02, 0.15, uSunDir.y); // and only in sunlight: none once the sun is low
   if (lit <= 0.0) return col;
   float life = sin(3.14159 * a / 0.22);
   vec2 d = (px - sp) / (CS * 0.36 * mix(1.0, 0.55, smoothstep(6.0, 24.0, d0)) * (0.6 + 0.4 * life));

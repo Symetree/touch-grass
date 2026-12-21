@@ -520,10 +520,10 @@ stretch of country and starts afresh on each visit, like the others. The Meadow,
 Dunes are unchanged: every water path is gated on a uniform that is 0 there (*Where it stands* below has
 the check).
 
-*Stages 1 and 2 of 4*: the land, the water, its level and its reflections (1); the rain: streaks in the
+*Stages 1 to 3 of 4*: the land, the water, its level and its reflections (1); the rain: streaks in the
 air, splashes, drop rings on the water, wet grass, drops glinting after rain, mist and veils of rain far
-off (2). Reeds and lily pads (3), and a wake, the cursor stirring the water and splash spray (4) come
-next.
+off (2); reed beds with cattail heads along the water's edge, and lily pads with water lilies on the
+pools (3). A wake, the cursor stirring the water and splash spray (4) come next.
 
 **The land.** Low, nearly flat land with broad hollows (`marshH`: pools about 10-15 m across that run
 into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
@@ -600,6 +600,27 @@ water first:
   after rain, thinning as the rain gets heavier (the haze takes over).
 - *Veils:* in the rain, fine slanting streaks fall in the far distance, lighter, in the haze.
 
+**The plants** (stage 3). Each is drawn only on the Marsh, as a mesh of its own on a tile that wraps
+around the focus, like the snow's flakes; the vertex shader places, grows and culls each instance.
+- *Reed beds* (`reedVert`, `buildReeds`): a clump every 60 cm or so over a 40 m tile. One stands where
+  the land lies from 17 cm under the pools' lowest level (after rain's, so they stand in the shallows) to
+  5 cm over it, and where a slow noise has a bed (*reed beds*: how much of that margin they take). Clumps
+  thin out toward a bed's edge and come up smaller there. A clump is seven strap leaves arching out, some
+  much more than others, 1-2 m tall (*reed height*), and in a share of clumps (*cattail heads*) one or two
+  stems with a soft brown head and a fine spike above it. The leaves take the common reed's ramp
+  (Rainreed's), darker low down and lighter up the leaf; they sway in the wind, more in gusts, catch the
+  godrays and darken a little in the rain. The heads mix the withered straw's ramp with the orange petals'
+  low down, a deep rust brown. The water mirrors them like the banks.
+- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`): a pad every 50 cm or so over a 36 m tile, where
+  the land lies 5 cm or more under the pools' lowest level (water that never dries) and a slow noise has a
+  colony (*lily pad colonies*). Each floats just over the water's level, so it rides the level up and down
+  with the weather, and turns and drifts a little. A pad (*lily pad radius*, 17 cm, larger and smaller)
+  is a disc with its notch cut to the heart, faint veins and a lighter rim. A share of them (*lilies in
+  flower*, 20%) carry a water lily: eight outer and six inner pointed petals, cream blushing pink toward
+  their tips, round a golden heart. The flowers close in the rain and at night (by the weather's sun and
+  the sun's height). The flowers are a second mesh, built only for the pads that may flower.
+- Drops glinting on the grass now fade as the sun goes low, so none show after sunset.
+
 **Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
 hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
@@ -609,7 +630,9 @@ water in inky blues, greys and lavender; the keys follow that.
 
 **Cost.** Game camera, 2839×1842, RTX 4070 laptop, interleaved: the Marsh 9.4-9.5 ms a frame after rain
 and 10.0-10.4 ms in drizzle, steady rain and a downpour; the Meadow 8.6-9.5 ms. The water pass is about
-paid for by the blades the pools don't draw; the rain costs about half a millisecond to one.
+paid for by the blades the pools don't draw; the rain costs about half a millisecond to one. The plants
+(stage 3), timed alone on the GPU in a downpour from the game camera: 0.34 ms together. Whole-frame times
+on this machine wandered too much that day (the Meadow alone 12-15 ms) to show it.
 
 **Where it stands.** Checked in Chrome in a fixed frame (the clock held, reading the drawing buffer).
 Stage 1 against the commit before the Marsh: the Dunes bit-identical in both views and the Meadow's low
@@ -619,12 +642,15 @@ differently. Stage 2 against stage 1, with godrays off (a beam's spot is picked 
 varies from load to load): the Meadow and the Dunes bit-identical in both views. The Snowfield's
 differences each time fall inside its own noise between two loads of the same code (up to about 135
 thousand pixels, from its falling flakes). (`scripts/ident.mjs` timed out on this machine waiting for the page to
-go quiet, before and after the change alike, so the same capture was run in the browser.) The water's
+go quiet, before and after the change alike, so the same capture was run in the browser.) Stage 3 adds only
+new meshes, hidden off the Marsh (checked on the Meadow), and changes the shared shaders only inside the
+water pass, which runs only on the Marsh; no pixel comparison was run for it. The water's
 depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
 
 The *Marsh* folder in the panel holds every setting. For stills: `__paint.setMap('marsh')`,
 `__paint.weather(key, settle)` (settle jumps straight to that weather's level and look) and
-`__paint.marsh` (the level, the share under water and the weather's eased state).
+`__paint.marsh` (the level, the share under water and the weather's eased state); `__paint.reeds` and
+`__paint.lilies` are the plants' meshes and `__paint.camera()` the camera in use.
 
 Sources: [rainy surface ripples (deepspacebanana)](https://deepspacebanana.github.io/blog/shader/art/unreal%20engine/Rainy-Surface-Shader-Part-1),
 [realtime rain VFX breakdown](https://sahmed19.github.io/realtime-rain-vfx-breakdown/),

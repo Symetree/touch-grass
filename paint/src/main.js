@@ -1589,11 +1589,11 @@ function frameUniforms() {
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
   rain.visible = flakes.visible && rainy()
   // the water's plants: reeds in beds along its edge (fewer along the Stream's banks), lily pads on the
-  // Marsh's pools; the lilies' flowers close in the rain and at night. Stones along the banks, and in the
-  // Stream's bed its rocks
+  // Marsh's pools; the lilies' flowers close in the rain and at night. Stones along the banks (not the
+  // oasis's: there are none in the dunes), and in the Stream's bed its rocks
   reeds.visible = hasWater()
   lilies.visible = world.map === 'marsh' && P.marsh.pads > 0 // (off for now: P.marsh.pads is 0)
-  stones.visible = reeds.visible && P.marsh.stones > 0
+  stones.visible = reeds.visible && !desert && P.marsh.stones > 0
   rocks.visible = world.map === 'stream' && P.stream.rocks > 0
   if (reeds.visible) {
     const M = P.marsh, ru = reeds.material.uniforms, lu = lilies.material.uniforms

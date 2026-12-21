@@ -517,8 +517,8 @@ stones): clear turquoise over a pale sandy bed, its own ramp row taking the Mars
 never rises or falls. The Dunes' weather ruffles and dulls it instead: the wind roughens it, dust haze
 and a sandstorm turn it toward the dust's colour, and flying sand dimples it with rings as rain would.
 Grass rings it out to about twice its radius (`oasisVeg`), turning a lush summer green within a metre or
-so of the water (its own ramp row: the Meadow's at that hour). Reeds and stones stand at the edge, and the
-sand at the waterline is wet and darker. Seed stalks, trefoils and flowers are no longer drawn under water
+so of the water (its own ramp row: the Meadow's at that hour). Reeds stand at the edge (no stones: there are none
+in the dunes), and the sand at the waterline is wet and darker. Seed stalks, trefoils and flowers are no longer drawn under water
 on any map with water.
 
 **Cost.** Game camera, same session: Dunes 7.3 ms against the Meadow's 7.8 ms. Most of the sand

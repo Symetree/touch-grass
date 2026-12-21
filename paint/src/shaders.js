@@ -447,6 +447,46 @@ void main() {
 }
 `
 
+// The Marsh's water, stirred: a height field over a window around the focus (the push's size), one
+// step of the wave equation per call (Verlet: r this step's height, g the last's). The cursor's path this
+// step pushes the water down under a soft round footprint by how fast it moves, so a moving cursor
+// leaves a trough behind it that runs out as rings and, faster than the waves, as a V-shaped wake. Dry
+// land holds no water (the waves turn back off the shore); a slow pull back to the level keeps it from
+// drifting, and the window's rim swallows what reaches it.
+export const waveSimFrag = /* glsl */ `
+uniform sampler2D uPrev;
+uniform vec4 uRect, uPrevRect;
+uniform vec4 uSeg;    // the cursor's path this step: from xz, to xz
+uniform vec4 uWaveC;  // footprint radius (m), push (m/s down), -, dt
+uniform vec4 uWaveK;  // wave speed (m/s), damping (1/s), the water's level (m), pull back (1/s^2)
+uniform sampler2D uTerrain;
+uniform vec4 uTerrRect;
+in vec2 vUv;
+out vec4 o;
+vec2 at(vec2 xz) {
+  vec2 pu = (xz - uPrevRect.xy) / uPrevRect.zw;
+  return any(lessThan(pu, vec2(0.0))) || any(greaterThan(pu, vec2(1.0))) ? vec2(0.0) : texture(uPrev, pu).rg;
+}
+void main() {
+  vec2 xz = uRect.xy + vUv * uRect.zw;
+  float t = uRect.z / float(textureSize(uPrev, 0).x);
+  vec2 s = at(xz);
+  float h = s.x, hp = s.y;
+  float lap = at(xz + vec2(t, 0.0)).x + at(xz - vec2(t, 0.0)).x + at(xz + vec2(0.0, t)).x + at(xz - vec2(0.0, t)).x - 4.0 * h;
+  float dt = uWaveC.w, C = uWaveK.x * dt / t;
+  float hn = h + (h - hp) * (1.0 - uWaveK.y * dt) + C * C * lap - uWaveK.w * dt * dt * h;
+  vec2 a = uSeg.xy, ab = uSeg.zw - uSeg.xy;
+  float k = clamp(dot(xz - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+  float q = length(xz - (a + ab * k)) / max(uWaveC.x, 1e-3);
+  hn -= uWaveC.y * dt * exp(-q * q * 2.5);
+  float ground = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r;
+  hn *= smoothstep(uWaveK.z + 0.002, uWaveK.z - 0.012, ground);
+  vec2 e = abs(vUv - 0.5);
+  hn *= 1.0 - smoothstep(0.4, 0.5, max(e.x, e.y));
+  o = vec4(clamp(hn, -0.2, 0.2), h, 0.0, 1.0);
+}
+`
+
 // a unit quad placed over the brush in the edit texture; uStamp = centre uv, radius in uv
 export const stampVert = /* glsl */ `
 uniform vec4 uStamp;
@@ -1463,7 +1503,10 @@ void main() {
   float ph = hc * 37.0 + k * 1.618 + (leaf ? 0.0 : 100.0);
   // a stem is out in a share of the clumps (the second in fewer)
   if (!leaf && rh(ph) > uReed.w * (k < 0.5 ? 1.0 : 0.45)) { none(); return; }
-  float H = uReed.x * (0.75 + 0.5 * fract(hc * 3.7)) * mix(0.5, 1.0, grow) * (leaf ? 0.6 + 0.45 * rh(ph + 2.0) : 1.1);
+  // the mower cuts a clump down to a stubble of leaves; its stems and heads go, and it grows back
+  float mown = mowAt(r, 20.0).x;
+  if (!leaf && mown < 0.85) { none(); return; }
+  float H = uReed.x * (0.75 + 0.5 * fract(hc * 3.7)) * mix(0.5, 1.0, grow) * (leaf ? 0.6 + 0.45 * rh(ph + 2.0) : 1.1) * mix(0.16, 1.0, mown);
   // along the whole plant: a stem's parts share one length
   float u = leaf ? position.y : part < 8.5 ? position.y * HEAD0 : part < 10.5 ? mix(HEAD0, HEAD1, position.y) : mix(HEAD1, 1.0, position.y);
   vec2 base = r + (vec2(rh(ph + 4.0), rh(ph + 5.0)) - 0.5) * 0.2;
@@ -1527,6 +1570,13 @@ uniform float uTime;
 uniform vec4 uLilyTile; // wrap centre xz, tile size, fade start
 uniform vec4 uLily;     // pad radius (m), colonies (0 none .. 1 every pool), flowers (share of pads), open (0 shut .. 1)
 uniform vec4 uLilyRows; // the pad's ramp row, the petals', their tips', the heart's
+uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
+uniform vec4 uWaveRect;
+uniform vec4 uPushK;
+float waveH(vec2 xz) {
+  vec2 uv = (xz - uWaveRect.xy) / uWaveRect.zw;
+  return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? 0.0 : texture(uWave, uv).r;
+}
 out vec2 vUv;
 flat out float vKind;
 out float vTone;
@@ -1551,8 +1601,11 @@ void main() {
   float R = uLily.x * (0.6 + 0.7 * lh(h * 3.0)) * mix(0.7, 1.0, vis);
   float rot = lh(h * 5.0) * 6.2831853 + 0.25 * sin(uTime * 0.13 + h * 40.0);
   vec2 drift = uWindDir * 0.04 * sin(uTime * 0.31 + h * 23.0) + (vec2(lh(h * 7.0), lh(h * 8.0)) - 0.5) * 0.5;
+  // the cursor pushes them aside as it parts the grass
+  drift += pushAt(r).xy * uPushK.x * 0.14;
   // just over the water (each a hair apart, so overlapping pads don't flicker)
   vec3 c = vec3(r.x + drift.x, uMarsh.y + 0.004 + 0.002 * lh(h * 9.0), r.y + drift.y);
+  c.y += waveH(c.xz); // they ride the stirred water
   vec4 dyn = dynAt(c.xz);
   float sun = mix(0.2, 1.0, dyn.g);
   vec3 p;
@@ -1829,7 +1882,11 @@ void main() {
   // snow the mower threw up: lit as the snow it came from, a touch lighter in the air
   vSnow = 0.0;
   vSnowTone = 0.0;
-  if (abs(iExtra.z - uSnowC.y) < 0.5) {
+  if (uMarsh.x > 0.0 && abs(iExtra.z - uSnowC.y) < 0.5) {
+    // on the Marsh that row is the water's: a splash's drops, lit pale as the water's light
+    vSnow = 1.0;
+    vSnowTone = 0.82 + 0.12 * sun + iShape.w + rl;
+  } else if (abs(iExtra.z - uSnowC.y) < 0.5) {
     vSnow = 1.0;
     vSnowTone = coverTone(xz, ter.yzw, dyn, pf) + 0.05 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(iPos - uCamPos))) + rl;
   }
@@ -2435,6 +2492,18 @@ uniform vec4 uWater;   // absorption (1/m), ripples, reflection face-on, reflect
 uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky, steel (0 clear .. 1 grey under rain cloud), sun
 uniform vec4 uRain;    // wet, glints, rain (0 none .. 1.2 a downpour), mist
 uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
+uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
+uniform vec4 uWaveRect;
+uniform vec4 uWaveK2;  // how much its slopes tilt the surface, how much its crests catch the light, its texel (m), -
+// the stirred water here: slope xz, height
+vec3 waveAt(vec2 xz) {
+  vec2 uv = (xz - uWaveRect.xy) / uWaveRect.zw;
+  if (uWaveK2.x <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+  float e = uWaveK2.z / uWaveRect.z;
+  float hx = texture(uWave, uv + vec2(e, 0.0)).r - texture(uWave, uv - vec2(e, 0.0)).r;
+  float hz = texture(uWave, uv + vec2(0.0, e)).r - texture(uWave, uv - vec2(0.0, e)).r;
+  return vec3(vec2(hx, hz) / (2.0 * uWaveK2.z), texture(uWave, uv).r);
+}
 uniform vec2 uWindDir;
 uniform float uTime;
 uniform vec4 uLight2;  // -, -, fog density, fog start
@@ -2618,6 +2687,9 @@ void main() {
   vec3 n = waterNormal(S.xz, amp);
   vec4 dr = uRain.z > 0.0 && rf > 0.0 ? dropRings(S.xz, min(uRain.z * 0.8, 0.95)) : vec4(0.0);
   n = normalize(n - vec3(dr.x, 0.0, dr.y) * 0.45 * rf);
+  // where the cursor stirred it: its rings and wake tilt the surface (so they show in the reflection)
+  vec3 wv = waveAt(S.xz);
+  n = normalize(n - vec3(wv.x, 0.0, wv.y) * uWaveK2.x);
   vec3 r = reflect(v, n);
   r.y = max(r.y, 0.03);
   r = normalize(r);
@@ -2667,6 +2739,9 @@ void main() {
   // the rings' crests catch the light, and where a drop has just struck, a bright dot
   col = mix(col, mix(sky, ramp(0.97), 0.5), min(dr.z * 0.35, 0.5) * rf);
   col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);
+  // the stirred water's steep faces catch the light
+  float wc = length(wv.xy) * uWaveK2.y;
+  col = mix(col, mix(sky, ramp(0.97), 0.5), clamp(wc * 0.5, 0.0, 0.4));
   // under rain cloud the water greys toward steel
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4);

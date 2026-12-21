@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, sowFrag } from './shaders.js'
+import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
@@ -170,6 +170,7 @@ export function createFields(renderer) {
     dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
     edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
     push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
+    wave: fieldWindow(24, 384), // 6.25 cm: the Marsh's water as the cursor stirs it
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
@@ -183,7 +184,9 @@ export function createFields(renderer) {
   const spRT = [new THREE.WebGLRenderTarget(512, 512, mowOpts), new THREE.WebGLRenderTarget(512, 512, mowOpts)]
   // the push spring steps every frame, reading last frame's state
   const pushRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
-  const cur = { mow: 0, hand: 0, push: 0, sp: 0 }
+  // the stirred water steps too (only on the Marsh): r height, g last step's
+  const waveRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const cur = { mow: 0, hand: 0, push: 0, sp: 0, wave: 0 }
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -246,6 +249,16 @@ export function createFields(renderer) {
     uPushC: { value: new THREE.Vector4() },
     uVelDir: { value: new THREE.Vector2() },
     uSpring: { value: new THREE.Vector4() },
+  })
+  const waveMat = mat(waveSimFrag, {
+    uPrev: { value: null },
+    uRect: { value: W.wave.rect },
+    uPrevRect: { value: W.wave.prev },
+    uSeg: { value: new THREE.Vector4() },
+    uWaveC: { value: new THREE.Vector4() },
+    uWaveK: { value: new THREE.Vector4() },
+    uTerrain: { value: terrainRT.texture },
+    uTerrRect: { value: W.terrain.rect },
   })
   const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
   const shift = mat(/* glsl */ `
@@ -362,6 +375,30 @@ export function createFields(renderer) {
     bake(pushMat, pushRT[cur.push])
   }
 
+  // The stirred water around (x, z): steps of at most 1/60 s over this frame. c = { ax, az, bx, bz (the
+  // cursor's path this frame), radius, push (m/s) }; k = { speed, damping, level, pull }
+  function stepWave(x, z, dt, c, k) {
+    const w = W.wave, t = w.texel, u = waveMat.uniforms
+    const n = Math.min(3, Math.max(1, Math.ceil(dt * 60))), h = Math.min(dt, 1 / 20) / n
+    u.uWaveK.value.set(k.speed, k.damping, k.level, k.pull)
+    for (let i = 0; i < n; i++) {
+      w.prev.copy(w.rect)
+      if (i === 0) {
+        w.cx = Math.round(x / t) * t
+        w.cz = Math.round(z / t) * t
+        w.rect.set(w.cx - w.size / 2, w.cz - w.size / 2, w.size, w.size)
+      }
+      // the path is shared out over the steps
+      const f0 = i / n, f1 = (i + 1) / n
+      u.uSeg.value.set(c.ax + (c.bx - c.ax) * f0, c.az + (c.bz - c.az) * f0, c.ax + (c.bx - c.ax) * f1, c.az + (c.bz - c.az) * f1)
+      u.uWaveC.value.set(c.radius, c.push, 0, h)
+      u.uPrev.value = waveRT[cur.wave].texture
+      cur.wave = 1 - cur.wave
+      bake(waveMat, waveRT[cur.wave])
+    }
+  }
+  const clearWave = () => waveRT.forEach(clearRT)
+
   // ---- follow the focus: returns what moved ----
   function shiftEdit(rts, key) {
     const r = W.edit.rect, p = W.edit.prev
@@ -423,6 +460,7 @@ export function createFields(renderer) {
   clearMow()
   clearSpecies()
   pushRT.forEach(clearRT)
+  waveRT.forEach(clearRT)
 
   // the dyn bake runs every frame at a fixed cost (about 4 ms at 1024² on an Iris Xe, 1 ms at 512²):
   // P.view.shadowRes trades the leaf shade's crispness for it
@@ -439,6 +477,8 @@ export function createFields(renderer) {
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],
     stepPush,
+    waveTex: () => waveRT[cur.wave].texture,
+    stepWave, clearWave,
     mowRT: () => mowRT[cur.mow],
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],

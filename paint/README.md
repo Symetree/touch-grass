@@ -520,10 +520,11 @@ stretch of country and starts afresh on each visit, like the others. The Meadow,
 Dunes are unchanged: every water path is gated on a uniform that is 0 there (*Where it stands* below has
 the check).
 
-*Stages 1 to 3 of 4*: the land, the water, its level and its reflections (1); the rain: streaks in the
+*All four stages*: the land, the water, its level and its reflections (1); the rain: streaks in the
 air, splashes, drop rings on the water, wet grass, drops glinting after rain, mist and veils of rain far
 off (2); reed beds with cattail heads along the water's edge, and lily pads with water lilies on the
-pools (3). A wake, the cursor stirring the water and splash spray (4) come next.
+pools (3); the cursor stirring the water, a wake behind a stroke, splash spray and the mower cutting
+the reeds (4).
 
 **The land.** Low, nearly flat land with broad hollows (`marshH`: pools about 10-15 m across that run
 into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
@@ -621,6 +622,26 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   the sun's height). The flowers are a second mesh, built only for the pads that may flower.
 - Drops glinting on the grass now fade as the sun goes low, so none show after sunset.
 
+**The cursor in the water** (stage 4):
+- *Stirring and the wake* (`waveSimFrag`, `fields.stepWave`): a height field over a 24 m window around
+  the focus (6.25 cm texels, like the cursor's push), stepped by the wave equation every frame (in steps
+  of at most 1/60 s). Each step the cursor's path presses the water down under a soft footprint by how
+  fast it moves: moving over the water it leaves a trail of small rings (*cursor stirs the water*);
+  dragging (mowing or sowing) presses 2.5× harder under a wider footprint, so a stroke leaves a trough
+  with rings running out of it and a V-shaped wake when it outruns the waves (0.6 m/s). A pull back to
+  the level makes a disturbance ring out rather than linger, and the waves die down in a few seconds.
+  Dry land holds no water, so they turn back off the shore; the window's rim swallows what reaches it.
+  The water pass tilts its surface by their slopes (so they bend the reflections) and lights their
+  steep faces (*rings and wake show*). Lily pads ride them, and the cursor pushes pads aside as it parts
+  the grass.
+- *Splash spray:* a stroke through the water throws up drops in the water's light (*splash spray*), more
+  where it is deeper (up to 10 cm). They are the mower's clippings (as snow and sand are thrown up on the
+  other maps), and are gone as they land on the water. Mowing over the pools' bare beds no longer throws
+  up grass clippings, and what is cut on the banks floats on the water where it lands.
+- *Cutting the reeds:* the mower cuts a clump down to a stubble of leaves and takes its stems and heads;
+  it grows back over 20 s.
+- A map change or *clear* calms the water.
+
 **Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
 hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
@@ -632,7 +653,9 @@ water in inky blues, greys and lavender; the keys follow that.
 and 10.0-10.4 ms in drizzle, steady rain and a downpour; the Meadow 8.6-9.5 ms. The water pass is about
 paid for by the blades the pools don't draw; the rain costs about half a millisecond to one. The plants
 (stage 3), timed alone on the GPU in a downpour from the game camera: 0.34 ms together. Whole-frame times
-on this machine wandered too much that day (the Meadow alone 12-15 ms) to show it.
+on this machine wandered too much that day (the Meadow alone 12-15 ms) to show it. The stirred water
+(stage 4): its step timed alone on the GPU at about 0.005 ms, up to three a frame, plus four texture reads
+per water pixel.
 
 **Where it stands.** Checked in Chrome in a fixed frame (the clock held, reading the drawing buffer).
 Stage 1 against the commit before the Marsh: the Dunes bit-identical in both views and the Meadow's low
@@ -644,13 +667,17 @@ differences each time fall inside its own noise between two loads of the same co
 thousand pixels, from its falling flakes). (`scripts/ident.mjs` timed out on this machine waiting for the page to
 go quiet, before and after the change alike, so the same capture was run in the browser.) Stage 3 adds only
 new meshes, hidden off the Marsh (checked on the Meadow), and changes the shared shaders only inside the
-water pass, which runs only on the Marsh; no pixel comparison was run for it. The water's
+water pass, which runs only on the Marsh; no pixel comparison was run for it. Stage 4 steps the water
+only on the Marsh; off it, the one shared change is a branch in the clippings' shader taken only where
+the Marsh's uniform is on, and the clippings now land on `groundY`, which is the land's height there.
+The four maps load and switch without errors; no pixel comparison was run for it either. The water's
 depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
 
 The *Marsh* folder in the panel holds every setting. For stills: `__paint.setMap('marsh')`,
 `__paint.weather(key, settle)` (settle jumps straight to that weather's level and look) and
 `__paint.marsh` (the level, the share under water and the weather's eased state); `__paint.reeds` and
-`__paint.lilies` are the plants' meshes and `__paint.camera()` the camera in use.
+`__paint.lilies` are the plants' meshes, `__paint.camera()` the camera in use and
+`__paint.fields.waveTex()` the stirred water.
 
 Sources: [rainy surface ripples (deepspacebanana)](https://deepspacebanana.github.io/blog/shader/art/unreal%20engine/Rainy-Surface-Shader-Part-1),
 [realtime rain VFX breakdown](https://sahmed19.github.io/realtime-rain-vfx-breakdown/),

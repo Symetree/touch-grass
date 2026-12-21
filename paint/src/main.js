@@ -36,6 +36,8 @@ const D2R = Math.PI / 180
 const lut = createLut()
 const spTable = createSpeciesTable()
 const fields = createFields(renderer)
+// the Marsh's water as the cursor stirs it (fields.stepWave): read by the water pass and the lily pads
+const WAVEU = { uWave: { value: fields.waveTex() }, uWaveRect: { value: fields.W.wave.rect } }
 const GROUND_R = 64 // ground disc when panning is on (the field is endless)
 
 const U = {
@@ -156,6 +158,7 @@ scene.add(reeds)
 const lilies = new THREE.Mesh(buildLilies(), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
   uLilyTile: { value: new THREE.Vector4(0, 0, 36, 0.72) }, uLily: { value: new THREE.Vector4() },
   uLilyRows: { value: new THREE.Vector4(ROW.base, ROW.cloverWhite, ROW.petalPink, ROW.petalGold) },
+  ...WAVEU,
 }))
 lilies.frustumCulled = false
 lilies.visible = false
@@ -175,7 +178,8 @@ const flowers = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.flowerVert, S.f
 }))
 flowers.frustumCulled = false
 scene.add(flowers)
-const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), terrainHeight)
+// (on the Marsh what lands on the water floats on it)
+const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), (x, z) => groundY(x, z))
 scene.add(clippings.mesh)
 // snowflakes and flying sand: a quad each, as many as P.snow.flakes or P.sand.grains can ask for; each
 // is out or not by its own threshold against its part's share (uFlake2.w, uGrain.w)
@@ -245,6 +249,8 @@ const WATERU = {
   uLut: U.uLut, uMarsh: U.uMarsh, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime, uLight2: U.uLight2, uGroundOrigin: U.uGroundOrigin, uGroundR: U.uGroundR,
   uWaterRow: { value: (ROW.snow + 0.5) / LUT_ROWS }, uViewProj: { value: new THREE.Matrix4() }, uSky: { value: new THREE.Vector3() },
   uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() }, uRain: U.uRain, uDrops: { value: new THREE.Vector4() },
+  // the water as the cursor stirs it (fields.stepWave)
+  ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
 }
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 // its rain: the snowflakes' quads and settings, drawn over the water once its pass is done (see rainFrag)
@@ -655,7 +661,7 @@ function snowUniforms() {
   U.uSnowC.value.w = world.map === 'snow' && snow.clock - snow.cutAt < P.snow.refill ? P.snow.groove : 0
 }
 function clearField() {
-  fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P)
+  fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
   clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
   ground.material = groundMats.plain
@@ -1126,7 +1132,9 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
       if (cx * cx + cz * cz > R * R) continue
       const key = cellKey(i, j), g = grownAt(key, RG) * seedGrownAt(key)
-      const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * duneVeg((i + 0.5) * CELL, (j + 0.5) * CELL))) : above
+      const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * duneVeg((i + 0.5) * CELL, (j + 0.5) * CELL))) : world.map === 'marsh'
+        ? smooth(U.uMarsh.value.z - 0.03, U.uMarsh.value.z + 0.06, terrainHeight((i + 0.5) * CELL, (j + 0.5) * CELL)) // the pools' beds are bare
+        : above
       if (sowId >= 0 && speciesAt(key) === sowId) continue
       if ((cutAt.get(key) ?? -Infinity) >= until) continue
       cutAt.set(key, until)
@@ -1147,6 +1155,13 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   if (sowId < 0 && (desert || snow.s > 0.05)) {
     const n = Math.floor(Math.PI * R * R * C.flecks * 2.5 * k * cover * 0.2 + Math.random())
     if (n) clippings.emit(x, z, R * 1.4, { ...o, tops: 0, flecks: n, now: 0.05, row: ROW.snow, melt: true }, C)
+  }
+  // on the Marsh a stroke through the water throws up spray: small drops in the water's light, more where
+  // it is deeper (up to 10 cm), that fall back and are gone as they land on the water
+  if (world.map === 'marsh' && P.marsh.spray > 0) {
+    const depth = marsh.level - terrainHeight(x, z)
+    const n = Math.floor(Math.PI * R * R * 14 * P.marsh.spray * k * smooth(0.005, 0.1, depth) + Math.random())
+    if (n) clippings.emit(x, z, R * 1.2, { ...o, tops: 0, flecks: n, now: 0.02, was: 0.3, H: 0.25, row: ROW.snow, melt: true, drop: true, snow: true }, { ...C, fling: C.fling * 1.15, size: C.size * 0.7 })
   }
   if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
 }
@@ -1251,6 +1266,15 @@ function stepPush(dt) {
     vx: speed > 1e-3 ? trail.vx / speed : 0, vz: speed > 1e-3 ? trail.vz / speed : 0,
   }, Pp)
   U.uPush.value = fields.pushTex()
+  // on the Marsh the cursor stirs the water as it parts the grass: moving over it, it leaves rings and a
+  // wake; dragging through it with the mower or seed, a deeper one
+  if (world.map === 'marsh') {
+    const M = P.marsh, push = k * M.stir * Math.min(speed, 3) * 0.12 * (pointer.down ? 2.5 : 1)
+    fields.stepWave(_f.x, _f.z, dt, { ax, az, bx: pointer.x, bz: pointer.z, radius: 0.09 + 0.07 * (pointer.down ? 1 : 0), push: trail.has || pointer.down ? push : 0 },
+      { speed: 0.6, damping: 0.8, level: marsh.level, pull: 40 })
+    WAVEU.uWave.value = fields.waveTex()
+    WATERU.uWaveK2.value.set(M.wake, M.wake * 0.9, fields.W.wave.texel, 0)
+  }
 }
 
 // ---- godrays ----------------------------------------------------------------------------------

@@ -133,9 +133,12 @@ export const DEFAULTS = {
   // deepens the grass; glints, drops on the grass catching the sun. The plants: reeds, how much of the
   // water's margin their beds take (0 none .. 1 all of it); reedHeight (m); cattails, the share of clumps
   // with a head on a stem; pads, how many of the pools' colonies of lily pads; padSize, a pad's radius
-  // (m); lilies, the share of pads in flower
+  // (m); lilies, the share of pads in flower. The cursor: stir, how hard it pushes the water as it moves
+  // (x3 dragging); wake, how much the rings and wake show; spray, how many drops a stroke through the
+  // water throws
   marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
-    reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0.5, padSize: 0.17, lilies: 0.2 },
+    reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0.5, padSize: 0.17, lilies: 0.2,
+    stir: 1, wake: 1, spray: 1 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

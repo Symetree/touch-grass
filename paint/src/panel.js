@@ -192,6 +192,9 @@ export function createPanel(P, onChange) {
   on(maF.add(P.marsh, 'pads', 0, 1, 0.01).name('lily pad colonies'), 'live')
   on(maF.add(P.marsh, 'padSize', 0.05, 0.4, 0.01).name('lily pad radius (m)'), 'live')
   on(maF.add(P.marsh, 'lilies', 0, 0.5, 0.01).name('lilies in flower'), 'live')
+  on(maF.add(P.marsh, 'stir', 0, 3, 0.01).name('cursor stirs the water'), 'live')
+  on(maF.add(P.marsh, 'wake', 0, 3, 0.01).name('rings and wake show'), 'live')
+  on(maF.add(P.marsh, 'spray', 0, 3, 0.01).name('splash spray'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

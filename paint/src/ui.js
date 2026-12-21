@@ -19,6 +19,7 @@ const PAL = {
   k: '#3b4652', // its outline
   p: '#eea49c', // pink: nose, inner ear
   e: '#4c8a5c', // its eyes: green, like the light through the leaves
+  b: '#8cc4e0', // rain
 }
 
 export const ICONS = {
@@ -97,20 +98,50 @@ export const ICONS = {
     '............',
     '............',
   ],
-  // the sun: let the day run
+  // play: let the day run
   play: [
-    '.....yy.....',
-    '.y...yy...y.',
-    '..y......y..',
-    '....yyyy....',
-    '...yYYYYy...',
-    'yy.yYYYYy.yy',
-    'yy.yYYYYy.yy',
-    '...yYYYYy...',
-    '....yyyy....',
-    '..y......y..',
-    '.y...yy...y.',
-    '.....yy.....',
+    '............',
+    '....o.......',
+    '....oo......',
+    '....ooo.....',
+    '....oooo....',
+    '....ooooo...',
+    '....ooooo...',
+    '....oooo....',
+    '....ooo.....',
+    '....oo......',
+    '....o.......',
+    '............',
+  ],
+  // a map pin: which map
+  map: [
+    '....oooo....',
+    '...oaaaao...',
+    '..oaaaaaao..',
+    '..oaawwaao..',
+    '..oaawwaao..',
+    '..oaaaaaao..',
+    '...oaaaao...',
+    '...oaaaao...',
+    '....oaao....',
+    '....oaao....',
+    '.....oo.....',
+    '............',
+  ],
+  // a rain cloud: the weather
+  weather: [
+    '............',
+    '....oooo....',
+    '..oogggggo..',
+    '.oggggggggoo',
+    'oggggggggggo',
+    'oggggggggggo',
+    '.oooooooooo.',
+    '............',
+    '..b..b..b...',
+    '.b..b..b....',
+    '............',
+    '............',
   ],
   // a closed hand: turning the view
   grab: [

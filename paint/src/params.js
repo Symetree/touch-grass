@@ -121,6 +121,24 @@ export const DEFAULTS = {
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
   sand: { weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
+  // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
+  // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
+  // absorb, how fast it closes over what lies under it (per metre of water the eye looks through);
+  // ripples, how much the wind ruffles it; near / far, how much it mirrors seen face-on and at a grazing
+  // view (a painter's, not physics': face-on it shows its bed); clouds, soft clouds in the sky it reflects
+  // The rain: drops, the streaks in the air in a downpour (fewer in lighter rain; up to 4800); splashes,
+  // droplets thrown up where they land (up to 1200); rings, how strongly drops ring the water; veils,
+  // rain falling far off; mist, low mist over the water (most after rain); wet, how much the rain
+  // deepens the grass; glints, drops on the grass catching the sun. The plants: reeds, how much of the
+  // water's margin their beds take (0 none .. 1 all of it); reedHeight (m); cattails, the share of clumps
+  // with a head on a stem; pads, how many of the pools' colonies of lily pads; padSize, a pad's radius
+  // (m); lilies, the share of pads in flower. The cursor: stir, how hard it pushes the water as it moves
+  // (x3 dragging); wake, how much the rings and wake show; spray, how many drops a stroke through the
+  // water throws
+  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
+    reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0.5, padSize: 0.17, lilies: 0.2,
+    stir: 1, wake: 1, spray: 1 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

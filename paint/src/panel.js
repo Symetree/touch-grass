@@ -123,6 +123,36 @@ export function createPanel(P, onChange) {
   on(spF.add(P.species, 'speed', 0.25, 4, 0.05).name('grow speed ×'), 'live')
   on(spF.add(P.species, 'fescueStalks', 0, 0.5, 0.01).name('Fescue seed stalks'), 'live')
 
+  const snF = gui.addFolder('Snowfield (map M)')
+  on(snF.add(P.snow, 'weather', { clear: 'clear', flurries: 'flurries', snowfall: 'snowfall', blizzard: 'blizzard' }).name('weather (W)').listen(), 'live')
+  on(snF.add(P.snow, 'change', 0.25, 8, 0.05).name('cover changes ×'), 'live')
+  on(snF.add(P.snow, 'depth', 0.1, 1.2, 0.01).name('depth in snowfall (m)'), 'live')
+  on(snF.add(P.snow, 'tufts', 0, 0.6, 0.01).name('tufts standing through'), 'live')
+  on(snF.add(P.snow, 'relief', 0, 6, 0.1).name('drift relief'), 'live')
+  on(snF.add(P.snow, 'shade', 0, 0.8, 0.01).name('shadow depth'), 'live')
+  on(snF.add(P.snow, 'refill', 5, 200, 1).name('mown path fills in (s of snowfall)'), 'live')
+  on(snF.add(P.snow, 'groove', 0, 1, 0.01).name('mown trench (share of the snow)'), 'live')
+  on(snF.add(P.snow, 'hold', 0, 1, 0.01).name('snow holds the grass'), 'live')
+  on(snF.add(P.snow, 'flakes', 0, 6000, 50).name('flakes (blizzard)'), 'live')
+  on(snF.add(P.snow, 'trees', 0, 1, 0.01).name('tree shadows'), 'live')
+  on(snF.add(P.snow, 'mountains', 0, 1, 0.01).name('mountain shadow'), 'live')
+  on(snF.add(P.snow, 'sunLow', 0.3, 1, 0.01).name('winter sun height ×'), 'live')
+  const duF = gui.addFolder('Dunes (map M)')
+  on(duF.add(P.sand, 'weather', { calm: 'calm', breezy: 'breezy', 'dust haze': 'haze', sandstorm: 'storm' }).name('weather (W)').listen(), 'live')
+  on(duF.add(P.sand, 'grass', 0, 1, 0.01).name('dune grass in the hollows'), 'live')
+  on(duF.add(P.sand, 'base', 0.3, 1, 0.01).name('sand tone'), 'live')
+  on(duF.add(P.sand, 'slope', 0, 2, 0.01).name('slope light'), 'live')
+  on(duF.add(P.sand, 'shade', 0, 0.8, 0.01).name('shadow depth'), 'live')
+  on(duF.add(P.sand, 'ripples', 0, 3, 0.01).name('wind ripples'), 'live')
+  on(duF.add(P.sand, 'groove', 0, 0.2, 0.005).name('raked groove (m)'), 'live')
+  on(duF.add(P.sand, 'hold', 0, 1, 0.01).name('sand holds the grass'), 'live')
+  on(duF.add(P.sand, 'refill', 5, 200, 1).name('trail fills in (s of breeze)'), 'live')
+  on(duF.add(P.sand, 'grains', 0, 6000, 50).name('flying sand (sandstorm)'), 'live')
+  on(duF.add(P.sand, 'dunes', 0, 1, 0.01).name('dunes shade each other'), 'live')
+  on(duF.add(P.sand, 'mesa', 0, 1, 0.01).name('mesa shadow'), 'live')
+  on(duF.add(P.sand, 'range', 0, 1, 0.01).name("tall dunes' shadows"), 'live')
+  on(duF.add(P.sand, 'shimmer', 0, 5, 0.1).name('heat shimmer (px)'), 'live')
+
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push
   on(pushF.add(Pu, 'strength', 0, 1.5, 0.01), 'live')
@@ -208,6 +238,6 @@ export function createPanel(P, onChange) {
     onChange('all')
   }
 
-  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, pushF, clipF, camf, lodf, pr]) f.close()
+  for (const f of [pal, pf, lf, cf, bf, wf, mf, spF, snF, duF, pushF, clipF, camf, lodf, pr]) f.close()
   return { gui, apply }
 }

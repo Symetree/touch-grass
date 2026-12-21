@@ -45,7 +45,8 @@ export function createClippings(material, terrainHeight, max = 8000) {
   //   tops, flecks: how many of each; dx, dz: the stroke's direction (0 for a click);
   //   H: full blade height; was, now: the blade's height before and after, as fractions of H;
   //   width, heightVar: blade params; camX, camZ: the camera, which standing tops face as blades do;
-//   row: the cut species' ramp row }
+//   row: the cut species' ramp row; snow: on snow (the stubble is under it, so they come to rest on its
+//   surface, or a mown path's floor; the Dunes' sand too); melt: snow or sand thrown up, which sinks into it as it lands }
   function emit(cx, cz, cell, o, p) {
     const f = p.fling
     for (let k = 0; k < o.tops + o.flecks; k++) {
@@ -57,8 +58,9 @@ export function createClippings(material, terrainHeight, max = 8000) {
       const ground = terrainHeight(b.x, b.z)
       const h = o.H * (1 + (rnd() - 0.5) * 2 * o.heightVar) // this blade's full height
       const stub = h * o.now
-      b.rest = ground + stub * (0.6 + 0.3 * rnd())
+      b.rest = o.snow ? ground + 0.005 + 0.01 * rnd() : ground + stub * (0.6 + 0.3 * rnd())
       common(b, p)
+      if (o.melt) b.stay = 0.25 + 0.2 * rnd()
       // tossed back along the stroke and out to a side
       const side = rnd() < 0.5 ? -1 : 1
       const sx = -o.dz * side, sz = o.dx * side
@@ -87,8 +89,8 @@ export function createClippings(material, terrainHeight, max = 8000) {
       } else {
         b.top = 0
         b.t0 = 0.6
-        b.len = (0.06 + 0.07 * rnd()) * p.size
         b.wid = (0.03 + 0.02 * rnd()) * p.size
+        b.len = o.melt ? b.wid * (1 + 0.3 * rnd()) : (0.06 + 0.07 * rnd()) * p.size // snow flies as lumps
         b.tone = 0.03 + (rnd() - 0.5) * 0.08
         b.y = ground + stub + h * (o.was - o.now) * rnd()
         b.q.setFromAxisAngle(_v.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), rnd() * 6.283)
@@ -103,9 +105,16 @@ export function createClippings(material, terrainHeight, max = 8000) {
     }
   }
 
-  // wx, wz: the wind's drift velocity (m/s)
+  // wx, wz: the wind's drift velocity (m/s). At 8× world speed a frame can be 0.4 s of world time, too
+  // long a step for the air's drag, so it runs in steps of at most 1/30 s
   function update(dt, wx, wz) {
     if (!bits.length) return
+    const n = Math.ceil(dt * 30)
+    for (let i = 0; i < n; i++) step(dt / n, wx, wz)
+    upload()
+  }
+
+  function step(dt, wx, wz) {
     let w = 0
     for (const b of bits) {
       b.age += dt
@@ -141,7 +150,6 @@ export function createClippings(material, terrainHeight, max = 8000) {
       bits[w++] = b
     }
     bits.length = w
-    upload()
   }
 
   function upload() {

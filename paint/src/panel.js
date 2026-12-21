@@ -159,6 +159,8 @@ export function createPanel(P, onChange) {
   const duF = gui.addFolder('Dunes (map M)')
   on(duF.add(P.sand, 'weather', { calm: 'calm', breezy: 'breezy', 'dust haze': 'haze', sandstorm: 'storm' }).name('weather (W)').listen(), 'live')
   on(duF.add(P.sand, 'oasis', 0, 16, 0.5).name('oasis across (m; 0 none)'), 'oasis')
+  on(duF.add(P.sand, 'fills', 3, 120, 1).name('oasis fills in rain (s)'), 'live')
+  on(duF.add(P.sand, 'dries', 5, 600, 5).name('oasis dries after (s, in sun)'), 'live')
   on(duF.add(P.sand, 'grass', 0, 1, 0.01).name('dune grass in the hollows'), 'live')
   on(duF.add(P.sand, 'base', 0.3, 1, 0.01).name('sand tone'), 'live')
   on(duF.add(P.sand, 'slope', 0, 2, 0.01).name('slope light'), 'live')

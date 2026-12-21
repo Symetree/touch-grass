@@ -25,7 +25,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → back (`?map=snow`, `?map=desert`, `?map=marsh` or `?map=stream` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm. Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
+| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → rain (it fills the oasis, which dries after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
@@ -512,10 +512,24 @@ oasis across*; 0 for none). Its outline is no circle (`oasisR`): drawn out along
 lobes and bays round it and smaller coves in its shore. On each visit `placeOasis` (main.js) finds that hollow and sets the water 10 cm
 under the lowest dune anywhere the game camera can see, so no other hollow fills. `oasisH` (shaders.js,
 mirrored in fields.js) then carves a bowl 55 cm deep down to it, its banks rising 35 cm a metre and run
-into the dunes with a smooth minimum. The water is the Marsh's (the same pass, its pebble bed and
-stones): clear turquoise over a pale sandy bed, its own ramp row taking the Marsh's at that hour. It
-never rises or falls. The Dunes' weather ruffles and dulls it instead: the wind roughens it, dust haze
-and a sandstorm turn it toward the dust's colour, and flying sand dimples it with rings as rain would.
+into the dunes with a smooth minimum. The water is the Marsh's (the same pass): clear turquoise over a pale sandy bed, its own ramp row taking
+the Marsh's at that hour. The Dunes' weather ruffles and dulls it: the wind roughens it, dust haze and a
+sandstorm turn it toward the dust's colour, and flying sand dimples it with rings as rain would.
+
+**Rain, and the oasis filling and drying.** *rain*, the fifth weather on the Dunes, is a rare heavy
+desert rain: grey cloud, the wind dropped, the distance greyed toward the hour's rain mist, streaks
+(a cool grey a little darker than the sand they fall over) and splashes as on the Marsh, rings on the
+water, and all the sand darker while it is wet. The oasis (`stepOasis` in main.js) fills from a dry
+hollow in about *Dunes → oasis fills in rain* (20 s) of it and dries again afterwards in about *oasis
+dries after* (45 s of clear sun; slower under cloud or dust), its level eased so it starts and stops
+softly. As it goes down the sand stays damp and dark below the line it stood at, drying a minute or
+two behind it. The grass round it greens within about 15 s of there being water and turns back to straw
+about half a minute after it has gone, and its reeds come up and die back with it. The map opens with it
+full, as after a rain. While it is dry and not raining the water pass and its reflection are skipped.
+`node scripts/oasisclip.mjs` records the whole cycle (dry, rain, drying) to `.shots/oasis-rain.mp4`, with
+shorter fill and dry times (12 s and 16 s); it sets `state.held`, which keeps the page's own loop off the
+weather so only `__paint.step()` moves it. It takes about 13 minutes here (about 1.5 frames a second), and
+its first second is the camera settling, which can be trimmed.
 Grass rings it out to about twice its radius (`oasisVeg`), turning a lush summer green within a metre or
 so of the water (its own ramp row: the Meadow's at that hour). Reeds stand at the edge (no stones: there are none
 in the dunes), and the sand at the waterline is wet and darker. Seed stalks, trefoils and flowers are no longer drawn under water

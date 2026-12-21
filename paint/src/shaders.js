@@ -990,7 +990,7 @@ float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? san
 // ---- the Marsh's water (P.marsh) ----
 // The water itself is drawn after the scene (waterFrag); here the land knows where it stands.
 uniform vec4 uMarsh; // on, the water's level (m), the pools' lowest level (after rain), -
-uniform vec4 uOasisK; // the Dunes' oasis: how much the grass by its water turns lush, the lush row, -, -
+uniform vec4 uOasisK; // the Dunes' oasis: how much the grass by its water turns lush, the lush row, the damp line (m: the sand under it is still wet from the water that stood there), how wet the rain has left the sand
 uniform vec4 uRain;  // the Marsh's rain: how wet everything is, drops glinting on the grass, rain (drops on the water), mist
 uniform vec3 uBed;   // the silt under the water, at this hour
 // whether a clump standing at land height h is inside the pools that never dry (below their lowest
@@ -2296,8 +2296,12 @@ void main() {
     float st = sandTone(xz, terrainAt(xz).yzw, dyn, 1.0 - smoothstep(0.018, 0.035, px), true);
     st += brushRing(xz) * 0.22 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
     c = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
-    // by the oasis the sand is wet and darker, a band a few centimetres over the water
-    if (uMarsh.x > 0.0) c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.7), smoothstep(uMarsh.y + 0.14, uMarsh.y + 0.01, vWP.y));
+    // wet sand is darker: in a band a few centimetres over the oasis's water, below the line the water
+    // stood at not long ago (still damp as it goes down), and all over in the rain
+    if (uMarsh.x > 0.0) {
+      float wetS = max(smoothstep(uMarsh.y + 0.14, uMarsh.y + 0.01, vWP.y), 0.8 * smoothstep(uOasisK.z + 0.04, uOasisK.z - 0.03, vWP.y));
+      c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.7), max(wetS, 0.45 * uOasisK.w));
+    }
   } else if (uSnow.z > 0.0) {
     // snow on the ground, with the painter's darker foreground as the grass has; where a mower stroke
     // has just cleared it, it lies thin and the cut straw shows through; a mown path's walls tip the
@@ -2502,6 +2506,7 @@ export const rainFrag = /* glsl */ `
 uniform sampler2D uLut;
 uniform sampler2D uDepth;
 uniform sampler2D uScene; // the scene before the water (over land, what the eye sees behind a streak)
+uniform vec4 uSand;
 uniform vec4 uSpK;
 uniform vec4 uSnowC;
 uniform vec3 uBg;
@@ -2522,6 +2527,8 @@ void main() {
   float bl = dot(behind, vec3(0.2126, 0.7152, 0.0722));
   vec3 light = mix(texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb, uBg, 0.3);
   vec3 c = mix(light, mix(behind, mix(uBg, vec3(1.0), 0.55), 0.5), smoothstep(0.42, 0.62, bl));
+  // (over pale sand nothing is lighter: there the streak is a cool grey a little darker than the sand)
+  if (uSand.x > 0.0) c = mix(c, behind * vec3(0.8, 0.84, 0.92), smoothstep(0.5, 0.7, bl));
   o = vec4(mix(c, uBg, vFog), a);
 }
 `

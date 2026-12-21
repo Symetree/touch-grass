@@ -570,18 +570,21 @@ function applyDay() {
     U.uLight2.value.z *= 1 + 4 * x.haze
     U.uLight2.value.w *= 1 - 0.6 * x.haze
     U.uBg.value.lerp(hexVec(k.dust, _bg), Math.min(1, 0.35 * (1 - x.sun) + 0.55 * x.haze))
+    // (rain greys the distance instead, toward the hour's rain mist)
+    if (x.rain > 0.001) U.uBg.value.lerp(hexVec(keyAt(P, hour, 1, 1, MARSH, 'marsh').mist, _bg), 0.45 * Math.min(1, x.rain / 0.6))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
+    // rain on the dunes: the grass wet and deeper in colour, drops ringing the oasis, veils far off
+    U.uRain.value.set(0.6 * x.rain * P.marsh.wet, 0, x.rain, 0)
     if (wk) {
       // the oasis: the Marsh's water at this hour, in the Dunes' weather. The wind ruffles it, dust
-      // dulls it (as rain cloud greys the Marsh's), blown sand dimples it, and nothing is wet
+      // dulls it (as rain cloud greys the Marsh's), blown sand dimples it, rain rings it
       const M = P.marsh
       hexVec(wk.bed, U.uBed.value)
       hexVec(wk.sky, WATERU.uSky.value).lerp(U.uBg.value, Math.min(1, 1.2 * (1 - x.sun) + 0.6 * x.haze))
       WATERU.uWater.value.set(M.absorb, M.ripples, M.near, M.far)
       WATERU.uWater2.value.set(x.wind, M.clouds * x.sun, Math.min(1, (1 - x.sun) * 0.8 + 0.4 * x.haze), x.sun)
-      U.uRain.value.set(0, 0, 0, 0)
-      WATERU.uDrops.value.set(M.rings, 0, 0, Math.min(0.6, 0.5 * x.grains))
+      WATERU.uDrops.value.set(M.rings, M.veils, 0, Math.min(0.6, 0.5 * x.grains))
     }
   } else if (wet) {
     // the Marsh's weather: under rain cloud the light flattens and its shadows and godrays fade, rain fills
@@ -651,7 +654,7 @@ const world = { map: 'meadow', field: null, oasis: null }
 const rainy = (m = world.map) => m === 'marsh' || m === 'stream'
 // how fast the Stream runs now: it quickens as rain swells it (a third again in a downpour)
 const streamFlow = () => P.stream.flow * (1 + 1.1 * Math.max(0, marsh.share - RAIN[0].level))
-const hasWater = () => rainy() || (world.map === 'desert' && !!world.oasis)
+const hasWater = () => rainy() || (world.map === 'desert' && !!world.oasis && sand.water > 0.001)
 // w: the winter light and the woods' shadows (1 on the Snowfield); cover: the snow lying (0.58 patchy
 // .. 1 a blanket with tufts .. 1.35 deep), easing toward what the weather leaves; s, deep: the
 // cover as the shaders take it (how far it has settled 0..1, past the blanket 0..1); wx: the
@@ -663,8 +666,11 @@ const snow = { w: 0, cover: 0, s: 0, deep: 0, wx: { ...NEUTRAL }, clock: 1000, c
 const weatherOf = (key) => WEATHER.find((c) => c.key === key) ?? WEATHER[1]
 // The Dunes: wx, the weather's look, eased (DUST); clock: the wind's clock, running as fast as it moves
 // sand (a raked trail fills back in by it); stream: how far the streams of blowing sand have travelled
-const CALM = { sun: 1, haze: 0, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.5 }
-const sand = { wx: { ...CALM }, clock: 1000, stream: 0, cutAt: -Infinity, applied: '' } // cutAt: as snow's, on the wind's clock
+const CALM = { sun: 1, haze: 0, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.5, rain: 0 }
+// cutAt: as snow's, on the wind's clock. The oasis: water, how full it is (0 a dry hollow .. 1 full);
+// damp, the line it stood at not long ago (the sand under it still wet); green, how lush the grass round
+// it has grown; wet, how wet the rain has left the sand
+const sand = { wx: { ...CALM }, clock: 1000, stream: 0, cutAt: -Infinity, applied: '', water: 1, damp: 0, green: 1, wet: 0 }
 const dustOf = (key) => DUST.find((c) => c.key === key) ?? DUST[1]
 // The Marsh: wx, the weather's look, eased (RAIN); share: the share of the land under water, easing toward
 // the weather's level (within about 15 s, × P.marsh.change); heights: the water level that leaves each share
@@ -731,12 +737,33 @@ function stepSnow(dt) {
   // the ground traces mown paths only while one is open (writing its own depth costs ~1.5 ms a frame)
   ground.material = snow.clock - snow.cutAt < P.snow.refill ? groundMats.snow : groundMats.plain
 }
+// The oasis fills in the rain (from dry in about P.sand.fills s of steady rain) and dries after it (from
+// full in about P.sand.dries s of clear sun; slower under cloud or dust). Its level runs from just under
+// the hollow's floor up to where placeOasis set it. The sand stays damp below the line it stood at as it
+// goes down, drying a little behind it; the grass round it greens while there is water and turns back
+// to straw some while after it has gone; the rain darkens all the sand, which dries within half a minute
+function stepOasis(dt) {
+  const o = world.oasis
+  if (!o) return
+  const r = sand.wx.rain, S = P.sand
+  const ease = (t) => t * t * (3 - 2 * t)
+  if (r > 0.05) sand.water = Math.min(1, sand.water + dt * (r / 0.6) / S.fills)
+  else sand.water = Math.max(0, sand.water - dt * (0.25 + 0.75 * sand.wx.sun) / S.dries)
+  const floor = o.level - OASIS_DEPTH - 0.2 // (dry: well under its floor, so no wet band shows there)
+  const level = floor + (o.level - floor) * ease(sand.water)
+  sand.damp = Math.max(level, sand.damp - dt * 0.006)
+  sand.green += ((sand.water > 0.08 ? 1 : 0) - sand.green) * (1 - Math.exp(-dt / (sand.water > 0.08 ? 5 : 12)))
+  sand.wet += ((r > 0.05 ? 1 : 0) - sand.wet) * (1 - Math.exp(-dt / (r > 0.05 ? 1.5 : 8)))
+  marsh.level = U.uMarsh.value.y = level
+  U.uOasisK.value.set(sand.green, ROW.lush, sand.damp, sand.wet)
+}
 function stepSand(dt) {
   if (world.map !== 'desert') return
   const c = dustOf(P.sand.weather)
   for (const k in CALM) sand.wx[k] += (c[k] - sand.wx[k]) * wxEase(k, c[k] < sand.wx[k], dt)
   sand.clock += dt * (0.02 + sand.wx.fill) // in a breeze (fill 1) a raked trail fills in over P.sand.refill s
   sand.stream += dt * (0.8 + 1.4 * sand.wx.wind) // the streams run downwind faster in a stronger wind (m/s)
+  stepOasis(dt)
   const key = Object.values(sand.wx).map((v) => v.toFixed(3)).join()
   if (key !== sand.applied) {
     const was = sand.applied.split(',').map(Number), now = key.split(',').map(Number)
@@ -776,6 +803,7 @@ function clearField() {
 // The Dunes' oasis: a pool about P.sand.oasis m across (0: none; oasisR shapes it) in the lowest hollow within 9 m of the
 // middle. Its water stands 10 cm under the lowest dune anywhere the game camera can see (beyond the
 // oasis itself), so no other hollow fills; the bowl is carved down to it (oasisH in shaders.js)
+const OASIS_DEPTH = 0.55 // m: the hollow under its water (oasisH in shaders.js)
 function placeOasis() {
   const D = P.sand.oasis
   if (!(D > 0)) return null
@@ -827,9 +855,13 @@ function setMap(name) {
     marsh.share = r.level
     marsh.level = levelFor(marsh.share)
     marsh.lowest = levelFor(RAIN[0].level) // the pools that never dry: no grass grows below it
-  } else if (world.oasis) marsh.level = marsh.lowest = world.oasis.level
+  } else if (world.oasis) {
+    // the oasis opens full (as after rain), and dries from there unless it rains
+    marsh.level = marsh.lowest = world.oasis.level
+    Object.assign(sand, { water: 1, damp: world.oasis.level, green: 1, wet: 0 })
+  }
   U.uMarsh.value.set(wet || world.oasis ? 1 : 0, marsh.level, marsh.lowest, 0)
-  U.uOasisK.value.set(world.oasis ? 1 : 0, ROW.lush, 0, 0)
+  U.uOasisK.value.set(world.oasis ? 1 : 0, ROW.lush, world.oasis ? world.oasis.level : -100, 0)
   G.y = groundY(G.cur.x, G.cur.z)
   snowUniforms()
   syncUniforms()
@@ -970,7 +1002,7 @@ hudEl.innerHTML = `
     <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
     <div class="row world">
       <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh or the Stream">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm; Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
+      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, rain (it fills the oasis, which dries after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
     </div>
   </section>
   <section class="timebar row day" aria-label="time">
@@ -1555,7 +1587,13 @@ function frameUniforms() {
   fu.uTravel.value.x += fdt * fu.uGrain.value.z
   fu.uTravel.value.y += fdt * fu.uFlake.value.z
   fu.uFlakeT.value = state.time
-  if (desert) {
+  if (desert && sand.wx.rain > 0.01) {
+    // rain on the dunes: as on the Marsh (below), as hard as it falls
+    const x = sand.wx, R = Math.min(1, x.rain)
+    fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.marsh.drops * x.rain / 1.2 / (FLAKES_MAX * 0.8)))
+    fu.uFlake.value.set(20, 7, 4 + 4.5 * R, 0)
+    fu.uGrain.value.set(3, 0.03 + 0.03 * R, 0.6 + 1.5 * x.wind, Math.min(1, P.marsh.splashes * x.rain / 1.2 / (FLAKES_MAX * 0.2)))
+  } else if (desert) {
     // flying sand: grains hopping low (higher and faster in a stronger wind), in a storm much of it dust
     // carried high; each drawn as a short dash along its flight
     const x = sand.wx
@@ -1587,11 +1625,11 @@ function frameUniforms() {
     fu.uFlake2.value.w = 0
   }
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
-  rain.visible = flakes.visible && rainy()
+  rain.visible = flakes.visible && (rainy() || (desert && sand.wx.rain > 0.01))
   // the water's plants: reeds in beds along its edge (fewer along the Stream's banks), lily pads on the
   // Marsh's pools; the lilies' flowers close in the rain and at night. Stones along the banks (not the
   // oasis's: there are none in the dunes), and in the Stream's bed its rocks
-  reeds.visible = hasWater()
+  reeds.visible = hasWater() || (desert && !!world.oasis)
   lilies.visible = world.map === 'marsh' && P.marsh.pads > 0 // (off for now: P.marsh.pads is 0)
   stones.visible = reeds.visible && !desert && P.marsh.stones > 0
   rocks.visible = world.map === 'stream' && P.stream.rocks > 0
@@ -1600,7 +1638,8 @@ function frameUniforms() {
     const sun = desert ? sand.wx.sun : marsh.wx.sun
     ru.uReedTile.value.x = lu.uLilyTile.value.x = _f.x
     ru.uReedTile.value.y = lu.uLilyTile.value.y = _f.z
-    ru.uReed.value.set(M.reedHeight, 0.034, M.reeds * (world.map === 'stream' ? 0.45 : desert ? 0.8 : 1), M.cattails)
+    // (the oasis's reeds die back as it dries, and come up again as it fills)
+    ru.uReed.value.set(M.reedHeight, 0.034, M.reeds * (world.map === 'stream' ? 0.45 : desert ? 0.8 * smooth(0.1, 0.6, sand.green) : 1), M.cattails)
     U.uMarsh.value.w = M.pebbles
     const su = stones.material.uniforms
     su.uStoneTile.value.x = _f.x
@@ -1631,11 +1670,12 @@ function render() {
   renderer.clear()
   renderer.render(scene, camera())
   // on the Marsh the water goes over the scene, and the blur and the finish read that
-  const water = hasWater()
+  // (the rain is drawn in the water pass, so it runs while it rains on a dry oasis too)
+  const water = hasWater() || rain.visible
   if (water) {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
-    renderReflection(cam, U.uMarsh.value.y)
+    if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
     pass(waterMat, waterRT)
     if (rain.visible) {
       renderer.setRenderTarget(waterRT)
@@ -1723,9 +1763,12 @@ function frame(now) {
     P.tod.hour = (P.tod.hour + (worldDt * P.tod.speed) / 60) % 24
     if (Math.abs(P.tod.hour - day.applied) > 0.004) { syncUniforms(); hud.clock() }
   }
-  stepSnow(worldDt)
-  stepSand(worldDt)
-  stepMarsh(worldDt)
+  // (a script driving the weather frame by frame with __paint.step() sets state.held, so the loop leaves it)
+  if (!state.held) {
+    stepSnow(worldDt)
+    stepSand(worldDt)
+    stepMarsh(worldDt)
+  }
   const wd = P.wind.strength * 0.9
   clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
@@ -1852,6 +1895,7 @@ window.__paint = {
       state.time += dt; state.now += dt; state.dt = dt
       stepSnow(dt)
       stepSand(dt)
+      stepMarsh(dt)
       clippings.update(dt, U.uWindDir.value.x * P.wind.strength * 0.9, U.uWindDir.value.y * P.wind.strength * 0.9)
       keyMove(dt)
       if (P.view.camera === 'game') placeGame(dt)

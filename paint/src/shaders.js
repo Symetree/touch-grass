@@ -170,6 +170,11 @@ uniform vec4 uCloud;  // size (m), stretch, drift (m/s), edge softness (m)
 uniform vec4 uCloud2; // count, puff, sway, domain (m)
 uniform float uCloudDensity;
 uniform float uCloudT; // the clouds' own clock: real time plus the time of day's passing
+// leaf shade (mode 1): a canopy overhead
+uniform vec4 uCan;      // 1 / mass size (1/m), noise threshold, edge softness, leafy fringe
+uniform vec4 uCan2;     // fleck density 0..1, fleck size (m), flutter, mode (1 leaves, 0 clouds)
+uniform vec4 uCanSun;   // sun azimuth xz (unit), stretch along it (1 / sin elevation), leaf density
+uniform vec2 uCanShift; // where the canopy casts onto the ground: sun xz / sun y x canopy height
 uniform vec3 uSunDir;
 uniform vec4 uWoods;  // how dark the trees' shadows fall, the mountains', -, - (0 = none: no snow)
 uniform vec4 uDesert; // the Dunes: how dark the dunes' shadows on each other fall, the mesa's, the tall dunes' out of view (0 = none)
@@ -292,6 +297,46 @@ float duneRangeShade(vec2 p) {
   float e = degrees(atan(tan(radians(duneSkyline(az))) * D / (D - dot(p, s))));
   return 1.0 - smoothstep(-0.25, 0.25, el - e);
 }
+// Sunflecks: where the leaves leave a gap, the sun throws its own round image (a pinhole camera), so
+// flecks are ellipses stretched along the sun's azimuth by 1 / sin(elevation). They open and close as
+// the leaves stir. l: ground position squashed along the azimuth (circles there are those ellipses).
+float flecks(vec2 l, float t) {
+  float sz = uCan2.y, cell = sz * 3.2, best = 0.0;
+  vec2 g = floor(l / cell);
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 c = g + vec2(float(i), float(j));
+      float h = hash12(c * 1.37 + 5.1);
+      if (h > uCan2.x) continue;
+      vec2 ctr = (c + 0.2 + 0.6 * vec2(hash12(c + 3.1), hash12(c + 7.7))) * cell;
+      float r = sz * (0.45 + 0.75 * hash12(c + 9.3));
+      float open = smoothstep(0.15, 0.55, 0.5 + 0.5 * sin(t * (0.5 + 1.3 * h) * uCan2.z + h * 40.0));
+      float d = length(l - ctr) / r;
+      best = max(best, (1.0 - smoothstep(0.62, 1.0, d)) * mix(0.35, 1.0, open));
+    }
+  }
+  return best;
+}
+// the canopy's shade at ground point p (1 = full shade)
+float leafShade(vec2 p, float t) {
+  vec2 s = uCanSun.xy, sp = vec2(-s.y, s.x);
+  // the canopy point whose shadow falls here: up along the sun, squashed along its azimuth (a low
+  // sun stretches shadows away from it)
+  vec2 q = p + uCanShift;
+  q = s * dot(q, s) / uCanSun.z + sp * dot(q, sp);
+  // the leaves stir: the canopy sways a few centimetres
+  q += (vec2(vnoise(q * 0.8 + t * 0.4), vnoise(q * 0.8 - t * 0.33 + 17.0)) - 0.5) * 0.14 * uCan2.z;
+  float m = fbm(q * uCan.x + 41.0);
+  // leafy outline: finer noise breaks the edge into clusters of leaves, finer still into single leaves
+  float leaf = (vnoise(q * uCan.x * 6.0 + 3.0) - 0.5) * 0.65 + (vnoise(q * uCan.x * 17.0 + 9.0 + t * 0.15 * uCan2.z) - 0.5) * 0.35;
+  m += leaf * uCan.w * 0.12;
+  float shade = smoothstep(uCan.y - uCan.z, uCan.y + uCan.z, m);
+  // gaps open up toward the thin edge of the canopy more than in its thick middle
+  float thick = smoothstep(uCan.y, uCan.y + 0.12, m);
+  vec2 l = vec2(dot(p, s) / uCanSun.z, dot(p, sp));
+  shade *= 1.0 - flecks(l, t) * mix(1.0, 0.55, thick);
+  return shade * uCanSun.w;
+}
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -331,8 +376,10 @@ void main() {
   float along = dot(p, d), across = dot(p, pd);
   float g = fbm(vec2(along * uGust.x - uTime * uGust.y, across * uGust.x * 0.45 + uTime * 0.02));
   g = smoothstep(0.32, 0.78, g);
-  float shade = uCloud2.x > 0.5 ? 1.0 - smoothstep(-uCloud.w, uCloud.w, cloudSdf(p, d)) : 0.0;
-  float light = 1.0 - shade * uCloudDensity;
+  float shade;
+  if (uCan2.w > 0.5) shade = uCloud2.x > 0.5 ? leafShade(p, uTime) : 0.0;
+  else shade = uCloud2.x > 0.5 ? (1.0 - smoothstep(-uCloud.w, uCloud.w, cloudSdf(p, d))) * uCloudDensity : 0.0;
+  float light = 1.0 - shade;
   if (uWoods.x > 0.0) light *= 1.0 - treeShade(p) * uWoods.x;
   if (uWoods.y > 0.0) light *= 1.0 - mountainShade(p) * uWoods.y;
   if (uDesert.x + uDesert.y + uDesert.z > 0.0) {
@@ -1346,6 +1393,155 @@ void main() {
 }
 `
 
+// ---- wildflowers ---------------------------------------------------------------------------------
+// ref5's meadow: small white daisies, blue forget-me-nots, orange poppies, a few buttercups and pink
+// campion, standing at the top of the grass. They come in drifts: a slow noise thins them (patchy sets
+// how much) and leans each drift toward one kind, with strays of the others. A flower belongs to the
+// plant it stands in: it blooms as that plant matures (55-90% of its grow time, a bud first), the mower
+// takes it and it blooms again once the plant has regrown, and a sowing cuts it with the old plant.
+// Clover carries its own flowers, so none stand in it. Colour comes from the petal rows (species.js
+// ACCENTS: a hue of their own, the live ramp's lightness), so sun, shade and the hour reach them.
+export const flowerVert = NOISE + TERRAIN + FIELDS + /* glsl */ `
+in vec4 aFlower; // root xz on the tile, rank (0..1, thinned into drifts), the flower's own pick
+in vec4 aJit;    // size, height, turn, lean
+uniform float uTime;
+uniform vec4 uBlade, uBlade2, uPushK, uShade, uTile;
+uniform vec4 uFlower;    // share kept at the densest, size x, height x, patchy (0 even .. 1 drifts)
+uniform vec4 uPetalRows; // ramp rows: white, blue, orange, pink
+uniform float uGoldRow;
+out vec2 vUv;
+out float vTone;
+out float vFog;
+out float vOpen;
+flat out vec4 vKind; // kind (0 daisy, 1 forget-me-not, 2 poppy, 3 campion, 4 buttercup), petal row, eye
+                     // row (the stem: its plant's row), 1 head / 0 stem
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vOpen = 0.0; vUv = vec2(0.0); vKind = vec4(0.0); }
+// each drift leans to one kind; a third of flowers are strays of any kind
+// (shares: daisy 45%, forget-me-not 22%, poppy 15%, buttercup 10%, campion 8%)
+float kindAt(vec2 xz, float pick) {
+  float u = fract(tfbm(xz * 0.21 + vec2(51.0, 7.0)) * 3.1 + tfbm(xz * 0.47 + vec2(3.0, 77.0)) * 0.7);
+  if (pick < 0.33) u = fract(pick * 3.37 + 0.13);
+  return u < 0.45 ? 0.0 : u < 0.67 ? 1.0 : u < 0.82 ? 2.0 : u < 0.92 ? 4.0 : 3.0;
+}
+void main() {
+  vec2 r = uTile.xy + mod(aFlower.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
+  float rnd = fract(aFlower.w * 13.7 + 0.31);
+  float vis = smoothstep(rnd * 0.7, rnd * 0.7 + 0.3, nearZone(r));
+  float keep = keepAt(r);
+  vis *= 1.0 - smoothstep(keep - 0.1, keep, fract(aFlower.w * 31.7 + 0.53) * 0.92);
+  if (vis <= 0.001) { none(); return; }
+  // drifts: dense where the slow noise is high, sparse between
+  float drift = smoothstep(0.36, 0.66, tfbm(r * 0.33 + vec2(17.0, 31.0)));
+  float share = uFlower.x * mix(1.0 - uFlower.w * 0.85, 1.0 + uFlower.w * 1.6, drift);
+  if (aFlower.z > share) { none(); return; }
+
+  Plant pl = plantAt(r);
+  vec4 s4 = spRow(pl.id, 4);
+  if (abs(s4.z - 3.0) < 0.5) { none(); return; } // clover flowers on its own
+  vec4 s0 = spRow(pl.id, 0), s1 = spRow(pl.id, 1), s2 = spRow(pl.id, 2);
+  vec3 mw = mowAt(r, s1.x * (1.0 - s1.y));
+  float e = min(pl.age / s1.x, s1.y + (1.0 - s1.y) * mw.x);
+  float bloom = smoothstep(0.55, 0.72, e) * (1.0 - pl.cut) * (1.0 - pl.wither);
+  if (bloom < 0.01) { none(); return; }
+  float open = smoothstep(0.7, 0.9, e);
+
+  float kind = kindAt(r, aFlower.w);
+  vec4 ter = terrainAt(r);
+  vec4 dyn = dynAt(r);
+  vec4 pf = paintAt(r);
+  float H = uBlade.x * s0.x * (0.66 + 0.42 * aJit.y) * uFlower.z * bloom * mix(0.6, 1.0, vis);
+  // head radius (m): a daisy is the biggest, a forget-me-not the smallest
+  float R = (kind < 0.5 ? 0.042 : kind < 1.5 ? 0.027 : kind < 2.5 ? 0.04 : kind < 3.5 ? 0.031 : 0.03)
+    * (0.8 + 0.4 * aJit.x) * uFlower.y * mix(0.4, 1.0, open) * mix(0.5, 1.0, vis) * inversesqrt(keep);
+
+  // a stem is whippy: the wind and the cursor carry the head, and each leans a little its own way
+  float along = dot(r, uWindDir);
+  float flutter = sin(uTime * 2.8 + along * 1.6 + aJit.z * 6.2831853);
+  vec2 own = vec2(cos(aJit.z * 6.2831853), sin(aJit.z * 6.2831853));
+  vec2 lean = uWindDir * uWind.x * s1.w * (0.2 + 0.9 * dyn.r + 1.3 * uWind.y * flutter) + own * 0.16 * aJit.w;
+  lean += pushAt(r).xy * uPushK.x * 0.9;
+  float l = length(lean);
+  if (l > 1.0) lean /= l;
+  float l2 = dot(lean, lean);
+
+  vec3 base = vec3(r.x, ter.x, r.y);
+  vec3 top = base + vec3(lean.x * H * 0.85, H * (1.0 - 0.35 * l2), lean.y * H * 0.85);
+  vec2 cd = camDirXZ(r);
+  vec3 p;
+  float head = position.z;
+  if (head < 0.5) {
+    float t = position.y, bt = pow(t, 1.6);
+    p = base + vec3(lean.x * H * 0.85 * bt, H * t * (1.0 - 0.35 * l2 * t), lean.y * H * 0.85 * bt);
+    p.xz += vec2(-cd.y, cd.x) * position.x * 0.0045 * inversesqrt(keep);
+    vUv = position.xy;
+  } else {
+    // the face turns to the camera, squashed a little (it looks up at the sky, seen from above)
+    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    p = top + right * position.x * R + up * position.y * R * 0.8;
+    float a = aJit.z * 6.2831853;
+    vUv = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy;
+  }
+
+  // light: the flower stands in the open, so its petals are lighter than the grass around it and keep
+  // some sky light in the shade
+  float tone = baseTone(pf.r, ter.yzw, dyn) + rayLift(top, dyn);
+  float camDist = length(top - uCamPos);
+  tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
+  float petal = kind < 0.5 ? uPetalRows.x : kind < 1.5 ? uPetalRows.y : kind < 2.5 ? uPetalRows.z : kind < 3.5 ? uPetalRows.w : uGoldRow;
+  float eye = kind > 2.5 && kind < 3.5 ? uPetalRows.x : kind > 1.5 && kind < 2.5 ? uPetalRows.z : uGoldRow;
+  if (head > 0.5) {
+    vTone = tone + uLight.z + 0.15 + 0.14 * (1.0 - dyn.g);
+    vKind = vec4(kind, petal, eye, 1.0);
+  } else {
+    vTone = tone - 0.04 + position.y * uLight.z;
+    vKind = vec4(kind, petal, s2.x, 0.0);
+  }
+  vOpen = open;
+
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vFog = fogAt(wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+export const flowerFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uBg;
+uniform vec4 uSpK;
+in vec2 vUv;
+in float vTone;
+in float vFog;
+in float vOpen;
+flat in vec4 vKind;
+out vec4 o;
+vec3 ramp(float row, float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), (row + 0.5) / uSpK.w)).rgb; }
+void main() {
+  if (vKind.w < 0.5) { o = vec4(mix(ramp(vKind.z, vTone), uBg, vFog), 1.0); return; }
+  float k = vKind.x;
+  float r = length(vUv), a = atan(vUv.y, vUv.x);
+  // n petals around the eye: how deep the gaps between them cut, and how round each petal is
+  float n = k < 0.5 ? 13.0 : k < 2.5 && k > 1.5 ? 6.0 : 5.0;
+  float lobe = abs(cos(a * n * 0.5));
+  float notch = k < 0.5 ? 0.55 : k < 1.5 ? 0.22 : k < 2.5 ? 0.14 : k < 3.5 ? 0.4 : 0.18;
+  float rp = 1.0 - notch * (1.0 - pow(lobe, k < 0.5 ? 0.7 : 0.45));
+  rp *= mix(0.5, 1.0, vOpen); // a bud: small and round, the petals spread as it opens
+  float aa = fwidth(r) * 1.2 + 0.015;
+  float alpha = 1.0 - smoothstep(rp - aa, rp, r);
+  if (alpha < 0.01) discard;
+  float eyeR = (k < 0.5 ? 0.3 : k < 1.5 ? 0.25 : k < 2.5 ? 0.3 : k < 3.5 ? 0.16 : 0.3) * mix(1.5, 1.0, vOpen);
+  float eye = 1.0 - smoothstep(eyeR - aa, eyeR + aa * 0.5, r);
+  // the cup darkens toward the eye, the upper petals (facing the light) a touch lighter, and a fine
+  // darker line between petals so they read as petals at a glance
+  float t = vTone - 0.12 * (1.0 - smoothstep(0.0, rp, r)) + 0.05 * vUv.y;
+  t -= 0.09 * (1.0 - lobe) * smoothstep(0.35, 0.85, r / rp);
+  vec3 c = ramp(vKind.y, t);
+  // eyes: gold (a poppy's dark, deep in its own orange)
+  float et = vTone - (k > 1.5 && k < 2.5 ? 0.6 : 0.06) - 0.12 * r / eyeR;
+  c = mix(c, ramp(vKind.z, et), eye);
+  o = vec4(mix(c, uBg, vFog), alpha);
+}
+`
+
 // ---- clippings: cut blade tops and flecks, one quad each, placed and turned on the CPU ---------------
 // position.x: -1..1 across, position.y: 0..1 along. A top is the blade above the cut: the same taper and
 // the same tone gradient as the blade from the cut (t0) to the tip, so it reads as the blade itself.
@@ -1803,7 +1999,61 @@ void main() {
   o = vec4(acc / ws, clamp(nearW / float(N) * 2.5, 0.0, 1.0));
 }
 `
-export const compositeFrag = COC + RAY_AIR + /* glsl */ `
+// ---- the painter's finish: glow, colour and the corners ------------------------------------------
+// ref5's sunlit grass glows: light spills over its edges into the shade (bloom from the bright parts,
+// in two widths, warm). A screen blend, so the glow lifts the darks it reaches but never clips the light.
+// The bright pass reads the half-res scene (godray haze included) with a soft knee.
+export const brightFrag = /* glsl */ `
+uniform sampler2D uSrc;
+uniform vec2 uTexel;  // the source's texel
+uniform vec4 uBloomK; // threshold, knee, -, -
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec3 c = 0.25 * (texture(uSrc, vUv + uTexel * vec2(-0.5, -0.5)).rgb + texture(uSrc, vUv + uTexel * vec2(0.5, -0.5)).rgb
+                 + texture(uSrc, vUv + uTexel * vec2(-0.5, 0.5)).rgb + texture(uSrc, vUv + uTexel * vec2(0.5, 0.5)).rgb);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float soft = clamp(l - uBloomK.x + uBloomK.y, 0.0, 2.0 * uBloomK.y);
+  soft = soft * soft / (4.0 * uBloomK.y + 1e-4);
+  o = vec4(c * max(soft, l - uBloomK.x) / max(l, 1e-4), 1.0);
+}
+`
+// separable Gaussian (9 taps through 5 linear fetches); reading a bigger texture into a smaller target
+// also halves the resolution on the way
+export const blurFrag = /* glsl */ `
+uniform sampler2D uSrc;
+uniform vec2 uDir; // one source texel along the blur
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec3 c = texture(uSrc, vUv).rgb * 0.2270270270;
+  c += (texture(uSrc, vUv + uDir * 1.3846153846).rgb + texture(uSrc, vUv - uDir * 1.3846153846).rgb) * 0.3162162162;
+  c += (texture(uSrc, vUv + uDir * 3.2307692308).rgb + texture(uSrc, vUv - uDir * 3.2307692308).rgb) * 0.0702702703;
+  o = vec4(c, 1.0);
+}
+`
+const GRADE = /* glsl */ `
+uniform sampler2D uBloom1, uBloom2; // the glow: a quarter-res and a wider eighth-res
+uniform vec4 uGrade;     // glow strength, corner settle, canvas grain, saturation
+uniform vec3 uBloomTint; // the glow's colour (warm sunlight)
+uniform vec3 uVigTint;   // what the corners lean toward (cool shade)
+uniform float uAspect;
+float gHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 grade(vec3 col, vec2 uv) {
+  vec3 b = texture(uBloom1, uv).rgb * 0.6 + texture(uBloom2, uv).rgb * 0.85;
+  col = 1.0 - (1.0 - col) * (1.0 - clamp(b * uBloomTint * uGrade.x, 0.0, 1.0));
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = max(mix(vec3(l), col, uGrade.w), 0.0);
+  // the corners settle into cool shade, as a painting's edges fall away from its lit middle
+  vec2 q = (uv - 0.5) * vec2(uAspect, 1.0) / max(uAspect, 1.0) * 2.0;
+  float v = smoothstep(0.55, 1.45, length(q * vec2(0.9, 1.1)));
+  col = mix(col, col * uVigTint, v * uGrade.y);
+  // a fine canvas grain, fixed to the screen like the tooth of the paper
+  col += (gHash(floor(gl_FragCoord.xy)) - 0.5) * uGrade.z;
+  return col;
+}
+`
+export const compositeFrag = COC + RAY_AIR + GRADE + /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBlur;
 uniform float uOn;
@@ -1827,6 +2077,7 @@ void main() {
     vec4 b = texture(uBlur, uv);
     col = mix(col, b.rgb, max(smoothstep(0.0, 0.18, abs(c)), b.a));
   }
+  col = grade(col, vUv);
   if (uDebug > 0.5) col = mix(col, c < 0.0 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.45, 0.2), abs(c) * 0.75);
   o = vec4(col, 1.0);
 }

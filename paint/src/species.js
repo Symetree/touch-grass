@@ -41,6 +41,15 @@ export const ACCENTS = {
   wither: [-45, 0.5, 1.0], // an old plant giving way to the new: dry straw, not rust
   cloverWhite: [-25, 0.38, 1.12], // white clover's head: a soft warm cream in its light (never paper white), a pale olive in its shade
   cloverAged: [-105, 0.38, 1.1], // its spent florets, drooping from the bottom of the head up: dusty rose-tan
+  // wildflower petals (ref5's meadow: white daisies, blue forget-me-nots, orange poppies, buttercups,
+  // a little pink). A turn of the ramp would drag a petal's hue along the ramp's own swing (teal shade
+  // to lemon light) and turn an orange poppy green in the shade, so these hold their own hue: the
+  // ramp's lightness (x light), chroma at the light end, and only `keep` of the ramp's hue swing, so
+  // shade still cools them a little. Colour { hue: OKLab degrees, chroma, light, keep }
+  petalBlue: { hue: 262, chroma: 0.13, light: 0.8, keep: 0.25 },
+  petalOrange: { hue: 52, chroma: 0.165, light: 0.95, keep: 0.12 },
+  petalPink: { hue: 352, chroma: 0.1, light: 1.02, keep: 0.2 },
+  petalGold: { hue: 96, chroma: 0.17, light: 1.0, keep: 0.12 },
 }
 
 const T = (o) => ({ form: 'tuft', regrow: 0.1, h: 1, w: 1, posture: 1, droop: 0, hVar: 1, clump: 0, taper: 1, root: 1, sheen: 1, wind: 1, shift: [0, 1, 1], stalk: null, ...o })
@@ -115,11 +124,26 @@ export function turn(stops, [hue, chroma, light]) {
     return fromOklab([Math.min(0.98, L * light), (A * c - B * s) * chroma, (A * s + B * c) * chroma])
   })
 }
+// a ramp in a colour of its own (petals): the ramp's lightness, a fixed hue and chroma, and `keep` of
+// the ramp's own hue swing (measured from its light end) so the shade still leans cool
+export function hold(stops, { hue, chroma, light, keep }) {
+  const labs = stops.map(oklab)
+  const top = labs[labs.length - 1]
+  const hTop = Math.atan2(top[2], top[1]), cTop = Math.max(Math.hypot(top[1], top[2]), 1e-3)
+  return labs.map(([L, A, B]) => {
+    const dh = Math.atan2(Math.sin(Math.atan2(B, A) - hTop), Math.cos(Math.atan2(B, A) - hTop))
+    const H = hue * D2R + dh * keep
+    // a grey ramp (night, blue hour) gives grey petals: chroma follows the ramp's own, gently, and the
+    // whole flower greys with the light's own colour (the ramp's light end: ~0.1 by day, 0.04 by moonlight)
+    const C = chroma * Math.min(1, cTop / 0.1) * Math.min(1.4, Math.sqrt(Math.hypot(A, B) / cTop))
+    return fromOklab([Math.min(0.98, L * light), C * Math.cos(H), C * Math.sin(H)])
+  })
+}
 // every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
 export function rows(stops, snow) {
   const out = [stops.slice()]
   for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
-  for (const a of Object.values(ACCENTS)) out.push(turn(stops, a))
+  for (const a of Object.values(ACCENTS)) out.push(Array.isArray(a) ? turn(stops, a) : hold(stops, a))
   out.push((snow || stops).slice())
   return out
 }

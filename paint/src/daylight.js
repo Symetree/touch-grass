@@ -1,7 +1,9 @@
 // Time of day: the sun's path and a colour key for each part of the day, blended by the hour.
 //
 // The ramp keeps its structure at every hour (shade → light, hue-shifting as it lightens). The keys
-// move its two ends with the light (see README, "Time of day"):
+// move its two ends with the light (see README, "Time of day"). Like the midday look (ref5: deep
+// teal shade under lemon-lime sun) they keep the shade deep and the lights high, so the golden hours
+// read as the same painting in another light rather than a flatter one:
 //  - low sun (golden hour): warm, saturated lights (gold → amber), cool blue-teal shade, the most
 //    contrast of the day; evening warmer and redder than morning, then a rosy sunset (orange-pink
 //    lights, violet shade) so the evening never passes through grey-olive on its way to blue
@@ -18,14 +20,14 @@ export const KEYS = [
     palette: ['#0a1522', '#0f202f', '#152c3b', '#1c3946', '#244750', '#2e5459', '#3b6262', '#4a716c'] },
   { h: 4.8, name: 'night', same: 0 },
   { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c8e0', bg: '#465a82', palette: ['#121630', '#1a2444', '#233352', '#2d455c', '#3a5664', '#4c676c', '#657975', '#838b82'] },
-  { h: 6.7, name: 'morning gold', shade: 1.0, rays: 1.4, rayCol: '#f6d68e', bg: '#9fb0b0',
-    palette: ['#1a2b42', '#26453f', '#3a6140', '#5c7c42', '#86954a', '#b0aa50', '#d6b95b', '#f4c978'] },
+  { h: 6.7, name: 'morning gold', shade: 1.1, rays: 1.4, rayCol: '#f6d68e', bg: '#9fb0b0',
+    palette: ['#122a38', '#1a4038', '#2a5a3a', '#4c7a36', '#86a03e', '#bdc054', '#e2d26c', '#f8e49a'] },
   { h: 10, name: 'midday', day: true },
   { h: 15, name: 'midday', day: true },
   { h: 17.5, name: 'evening gold', shade: 1.15, rays: 1.3, rayCol: '#ffc57a', bg: '#c09470',
-    palette: ['#1c2539', '#283f46', '#395b48', '#557549', '#7a8f4b', '#a3a14f', '#d0ab55', '#f7b866'] },
-  { h: 18.5, name: 'sunset', shade: 0.85, rays: 0.8, rayCol: '#ffb08a', bg: '#b07a78',
-    palette: ['#1f1d35', '#2f2f45', '#45474c', '#5f604e', '#83784f', '#a98a55', '#d29a5e', '#f2a76e'] },
+    palette: ['#142838', '#1d4040', '#2f5a40', '#557636', '#8c943c', '#c4a748', '#e8bc5c', '#fcd488'] },
+  { h: 18.5, name: 'sunset', shade: 1.1, rays: 0.6, rayCol: '#ffb08a', bg: '#b07a78',
+    palette: ['#1a1a35', '#2a2c48', '#44454f', '#62604e', '#8a7a4e', '#b98d58', '#e2a062', '#f8bf86'] },
   { h: 19.4, name: 'blue hour', shade: 0.45, rays: 0.15, rayCol: '#d8a8b8', bg: '#3f4a78', palette: ['#121630', '#1a2444', '#233352', '#2d455c', '#3a5664', '#4c676c', '#657975', '#838b82'] },
   { h: 20.6, name: 'night', same: 0 },
   { h: 24, name: 'night', same: 0 },

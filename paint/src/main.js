@@ -2,12 +2,15 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg } from './fields.js'
-import { buildBlades, buildStalks, buildTrefoils } from './grass.js'
+import { buildBlades, buildStalks, buildTrefoils, buildFlowers } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST } from './daylight.js'
 import * as S from './shaders.js'
+import '@fontsource/pixelify-sans/500.css'
+import '@fontsource/pixelify-sans/600.css'
 import { createPanel } from './panel.js'
+import { icon, cursor, DAY_BAND } from './ui.js'
 
 THREE.ColorManagement.enabled = false
 
@@ -140,6 +143,15 @@ scene.add(stalks)
 const trefoils = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.trefoilVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
 trefoils.frustumCulled = false
 scene.add(trefoils)
+// wildflowers over the near clumps (they wrap with the near tile); petal edges by alpha to coverage
+const flowers = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.flowerVert, S.flowerFrag, { side: THREE.DoubleSide, alphaToCoverage: true }, {
+  uTile: near.material.uniforms.uTile,
+  uFlower: { value: new THREE.Vector4() },
+  uPetalRows: { value: new THREE.Vector4(ROW.cloverWhite, ROW.petalBlue, ROW.petalOrange, ROW.petalPink) },
+  uGoldRow: { value: ROW.petalGold },
+}))
+flowers.frustumCulled = false
+scene.add(flowers)
 const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), terrainHeight)
 scene.add(clippings.mesh)
 // snowflakes and flying sand: a quad each, as many as P.snow.flakes or P.sand.grains can ask for; each
@@ -177,6 +189,8 @@ function rebuildBlades() {
   trefoils.geometry.dispose()
   trefoils.geometry = buildTrefoils(near.geometry.userData.clumps)
   indexTrefoils()
+  flowers.geometry.dispose()
+  flowers.geometry = buildFlowers(near.geometry.userData.clumps)
   far.geometry.dispose()
   far.geometry = buildBlades({ tile: L.farTile, density: L.farDensity, perClump: Math.max(2, Math.round(B.perClump / 2)), clumpR: B.clumpR * 1.6, rows: 3, seed: 11 })
   far.material.uniforms.uTile.value.z = L.farTile
@@ -194,7 +208,15 @@ const RAYU = { uRayTime: U.uRayTime, uRayA: U.uRayA, uRayS: U.uRayS, uRayP: U.uR
 const post = (frag, u) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.bakeVert, fragmentShader: frag, uniforms: { ...DOF, ...RAYU, ...u }, depthTest: false, depthWrite: false })
 const cocMat = post(S.cocFrag, { uScene: { value: sceneRT.texture } })
 const gatherMat = post(S.gatherFrag, { uHalf: { value: halfRT.texture }, uTexel: { value: new THREE.Vector2() } })
-const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() } })
+// the glow: bright parts of the half-res scene, blurred at a quarter and at an eighth of the resolution
+const bloomRT = [0, 1, 2, 3].map(() => new THREE.WebGLRenderTarget(1, 1, halfOpts)) // quarter A, B; eighth A, B
+const brightMat = post(S.brightFrag, { uSrc: { value: halfRT.texture }, uTexel: { value: new THREE.Vector2() }, uBloomK: { value: new THREE.Vector4() } })
+const blurMat = post(S.blurFrag, { uSrc: { value: null }, uDir: { value: new THREE.Vector2() } })
+const GRADEU = {
+  uBloom1: { value: bloomRT[0].texture }, uBloom2: { value: bloomRT[2].texture },
+  uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
+}
+const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() }, ...GRADEU })
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
 postQuad.frustumCulled = false
 const postScene = new THREE.Scene().add(postQuad)
@@ -265,7 +287,8 @@ const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * P.view.renderScale)
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * P.view.renderScale
+  renderer.setPixelRatio(dpr)
   renderer.setSize(w, h, false)
   canvas.style.width = w + 'px'
   canvas.style.height = h + 'px'
@@ -273,6 +296,11 @@ function resize() {
   sceneRT.setSize(W, H)
   halfRT.setSize(W >> 1, H >> 1)
   blurRT.setSize(W >> 1, H >> 1)
+  bloomRT[0].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
+  bloomRT[1].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
+  bloomRT[2].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3))
+  bloomRT[3].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3))
+  GRADEU.uAspect.value = W / H
   gatherMat.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1))
   for (const c of [low, game]) { c.aspect = w / h; c.updateProjectionMatrix() }
 }
@@ -356,10 +384,19 @@ function syncUniforms() {
   U.uSandK.value.set(0.85 - 0.6 * P.sand.grass, 0.22 + 0.3 * (d.bury - 0.5), P.sand.slope, P.sand.shade * (0.3 + 0.7 * d.sun))
   U.uSandW.value.set(d.sun, P.sand.base - 0.06 * (1 - d.sun), sand.stream, 0)
   snowUniforms()
+  fields.setDynRes(Number(P.view.shadowRes) || 1024)
   U.uRayP.value.set(P.rays.air, P.rays.ground, P.rays.height, P.rays.streaks)
+  const Fl = P.flowers
+  flowers.material.uniforms.uFlower.value.set(Fl.share, Fl.size, Fl.height, Fl.patchy)
+  flowers.visible = Fl.share > 0 && world.map === 'meadow' // wildflowers are the summer Meadow's
   hexVec(P.rays.color, U.uRayCol.value)
   compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
   compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
+  const Gr = P.grade
+  brightMat.uniforms.uBloomK.value.set(Gr.threshold, 0.12, 0, 0)
+  GRADEU.uGrade.value.set(Gr.bloom, Gr.corners, Gr.grain, Gr.saturation)
+  hexVec(Gr.glow, GRADEU.uBloomTint.value)
+  hexVec(Gr.cornerTint, GRADEU.uVigTint.value)
   clampGoal()
   applyDay()
 }
@@ -370,14 +407,14 @@ function applyDay() {
   const desert = world.map === 'desert'
   const w = desert ? 1 : snow.w, straw = desert ? 1 : smooth(0.05, 0.6, snow.s)
   if (!P.tod.on && w <= 0 && straw <= 0) {
-    if (snow.applied.w > 0 || snow.applied.s > 0) { lut.set(P.palette); hud.swatches() } // back on the meadow
+    if (snow.applied.w > 0 || snow.applied.s > 0) { lut.set(P.palette, null, P.steps); hud.swatches() } // back on the meadow
     snow.applied.w = w
     snow.applied.s = straw
     return
   }
   const hour = P.tod.on ? P.tod.hour : 12
   const k = keyAt(P, hour, w, straw, desert ? DESERT : WINTER, desert ? 'dunes' : 'snow')
-  lut.set(k.palette, k.cover)
+  lut.set(k.palette, k.cover, P.steps)
   sunAt(P, hour, U.uSunDir.value, desert ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
@@ -579,7 +616,7 @@ function cycleWeather() {
 }
 
 function onChange(kind) {
-  if (kind === 'lut' || kind === 'all') { lut.set(P.palette); hud.swatches() }
+  if (kind === 'lut' || kind === 'all') { lut.set(P.palette, null, P.steps); hud.swatches() }
   if (kind === 'paint' || kind === 'all') fields.bakePaint(P)
   if (kind === 'blades' || kind === 'all') rebuildBlades()
   if (kind === 'size' || kind === 'all') { resize(); paceReset() }
@@ -660,7 +697,7 @@ function updateZones() {
   // thin the near blades past the focus (lod.thinFrom x the focus distance)
   U.uThin.value.set(F * L.thinFrom, L.thinMin, _f.y, 0)
   // the lens
-  DOF.uDof.value.set(F, P.dof.band, P.dof.aperture, (P.dof.maxBlur / 2) * (renderer.domElement.height / 1080))
+  DOF.uDof.value.set(F, P.dof.band, P.dof.aperture, (P.dof.maxBlur / 2) * (sceneRT.height / 1080))
   DOF.uClip.value.set(cam.near, cam.far)
   groundClip.value.set(cam.near, cam.far)
   DOF.uSide.value.set(P.dof.sideFrom, P.dof.sideAmt, P.dof.sideBottom, 0)
@@ -669,24 +706,45 @@ function updateZones() {
 // ---- HUD, tools, input ------------------------------------------------------------------------
 const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
+// The HUD card, in the proto game's dark theme, with pixel-art icons
 hudEl.innerHTML = `
-  <div class="tools">
-    <button data-act="cam" title="C">Camera: <b></b></button>
-    <button data-act="clear" title="clear painting and mowing">Clear</button>
-    <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05"><b></b><span></span></label>
-    <button data-act="play" title="T: let the day run">▶</button>
-    <button data-act="speed" title="F: world speed 1× / 2× / 4× (wind, clouds, godrays, growth, the day)">Speed: <b></b></button>
-    <label class="pick" title="M: the summer Meadow, the winter Snowfield or the Dunes">Map <select data-act="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-    <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm">Weather <select data-act="weather"></select></label>
-  </div>
-  <div class="sow"><button data-act="sow" title="sow with left-drag (or hold S)">Sow</button><span class="swatches"></span><b class="spname"></b></div>
+  <section class="ticket" aria-label="Touch Grass">
+    <header>
+      <div class="stamp">No. 5 &middot; Meadow line &middot; single</div>
+      <h1>Touch Grass</h1>
+    </header>
+    <div class="row tools">
+      <div class="seg" role="group" aria-label="left-drag tool">
+        <button data-act="mow" title="mow with left-drag">${icon('mow')}<span>Mow</span></button>
+        <button data-act="sow" title="sow with left-drag (or hold S)">${icon('sow')}<span>Sow</span></button>
+      </div>
+      <button data-act="clear" class="icon" title="clear the mowing, sowing and painting">${icon('clear')}</button>
+      <button data-act="cam" class="icon" title="C: game camera / low orbit camera">${icon('cam')}<b></b></button>
+    </div>
+    <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
+    <div class="row world">
+      <label class="pick" title="M: the summer Meadow, the winter Snowfield or the Dunes">Map <select data-act="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
+      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm">Weather <select data-act="weather"></select></label>
+    </div>
+    <div class="tear" aria-hidden="true"></div>
+    <div class="row day">
+      <button data-act="play" class="icon" title="T: let the day run"></button>
+      <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05" aria-label="time of day"></label>
+      <div class="clock"><b></b><span></span></div>
+      <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× / 8× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
+    </div>
+  </section>
   <div class="stats"></div>`
+hudEl.querySelector('.tod').style.setProperty('--day', `linear-gradient(90deg, ${DAY_BAND})`)
+// pixel cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
+for (const [k, c] of Object.entries({ mow: cursor('mow', 6, 6), sow: cursor('sow', 5, 11), turn: cursor('grab', 6, 6) })) document.documentElement.style.setProperty(`--cur-${k}`, c)
 const statsEl = hudEl.querySelector('.stats')
 const camLabel = hudEl.querySelector('[data-act=cam] b')
 const refEl = document.getElementById('ref')
-const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.tod b'), dayEl = hudEl.querySelector('.tod span')
+const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.clock b'), dayEl = hudEl.querySelector('.clock span')
 const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
+const mowEl = hudEl.querySelector('[data-act=mow]')
 const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]'), weatherBox = hudEl.querySelector('.pick.wx')
 // pick a map or a weather from its list; then hand the keys back to the field (W, M, space)
 mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
@@ -702,7 +760,12 @@ const hud = {
     todEl.value = P.tod.hour
     clockEl.textContent = clock(P.tod.hour)
     dayEl.textContent = P.tod.on ? day.name : 'off'
-    playEl.textContent = P.tod.speed > 0 ? '❚❚' : '▶'
+    const running = P.tod.speed > 0
+    if (playEl.dataset.icon !== String(running)) {
+      playEl.innerHTML = icon(running ? 'pause' : 'play')
+      playEl.dataset.icon = String(running)
+      playEl.classList.toggle('on', running)
+    }
   },
   // each swatch in its species' colour as the light has it now
   swatches() {
@@ -712,7 +775,9 @@ const hud = {
     }
     const sp = SPECIES[SP[P.species.sow]]
     spNameEl.textContent = sp ? sp.name : ''
-    sowEl.classList.toggle('on', sow.on)
+    sowEl.classList.toggle('on', sowing())
+    mowEl.classList.toggle('on', !sowing() && P.interact.drag === 'mow')
+    document.body.classList.toggle('sowing', sowing())
   },
   // the world's speed, highlighted while it runs fast
   speed() {
@@ -770,6 +835,7 @@ hudEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'speed') cycleSpeed()
   if (b.dataset.act === 'clear') clearField()
   if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
+  if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
   if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
 })
 const keys = new Set()
@@ -784,8 +850,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
   keys.add(e.key.toLowerCase())
+  if (e.key === 's' || e.key === 'S') hud.swatches()
 })
-window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
+window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === 's' || e.key === 'S') hud.swatches() })
 window.addEventListener('blur', () => keys.clear())
 
 // picking: walk the camera ray onto the terrain
@@ -1008,6 +1075,7 @@ function onPointer(e) {
   if (left && !pointer.down) { pointer.down = true; pointer.last = null; fieldLast = null }
   if (!left && pointer.down) { pointer.down = false; pointer.last = null; fieldLast = null }
   if (pointer.down && h) strokeTo(h)
+  document.body.classList.toggle('turning', right)
   if (right && P.view.camera === 'game') {
     // drag right and the ground in front swings right with the cursor; one screen height = 300°
     if (pointer.turnX !== null) G.goal.yaw += ((e.clientX - pointer.turnX) / window.innerHeight) * 300
@@ -1018,7 +1086,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); onPointer(e) })
 canvas.addEventListener('pointermove', onPointer)
 canvas.addEventListener('pointerup', onPointer)
-canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.last = null; pointer.turnX = null })
+canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.last = null; pointer.turnX = null; document.body.classList.remove('turning') })
 canvas.addEventListener('pointerleave', () => { pointer.over = false; pointer.inside = false })
 canvas.addEventListener('wheel', (e) => {
   if (P.view.camera !== 'game') return
@@ -1163,9 +1231,9 @@ const perf = { last: performance.now(), acc: 0, frames: 0, fps: 0 }
 // the browser on the integrated one (Settings → Display → Graphics), which costs several times the frame time
 const gpuName = (() => {
   const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info')
-  const r = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''
+  const r = (e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '').replace(/\((TM|R)\)/g, '')
   const m = /ANGLE \([^,]*, ([^(]*?)\s*(\(0x|Direct3D|,)/.exec(r)
-  return (m ? m[1] : r).replace(/\((TM|R)\)/g, '').trim()
+  return (m ? m[1] : r).replace(/\s+Graphics$/, '').trim()
 })()
 const woods = { sun: new THREE.Vector3(), trees: 0, mountains: 0 }
 function frameUniforms() {
@@ -1208,7 +1276,8 @@ function frameUniforms() {
   woods.mesa = desert ? P.sand.mesa : 0
   woods.range = desert ? P.sand.range : 0
   woods.clouds = !desert
-  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert ? woods : null)
+  // leaf shade overhead on the Meadow; the other maps keep their open sky (clouds, or none on the Dunes)
+  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert ? woods : null, U.uSunDir.value, world.map === 'meadow')
   // snowflakes in a box around the focus
   const fu = flakes.material.uniforms
   // they move by the distance the wind has carried them and they have fallen, summed at this frame's
@@ -1257,11 +1326,29 @@ function render() {
   renderer.setRenderTarget(sceneRT)
   renderer.clear()
   renderer.render(scene, camera())
-  if (blur || P.dof.debug) {
-    pass(cocMat, halfRT)
-    pass(gatherMat, blurRT)
-  }
+  const glow = P.grade.bloom > 0
+  if (blur || P.dof.debug || glow) pass(cocMat, halfRT)
+  if (blur || P.dof.debug) pass(gatherMat, blurRT)
+  if (glow) bloom()
   pass(compMat, null)
+}
+// the glow: threshold the half-res scene into a quarter, blur it there, then again at an eighth (wider)
+function bloom() {
+  const h = halfRT.texture.image
+  brightMat.uniforms.uTexel.value.set(1 / h.width, 1 / h.height)
+  pass(brightMat, bloomRT[0])
+  const blurTo = (src, dst, dx, dy) => {
+    blurMat.uniforms.uSrc.value = src.texture
+    blurMat.uniforms.uDir.value.set(dx / src.texture.image.width, dy / src.texture.image.height)
+    pass(blurMat, dst)
+  }
+  blurTo(bloomRT[0], bloomRT[1], 1, 0)
+  blurTo(bloomRT[1], bloomRT[0], 0, 1)
+  blurTo(bloomRT[0], bloomRT[2], 1.5, 0)
+  blurTo(bloomRT[2], bloomRT[3], 0, 1.5)
+  blurTo(bloomRT[3], bloomRT[2], 1.5, 0)
+  blurTo(bloomRT[2], bloomRT[3], 0, 1.5)
+  GRADEU.uBloom2.value = bloomRT[3].texture
 }
 // the cursor's strength: in when it is over the grass and the view is still, out quickly when the
 // view moves, back in gently
@@ -1329,10 +1416,37 @@ function frame(now) {
   perf.frames++
   if (perf.acc > 0.5) {
     perf.fps = perf.frames / perf.acc
-    statsEl.textContent = `${perf.fps.toFixed(0)} fps${pace.every > 1 && P.view.pacing === 'auto' ? ' (even pacing)' : ''} · ${(near.geometry.instanceCount / 1000).toFixed(0)}k near + ${(far.geometry.instanceCount / 1000).toFixed(0)}k far blades · ${renderer.domElement.width}×${renderer.domElement.height}${gpuName ? ' · ' + gpuName : ''}`
+    statsEl.textContent = `${perf.fps.toFixed(0)} fps${pace.every > 1 && P.view.pacing === 'auto' ? ' (even pacing)' : ''} · ${((near.geometry.instanceCount + far.geometry.instanceCount) / 1000).toFixed(0)}k blades · ${renderer.domElement.width}×${renderer.domElement.height}${gpuName ? ' · ' + gpuName : ''}`
     perf.acc = 0
     perf.frames = 0
   }
+}
+
+// value-sorted ramp and value shares of a list of [r, g, b] (0..255) pixels
+function toneStats(arr) {
+  const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
+  const hsv = ([r, g, b]) => {
+    r /= 255; g /= 255; b /= 255
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn
+    let h = 0
+    if (d > 0) { h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360 }
+    return [h, mx ? d / mx : 0, mx]
+  }
+  const s = arr.slice().sort((a, b) => lum(a) - lum(b))
+  const ramp = []
+  for (let k = 0; k < 8; k++) {
+    const a = Math.floor((k * s.length) / 8), b = Math.floor(((k + 1) * s.length) / 8), acc = [0, 0, 0]
+    for (let i = a; i < b; i++) for (let c = 0; c < 3; c++) acc[c] += s[i][c]
+    ramp.push(hex(acc.map((v) => v / Math.max(1, b - a))))
+  }
+  const band = (q) => {
+    const sub = s.slice(Math.floor((q - 0.08) * s.length), Math.floor((q + 0.08) * s.length)).map(hsv)
+    const m = (i) => sub.reduce((a, b) => a + b[i], 0) / Math.max(1, sub.length)
+    return `${m(0).toFixed(0)}/${m(1).toFixed(2)}/${m(2).toFixed(2)}`
+  }
+  const share = (f) => +(arr.filter(f).length / arr.length).toFixed(3)
+  return { ramp, bright: share((p) => hsv(p)[2] > 0.75), dark: share((p) => hsv(p)[2] < 0.35), bands: [band(0.1), band(0.5), band(0.9)] }
 }
 
 // ---- go ----------------------------------------------------------------------------------------
@@ -1349,7 +1463,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, snow, sand, flakes, world,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, flakes, world,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
@@ -1456,11 +1570,25 @@ window.__paint = {
     const q = (f) => vals[Math.floor(f * (vals.length - 1))] || 0
     return { hist: Array.from(hist), sat: Array.from(sh), p5: q(0.05), p50: q(0.5), p95: q(0.95), cover: n / ((w * h) / 2) }
   },
+  // the frame's own value-sorted 8-step ramp, the share of bright (v > 0.75) and dark (v < 0.35)
+  // pixels and hue/sat/value at the 10th, 50th and 90th percentile of value, in a screen box, for
+  // matching ref5 (the same numbers as for the reference's grass)
+  tones(box = [0, 0, 1, 1]) {
+    render()
+    const gl = renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight
+    const x0 = Math.floor(box[0] * W), x1 = Math.floor(box[2] * W), y0 = Math.floor((1 - box[3]) * H), y1 = Math.floor((1 - box[1]) * H)
+    const px = new Uint8Array((x1 - x0) * (y1 - y0) * 4)
+    gl.readPixels(x0, y0, x1 - x0, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    const arr = []
+    for (let i = 0; i < px.length; i += 16) arr.push([px[i], px[i + 1], px[i + 2]])
+    return toneStats(arr)
+  },
+  toneStats,
   // fraction of the dyn window in cloud shadow, sampled at several times
   shadowCover(times = [0, 20, 40, 60, 80, 100, 120, 140]) {
     const rt = fields.dynRT, n = rt.width, buf = new Uint16Array(n * n * 4), out = []
     for (const t of times) {
-      fields.bakeDyn(P, t, U.uWindDir.value)
+      fields.bakeDyn(P, t, U.uWindDir.value, t, null, U.uSunDir.value, world.map === 'meadow')
       renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf)
       let sh = 0
       for (let i = 0; i < n * n; i += 3) sh += 1 - THREE.DataUtils.fromHalfFloat(buf[i * 4 + 1])

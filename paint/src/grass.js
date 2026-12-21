@@ -158,3 +158,30 @@ export function buildTrefoils(clumps, perClump = 3, seed = 11) {
   g.instanceCount = clump.length / 4
   return g
 }
+
+// Wildflowers: at most one per clump, on the clumps a hash picks (maxShare of them, independent of the
+// seed-stalk hash); the shader thins them into drifts and picks each one's kind. One instance is a stem
+// card (position.z 0: x -1..1 across, y 0 root .. 1 top) and a head card facing the camera (z 1: x, y
+// -1..1 over the flower's face).
+// aFlower: root xz on the tile, rank (0..1: the drifts keep the lowest ranks), the flower's own pick
+// aJit: size, height, turn, lean
+export function buildFlowers(clumps, maxShare = 0.22, seed = 23) {
+  const pos = [-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0, -1, -1, 1, 1, -1, 1, -1, 1, 1, 1, 1, 1]
+  const idx = [0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6]
+  const rand = mulberry32(seed)
+  const fl = [], jit = []
+  for (let i = 0; i < clumps.length; i += 4) {
+    const h = (clumps[i + 2] * 7.31 + 0.17) % 1
+    if (h >= maxShare) continue
+    const a = rand() * Math.PI * 2, r = 0.02 + rand() * 0.07
+    fl.push(clumps[i] + Math.cos(a) * r, clumps[i + 1] + Math.sin(a) * r, h / maxShare, rand())
+    jit.push(rand(), rand(), rand(), rand())
+  }
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.setAttribute('aFlower', new THREE.InstancedBufferAttribute(new Float32Array(fl), 4))
+  g.setAttribute('aJit', new THREE.InstancedBufferAttribute(new Float32Array(jit), 4))
+  g.instanceCount = fl.length / 4
+  return g
+}

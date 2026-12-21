@@ -892,10 +892,6 @@ const hudEl = document.getElementById('hud')
 // The HUD card, in the proto game's dark theme, with pixel-art icons
 hudEl.innerHTML = `
   <section class="ticket" aria-label="Touch Grass">
-    <header>
-      <div class="stamp">No. 5 &middot; Meadow line &middot; single</div>
-      <h1>Touch Grass</h1>
-    </header>
     <div class="row tools">
       <div class="seg" role="group" aria-label="left-drag tool">
         <button data-act="mow" title="mow with left-drag">${icon('mow')}<span>Mow</span></button>

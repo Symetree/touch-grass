@@ -36,9 +36,6 @@ svg.px { display: block; image-rendering: pixelated; flex: none; }
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.35), 0 4px 6px -4px rgb(0 0 0 / 0.35);
 }
-.ticket header { display: flex; flex-direction: column; gap: 6px; padding: 0 0 11px; margin-bottom: 11px; border-bottom: 1px solid var(--border); }
-.ticket .stamp { font: 500 12px/1 var(--pixel); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.ticket h1 { margin: 0; font: 600 28px/1 var(--pixel); letter-spacing: 0.02em; color: var(--fg); }
 
 .ticket .row { display: flex; align-items: center; gap: 6px; }
 .ticket .row + .row { margin-top: 10px; }

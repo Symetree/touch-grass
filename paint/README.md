@@ -570,7 +570,7 @@ water first:
   time, at half resolution, from the camera's mirror image under the water's surface. That camera's near
   plane is tilted onto the surface (an oblique near plane), so nothing under the water gets in, and what
   floats in the surface (lily pads, clippings) is left out. The water pass looks it up where its rippled
-  reflection carries each ray 2.5 m on, so the ripples bend it, then smears it down a little. Where it
+  reflection carries each ray 1.4 m on (once 2.5 m, which broke thin reeds into wiggling ladders), so the ripples bend it, then smears it down a little. Where it
   meets no land it shows the sky: the haze at the horizon, the sky overhead higher up, soft clouds drifting.
   The land and reeds it mirrors hold stronger than the sky (`uReflK`), and the sun's path shows only
   where nothing stands in its way. This replaced a trace through the screen's own image (34 growing steps,
@@ -599,6 +599,12 @@ water first:
   light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,
   the strokes themselves) fades out by each pixel's width there (`fw`), so the far water stays calm
   instead of shimmering into a grid.
+- *How deep it stands* is read from the land under it (the terrain texture), not from whatever the pixel
+  shows behind the surface: a reed's stem just under the surface read as shore, and every stem wore a pale
+  sleeve of the bank's rim and shallow colour. The light line at the bank goes by the *distance* to the
+  shore (the depth over the land's slope), so a downpour flooding flat grass a few centimetres deep
+  doesn't turn metres of it pale. The cursor's stirred water is damped at 2.5 a second (once 0.8), so its
+  rings die out before they fill a pool with a fine, lasting chop.
 - Under rain cloud the water greys toward steel. At the golden hours it takes the evening's warm haze and
   reads taupe; that is the palette's (`MARSH` in daylight.js), not the water's mixing.
 
@@ -639,7 +645,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   (Rainreed's), darker low down and lighter up the leaf; they sway in the wind, more in gusts, catch the
   godrays and darken a little in the rain. The heads mix the withered straw's ramp with the orange petals'
   low down, a deep rust brown. The water mirrors them like the banks.
-- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`): a pad every 50 cm or so over a 36 m tile, where
+- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 36 m tile, where
   the land lies 5 cm or more under the pools' lowest level (water that never dries) and a slow noise has a
   colony (*lily pad colonies*). Each floats just over the water's level, so it rides the level up and down
   with the weather, and turns and drifts a little. A pad (*lily pad radius*, 17 cm, larger and smaller)

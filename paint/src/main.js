@@ -288,7 +288,7 @@ function renderReflection(cam, level) {
 const WATERU = {
   uLut: U.uLut, uMarsh: U.uMarsh, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime, uLight2: U.uLight2, uGroundOrigin: U.uGroundOrigin, uGroundR: U.uGroundR,
   uWaterRow: { value: (ROW.snow + 0.5) / LUT_ROWS }, uViewProj: { value: new THREE.Matrix4() }, uSky: { value: new THREE.Vector3() },
-  uRefl: { value: reflRT.texture }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: new THREE.Vector4(1, 0, 0, 0) },
+  uRefl: { value: reflRT.texture }, uReflVP: { value: new THREE.Matrix4() }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uReflK: { value: new THREE.Vector4(1, 0, 0, 0) },
   uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() }, uRain: U.uRain, uBed: U.uBed, uDrops: { value: new THREE.Vector4() },
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
@@ -1340,7 +1340,7 @@ function stepPush(dt) {
   if (world.map === 'marsh') {
     const M = P.marsh, push = k * M.stir * Math.min(speed, 3) * 0.12 * (pointer.down ? 2.5 : 1)
     fields.stepWave(_f.x, _f.z, dt, { ax, az, bx: pointer.x, bz: pointer.z, radius: 0.09 + 0.07 * (pointer.down ? 1 : 0), push: trail.has || pointer.down ? push : 0 },
-      { speed: 0.6, damping: 0.8, level: marsh.level, pull: 40 })
+      { speed: 0.6, damping: 2.5, level: marsh.level, pull: 40 }) // (damped well, so its rings die out before they fill a pool with chop)
     WAVEU.uWave.value = fields.waveTex()
     WATERU.uWaveK2.value.set(M.wake, M.wake * 0.9, fields.W.wave.texel, 0)
   }
@@ -1523,7 +1523,8 @@ function frameUniforms() {
   rain.visible = flakes.visible && world.map === 'marsh'
   // the Marsh's plants: reeds in beds along the water's edge, lily pads on the pools; the lilies' flowers
   // close in the rain and at night
-  reeds.visible = lilies.visible = world.map === 'marsh'
+  reeds.visible = world.map === 'marsh'
+  lilies.visible = reeds.visible && P.marsh.pads > 0 // (off for now: P.marsh.pads is 0)
   if (reeds.visible) {
     const M = P.marsh, ru = reeds.material.uniforms, lu = lilies.material.uniforms
     ru.uReedTile.value.x = lu.uLilyTile.value.x = _f.x

@@ -2252,11 +2252,12 @@ void main() {
   float a = (1.0 - smoothstep(0.5, 1.0, abs(vUv.x))) * (1.0 - smoothstep(0.3, 1.0, abs(vUv.y))) * vAlpha;
   if (a <= 0.004) discard;
   // the rain's colour, as a painter sets a streak against what is behind it: the water's light over
-  // dark water and shade, a cool grey a little darker than bright grass over it
+  // dark water and shade, and over bright grass a cool light grey just lighter than the grass (once a
+  // darker grey there, which read as dark scratches)
   vec3 behind = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
   float bl = dot(behind, vec3(0.2126, 0.7152, 0.0722));
   vec3 light = mix(texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb, uBg, 0.3);
-  vec3 c = mix(light, mix(uBg, behind, 0.35) * 0.66, smoothstep(0.42, 0.62, bl));
+  vec3 c = mix(light, mix(behind, mix(uBg, vec3(1.0), 0.55), 0.5), smoothstep(0.42, 0.62, bl));
   o = vec4(mix(c, uBg, vFog), a);
 }
 `
@@ -2495,6 +2496,8 @@ uniform vec3 uBed;     // the silt under the water, at this hour
 uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
 uniform sampler2D uRefl; // the scene from the camera's mirror image under the surface (clear where no land)
 uniform mat4 uReflVP;     // that camera's view and projection
+uniform sampler2D uTerrain; // the land's height (r), for how deep the water stands over its bed
+uniform vec4 uTerrRect;
 uniform vec4 uReflK;      // how much the land and reeds outweigh the sky in the mirror, -, -, -
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
@@ -2677,7 +2680,15 @@ void main() {
   if (ts <= 0.0 || ts >= T) { o = vec4(marshAir(dropGlints(sc.rgb), v, T), 1.0); return; }
   vec3 S = uCamPos + v * ts;
   float path = min(T - ts, 20.0);              // through the water, to what lies under it
-  float under = path * -v.y;                   // how deep that is
+  // how deep the water stands here: over its bed, as the land lies under it (not to whatever the pixel
+  // shows behind the surface: a reed's stem just under it would read as shore, and take the bank's
+  // pale rim and shallow colour in a sleeve round every stem)
+  vec4 land = texture(uTerrain, (S.xz - uTerrRect.xy) / uTerrRect.zw);
+  float under = max(path * -v.y, uMarsh.y - land.r);
+  // and roughly how far the shore is (m): the depth over the land's slope there. Where a downpour
+  // floods flat grass a few centimetres deep, that is metres, not the shore's edge
+  vec3 ln = normalize(land.gba);
+  float shore = max(uMarsh.y - land.r, 0.0) / max(length(ln.xz) / max(ln.y, 0.05), 0.03);
   // how wide a pixel is on the water here (m): any detail finer than about two of them only flickers
   vec2 res = vec2(textureSize(uScene, 0));
   vec4 q1 = uInvProj * vec4((vUv + vec2(0.0, 1.0 / res.y)) * 2.0 - 1.0, 1.0, 1.0);
@@ -2744,10 +2755,10 @@ void main() {
   float cl = smoothstep(0.42, 0.78, cloudsAt(cp)) * uWater2.y * (1.0 - 0.7 * steel);
   sky = mix(sky, mix(ramp(0.97), vec3(1.0), 0.15), cl * 0.55);
   // what stands over the water: the mirrored scene (main.js renderReflection), looked up where the
-  // rippled reflection carries the ray a couple of metres on (the unrippled ray lands back on the
+  // rippled reflection carries the ray a metre and a half on (the unrippled ray lands back on the
   // surface point itself), so the ripples bend it; nudged sideways by the strokes and smeared down a
   // little, as a painter drags a reflection down. Where it meets no land, the sky.
-  vec2 ub = reflUv(S + r * 2.5);
+  vec2 ub = reflUv(S + r * 1.4);
   ub.x += (stroke - 0.5) * 0.004 * strokeK;
   vec4 rc = reflSmear(ub, 1.5 + 2.0 * strokeK + 40.0 * amp);
   vec3 refl = sky * (1.0 - rc.a) + rc.rgb;
@@ -2771,9 +2782,10 @@ void main() {
   col = mix(col, mix(uRayCol, vec3(1.0), 0.45), min(spath * sdash * 1.4, 0.85) * lit * sun * step(0.0, uSunDir.y) * mix(0.35, 1.0, strokeK) * (1.0 - rc.a)); // (not where reeds or land stand in its way)
   // a light line where the water meets the bank (the meniscus catching the sky), wavering as a painted
   // line does, with a soft lighter band just inside it
-  float rim = 0.012 + 0.012 * wNoise(S.xz * 2.3 + 3.0);
-  col = mix(col, mix(sky, ramp(0.95), 0.4), (1.0 - smoothstep(0.003, rim, under)) * 0.45);
-  col = mix(col, mix(col, sky, 0.5), (1.0 - smoothstep(rim, rim * 4.0, under)) * 0.25);
+  // (by the distance to the shore, so it stays a line however flat the land is)
+  float rim = 0.05 + 0.05 * wNoise(S.xz * 2.3 + 3.0);
+  col = mix(col, mix(sky, ramp(0.95), 0.4), (1.0 - smoothstep(0.012, rim, shore)) * 0.45);
+  col = mix(col, mix(col, sky, 0.5), (1.0 - smoothstep(rim, rim * 5.0, shore)) * 0.25);
   // the rings' crests catch the light, and where a drop has just struck, a bright dot
   col = mix(col, mix(sky, ramp(0.97), 0.5), min(dr.z * 0.35, 0.5) * rf);
   col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);

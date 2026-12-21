@@ -580,9 +580,14 @@ water first:
   camera): the colour goes by depth in soft bands, a clear jade over the shallows (the bed's grain mostly
   lost under it, where it had read as grey speckled concrete), a sea green, then the deep teal; over the
   shallows the mirror gives way so the jade shows, and the water tints what it mirrors with its own
-  teal (not at the warm hours, where that only muddied it). **Strokes**: bands across the view, fixed on
-  the water and drifting downwind, break the reflections sideways and lighten and darken them a little,
-  as horizontal brush strokes. Reflections are smeared down the screen (`smear`) rather than mirrored
+  teal (not at the warm hours, where that only muddied it). **Strokes**: bands across the view break the reflections
+  sideways and lighten and darken them a little, as horizontal brush strokes, and break the sun's path
+  into dashes. They are fixed on the water and drift slowly downwind, so they stay put as the camera
+  turns (`strokesAt`). The water holds them in eight directions 22.5° apart and shows the two lying most
+  across the view, crossfaded, so they always run across the screen. Once they were laid along the
+  camera's own axes, so every turn swung them round the map's middle and the sun's dashes slid over the
+  water as white streaks. Their noise is warped and its octaves are turned off its grid, so their edges
+  waver rather than step. This costs about 0.16 ms more than one direction. Reflections are smeared down the screen (`smear`) rather than mirrored
   crisp, which also hides the stair-steps thin reeds left in them. The sun's path is a broad lobe broken
   into short light dashes instead of per-pixel sparkle. The light line at the bank wavers, with a softer
   light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,

@@ -2554,6 +2554,18 @@ vec3 smear(vec2 uv, float r) {
   c += texture(uScene, uv + vec2(t.x * 0.25, 0.0)).rgb + texture(uScene, uv - vec2(t.x * 0.25, 0.0)).rgb;
   return c / 9.0;
 }
+// the painted strokes laid in direction k (0..7: k x 22.5 degrees on the water): long along it and short
+// across it, wavering (a slow warp, and octaves turned off the noise's grid, so it never shows as
+// steps). x: the strokes on the mirror, y: the dashes of the sun's path
+vec2 strokesAt(vec2 xz, float k) {
+  float a = k * 0.3927;
+  vec2 d = vec2(cos(a), sin(a));
+  vec2 q = vec2(dot(xz, d), dot(xz, vec2(-d.y, d.x))) + vec2(13.7, 5.3) * k;
+  q += vec2(0.6, 0.12) * (vec2(wNoise(xz * 0.7 + 21.0 + k * 3.1), wNoise(xz * 0.7 + 37.0 + k * 3.1)) - 0.5);
+  float s = wNoise(vec2(q.x * 0.9, q.y * 7.0)) * 0.6 + wNoise(mat2(0.99, 0.12, -0.12, 0.99) * vec2(q.x * 2.2, q.y * 17.0) + 4.0) * 0.4;
+  float dsh = wNoise(mat2(0.99, -0.1, 0.1, 0.99) * vec2(q.x * 2.8, q.y * 22.0) + 11.0);
+  return vec2(s, dsh);
+}
 vec2 toUv(vec3 p, out float w) { vec4 c = uViewProj * vec4(p, 1.0); w = c.w; return c.xy / c.w * 0.5 + 0.5; }
 
 // Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
@@ -2675,15 +2687,20 @@ void main() {
   vec2 res = vec2(textureSize(uScene, 0));
   vec4 q1 = uInvProj * vec4((vUv + vec2(0.0, 1.0 / res.y)) * 2.0 - 1.0, 1.0, 1.0);
   float fw = length(normalize(q1.xyz / q1.w) - dv) * ts / max(-v.y, 0.04);
-  // painted strokes: bands across the view (horizontal on the screen), long along it and short in
-  // depth, fixed on the water and drifting slowly downwind; they break the reflections and the sun's
-  // path into dashes as a painter lays water in. Faded out where they would be finer than a few pixels.
-  vec2 camR = normalize(uCamWorld[0].xz + vec2(1e-5, 0.0));
+  // painted strokes: they break the reflections and the sun's path into dashes as a painter lays water
+  // in, long across the view and short in depth. They are fixed on the water, drifting slowly downwind,
+  // so they stay put as the view turns (once they were laid along the camera's axes, and swung round
+  // the map's middle with every turn). The water holds them in eight directions 22.5 degrees apart
+  // and shows the two lying most across the view, crossfaded, so they always run across it.
+  // Faded out where they would be finer than a few pixels.
   vec2 sxz = S.xz - uWindDir * uTime * 0.06;
-  float sa = dot(sxz, camR), sb = dot(sxz, vec2(-camR.y, camR.x));
   float strokeK = 1.0 - smoothstep(0.012, 0.035, fw);
-  float stroke = mix(0.5, wNoise(vec2(sa * 0.7, sb * 8.0)) * 0.6 + wNoise(vec2(sa * 1.9, sb * 21.0) + 4.0) * 0.4, strokeK);
-  float dash = mix(0.5, wNoise(vec2(sa * 2.6, sb * 30.0) + 11.0), strokeK);
+  float st = (atan(v.z, v.x) + 1.5708) / 0.3927;   // across the view, in steps of 22.5 degrees
+  float sk = floor(st), sf = smoothstep(0.15, 0.85, st - sk);
+  vec2 sA = strokesAt(sxz, mod(sk, 8.0)), sB = strokesAt(sxz, mod(sk + 1.0, 8.0));
+  vec2 sAB = 0.5 + ((sA - 0.5) * (1.0 - sf) + (sB - 0.5) * sf) / sqrt((1.0 - sf) * (1.0 - sf) + sf * sf);
+  float stroke = mix(0.5, sAB.x, strokeK);
+  float dash = mix(0.5, sAB.y, strokeK);
 
   vec2 duv = (S.xz - uDynRect.xy) / uDynRect.zw;
   vec2 da = abs(duv - 0.5);

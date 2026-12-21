@@ -2493,6 +2493,9 @@ uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky,
 uniform vec4 uRain;    // wet, glints, rain (0 none .. 1.2 a downpour), mist
 uniform vec3 uBed;     // the silt under the water, at this hour
 uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
+uniform sampler2D uRefl; // the scene from the camera's mirror image under the surface (clear where no land)
+uniform mat4 uReflVP;     // that camera's view and projection
+uniform vec4 uReflK;      // how much the land and reeds outweigh the sky in the mirror, -, -, -
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
 uniform vec4 uWaveK2;  // how much its slopes tilt the surface, how much its crests catch the light, its texel (m), -
@@ -2537,23 +2540,6 @@ vec3 waterNormal(vec2 xz, float amp) {
 }
 vec3 ramp(float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), uWaterRow)).rgb; }
 float cloudsAt(vec2 p) { return wNoise(p) * 0.55 + wNoise(p * 2.1 + 5.3) * 0.3 + wNoise(p * 4.3 + 1.7) * 0.15; }
-// the scene, softened: what the ripples smear (r px)
-vec3 soft(vec2 uv, float r) {
-  vec2 t = r / vec2(textureSize(uScene, 0));
-  return (texture(uScene, uv).rgb * 2.0 + texture(uScene, uv + vec2(0.0, t.y)).rgb + texture(uScene, uv - vec2(0.0, t.y)).rgb
-        + texture(uScene, uv + vec2(t.x, 0.0) * 0.5).rgb + texture(uScene, uv - vec2(t.x, 0.0) * 0.5).rgb) / 6.0;
-}
-// the scene smeared down the screen, as a painter drags a reflection down in short vertical strokes
-// (r px: the smear's half-length; it is narrower across)
-vec3 smear(vec2 uv, float r) {
-  vec2 t = r / vec2(textureSize(uScene, 0));
-  vec3 c = texture(uScene, uv).rgb * 2.0;
-  c += texture(uScene, uv + vec2(0.0, t.y * 0.35)).rgb + texture(uScene, uv - vec2(0.0, t.y * 0.35)).rgb;
-  c += texture(uScene, uv + vec2(0.0, t.y * 0.7)).rgb + texture(uScene, uv - vec2(0.0, t.y * 0.7)).rgb;
-  c += texture(uScene, uv + vec2(0.0, t.y)).rgb * 0.5 + texture(uScene, uv - vec2(0.0, t.y)).rgb * 0.5;
-  c += texture(uScene, uv + vec2(t.x * 0.25, 0.0)).rgb + texture(uScene, uv - vec2(t.x * 0.25, 0.0)).rgb;
-  return c / 9.0;
-}
 // the painted strokes laid in direction k (0..7: k x 22.5 degrees on the water): long along it and short
 // across it, wavering (a slow warp, and octaves turned off the noise's grid, so it never shows as
 // steps). x: the strokes on the mirror, y: the dashes of the sun's path
@@ -2566,7 +2552,16 @@ vec2 strokesAt(vec2 xz, float k) {
   float dsh = wNoise(mat2(0.99, -0.1, 0.1, 0.99) * vec2(q.x * 2.8, q.y * 22.0) + 11.0);
   return vec2(s, dsh);
 }
-vec2 toUv(vec3 p, out float w) { vec4 c = uViewProj * vec4(p, 1.0); w = c.w; return c.xy / c.w * 0.5 + 0.5; }
+// where the mirror camera sees the point p (texture coordinates of uRefl)
+vec2 reflUv(vec3 p) { vec4 c = uReflVP * vec4(p, 1.0); return c.xy / c.w * 0.5 + 0.5; }
+// the mirrored scene smeared down the screen (r: the smear's half-length, in screen pixels)
+vec4 reflSmear(vec2 uv, float r) {
+  float t = r / float(textureSize(uScene, 0).y);
+  vec4 c = texture(uRefl, uv) * 2.0;
+  c += texture(uRefl, uv + vec2(0.0, t * 0.5)) + texture(uRefl, uv - vec2(0.0, t * 0.5));
+  c += (texture(uRefl, uv + vec2(0.0, t)) + texture(uRefl, uv - vec2(0.0, t))) * 0.5;
+  return c / 5.0;
+}
 
 // Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
 // new spot each time, and a ring runs out from it and fades. Each drop stays within its cell's
@@ -2748,36 +2743,14 @@ void main() {
   vec2 cp = r.xz / (r.y + 0.2) * 1.4 + uWindDir * uTime * 0.015;
   float cl = smoothstep(0.42, 0.78, cloudsAt(cp)) * uWater2.y * (1.0 - 0.7 * steel);
   sky = mix(sky, mix(ramp(0.97), vec3(1.0), 0.15), cl * 0.55);
-  vec3 refl = sky;
-  // what stands over the water, found along the reflected ray in the scene's depth
-  vec3 p = S + r * 0.03, prev = p;
-  float stp = 0.05;
-  for (int i = 0; i < 34; i++) {
-    prev = p;
-    p += r * stp;
-    stp *= 1.15;
-    float w;
-    vec2 uv = toUv(p, w);
-    if (w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
-    float sd = viewDepth(uv);
-    if (w > sd + 0.01 && w < sd + 0.3 + stp) {
-      vec3 a = prev, b = p;
-      for (int j = 0; j < 5; j++) {
-        vec3 m = 0.5 * (a + b);
-        float wm;
-        vec2 um = toUv(m, wm);
-        if (wm > viewDepth(um) + 0.01) b = m; else a = m;
-      }
-      float wb;
-      vec2 ub = toUv(b, wb);
-      // fades out toward the screen's edges, where what it would show is off screen
-      float e = smoothstep(0.0, 0.08, min(min(ub.x, 1.0 - ub.x), 1.0 - ub.y));
-      // smeared down and broken sideways by the strokes, softer the farther it is reflected from
-      vec2 su = ub + vec2((stroke - 0.5) * 0.006 * strokeK, 0.0);
-      refl = mix(sky, smear(su, 3.0 + 4.0 * strokeK + 60.0 * amp * length(b - S) / max(ts, 1.0)), e);
-      break;
-    }
-  }
+  // what stands over the water: the mirrored scene (main.js renderReflection), looked up where the
+  // rippled reflection carries the ray a couple of metres on (the unrippled ray lands back on the
+  // surface point itself), so the ripples bend it; nudged sideways by the strokes and smeared down a
+  // little, as a painter drags a reflection down. Where it meets no land, the sky.
+  vec2 ub = reflUv(S + r * 2.5);
+  ub.x += (stroke - 0.5) * 0.004 * strokeK;
+  vec4 rc = reflSmear(ub, 1.5 + 2.0 * strokeK + 40.0 * amp);
+  vec3 refl = sky * (1.0 - rc.a) + rc.rgb;
   // face-on the water shows what is under it, and the mirror grows toward a grazing view; in the
   // shallows at the edge it fades in over the first few centimetres
   float cosT = clamp(dot(-v, n), 0.0, 1.0);
@@ -2787,12 +2760,15 @@ void main() {
   refl *= 0.93 + 0.14 * stroke;
   refl = mix(refl, refl * tint, 0.3 * smoothstep(-0.05, 0.1, tint.b - tint.r)); // (only a cool tint: a warm one only muddies it)
   F *= mix(0.45, 1.0, smoothstep(0.02, 0.16, under));
+  // the land and reeds it mirrors hold stronger than the sky does (a painter lays them in darker and
+  // fuller: over the light teal they would otherwise only ghost)
+  F = mix(F, min(1.0, F * 1.5 + 0.15), rc.a * uReflK.x);
   col = mix(col, refl, F);
   // the sun's path on the water: a broad lobe broken into short light dashes (no per-pixel sparkle)
   vec3 rs = reflect(v, normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.5)));
   float spath = pow(max(dot(rs, uSunDir), 0.0), 60.0);
   float sdash = smoothstep(0.55, 0.75, dash + 0.25 * spath);
-  col = mix(col, mix(uRayCol, vec3(1.0), 0.45), min(spath * sdash * 1.4, 0.85) * lit * sun * step(0.0, uSunDir.y) * mix(0.35, 1.0, strokeK));
+  col = mix(col, mix(uRayCol, vec3(1.0), 0.45), min(spath * sdash * 1.4, 0.85) * lit * sun * step(0.0, uSunDir.y) * mix(0.35, 1.0, strokeK) * (1.0 - rc.a)); // (not where reeds or land stand in its way)
   // a light line where the water meets the bank (the meniscus catching the sky), wavering as a painted
   // line does, with a soft lighter band just inside it
   float rim = 0.012 + 0.012 * wNoise(S.xz * 2.3 + 3.0);

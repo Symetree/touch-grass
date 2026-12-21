@@ -245,9 +245,50 @@ const GRADEU = {
 }
 // the Marsh's water, drawn over the scene before the blur (only there: elsewhere the passes read the scene)
 const waterRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
+// Its reflections: a planar reflection. The scene is drawn again from the camera's mirror image under the
+// water's surface (at half resolution: the water softens it anyway), with that camera's near plane tilted
+// onto the surface so nothing under the water gets in (an oblique near plane, after Lengyel). What it
+// sees over the surface is what the surface mirrors, whole, from any angle (a trace through the screen's
+// own image could only mirror what was on screen, and broke thin reeds into stepped scraps). Cleared to
+// nothing, so the water's own sky shows where the reflection meets no land.
+const reflRT = new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthBuffer: true })
+const mirror = new THREE.PerspectiveCamera()
+const _mp = new THREE.Vector3(), _md = new THREE.Vector3(), _mu = new THREE.Vector3(), _mq = new THREE.Vector4(), _mc = new THREE.Vector4()
+const _mPlane = new THREE.Plane(), _mN = new THREE.Vector3(0, 1, 0), _mO = new THREE.Vector3(), _mClear = new THREE.Color()
+function renderReflection(cam, level) {
+  mirror.copy(cam)
+  cam.getWorldPosition(_mp)
+  cam.getWorldDirection(_md)
+  _mu.set(0, 1, 0).applyQuaternion(cam.quaternion)
+  mirror.position.set(_mp.x, 2 * level - _mp.y, _mp.z)
+  mirror.up.set(_mu.x, -_mu.y, _mu.z)
+  mirror.lookAt(mirror.position.x + _md.x, mirror.position.y - _md.y, mirror.position.z + _md.z)
+  mirror.updateMatrixWorld()
+  // the near plane onto the water's surface (in the mirror camera's view space)
+  _mPlane.setFromNormalAndCoplanarPoint(_mN, _mO.set(0, level, 0)).applyMatrix4(mirror.matrixWorldInverse)
+  _mc.set(_mPlane.normal.x, _mPlane.normal.y, _mPlane.normal.z, _mPlane.constant)
+  const e = mirror.projectionMatrix.elements
+  _mq.set((Math.sign(_mc.x) + e[8]) / e[0], (Math.sign(_mc.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14])
+  _mc.multiplyScalar(2 / _mc.dot(_mq))
+  e[2] = _mc.x; e[6] = _mc.y; e[10] = _mc.z + 1; e[14] = _mc.w
+  mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
+  // what floats on the water lies in the surface (the lily pads, the clippings): left out of it
+  const hide = [lilies, clippings.mesh, flakes], was = hide.map((m) => m.visible)
+  hide.forEach((m) => (m.visible = false))
+  renderer.getClearColor(_mClear)
+  const alpha = renderer.getClearAlpha()
+  renderer.setClearColor(0x000000, 0)
+  renderer.setRenderTarget(reflRT)
+  renderer.clear()
+  renderer.render(scene, mirror)
+  renderer.setClearColor(_mClear, alpha)
+  hide.forEach((m, i) => (m.visible = was[i]))
+  WATERU.uReflVP.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
+}
 const WATERU = {
   uLut: U.uLut, uMarsh: U.uMarsh, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime, uLight2: U.uLight2, uGroundOrigin: U.uGroundOrigin, uGroundR: U.uGroundR,
   uWaterRow: { value: (ROW.snow + 0.5) / LUT_ROWS }, uViewProj: { value: new THREE.Matrix4() }, uSky: { value: new THREE.Vector3() },
+  uRefl: { value: reflRT.texture }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: new THREE.Vector4(1, 0, 0, 0) },
   uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() }, uRain: U.uRain, uBed: U.uBed, uDrops: { value: new THREE.Vector4() },
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
@@ -366,6 +407,7 @@ function resize() {
   const W = renderer.domElement.width, H = renderer.domElement.height
   sceneRT.setSize(W, H)
   waterRT.setSize(W, H)
+  reflRT.setSize(Math.max(1, W >> 1), Math.max(1, H >> 1))
   halfRT.setSize(W >> 1, H >> 1)
   blurRT.setSize(W >> 1, H >> 1)
   bloomRT[0].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
@@ -1510,6 +1552,7 @@ function render() {
   if (water) {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    renderReflection(cam, U.uMarsh.value.y)
     pass(waterMat, waterRT)
     if (rain.visible) {
       renderer.setRenderTarget(waterRT)

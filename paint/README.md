@@ -566,10 +566,16 @@ water first:
 - *Through it:* what lies under the water (silt, the stems of flooded grass) takes the water's clear teal
   and closes over toward its deep colour by how much water the ray went through (*water closes over*,
   2.4 per metre). So the shallows show their bed and the middle of a pool goes deep.
-- *On it:* the ray, turned about the rippled surface, is marched through the scene's depth (34 growing
-  steps, then 5 halvings): what it finds standing over the water (the banks, grass on the far shore,
-  flooded blades) is mirrored, softened a little by the ripples. Where it finds nothing on screen it
-  shows the sky: the haze at the horizon, the sky overhead higher up, with soft clouds drifting in it.
+- *On it:* a planar reflection (`renderReflection` in main.js). Each frame the scene is drawn a second
+  time, at half resolution, from the camera's mirror image under the water's surface. That camera's near
+  plane is tilted onto the surface (an oblique near plane), so nothing under the water gets in, and what
+  floats in the surface (lily pads, clippings) is left out. The water pass looks it up where its rippled
+  reflection carries each ray 2.5 m on, so the ripples bend it, then smears it down a little. Where it
+  meets no land it shows the sky: the haze at the horizon, the sky overhead higher up, soft clouds drifting.
+  The land and reeds it mirrors hold stronger than the sky (`uReflK`), and the sun's path shows only
+  where nothing stands in its way. This replaced a trace through the screen's own image (34 growing steps,
+  then 5 halvings), which could mirror only what was on screen. It broke thin reeds into stepped scraps
+  and lost whatever stood below the screen's edge.
 - *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.38), so the
   near water shows what is under it, and it grows toward a grazing view (0.92), so the far water is
   mostly sky.
@@ -587,8 +593,8 @@ water first:
   across the view, crossfaded, so they always run across the screen. Once they were laid along the
   camera's own axes, so every turn swung them round the map's middle and the sun's dashes slid over the
   water as white streaks. Their noise is warped and its octaves are turned off its grid, so their edges
-  waver rather than step. This costs about 0.16 ms more than one direction. Reflections are smeared down the screen (`smear`) rather than mirrored
-  crisp, which also hides the stair-steps thin reeds left in them. The sun's path is a broad lobe broken
+  waver rather than step. This costs about 0.16 ms more than one direction. Reflections are smeared down a little (`reflSmear`) rather than mirrored
+  crisp. The sun's path is a broad lobe broken
   into short light dashes instead of per-pixel sparkle. The light line at the bank wavers, with a softer
   light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,
   the strokes themselves) fades out by each pixel's width there (`fw`), so the far water stays calm
@@ -677,7 +683,9 @@ paid for by the blades the pools don't draw; the rain costs about half a millise
 on this machine wandered too much that day (the Meadow alone 12-15 ms) to show it. The stirred water
 (stage 4): its step timed alone on the GPU at about 0.005 ms, up to three a frame, plus four texture reads
 per water pixel. The painted water pass: 1.14 ms on the GPU in drizzle from the game camera, against
-0.87 ms before it (the reflection's smear takes nine reads instead of six).
+0.87 ms before it (the reflection's smear takes nine reads instead of six). The planar reflection, at
+3186×1842 looking over a pool: the mirrored scene 2.08 ms and the water pass 2.29 ms, against 5.56 ms for
+the old traced pass on the same view, so about 1.2 ms less in all.
 
 **Where it stands.** Checked in Chrome in a fixed frame (the clock held, reading the drawing buffer).
 Stage 1 against the commit before the Marsh: the Dunes bit-identical in both views and the Meadow's low

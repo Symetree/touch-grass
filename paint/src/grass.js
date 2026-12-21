@@ -208,6 +208,20 @@ export function buildReeds(tile = 40, spacing = 0.6, seed = 31) {
   return g
 }
 
+// The Marsh's stones (stoneVert): a rounded sphere (an icosahedron, twice subdivided) and one instance per
+// candidate spot on a jittered grid (xz, hash, the threshold a spot's cluster must pass to show)
+export function buildStones(tile = 36, spacing = 0.55, seed = 41) {
+  const geo = new THREE.IcosahedronGeometry(1, 2)
+  const rnd = mulberry32(seed), n = Math.round(tile / spacing), inst = []
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) inst.push((i + 0.1 + 0.8 * rnd()) * spacing - tile / 2, (j + 0.1 + 0.8 * rnd()) * spacing - tile / 2, rnd(), 0.05 + 0.9 * rnd())
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', geo.getAttribute('position'))
+  if (geo.index) g.setIndex(geo.index)
+  g.setAttribute('aStone', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4))
+  g.instanceCount = inst.length / 4
+  return g
+}
+
 // The Marsh's lily pads (lilyVert): one instance per pad on a jittered grid (xz, hash, flower hash); the
 // pad (z 0, a quad in its radii). With flowers, the other mesh: the flower's outer petals (z 1..8) and
 // inner ones (z 9..14) as cards, and its heart (z 15), for only the pads that may flower (flower hash

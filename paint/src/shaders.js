@@ -1556,6 +1556,89 @@ void main() {
 }
 `
 
+// ---- the Marsh's stones: real ones along the banks and in the shallows ---------------------------------
+// One instance per candidate spot on a grid that wraps around the focus (uStoneTile): out where the land
+// lies from 18 cm under the pools' lowest level to 14 cm over it, in clusters (a slow noise; more of
+// them with uStone.x). A stone is a sphere pushed out of round by noise, flattened underneath, wide and
+// low, turned its own way, sunk a third into the ground; most are small, a few boulders. Painted as
+// the references paint them: a warm lit face with a soft terminator, a cool shade side lit by the sky,
+// darker where wet at the waterline and under it.
+export const stoneVert = NOISE + FIELDS + /* glsl */ `
+in vec4 aStone; // place on the tile (xz), hash, threshold
+uniform vec4 uStoneTile; // wrap centre xz, tile size, fade start (share of half the tile)
+uniform vec4 uStone;     // how many (0 none .. 1 many), the sun (1 clear .. low under rain cloud), -, -
+out vec3 vN;
+out vec3 vWP;
+out float vFog;
+out float vShade;
+flat out float vH;
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0, 1.0, 0.0); vWP = vec3(0.0); vFog = 0.0; vShade = 1.0; vH = 0.0; }
+void main() {
+  if (uMarsh.x <= 0.0 || uStone.x <= 0.0) { none(); return; }
+  vec2 r = uStoneTile.xy + mod(aStone.xy - uStoneTile.xy + 0.5 * uStoneTile.z, uStoneTile.z) - 0.5 * uStoneTile.z;
+  vec4 ter = terrainAt(r);
+  float band = smoothstep(uMarsh.z - 0.2, uMarsh.z - 0.12, ter.x) * (1.0 - smoothstep(uMarsh.z + 0.07, uMarsh.z + 0.15, ter.x));
+  if (band <= aStone.w) { none(); return; }
+  float cl = vnoise(r * 0.16 + 5.0) * 0.65 + vnoise(r * 0.55 + 1.3) * 0.35;
+  float far = 1.0 - smoothstep(uStoneTile.w, 1.0, length(r - uStoneTile.xy) / (0.5 * uStoneTile.z));
+  float vis = band * smoothstep(1.0 - 0.9 * uStone.x, 1.15 - 0.9 * uStone.x, cl) * far;
+  if (vis <= aStone.w) { none(); return; }
+  float h = aStone.z;
+  float s = (0.08 + 0.34 * pow(fract(h * 7.31), 3.0)) * mix(0.6, 1.0, smoothstep(aStone.w, aStone.w + 0.3, vis));
+  vec3 sc = vec3(1.0 + 0.45 * fract(h * 3.7), 0.62 + 0.3 * fract(h * 5.9), 0.75 + 0.3 * fract(h * 11.3)) * s;
+  vec3 dir = normalize(position);
+  float bump = 1.0 + 0.24 * (vnoise(dir.xz * 1.8 + dir.y * 1.3 + h * 40.0) - 0.5) + 0.1 * (vnoise(dir.xy * 3.4 + dir.z + h * 17.0) - 0.5);
+  vec3 pos = dir * bump;
+  pos.y = max(pos.y, -0.45);
+  float yaw = h * 18.85;
+  mat2 R = mat2(cos(yaw), -sin(yaw), sin(yaw), cos(yaw));
+  vec3 p = pos * sc;
+  p.xz = R * p.xz;
+  vec3 nn = dir / sc;
+  nn.xz = R * nn.xz;
+  vN = normalize(nn);
+  vec3 wp = vec3(r.x, ter.x - 0.22 * sc.y, r.y) + p;
+  vWP = wp;
+  vFog = fogAt(wp);
+  vShade = dynAt(r).g;
+  vH = h;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`
+export const stoneFrag = /* glsl */ `
+uniform vec3 uBed;
+uniform vec3 uBg;
+uniform vec3 uSunDir;
+uniform vec4 uStone;
+uniform vec4 uMarsh;
+uniform vec4 uRain;
+in vec3 vN;
+in vec3 vWP;
+in float vFog;
+in float vShade;
+flat in float vH;
+out vec4 o;
+void main() {
+  vec3 n = normalize(vN);
+  float h = vH;
+  // mostly pale stone, some warm ochre and rust, a few slate; lit as the hour lights the bed
+  vec3 base = h < 0.45 ? vec3(0.78, 0.75, 0.66) : h < 0.65 ? vec3(0.72, 0.64, 0.5) : h < 0.8 ? vec3(0.66, 0.44, 0.33) : vec3(0.52, 0.54, 0.52);
+  base *= 0.92 + 0.16 * fract(h * 23.0);
+  vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
+  base *= mix(vec3(1.0), hour, 0.3) * dot(uBed, vec3(0.3333)) / 0.257;
+  float sun = uStone.y * mix(0.3, 1.0, vShade) * smoothstep(-0.05, 0.15, uSunDir.y);
+  float lt = smoothstep(-0.05, 0.3, dot(n, uSunDir)) * sun;
+  vec3 c = base * (0.52 + 0.2 * n.y) * vec3(0.86, 0.93, 1.06);        // the shade side, lit by the sky
+  c = mix(c, base * (1.08 + 0.12 * max(dot(n, uSunDir), 0.0)), lt);  // the lit face
+  c *= 0.62 + 0.38 * smoothstep(-0.35, 0.75, n.y);                   // its underside, in its own shade
+  // moss on the tops of some, wet and darker at the waterline and below it, and in the rain
+  c = mix(c, vec3(0.36, 0.46, 0.2) * dot(base, vec3(0.3333)) * 1.6, step(0.82, fract(h * 4.7)) * smoothstep(0.55, 0.9, n.y) * 0.6);
+  float wet = smoothstep(uMarsh.y + 0.05, uMarsh.y - 0.005, vWP.y);
+  c *= mix(1.0, 0.72, max(wet, uRain.x * 0.4));
+  o = vec4(mix(c, uBg, vFog), 1.0);
+}
+`
+
 // ---- the Marsh's lily pads: floating on the pools that never dry, in colonies ----------------------
 // One instance per pad, on a grid that wraps around the focus (uLilyTile): out where the land lies 5 cm
 // or more under the pools' lowest level and a slow noise has a colony, riding the water's level as it
@@ -1996,6 +2079,65 @@ vec3 dipHit() {
   return vWP + v * b;
 }
 #endif
+// The Marsh's pebble bed: round stones, one to a cell of jittered points (the nearest point's).
+// cs m across. x: how far the point lies from that stone's centre (m), y: the stone's hash, zw: the
+// offset from its centre (m)
+vec4 pebbleCell(vec2 p, float cs) {
+  vec2 gp = p / cs, i = floor(gp), f = fract(gp);
+  float d1 = 9.0, h1 = 0.0;
+  vec2 o1 = vec2(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 c = vec2(float(x), float(y));
+    vec2 pt = c + 0.5 + 0.5 * (vec2(spHash(i + c + 1.7), spHash(i + c + 9.1)) - 0.5);
+    vec2 d = f - pt;
+    float l = dot(d, d);
+    if (l < d1) { d1 = l; o1 = d; h1 = spHash(i + c + 0.37); }
+  }
+  return vec4(sqrt(d1) * cs, h1, o1 * cs);
+}
+// a stone's colour (at midday's light): pale sandstone, warm ochre, rust, slate, olive, umber
+vec3 stoneTone(float h) {
+  return h < 0.2 ? vec3(0.74, 0.69, 0.56) : h < 0.4 ? vec3(0.62, 0.52, 0.34) : h < 0.55 ? vec3(0.6, 0.36, 0.24)
+       : h < 0.72 ? vec3(0.4, 0.42, 0.4) : h < 0.88 ? vec3(0.46, 0.46, 0.28) : vec3(0.36, 0.28, 0.2);
+}
+// one layer of stones over col: round (a little oval), lit on their sunward side with a light top, a
+// soft shadow cast beside them away from the sun; only in a share of the cells (dens)
+vec3 stones(vec3 col, vec2 xz, float cs, float dens, vec3 hour, float bright, vec2 sd, float px, float light) {
+  vec4 c = pebbleCell(xz, cs);
+  if (fract(c.y * 13.7) > dens) return col;
+  float sq = 0.75 + 0.25 * fract(c.y * 5.3);                 // oval: squashed along its own direction
+  float an = c.y * 31.0;
+  vec2 o = c.zw * mat2(cos(an), -sin(an), sin(an), cos(an));
+  float d = length(vec2(o.x, o.y / sq));
+  float r = cs * (0.26 + 0.16 * fract(c.y * 3.1));
+  float side = dot(c.zw / max(length(c.zw), 1e-4), sd);
+  float sh = (1.0 - smoothstep(r, r + 0.35 * r, d)) * smoothstep(0.0, 0.6, -side);
+  col *= 1.0 - 0.3 * sh * light;
+  float inS = 1.0 - smoothstep(r - px - 0.004, r, d);
+  float t = clamp(d / r, 0.0, 1.0);
+  vec3 st = stoneTone(c.y) * mix(vec3(1.0), hour, 0.35) * bright * (0.9 + 0.2 * fract(c.y * 17.0));
+  st *= 0.9 + (0.42 * side * t - 0.14 * t * t) * light + 0.2 * (1.0 - t);
+  return mix(col, st, inS);
+}
+// the bed at xz: silt with pebbles and a few larger stones on it, green weed in patches; px: a pixel's
+// width there (m), so stones too small to see settle to their average; k: how much of it is stones
+vec3 pebbleBed(vec2 xz, vec3 silt, float light, float px, float k) {
+  vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
+  float bright = dot(uBed, vec3(0.3333)) / 0.257 * light;
+  vec2 sd = normalize(uSunDir.xz + vec2(1e-4));
+  float patchN = sfbm(xz * 0.35 + 2.0);
+  vec3 avg = vec3(0.52, 0.46, 0.34) * mix(vec3(1.0), hour, 0.35) * bright;
+  // a clear pool's bed is light, sandy olive between its stones (the dark silt only where none lie)
+  vec3 col = mix(silt, vec3(0.62, 0.58, 0.38) * mix(vec3(1.0), hour, 0.35) * bright * (0.85 + 0.3 * sfbm(xz * 1.3 + 5.0)), 0.6 * k);
+  float dens = k * (0.25 + 0.7 * smoothstep(0.3, 0.7, patchN));
+  float fs = 1.0 - smoothstep(0.01, 0.025, px), fb = 1.0 - smoothstep(0.03, 0.07, px);
+  col = mix(mix(col, avg, 0.3 * dens), stones(col, xz + 7.3, 0.09, dens, hour, bright, sd, px, light), fs);
+  col = mix(mix(col, avg, 0.2 * dens), stones(col, xz, 0.26, dens * 0.8, hour, bright, sd, px, light), fb);
+  float weed = smoothstep(0.55, 0.75, sfbm(xz * 0.8 + 23.0));
+  col = mix(col, vec3(0.25, 0.36, 0.16) * bright * (0.8 + 0.4 * spNoise(xz * 9.0)), weed * 0.55 * k);
+  return col;
+}
+
 void main() {
 #ifdef SNOW_DIP
   gl_FragDepth = gl_FragCoord.z;
@@ -2067,6 +2209,13 @@ void main() {
     float bed = smoothstep(uMarsh.z + 0.05, uMarsh.z - 0.04, h);
     float lit = 0.84 + (dot(normalize(vN), uSunDir) - 0.55) * 0.5 * uLight.x - (1.0 - dyn.g) * 0.22;
     vec3 silt = uBed * lit * (0.86 + 0.28 * sfbm(xz * 0.75 + 3.0));
+    // and pebbles and stones over the silt (uMarsh.w: how many), out onto a pebbly shore a little
+    // above the pools' lowest level
+    if (uMarsh.w > 0.0) {
+      float shoreB = smoothstep(uMarsh.z + 0.06 + 0.05 * sfbm(xz * 0.5 + 4.0), uMarsh.z - 0.01, h);
+      silt = pebbleBed(xz, silt, clamp(lit / 0.84, 0.4, 1.3), length(fwidth(vXZ)), uMarsh.w);
+      bed = max(bed, shoreB * uMarsh.w);
+    }
     c = mix(c, silt, bed);
     float wet = smoothstep(uMarsh.y + 0.07, uMarsh.y + 0.005, h) * (1.0 - bed);
     c = mix(c, c * vec3(0.74, 0.78, 0.8), max(wet * 0.65, uRain.x * 0.35)); // the rain wets it all a little
@@ -2499,6 +2648,7 @@ uniform mat4 uReflVP;     // that camera's view and projection
 uniform sampler2D uTerrain; // the land's height (r), for how deep the water stands over its bed
 uniform vec4 uTerrRect;
 uniform vec4 uReflK;      // how much the land and reeds outweigh the sky in the mirror, -, -, -
+uniform vec4 uClear;      // the clear water: sunlight on the bed, ripple light lines, sun sparkle, broken reflections
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
 uniform vec4 uWaveK2;  // how much its slopes tilt the surface, how much its crests catch the light, its texel (m), -
@@ -2564,6 +2714,90 @@ vec4 reflSmear(vec2 uv, float r) {
   c += texture(uRefl, uv + vec2(0.0, t * 0.5)) + texture(uRefl, uv - vec2(0.0, t * 0.5));
   c += (texture(uRefl, uv + vec2(0.0, t)) + texture(uRefl, uv - vec2(0.0, t))) * 0.5;
   return c / 5.0;
+}
+
+// The sun's light on the bed through the rippled surface (caustics): a network of bright lines where the
+// ripples gather it, as the borders of cells (a Voronoi diagram of points wandering on their own
+// circles) in two layers turned against each other, the whole warped and drifting. 0 on a border.
+float causticLayer(vec2 p, float t) {
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 9.0, d2 = 9.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 c = vec2(float(x), float(y));
+    vec2 h = vec2(wHash(i + c), wHash(i + c + 17.3));
+    vec2 d = f - (c + 0.5 + 0.38 * sin(t * (0.6 + 0.5 * h) + 6.2831853 * h));
+    float l = dot(d, d);
+    if (l < d1) { d2 = d1; d1 = l; } else if (l < d2) d2 = l;
+  }
+  return sqrt(d2) - sqrt(d1);
+}
+// how much light the bed at xz gathers (0..~1.5); fw: a pixel's width there (m): where the lines would
+// be finer than a pixel or two they widen and fade, rather than flicker
+float caustics(vec2 xz, float fw) {
+  // (warped strongly, so the cells' borders bend into curves as light on a bed does)
+  vec2 p = xz * 2.3 + 1.2 * (vec2(wNoise(xz * 2.0 + uTime * 0.22), wNoise(xz * 2.0 + 9.0 - uTime * 0.18)) - 0.5);
+  float a = causticLayer(p, uTime * 0.9);
+  float b = causticLayer(mat2(0.8, -0.6, 0.6, 0.8) * p * 1.4 + 4.0, uTime * 0.75 + 3.0);
+  float w = 0.05 + fw * 2.3 * 1.5;   // the lines' half-width, in cells
+  float l = (1.0 - smoothstep(0.0, w, a)) + 0.4 * (1.0 - smoothstep(0.0, w, b));
+  return l * clamp(0.09 / w, 0.0, 1.0);
+}
+// thin light lines on the surface where the ripples catch the sky, as a painter flicks in a lake's
+// surface: contours of a slowly drifting, warped field, in clusters (they come and go where the light
+// catches). fw: a pixel's width there (m)
+float rippleField(vec2 xz) {
+  vec2 wd = uWindDir, wp = vec2(-wd.y, wd.x);
+  vec2 q = vec2(dot(xz, wd), dot(xz, wp)) * 2.4;  // (round: the view's own foreshortening lays them across it)
+  q += 0.8 * vec2(wNoise(q * 0.6 + 3.0 + uTime * 0.05), wNoise(q * 0.6 + 11.0 - uTime * 0.05));
+  return wNoise(q - vec2(uTime * 0.6, 0.0)) * 0.7 + wNoise(q * 2.4 + vec2(-uTime * 0.9, 5.0)) * 0.3;
+}
+float rippleLines(vec2 xz, float fw) {
+  const float E = 0.012;
+  float f = rippleField(xz);
+  vec2 gr = vec2(rippleField(xz + vec2(E, 0.0)) - f, rippleField(xz + vec2(0.0, E)) - f) / E;
+  float d = abs(f - 0.56) / max(length(gr), 0.1);   // how far the contour is (m)
+  float w = 0.005 + fw * 0.9;
+  float line = 1.0 - smoothstep(w * 0.3, w, d);
+  // broken into short squiggles: a finer noise cuts them, a broad one gathers them in clusters
+  float cut = smoothstep(0.3, 0.45, wNoise(xz * 1.7 + uWindDir * uTime * 0.2 + 51.0));
+  float pres = smoothstep(0.3, 0.65, wNoise(xz * 0.4 + uWindDir * uTime * 0.05 + 31.0));
+  return line * cut * pres * clamp(0.014 / w, 0.0, 1.0);
+}
+// the sun glinting on the ripples: small four-pointed stars, each flashing a moment where a ripple's
+// face turns the sun to the eye (mostly along the sun's path, a few anywhere in the sun). Placed on the
+// screen, in cells, so each is drawn whole; one shows only where its spot is sunlit water
+vec3 waterSparkle(vec3 col, float amt) {
+  if (amt <= 0.0 || uWater2.w <= 0.0 || uSunDir.y <= 0.0) return col;
+  vec2 res = vec2(textureSize(uScene, 0));
+  vec2 px = vUv * res;
+  float CS = 24.0 * res.y / 1080.0;
+  vec2 id = floor(px / CS);
+  float h = wHash(id * 1.71 + 0.53);
+  float per = 0.8 + 1.3 * h;
+  float tt = uTime / per + h * 5.0, cyc = floor(tt), a = fract(tt);
+  if (a > 0.3) return col;
+  vec2 hc = id * 0.731 + cyc * vec2(0.37, 0.61);
+  vec2 sp = (id + 0.25 + 0.5 * vec2(wHash(hc + 1.3), wHash(hc + 2.9))) * CS;
+  vec2 suv = sp / res;
+  vec4 qs = uInvProj * vec4(suv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dvs = normalize(qs.xyz / qs.w);
+  vec3 vs = normalize(mat3(uCamWorld) * dvs);
+  if (vs.y > -1e-3) return col;
+  float tS = (uMarsh.y - uCamPos.y) / vs.y;
+  if (tS >= viewDepth(suv) / max(-dvs.z, 1e-4)) return col;   // land or a reed stands there
+  vec3 Sp = uCamPos + vs * tS;
+  vec3 rS = reflect(vs, waterNormal(Sp.xz, 7.0));
+  float al = pow(max(dot(rS, uSunDir), 0.0), 5.0);
+  if (wHash(hc + 4.7) > (0.05 + 0.8 * al) * amt * uWater2.w * uWater2.w) return col;
+  vec2 duv = (Sp.xz - uDynRect.xy) / uDynRect.zw;
+  float litS = smoothstep(0.55, 0.85, texture(uDyn, duv).g) * smoothstep(0.03, 0.15, uSunDir.y) * (1.0 - smoothstep(20.0, 34.0, tS));
+  if (litS <= 0.0) return col;
+  float life = sin(3.14159 * a / 0.3);
+  vec2 d = (px - sp) / (CS * 0.42 * mix(1.0, 0.55, smoothstep(6.0, 24.0, tS)) * (0.5 + 0.5 * life));
+  float core = 1.0 - smoothstep(0.06, 0.24, length(d));
+  float rays = max((1.0 - smoothstep(0.0, 0.06, abs(d.y))) * (1.0 - smoothstep(0.05, 1.0, abs(d.x))),
+                   (1.0 - smoothstep(0.0, 0.06, abs(d.x))) * (1.0 - smoothstep(0.05, 1.0, abs(d.y))));
+  return mix(col, mix(uRayCol, vec3(1.0), 0.8), max(core, rays * 0.85) * life * litS);
 }
 
 // Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
@@ -2713,19 +2947,11 @@ void main() {
   float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y))); // cloud shade on it
   float sun = uWater2.w;
   float steel = uWater2.z;
+  // how bright the hour is (by its bed's light: 1 by day, 0 at night), for the sun's own effects: the
+  // moon gathers no caustics and strikes no glints
+  float dayK = smoothstep(0.45, 0.9, dot(uBed, vec3(0.3333)) / 0.257);
 
-  // what is under the water, through it: the water's own clear teal over the bed, closing over toward
-  // its deep colour (lit by the sky: lighter in the sun than under cloud)
-  // a painter's water by its depth: clear jade over the shallows (the bed showing through, its grain
-  // mostly lost), a sea green, then the deep teal in the middle; the bands meet softly
-  vec3 deep = ramp(0.2 + 0.2 * lit * sun);
-  vec3 clear = ramp(0.6);
-  vec3 tint = clear / max(dot(clear, vec3(0.3333)), 1e-3);
-  vec3 jade = mix(ramp(0.5 + 0.2 * lit * sun), uBed * 2.2, 0.1);
-  vec3 col = sc.rgb * mix(vec3(1.0), tint, 0.55 * smoothstep(0.0, 0.1, path));
-  col = mix(col, jade * (0.8 + 0.4 * dot(sc.rgb, vec3(0.3333)) / max(dot(jade, vec3(0.3333)), 1e-3)), 0.5 * smoothstep(0.0, 0.04, under));
-  col = mix(col, mix(jade, deep, 0.45), smoothstep(0.03, 0.18, under) * 0.75);
-  col = mix(col, deep, max(smoothstep(0.12, 0.45, under), 1.0 - exp(-path * uWater.x)) * 0.92);
+  // (what is under the water is laid in below, once the surface's tilt is known)
 
   // wind slicks: broad patches drifting downwind where gusts roughen the water (they catch more of the
   // sky, light, beside calm patches that mirror darker), as a painter lays the water in a few bands
@@ -2745,6 +2971,37 @@ void main() {
   // where the cursor stirred it: its rings and wake tilt the surface (so they show in the reflection)
   vec3 wv = waveAt(S.xz);
   n = normalize(n - vec3(wv.x, 0.0, wv.y) * uWaveK2.x);
+  // what is under the water, through it: the bed, bent by the ripples (looked up where the surface's
+  // tilt carries the ray on the bed; not where that lands on something standing over the water)
+  vec3 B = uCamPos + v * T;
+  vec2 uvB = vUv;
+  {
+    vec4 cb = uViewProj * vec4(B + vec3(n.x, 0.0, n.z) * min(under, 0.4) * 1.6, 1.0);
+    vec2 u2 = cb.xy / cb.w * 0.5 + 0.5;
+    vec4 q2 = uInvProj * vec4(u2 * 2.0 - 1.0, 1.0, 1.0);
+    vec3 d2 = normalize(q2.xyz / q2.w);
+    vec3 P2 = uCamPos + normalize(mat3(uCamWorld) * d2) * viewDepth(u2) / max(-d2.z, 1e-4);
+    if (P2.y < uMarsh.y - 0.005) uvB = u2;
+  }
+  vec3 bedc = texture(uScene, uvB).rgb;
+  // the sun's rippling light on it, strongest in the shallows, gone under cloud and as the sun sets
+  float cK = uClear.x * dayK * sun * lit * (1.0 - steel) * smoothstep(0.0, 0.03, under) * exp(-under * 2.5) * smoothstep(0.03, 0.2, uSunDir.y);
+  if (cK > 0.0) {
+    float ca = caustics(B.xz, fw) * cK;
+    bedc += bedc * ca * 1.1 + mix(uRayCol, vec3(1.0), 0.5) * ca * 0.1;
+  }
+  // a clear water by its depth: the bed shows through it, the water taking the reds first and the
+  // blues last, as far as the eye looks through it (so the stones keep their contrast, only tinted and
+  // darkened); the turquoise light the water itself scatters gathers over it, and only the deepest
+  // middle goes to the deep teal (lit by the sky: lighter in the sun than under cloud)
+  vec3 deep = ramp(0.22 + 0.2 * lit * sun);
+  vec3 turq = ramp(0.5 + 0.15 * lit * sun);
+  vec3 clear = ramp(0.6);
+  vec3 tint = clear / max(dot(clear, vec3(0.3333)), 1e-3);
+  vec3 trans = exp(-path * uWater.x * vec3(1.5, 0.5, 0.42));
+  vec3 col = bedc * trans + turq * (1.0 - dot(trans, vec3(0.3333))) * 0.85;
+  col = mix(col, deep, smoothstep(0.25, 0.55, under) * 0.85);
+
   vec3 r = reflect(v, n);
   r.y = max(r.y, 0.03);
   r = normalize(r);
@@ -2760,7 +3017,13 @@ void main() {
   // little, as a painter drags a reflection down. Where it meets no land, the sky.
   vec2 ub = reflUv(S + r * 1.4);
   ub.x += (stroke - 0.5) * 0.004 * strokeK;
+  // where the ripples run (in the slicks most), they break it into dashes across the view: the bands
+  // shift up and down against each other, and the sky shows in the gaps between them
+  float brk = uClear.w * strokeK * (0.35 + 0.65 * slick);
+  ub.y += (stroke - 0.5) * 0.018 * brk;
   vec4 rc = reflSmear(ub, 1.5 + 2.0 * strokeK + 40.0 * amp);
+  rc *= mix(1.0, smoothstep(0.3, 0.6, stroke), min(0.6 * brk, 0.9));
+  rc.rgb = max(mix(vec3(dot(rc.rgb, vec3(0.2126, 0.7152, 0.0722))), rc.rgb, 1.0 + 0.3 * min(uClear.w, 1.5)), 0.0); // (a little more colour)
   vec3 refl = sky * (1.0 - rc.a) + rc.rgb;
   // face-on the water shows what is under it, and the mirror grows toward a grazing view; in the
   // shallows at the edge it fades in over the first few centimetres
@@ -2792,6 +3055,15 @@ void main() {
   // the stirred water's steep faces catch the light
   float wc = length(wv.xy) * uWaveK2.y;
   col = mix(col, mix(sky, ramp(0.97), 0.5), clamp(wc * 0.5, 0.0, 0.4));
+  // the ripples' light lines (fewer under rain cloud, none in the edge's first centimetres)
+  if (uClear.y > 0.0) {
+    // (in the water's own lightest colour, and faint once the sun is low: at sunset and at night a white
+    // line would only stand out)
+    float rl = rippleLines(S.xz, fw) * uClear.y * (0.45 + 0.4 * sun * lit) * (1.0 - 0.75 * steel) * smoothstep(0.01, 0.05, under);
+    rl *= (0.25 + 0.75 * smoothstep(0.03, 0.3, uSunDir.y)) * mix(0.3, 1.0, dayK);
+    col = mix(col, mix(sky, mix(ramp(0.98), vec3(1.0), 0.5 * smoothstep(0.1, 0.4, uSunDir.y)), 0.7), min(rl * 0.75, 0.9));
+  }
+  col = waterSparkle(col, uClear.z * dayK);
   // under rain cloud the water greys toward steel
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4);

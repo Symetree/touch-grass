@@ -563,9 +563,12 @@ and lower (`marshGrass`).
 **The water** (`waterFrag`) is drawn over the finished scene, before the blur. Each pixel's view ray
 meets the water plane in closed form; where the scene behind the pixel lies under it, the ray crossed
 water first:
-- *Through it:* what lies under the water (silt, the stems of flooded grass) takes the water's clear teal
-  and closes over toward its deep colour by how much water the ray went through (*water closes over*,
-  2.4 per metre). So the shallows show their bed and the middle of a pool goes deep.
+- *Through it:* what lies under the water (its pebble bed, the stems of flooded grass) is tinted by
+  absorption: the water takes the reds first and the blues last, by how much water the ray went through
+  (*water closes over*, 2.4 per metre), so the stones keep their contrast, only tinted and darkened. The
+  turquoise light the water scatters gathers over it, and only the deepest middle (25-55 cm) goes to the
+  deep teal. The bed is looked up where the surface's tilt bends the ray (refraction), except where that
+  would land on something standing over the water.
 - *On it:* a planar reflection (`renderReflection` in main.js). Each frame the scene is drawn a second
   time, at half resolution, from the camera's mirror image under the water's surface. That camera's near
   plane is tilted onto the surface (an oblique near plane), so nothing under the water gets in, and what
@@ -576,16 +579,17 @@ water first:
   where nothing stands in its way. This replaced a trace through the screen's own image (34 growing steps,
   then 5 halvings), which could mirror only what was on screen. It broke thin reeds into stepped scraps
   and lost whatever stood below the screen's edge.
-- *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.38), so the
+- *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.16, once
+  0.38, whose pale sky washed the clear water milky), so the
   near water shows what is under it, and it grows toward a grazing view (0.92), so the far water is
   mostly sky.
 - *Ripples* run downwind, longer across the wind than along it, over a slow swell. **Wind slicks**, broad
   patches drifting downwind, are rougher and catch more sky beside calm patches that mirror darker, so
   the water lies in a few bands as a painter lays it. Ripples fade into the distance, where they would only shimmer.
 - *Painted, not photographed* (after the stages, to sit with the painted grass; tuned from the game
-  camera): the colour goes by depth in soft bands, a clear jade over the shallows (the bed's grain mostly
-  lost under it, where it had read as grey speckled concrete), a sea green, then the deep teal; over the
-  shallows the mirror gives way so the jade shows, and the water tints what it mirrors with its own
+  camera): the colour goes by depth (*Through it* above; once in soft bands of jade, sea green and deep
+  teal, with the bed's grain mostly lost); over the shallows the mirror gives way so the bed shows, and
+  the water tints what it mirrors with its own
   teal (not at the warm hours, where that only muddied it). **Strokes**: bands across the view break the reflections
   sideways and lighten and darken them a little, as horizontal brush strokes, and break the sun's path
   into dashes. They are fixed on the water and drift slowly downwind, so they stay put as the camera
@@ -599,6 +603,33 @@ water first:
   light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,
   the strokes themselves) fades out by each pixel's width there (`fw`), so the far water stays calm
   instead of shimmering into a grid.
+- *The clear water* (after reference paintings of clear streams and lakes):
+  - *A pebble bed* (`pebbleBed` in groundFrag; *pebbles on the bed*): light, sandy olive between round
+    stones in two sizes (9 cm and 26 cm cells, one stone to a cell, a little oval), in pale sandstone,
+    ochre, rust, slate, olive and umber, lit on their sunward side with a soft shadow on the other, and
+    green weed in patches. Fewer stones in some patches than others. Stones too small to see settle to
+    their average. It runs out onto a pebbly shore a few centimetres over the pools' lowest level.
+  - *Sunlight on the bed* (`caustics`): a network of bright lines where the ripples gather the sun: the
+    borders of cells whose points wander on circles, in two layers, strongly warped so the borders bend.
+    Strongest in the shallows, gone under rain cloud, at night and as the sun sets.
+  - *Ripple light lines* (`rippleLines`): thin light squiggles where ripples catch the sky, contours of a
+    drifting warped field, cut into short pieces and gathered in clusters. Round, so the view's own
+    foreshortening lays them across it (stretched along the wind they stood up as hooks wherever the wind
+    ran across the view). Faint once the sun is low.
+  - *Sun sparkle* (`waterSparkle`): small four-pointed stars flashing a moment on sunlit water, mostly along
+    the sun's path (where a ripple's face turns the sun to the eye), a few anywhere in the sun.
+  - *Broken reflections* (*broken reflections*): where the ripples run, in the slicks most, the strokes
+    shift the mirrored reeds and banks up and down in bands and let the sky through between them, so they
+    break into dashes across the view; their colour is a little richer.
+  - *Stones on the banks* (`stoneVert`, `stoneFrag`, `buildStones`; *stones on the banks*): real ones, a
+    candidate every 55 cm over a 36 m tile, in clusters from 18 cm under the pools' lowest level to 14 cm
+    over it: a sphere pushed out of round, flat underneath, wide and low, sunk into the ground; mostly
+    small, a few boulders. Pale stone, ochre, rust and slate, a warm lit face and a cool shade side, moss
+    on some tops, darker where wet. They stand in the reflection.
+  - The Marsh opens in *after rain* (once drizzle), whose sun shows all of this; its mist is halved, as
+    it hazed the clear water. The `MARSH` palette's water ramp leans turquoise at midday and the golden
+    hours. Cost (1422×935, game camera): about 0.2 ms more for the scene (the bed, the stones) and 0.2 ms
+    more for the water pass.
 - *How deep it stands* is read from the land under it (the terrain texture), not from whatever the pixel
   shows behind the surface: a reed's stem just under the surface read as shore, and every stem wore a pale
   sleeve of the bank's rim and shallow colour. The light line at the bank goes by the *distance* to the

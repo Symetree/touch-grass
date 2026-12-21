@@ -135,10 +135,14 @@ export const DEFAULTS = {
   // with a head on a stem; pads, how many of the pools' colonies of lily pads; padSize, a pad's radius
   // (m); lilies, the share of pads in flower. The cursor: stir, how hard it pushes the water as it moves
   // (x3 dragging); wake, how much the rings and wake show; spray, how many drops a stroke through the
-  // water throws
-  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
+  // water throws. The clear water: pebbles, how much of the pools' beds is pebbles and stones (0 plain
+  // silt); caustics, the sun's rippling light on the bed; lines, the thin light lines of the ripples
+  // catching the sky; sparkle, the sun glinting on the ripples; broken, how much the ripples break the
+  // mirrored reeds and banks into dashes; stones, how many real stones lie along the banks and in the
+  // shallows (0 none .. 1 many)
+  marsh: { weather: 'after', change: 1, absorb: 2.4, ripples: 1, near: 0.16, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
-    stir: 1, wake: 1, spray: 1 },
+    stir: 1, wake: 1, spray: 1, pebbles: 1, caustics: 1, lines: 1, sparkle: 1, broken: 1, stones: 0.5 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

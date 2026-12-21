@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, landShares } from './fields.js'
-import { buildBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
+import { buildBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies, buildStones } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, RAIN } from './daylight.js'
@@ -155,6 +155,12 @@ const reeds = new THREE.Mesh(buildReeds(), mat(S.reedVert, S.toneFrag, { side: T
 reeds.frustumCulled = false
 reeds.visible = false
 scene.add(reeds)
+const stones = new THREE.Mesh(buildStones(), mat(S.stoneVert, S.stoneFrag, {}, {
+  uStoneTile: { value: new THREE.Vector4(0, 0, 36, 0.72) }, uStone: { value: new THREE.Vector4() },
+}))
+stones.frustumCulled = false
+stones.visible = false
+scene.add(stones)
 const lilies = new THREE.Mesh(buildLilies(), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
   uLilyTile: { value: new THREE.Vector4(0, 0, 36, 0.72) }, uLily: { value: new THREE.Vector4() },
   uLilyRows: { value: new THREE.Vector4(ROW.base, ROW.cloverWhite, ROW.petalPink, ROW.petalGold) },
@@ -288,7 +294,7 @@ function renderReflection(cam, level) {
 const WATERU = {
   uLut: U.uLut, uMarsh: U.uMarsh, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime, uLight2: U.uLight2, uGroundOrigin: U.uGroundOrigin, uGroundR: U.uGroundR,
   uWaterRow: { value: (ROW.snow + 0.5) / LUT_ROWS }, uViewProj: { value: new THREE.Matrix4() }, uSky: { value: new THREE.Vector3() },
-  uRefl: { value: reflRT.texture }, uReflVP: { value: new THREE.Matrix4() }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uReflK: { value: new THREE.Vector4(1, 0, 0, 0) },
+  uRefl: { value: reflRT.texture }, uReflVP: { value: new THREE.Matrix4() }, uClear: { value: new THREE.Vector4(1, 1, 1, 1) }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uReflK: { value: new THREE.Vector4(1, 0, 0, 0) },
   uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() }, uRain: U.uRain, uBed: U.uBed, uDrops: { value: new THREE.Vector4() },
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
@@ -1525,11 +1531,18 @@ function frameUniforms() {
   // close in the rain and at night
   reeds.visible = world.map === 'marsh'
   lilies.visible = reeds.visible && P.marsh.pads > 0 // (off for now: P.marsh.pads is 0)
+  stones.visible = reeds.visible && P.marsh.stones > 0
   if (reeds.visible) {
     const M = P.marsh, ru = reeds.material.uniforms, lu = lilies.material.uniforms
     ru.uReedTile.value.x = lu.uLilyTile.value.x = _f.x
     ru.uReedTile.value.y = lu.uLilyTile.value.y = _f.z
     ru.uReed.value.set(M.reedHeight, 0.034, M.reeds, M.cattails)
+    U.uMarsh.value.w = M.pebbles
+    const su = stones.material.uniforms
+    su.uStoneTile.value.x = _f.x
+    su.uStoneTile.value.y = _f.z
+    su.uStone.value.set(M.stones, marsh.wx.sun, 0, 0)
+    WATERU.uClear.value.set(M.caustics, M.lines, M.sparkle, M.broken)
     const open = marsh.wx.sun * smooth(-0.02, 0.2, U.uSunDir.value.y)
     lu.uLily.value.set(M.padSize, M.pads, M.lilies, open)
   }
@@ -1705,7 +1718,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, reeds, lilies, waterMat, waterRT, world, camera,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, reeds, lilies, stones, waterMat, waterRT, world, camera,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

@@ -195,6 +195,12 @@ export function createPanel(P, onChange) {
   on(maF.add(P.marsh, 'stir', 0, 3, 0.01).name('cursor stirs the water'), 'live')
   on(maF.add(P.marsh, 'wake', 0, 3, 0.01).name('rings and wake show'), 'live')
   on(maF.add(P.marsh, 'spray', 0, 3, 0.01).name('splash spray'), 'live')
+  on(maF.add(P.marsh, 'pebbles', 0, 1, 0.01).name('pebbles on the bed'), 'live')
+  on(maF.add(P.marsh, 'caustics', 0, 2, 0.01).name('sunlight on the bed'), 'live')
+  on(maF.add(P.marsh, 'lines', 0, 2, 0.01).name('ripple light lines'), 'live')
+  on(maF.add(P.marsh, 'sparkle', 0, 2, 0.01).name('sun sparkle'), 'live')
+  on(maF.add(P.marsh, 'broken', 0, 2, 0.01).name('broken reflections'), 'live')
+  on(maF.add(P.marsh, 'stones', 0, 1, 0.01).name('stones on the banks'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

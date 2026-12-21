@@ -528,14 +528,18 @@ the reeds (4).
 
 **The land.** Low, nearly flat land with broad hollows (`marshH`: pools about 10-15 m across that run
 into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
-after rain's level and a downpour's are about 19 cm apart here, so a few
+after rain's level and a downpour's are about 6 cm apart here, so a few
 centimetres of water are metres of shore. Its stretch of noise was picked by a search over the noise
 so the focus stands on a shore with about 40% of the view under water, as the camera can only turn
 about that one spot.
 
 **The water level.** The water is a level plane over the land. On arrival the map measures the land's
-heights (`landShares`: a 160² grid over a 96 m square) and keeps the level that leaves each share of it
-under water, so a weather names a share rather than a height:
+heights where the game camera's pixels land (`seenPoints` in main.js: a 48 × 27 screen at the usual
+zoom, turned through 24 directions, each pixel counting the same) and keeps the level that leaves each
+share of them under water. So a weather names a share of what the player sees rather than a height, and
+the shares hold on screen: averaged over a full turn the view is 30%, 40%, 50% and 60% water. (It once
+measured a 96 m square, most of it beyond the 30 m the game camera can reach, so a downpour flooded
+about 80% of the view.)
 
 | Weather | Under water | Look |
 |---|---|---|

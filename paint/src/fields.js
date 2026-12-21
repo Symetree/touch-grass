@@ -41,11 +41,12 @@ export function terrainHeight(x, z) {
   if (land.kind === 2) return marshH(x, z)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
-// the land's heights below which each share of it lies (shares 0..1, sorted or not), measured over the
-// map (a 96 m square around its middle): the water level that leaves that share of the land under water
-export function landShares(shares, half = 48, n = 160) {
-  const h = new Float32Array(n * n)
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = terrainHeight(((i + 0.5) / n * 2 - 1) * half, ((j + 0.5) / n * 2 - 1) * half)
+// the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
+// points xz (a flat list x, z, x, z, ...: where the game camera's pixels land): the water level that
+// leaves that share of what is seen under water
+export function landShares(shares, xz) {
+  const h = new Float32Array(xz.length / 2)
+  for (let i = 0; i < h.length; i++) h[i] = terrainHeight(xz[i * 2], xz[i * 2 + 1])
   h.sort()
   return shares.map((s) => h[Math.min(h.length - 1, Math.max(0, Math.round(s * (h.length - 1))))])
 }

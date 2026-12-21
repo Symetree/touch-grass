@@ -318,15 +318,40 @@ function placeGame(dt) {
 const camera = () => (P.view.camera === 'game' ? game : low)
 // The focus stays at the origin and the tilt is fixed, so the map only needs to reach as far as the
 // camera can ever see: the top corners of the screen at the farthest zoom, on a wide screen.
-function mapRadius() {
-  const C = P.cam, p = C.pitch * D2R, half = (C.fov * D2R) / 2, d = C.maxDist
+// seenRadius(d): how far from the focus the screen's top corners reach on flat ground with the camera
+// d m away (Infinity if the view reaches the horizon)
+function seenRadius(d) {
+  const C = P.cam, p = C.pitch * D2R, half = (C.fov * D2R) / 2
   const dep = p - half
-  if (dep < 0.03) return GROUND_R
+  if (dep < 0.03) return Infinity
   const h = Math.sin(p) * d, slant = h / Math.sin(dep)
   const ahead = h / Math.tan(dep) - Math.cos(p) * d
   const side = slant * Math.tan(half) * Math.max(game.aspect, 16 / 9)
+  return Math.hypot(ahead, side)
+}
+// where the game camera's pixels land on the ground (flat, at the focus) at zoom d, turned through every
+// direction (a 16:9 screen, 48 x 27 pixels, 24 turns): a flat list x, z, ... Each pixel counts the same, so
+// a share of these is a share of what the player sees
+function seenPoints(d) {
+  const C = P.cam, p = C.pitch * D2R, t = Math.tan((C.fov * D2R) / 2), asp = 16 / 9
+  const out = []
+  for (let k = 0; k < 24; k++) {
+    const yaw = (k / 24) * Math.PI * 2, sy = Math.sin(yaw), cy = Math.cos(yaw)
+    for (let j = 0; j < 27; j++) for (let i = 0; i < 48; i++) {
+      const u = ((i + 0.5) / 48 * 2 - 1) * t * asp, v = ((j + 0.5) / 27 * 2 - 1) * t
+      // the ray in the camera's frame (looking down -z, tilted down by the pitch), then turned by the yaw
+      const fy = v * Math.cos(p) - Math.sin(p), fz = -v * Math.sin(p) - Math.cos(p)
+      if (fy >= -1e-3) continue
+      const s = (Math.sin(p) * d) / -fy // down to the ground, the camera being sin(p) d over it
+      const x = u * s, z = fz * s + Math.cos(p) * d // from the focus: the camera stands cos(p) d behind it
+      out.push(x * cy - z * sy, x * sy + z * cy)
+    }
+  }
+  return out
+}
+function mapRadius() {
   // + room for dips in the terrain (a 0.5 m dip carries a grazing ray ~3 m further) and the edge fade
-  return Math.min(GROUND_R, (Math.hypot(ahead, side) + 2) * 1.25)
+  return Math.min(GROUND_R, (seenRadius(P.cam.maxDist) + 2) * 1.25)
 }
 const bounded = () => P.view.camera === 'game'
 const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.z) : v.copy(controls.target))
@@ -691,7 +716,8 @@ function setMap(name) {
   for (const k in DRY) marsh.wx[k] = wet ? r[k] : DRY[k]
   marsh.applied = ''
   if (wet) {
-    marsh.heights = landShares(Array.from({ length: 21 }, (_, i) => i / 20))
+    // the weather's share under water is of what the game camera shows, pixel for pixel, at its usual zoom
+    marsh.heights = landShares(Array.from({ length: 21 }, (_, i) => i / 20), seenPoints(P.cam.dist))
     marsh.share = r.level
     marsh.level = levelFor(marsh.share)
     marsh.lowest = levelFor(RAIN[0].level) // the pools that never dry: no grass grows below it

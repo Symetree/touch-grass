@@ -15,11 +15,34 @@ function tnoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 const tfbm = (x, y) => tnoise(x, y) * 0.55 + tnoise(x * 2.03 + 13.1, y * 2.03 + 5.2) * 0.28 + tnoise(x * 4.1 + 7.7, y * 4.1 + 1.3) * 0.17
-// where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0)
-export const land = { x: 0, z: 0 }
+// the Dunes: as duneH() in shaders.js (the same integer-hash noise; the rest in doubles, so within a
+// hair of the GPU's). [height, share of the dune's height, the dune's height]
+const DW = [0.9063078, 0.4226183], CREST = 0.75
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+function duneH(x, y) {
+  const qx = x * DW[0] + y * DW[1], qy = -x * DW[1] + y * DW[0]
+  const warp = (tfbm(qx * 0.021 + 3, qy * 0.057 + 7) - 0.5) * 13.5 + (tfbm(qx * 0.057 + 8, qy * 0.14 + 1) - 0.5) * 4.5
+  const u = (qx + warp) / 9, f = u - Math.floor(u)
+  const amp = 0.4 + 1.2 * sstep(0.28, 0.68, tfbm(qx * 0.047 + 11, qy * 0.11 + 2))
+  let hn
+  if (f < CREST) { const s = f / CREST; hn = s + (0.5 - 0.5 * Math.cos(Math.PI * s) - s) * 0.55 }
+  else hn = Math.pow(1 - (f - CREST) / (1 - CREST), 1.15)
+  return [amp * hn + (tfbm(x * 0.035 + 5, y * 0.035 + 1) - 0.5) * 1.1 + (tfbm(x * 0.5 + 2, y * 0.5 + 8) - 0.5) * 0.05, hn, amp]
+}
+// where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
+// what land it is (kind: 0 rolling hills, 1 dunes)
+export const land = { x: 0, z: 0, kind: 0 }
 export function terrainHeight(x, z) {
   x += land.x; z += land.z
+  if (land.kind === 1) return duneH(x, z)[0]
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
+}
+// where dune grass can grow at (x, z) (0..1), as duneVeg() in shaders.js
+export function duneVeg(x, z) {
+  x += land.x; z += land.z
+  const [, hn, amp] = duneH(x, z)
+  const v = Math.max(1 - sstep(0.04, 0.26, hn), 0.7 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.2, 0.5, hn)))
+  return v * sstep(0.4, 0.62, tfbm(x * 0.3 + 17, z * 0.3 + 3))
 }
 
 // ---- colour ramp ---------------------------------------------------------------------------------
@@ -138,10 +161,10 @@ export function createFields(renderer) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const uLand = { value: new THREE.Vector2() }
-  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand })
+  const uLand = { value: new THREE.Vector2() }, uKind = { value: 0 }
+  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind })
   const paintMat = mat(paintBakeFrag, {
-    uLand,
+    uLand, uKind,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -165,6 +188,9 @@ export function createFields(renderer) {
     uWoods: { value: new THREE.Vector4() },
     uTreeA: { value: woods.A },
     uTreeB: { value: woods.B },
+    uDesert: { value: new THREE.Vector4() },
+    uTerrain: { value: terrainRT.texture },
+    uTerrRect: { value: W.terrain.rect },
   })
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
@@ -212,10 +238,11 @@ export function createFields(renderer) {
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMat, terrainRT)
-  // move to another map's stretch of country: its own hills and painted masses
-  function setLand(x, z, P) {
-    land.x = x; land.z = z
+  // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
+  function setLand(x, z, P, kind = 0) {
+    land.x = x; land.z = z; land.kind = kind
     uLand.value.set(x, z)
+    uKind.value = kind
     bakeTerrain()
     bakePaint(P)
   }
@@ -249,11 +276,13 @@ export function createFields(renderer) {
     return out.set((p.largeLo + p.largeHi) / 2 + p.yellowAmt * 0.2, Math.cos(a), Math.sin(a), 0)
   }
   // cloudTime: the clouds' clock (defaults to the wind's)
-  // woods: the snow's forest and mountains out of view ({ sun, trees, mountains }: the sun's direction
-  // and how dark their shadows fall, 0 = none)
+  // woods: what stands out of view ({ sun, trees, mountains, dunes, mesa, range, clouds }: the sun's
+  // direction; how dark the shadows fall (0 = none) of the snow's forest and mountains, and of the
+  // Dunes' own dunes on each other, the mesa and the tall dunes beyond; clouds false: a clear sky)
   function bakeDyn(P, time, windDir, cloudTime = time, woods = null) {
     const u = dynMat.uniforms
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
+    u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
     if (woods) u.uSunDir.value.copy(woods.sun)
     u.uTime.value = time
     u.uCloudT.value = cloudTime
@@ -261,7 +290,7 @@ export function createFields(renderer) {
     u.uGust.value.set(P.wind.gustScale, P.wind.gustSpeed, 0, 0)
     const c = P.clouds
     u.uCloud.value.set(c.size, c.stretch, c.speed, c.soft)
-    u.uCloud2.value.set(P.light.cloudShadow > 0 ? c.count : 0, c.puff, c.sway, c.domain)
+    u.uCloud2.value.set(P.light.cloudShadow > 0 && woods?.clouds !== false ? c.count : 0, c.puff, c.sway, c.domain)
     u.uCloudDensity.value = c.density
     bake(dynMat, dynRT)
   }

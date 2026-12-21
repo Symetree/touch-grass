@@ -81,17 +81,29 @@ export const DEFAULTS = {
   // speed: grow-time multiplier (2 = everything grows twice as fast). fescueStalks: share of
   // Fescue clumps that send up seed stalks (0 keeps today's look).
   species: { field: 'fescue', sow: 'rye', jitter: 0.6, speed: 1, radius: 0.9, fescueStalks: 0 },
-  // the Snowfield map (Map button, M): winter light (keys in daylight.js, from the snow references), a
-  // lower sun, and the shadows of a forest and mountains out of view. weather (Weather button, W):
+  // the Snowfield map (Map list, M): winter light (keys in daylight.js, from the snow references), a
+  // lower sun, and the shadows of a forest and mountains out of view. weather (Weather list, W):
   // clear / flurries / snowfall / blizzard (WEATHER in daylight.js); the snow cover eases toward what
-  // each leaves, from patchy to deep, `change` times as fast. depth: the blanket (m) at full cover;
+  // each leaves, from patchy to deep, `change` times as fast. depth: the drifts (m) in steady snowfall (less in lighter weather, more in a blizzard);
   // in the drifts' hollows tufts (about `tufts` of the field) stand through it. A mower stroke clears
-  // the snow it cuts and throws it up; falling snow fills the path back in over `refill` s of
+  // the snow it cuts and throws it up, leaving a trench `groove` of the snow's depth deep (as the rake does in the sand); hold: as the Dunes' sand.hold;
+  // falling snow fills the path back in over `refill` s of
   // steady snowfall. relief: how much the drifts shape the light; shade: how far the shadows on it
-  // fall along the snow's ramp. flakes: in the air in a blizzard (fewer in lighter weather).
+  // fall along the snow's ramp. flakes: carried on the wind in a blizzard (fewer in lighter weather,
+  // and in any weather some lifted off the surface and skimming low).
   // trees / mountains: how dark their shadows (0 = none); sunLow: the sun's height in winter as a
   // share of summer's.
-  snow: { weather: 'flurries', change: 1, depth: 0.75, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
+  snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
+  // the Dunes map (Map list, M): low rolling dunes under desert light (DESERT keys in daylight.js),
+  // no clouds. weather (Weather list, W): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
+  // grass: how much of the hollows dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
+  // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in lavender);
+  // shade: how far the shadows on it fall along the ramp. ripples: the wind ripples' strength. A left-drag
+  // rakes a groove `groove` m deep (and cuts the grass); hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
+  // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
+  // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
+  // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
+  sand: { weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

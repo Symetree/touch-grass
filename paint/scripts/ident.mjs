@@ -1,4 +1,5 @@
-// Pixel-exact stills of the default field, to prove a change leaves today's look alone.
+// Pixel-exact stills of the default field, to prove a change leaves today's look alone. MAP env: on that map
+// (snow, desert) instead of the Meadow.
 //   node scripts/ident.mjs save <tag>        writes .shots/ident/<tag>-<view>.raw (RGBA, 1920x1080)
 //   node scripts/ident.mjs diff <a> <b>      counts differing pixels per view
 // Reads the drawing buffer straight after a render at a fixed clock (no screenshot path, so no
@@ -63,9 +64,10 @@ await page.reload({ waitUntil: 'networkidle0' })
 await page.evaluate(() => { window.requestAnimationFrame = () => 0 })
 await new Promise((r) => setTimeout(r, 300))
 for (const v of VIEWS) {
-  const b64 = await page.evaluate((v) => {
+  const b64 = await page.evaluate((v, map) => {
     const g = window.__paint
     g.P.tod.hour = 12; g.P.tod.speed = 0
+    if (map && g.world.map !== map) g.setMap(map)
     if (v === 'game') g.setGame({})
     else { g.setView('low'); g.setCamera('low') }
     g.state.paused = true
@@ -77,7 +79,7 @@ for (const v of VIEWS) {
     let s = ''
     for (let i = 0; i < px.length; i += 0x8000) s += String.fromCharCode.apply(null, px.subarray(i, i + 0x8000))
     return btoa(s)
-  }, v)
+  }, v, process.env.MAP || "")
   const buf = Buffer.from(b64, 'base64')
   writeFileSync(`${DIR}${a}-${v}.raw`, buf)
   console.log('saved', `${a}-${v}.raw`, buf.length)

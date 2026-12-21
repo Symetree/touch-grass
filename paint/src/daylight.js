@@ -131,6 +131,8 @@ export const MARSH = [
   { h: 24, name: 'night', same: 0 },
 ]
 for (const k of MARSH) if (k.same !== undefined) Object.assign(k, { ...MARSH[k.same], h: k.h, name: k.name })
+// The Stream: the Marsh's water, light and mist at every hour, but its grass is the Meadow's own
+export const STREAM = MARSH.map((k) => ({ ...k, ownGrass: true }))
 
 // The Marsh's weather. level: the share of the land the water stands over once it has settled (within
 // about 15 s): after rain the pools sit low in their hollows, a downpour floods out over the grass
@@ -244,7 +246,8 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
   const W = {
     cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], t)),
     // a map without a grass ramp of its own (the Marsh) keeps the summer one, turned
-    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : key.palette.map(marshGrass),
+    // (the Stream keeps it as it is)
+    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : wa.ownGrass ? key.palette : key.palette.map(marshGrass),
     bg: mixHex(wa.bg, wb.bg, t),
     rayCol: mixHex(wa.rayCol, wb.rayCol, t),
     shade: wa.shade + (wb.shade - wa.shade) * t,

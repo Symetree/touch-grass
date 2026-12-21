@@ -158,6 +158,7 @@ export function createPanel(P, onChange) {
   on(snF.add(P.snow, 'sunLow', 0.3, 1, 0.01).name('winter sun height ×'), 'live')
   const duF = gui.addFolder('Dunes (map M)')
   on(duF.add(P.sand, 'weather', { calm: 'calm', breezy: 'breezy', 'dust haze': 'haze', sandstorm: 'storm' }).name('weather (W)').listen(), 'live')
+  on(duF.add(P.sand, 'oasis', 0, 16, 0.5).name('oasis across (m; 0 none)'), 'oasis')
   on(duF.add(P.sand, 'grass', 0, 1, 0.01).name('dune grass in the hollows'), 'live')
   on(duF.add(P.sand, 'base', 0.3, 1, 0.01).name('sand tone'), 'live')
   on(duF.add(P.sand, 'slope', 0, 2, 0.01).name('slope light'), 'live')
@@ -201,6 +202,11 @@ export function createPanel(P, onChange) {
   on(maF.add(P.marsh, 'sparkle', 0, 2, 0.01).name('sun sparkle'), 'live')
   on(maF.add(P.marsh, 'broken', 0, 2, 0.01).name('broken reflections'), 'live')
   on(maF.add(P.marsh, 'stones', 0, 1, 0.01).name('stones on the banks'), 'live')
+  const stF = gui.addFolder('Stream (map M; its water is the Marsh\'s)')
+  on(stF.add(P.stream, 'flow', 0, 2.5, 0.01).name('current ×'), 'live')
+  on(stF.add(P.stream, 'riffles', 0, 2, 0.01).name('white water'), 'live')
+  on(stF.add(P.stream, 'flecks', 0, 2, 0.01).name('foam and leaves carried'), 'live')
+  on(stF.add(P.stream, 'rocks', 0, 1, 1).name('rocks in the stream'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

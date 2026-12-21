@@ -24,8 +24,8 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → back (`?map=snow`, `?map=desert` or `?map=marsh` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm. Marsh: after rain → drizzle → steady rain → downpour, the water rising and falling with it |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → back (`?map=snow`, `?map=desert`, `?map=marsh` or `?map=stream` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm. Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
@@ -507,6 +507,19 @@ Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/
 [desert photography tips (Adorama)](https://www.adorama.com/alc/desert-photography-tips-to-capture-the-magic/),
 [a stylised desert scene (80.lv)](https://80.lv/articles/working-on-a-stylized-desert-scene-in-unity/).
 
+**The oasis.** In the lowest hollow within 9 m of the middle lies a pool 10 m across (*Dunes → oasis
+across*; 0 for none). On each visit `placeOasis` (main.js) finds that hollow and sets the water 10 cm
+under the lowest dune anywhere the game camera can see, so no other hollow fills. `oasisH` (shaders.js,
+mirrored in fields.js) then carves a bowl 70 cm deep down to it, its banks rising 35 cm a metre and run
+into the dunes with a smooth minimum. The water is the Marsh's (the same pass, its pebble bed and
+stones): clear turquoise over a pale sandy bed, its own ramp row taking the Marsh's at that hour. It
+never rises or falls. The Dunes' weather ruffles and dulls it instead: the wind roughens it, dust haze
+and a sandstorm turn it toward the dust's colour, and flying sand dimples it with rings as rain would.
+Grass rings it out to about twice its radius (`oasisVeg`), turning a lush summer green within a metre or
+so of the water (its own ramp row: the Meadow's at that hour). Reeds and stones stand at the edge, and the
+sand at the waterline is wet and darker. Seed stalks, trefoils and flowers are no longer drawn under water
+on any map with water.
+
 **Cost.** Game camera, same session: Dunes 7.3 ms against the Meadow's 7.8 ms. Most of the sand
 buries its blades, which are skipped. Another tab was rendering on the same GPU during the bench, so
 both figures run high.
@@ -706,7 +719,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   it grows back over 20 s.
 - A map change or *clear* calms the water.
 
-**Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
+**Colour.** The water has its own ramp row (`ROW.water`), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
 hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
 overhead the water reflects, and the mist rain fills the distance with (grey-blue, warmer at the golden
@@ -752,6 +765,47 @@ Sources: [rainy surface ripples (deepspacebanana)](https://deepspacebanana.githu
 [painting in the rain (Simon Stephens)](https://simonrobinstephensart.pages.dev/blog/painting-in-the-rain-british-weather-watercolour),
 [painting in the rain 1587-1890 (Eclectic Light)](https://eclecticlight.co/2020/01/25/painting-in-the-rain-1-1587-1890),
 [why bad weather makes great painting (Draw Paint Academy)](https://drawpaintacademy.com/?p=4149).
+
+## The Stream (a fifth map)
+**Map** (`M`) goes on from the Marsh to the Stream; `?map=stream` opens straight into it. A creek
+1.5-3.3 m wide winds through meadow, passing just by the middle, under the Marsh's weather and with its
+water (clear turquoise over pebbles, its light lines, sparkle and reflections; the *Marsh* folder sets
+them). The grass is the Meadow's own, and reeds are fewer along its banks.
+
+**The land.** `streamH` (shaders.js, mirrored in fields.js): its course is a sum of three sines in world
+x (`streamC`), meandering up to about 50° off its line, its half-width wandering 0.75-1.65 m. The bed is
+rounded, 42 cm under the water's line in its middle. The bank rises 28 cm over its first 90 cm, then the
+meadow rolls into low hills farther off, never lower than the bank, so the water stands only in the
+channel. The level goes by the banks rather than by a share of the land: after rain it is at 0, and it
+rises 4 cm a step up to 12 cm in a downpour.
+
+**The current.** It runs toward +x along the course (`streamFlow`): about 0.75 m/s in the middle, faster
+in the narrows, slowing toward the banks, and a third faster again in a downpour (*Stream → current ×*).
+- *Its surface streams downstream.* The ripples, light lines and the light on the bed are carried along it
+  as a flow map: each is read twice, carried for 1.2 s and then started afresh, half a period apart, and
+  the two crossfaded, so faster water never shears it apart. The light lines are drawn out along the
+  current, and the surface is choppier where it runs fast.
+- *Rocks and white water.* One rock in some of the 1.7 m steps along it, off the middle (`streamRock`),
+  breaks the surface by 6-20 cm: a low dome running down into the bed. Where the current meets one, a
+  pillow of foam rises on its upstream side, and white slashes tear off both its flanks and race away
+  behind it, with a V of light ripple lines spreading downstream. A downpour covers the lower rocks, and
+  then the water boils over their tops instead (*Stream → white water*, *rocks in the stream*).
+- *Foam along the banks* where it runs fast, streaked along the current.
+- *Flecks.* Small clusters of foam and the odd leaf float down it, each in its own lane across the stream
+  at that lane's speed, turning a little as they go (*Stream → foam and leaves carried*).
+- *The cursor's wake is carried off.* The stirred water's step reads each texel from where the current
+  brought it from, so rings and wakes drift away downstream.
+
+**Cost.** Game camera, 1422×935, RTX 4070 laptop, timed on the GPU after rain: the scene 4.4 ms and the
+water pass 0.67 ms (the Marsh's 0.84 ms on its own view).
+
+**Where it stands.** Checked from the game camera after rain and in a downpour, at midday and sunset, and
+the oasis in calm, breezy and sandstorm weather and at sunset (the wet sand at its waterline was not
+looked at closely: grass covers most of it). The Marsh looks as it did. No console
+errors on any map. No pixel comparison was run against the commit before.
+
+For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__paint.rocks` is the
+rocks' mesh, `__paint.world.oasis` the Dunes' oasis.
 
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure

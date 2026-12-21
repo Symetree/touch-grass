@@ -94,8 +94,61 @@ float duneVeg(vec2 p) {
 float marshH(vec2 p) {
   return (tfbm(p * 0.062 + vec2(3.0, 8.0)) - 0.5) * 1.6 + (tfbm(p * 0.17 + vec2(11.0, 2.0)) - 0.5) * 0.5 + (tfbm(p * 0.47 + vec2(5.0, 1.0)) - 0.5) * 0.1;
 }
-// the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh
+// The Stream (also in fields.js): a winding creek through meadow. Its course is in world xz (the map's
+// stretch of noise, STREAM_LAND, is taken off first): the centre line z = streamC(x), flowing toward +x,
+// meandering up to ~50° off it; its half-width wanders 0.75..1.65 m (a 1.5-3.3 m creek)
+const vec2 STREAM_LAND = vec2(517.3, -233.9);
+float streamC(float x) { return 2.6 * sin(x * 0.16 + 0.7) + 1.4 * sin(x * 0.37 + 2.1) + 0.6 * sin(x * 0.71) - 2.0; }
+float streamDC(float x) { return 0.416 * cos(x * 0.16 + 0.7) + 0.518 * cos(x * 0.37 + 2.1) + 0.426 * cos(x * 0.71); }
+float streamHW(float x) { return 1.2 + 0.3 * sin(x * 0.23 + 1.3) + 0.15 * sin(x * 0.61); }
+// across it at world w: x the signed distance from the centre line (m, + on the flow's left), y the
+// half-width there, z the centre line's slope dz/dx
+vec3 streamAt(vec2 w) { float dc = streamDC(w.x); return vec3((w.y - streamC(w.x)) * inversesqrt(1.0 + dc * dc), streamHW(w.x), dc); }
+// its current at world w (m/s, along its course): fastest in the middle and in the narrows, slowing
+// toward the banks
+vec2 streamFlow(vec2 w) {
+  vec3 s = streamAt(w);
+  float q = min(abs(s.x) / s.y, 1.0);
+  return normalize(vec2(1.0, s.z)) * 0.75 * (1.25 / s.y) * (1.0 - 0.75 * q * q);
+}
+// its rocks: one in some of the 1.7 m steps along x, off the middle. xy where, z its radius (m), w 1 if
+// there is one (the rock mesh and the water's white water both read them here)
+vec4 streamRock(int i) {
+  float h0 = ihash(ivec2(i, 91)), h1 = ihash(ivec2(i, 92)), h2 = ihash(ivec2(i, 93));
+  float x = (float(i) + 0.2 + 0.6 * h1) * 1.7;
+  float dc = streamDC(x);
+  vec2 c = vec2(x, streamC(x)) + vec2(-dc, 1.0) * inversesqrt(1.0 + dc * dc) * (h2 - 0.5) * 1.3 * streamHW(x);
+  return vec4(c, 0.13 + 0.17 * fract(h0 * 7.1), step(h0, 0.5));
+}
+// the land: the channel (a rounded bed 0.42 m under the water's line in its middle), a bank rising
+// 28 cm over its first 90 cm, then meadow, rising farther off into low hills (never under the bank, so
+// the water stands only in the channel). w world xz, p the same in the map's noise
+float streamH(vec2 w, vec2 p) {
+  vec3 s = streamAt(w);
+  float d = abs(s.x), e = d - s.y, k = d / s.y;
+  float bed = -0.42 * pow(max(1.0 - k * k, 0.0), 0.7) + (tfbm(p * 0.9 + vec2(3.0, 1.0)) - 0.5) * 0.06 * (1.0 - smoothstep(0.6, 1.0, k));
+  float bank = 0.28 * smoothstep(0.0, 0.9, e) + (tfbm(p * 0.5 + vec2(9.0, 4.0)) - 0.5) * 0.04 * smoothstep(0.2, 0.9, e);
+  float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 2.2 * smoothstep(1.5, 7.0, e);
+  return (e < 0.0 ? bed : bank) + hills;
+}
+// The oasis on the Dunes (also in fields.js): a round hollow at o.xy (in the map's noise), o.z m across
+// at the waterline, the water standing at o.w: a bowl 0.7 m deep, its banks rising gently (0.35 m a
+// metre) out to meet the dunes (a smooth minimum, so the two run into each other)
+float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+float oasisH(vec2 p, float h, vec4 o) {
+  float r = length(p - o.xy) / (0.5 * o.z);
+  float bowl = r < 1.0 ? o.w - 0.7 * (1.0 - r * r) : o.w + 0.35 * (r - 1.0) * 0.5 * o.z;
+  return smin(h, bowl, 0.5);
+}
+// and grass all round it, in a ring from its waterline out to about twice its radius
+float oasisVeg(vec2 p, float v, vec4 o) {
+  float r = length(p - o.xy) / (0.5 * o.z);
+  return max(v, smoothstep(0.92, 1.05, r) * (1.0 - smoothstep(1.35, 2.1, r + 0.4 * (tfbm(p * 0.4 + vec2(6.0, 2.0)) - 0.5))));
+}
+// the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,
+// 3 the Stream
 float landHeight(vec2 p, float kind) {
+  if (kind > 2.5) return streamH(p - STREAM_LAND, p);
   if (kind > 1.5) return marshH(p);
   if (kind > 0.5) { float hn, amp; return duneH(p, hn, amp); }
   return theight(p);
@@ -112,15 +165,17 @@ export const terrainBakeFrag = TERRAIN + /* glsl */ `
 uniform vec4 uRect;
 uniform float uTexel;
 uniform vec2 uLand; // where in the noise this map's country lies
-uniform float uKind; // its land: 0 rolling hills, 1 dunes
+uniform float uKind; // its land: 0 rolling hills, 1 dunes, 2 marsh, 3 stream
+uniform vec4 uOasis; // the Dunes' oasis (oasisH), or z 0 for none
 in vec2 vUv;
 out vec4 o;
+float lh(vec2 p) { float h = landHeight(p, uKind); return uOasis.z > 0.0 ? oasisH(p, h, uOasis) : h; }
 void main() {
   vec2 p = uRect.xy + vUv * uRect.zw + uLand;
   float e = uTexel;
-  float hx = landHeight(p + vec2(e, 0.0), uKind) - landHeight(p - vec2(e, 0.0), uKind);
-  float hz = landHeight(p + vec2(0.0, e), uKind) - landHeight(p - vec2(0.0, e), uKind);
-  o = vec4(landHeight(p, uKind), normalize(vec3(-hx, 2.0 * e, -hz)));
+  float hx = lh(p + vec2(e, 0.0)) - lh(p - vec2(e, 0.0));
+  float hz = lh(p + vec2(0.0, e)) - lh(p - vec2(0.0, e));
+  o = vec4(lh(p), normalize(vec3(-hx, 2.0 * e, -hz)));
 }
 `
 
@@ -137,7 +192,8 @@ uniform vec4 uStreak; // scale, amount, stretch, -
 uniform vec4 uComb;   // base dir (rad), turn (rad), flow scale, -
 uniform sampler2D uHand;
 uniform vec2 uLand; // where in the noise this map's country lies
-uniform float uKind; // its land: 0 rolling hills, 1 dunes
+uniform float uKind; // its land: 0 rolling hills, 1 dunes, 2 marsh, 3 stream
+uniform vec4 uOasis; // the Dunes' oasis (oasisVeg), or z 0 for none
 in vec2 vUv;
 out vec4 o;
 void main() {
@@ -157,7 +213,7 @@ void main() {
   vec2 hu = (w - uEditRect.xy) / uEditRect.zw;
   if (all(greaterThan(hu, vec2(0.0))) && all(lessThan(hu, vec2(1.0)))) t += clamp(texture(uHand, hu).r, -0.6, 0.6);
   // the lie of the snow (only snow reads it): soft drifts over metres, high where it piles up
-  float lie = uKind > 0.5 && uKind < 1.5 ? duneVeg(p) : fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
+  float lie = uKind > 0.5 && uKind < 1.5 ? (uOasis.z > 0.0 ? oasisVeg(p, duneVeg(p), uOasis) : duneVeg(p)) : fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
   o = vec4(t, cd, lie);
 }
 `
@@ -453,8 +509,9 @@ void main() {
 // leaves a trough behind it that runs out as rings and, faster than the waves, as a V-shaped wake. Dry
 // land holds no water (the waves turn back off the shore); a slow pull back to the level keeps it from
 // drifting, and the window's rim swallows what reaches it.
-export const waveSimFrag = /* glsl */ `
+export const waveSimFrag = TERRAIN + /* glsl */ `
 uniform sampler2D uPrev;
+uniform vec4 uFlow;   // the Stream: x how fast its current runs (× streamFlow; 0 still water)
 uniform vec4 uRect, uPrevRect;
 uniform vec4 uSeg;    // the cursor's path this step: from xz, to xz
 uniform vec4 uWaveC;  // footprint radius (m), push (m/s down), -, dt
@@ -470,10 +527,13 @@ vec2 at(vec2 xz) {
 void main() {
   vec2 xz = uRect.xy + vUv * uRect.zw;
   float t = uRect.z / float(textureSize(uPrev, 0).x);
-  vec2 s = at(xz);
-  float h = s.x, hp = s.y;
-  float lap = at(xz + vec2(t, 0.0)).x + at(xz - vec2(t, 0.0)).x + at(xz + vec2(0.0, t)).x + at(xz - vec2(0.0, t)).x - 4.0 * h;
   float dt = uWaveC.w, C = uWaveK.x * dt / t;
+  // on the Stream the water carries its rings and wake off downstream: they are read from where the
+  // current brought this water from
+  vec2 xs = uFlow.x > 0.0 ? xz - streamFlow(xz) * uFlow.x * dt : xz;
+  vec2 s = at(xs);
+  float h = s.x, hp = s.y;
+  float lap = at(xs + vec2(t, 0.0)).x + at(xs - vec2(t, 0.0)).x + at(xs + vec2(0.0, t)).x + at(xs - vec2(0.0, t)).x - 4.0 * h;
   float hn = h + (h - hp) * (1.0 - uWaveK.y * dt) + C * C * lap - uWaveK.w * dt * dt * h;
   vec2 a = uSeg.xy, ab = uSeg.zw - uSeg.xy;
   float k = clamp(dot(xz - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
@@ -919,6 +979,7 @@ float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? san
 // ---- the Marsh's water (P.marsh) ----
 // The water itself is drawn after the scene (waterFrag); here the land knows where it stands.
 uniform vec4 uMarsh; // on, the water's level (m), the pools' lowest level (after rain), -
+uniform vec4 uOasisK; // the Dunes' oasis: how much the grass by its water turns lush, the lush row, -, -
 uniform vec4 uRain;  // the Marsh's rain: how wet everything is, drops glinting on the grass, rain (drops on the water), mist
 uniform vec3 uBed;   // the silt under the water, at this hour
 // whether a clump standing at land height h is inside the pools that never dry (below their lowest
@@ -1071,6 +1132,11 @@ void main() {
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
+  // by the oasis's water the dune grass turns lush (toward the summer meadow's own green)
+  if (uOasisK.x > 0.0 && vMix < 0.01) {
+    vRows.y = uOasisK.y;
+    vMix = uOasisK.x * (1.0 - smoothstep(0.35, 1.6, ter.x - uMarsh.y));
+  }
   if (uMarsh.x > 0.0) {
     // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
     // gathers). (Drops glinting on it are drawn over the scene: waterFrag's dropGlints.)
@@ -1135,6 +1201,7 @@ void main() {
   float h2 = fract(aClump.z * 17.31 + 0.7);
 
   vec4 ter = terrainAt(r);
+  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
   vec4 dyn = dynAt(r);
   vec4 pf = paintAt(r);
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
@@ -1249,6 +1316,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   float h2 = fract(aClump.w * 17.31 + 0.7);
   int part = position.z < 4.5 ? -1 : int(position.z - 4.5); // -1 stem, 0 the head, 1 its light
   vec4 ter = terrainAt(c), dyn = dynAt(c), pf = paintAt(c);
+  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
   float along = dot(c, uWindDir);
   float flutter = sin(uTime * 3.1 + along * 1.6 + h2 * 6.2831853);
@@ -1563,10 +1631,10 @@ void main() {
 // low, turned its own way, sunk a third into the ground; most are small, a few boulders. Painted as
 // the references paint them: a warm lit face with a soft terminator, a cool shade side lit by the sky,
 // darker where wet at the waterline and under it.
-export const stoneVert = NOISE + FIELDS + /* glsl */ `
+export const stoneVert = NOISE + TERRAIN + FIELDS + /* glsl */ `
 in vec4 aStone; // place on the tile (xz), hash, threshold
 uniform vec4 uStoneTile; // wrap centre xz, tile size, fade start (share of half the tile)
-uniform vec4 uStone;     // how many (0 none .. 1 many), the sun (1 clear .. low under rain cloud), -, -
+uniform vec4 uStone;     // how many (0 none .. 1 many), the sun (1 clear .. low under rain cloud), 1 the Stream's rocks, -
 out vec3 vN;
 out vec3 vWP;
 out float vFog;
@@ -1575,6 +1643,39 @@ flat out float vH;
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0, 1.0, 0.0); vWP = vec3(0.0); vFog = 0.0; vShade = 1.0; vH = 0.0; }
 void main() {
   if (uMarsh.x <= 0.0 || uStone.x <= 0.0) { none(); return; }
+  if (uStone.z > 0.5) {
+    // the Stream's rocks (streamRock): a run of 48 steps along it around the focus, each standing on the
+    // bed and breaking the surface by 6-20 cm (at the water's after-rain level: a downpour, 12 cm up,
+    // covers the lowest)
+    vec4 rk = streamRock(int(floor(uStoneTile.x / 1.7)) - 24 + int(aStone.x));
+    if (rk.w < 0.5) { none(); return; }
+    vec4 tr = terrainAt(rk.xy);
+    float hh = fract(rk.z * 41.7 + rk.x * 0.137);
+    // a low, broad dome over the water; under it the rock runs down into the bed
+    float top = uMarsh.z + 0.06 + 0.14 * hh;
+    float up = rk.z * (0.55 + 0.25 * fract(hh * 3.1)), cy = top - up;
+    float down = max(cy - tr.x + 0.06, 0.05);
+    vec3 rd = normalize(position);
+    float rb = 1.0 + 0.3 * (vnoise(rd.xz * 1.6 + rd.y * 1.3 + hh * 40.0) - 0.5) + 0.16 * (vnoise(rd.xy * 3.4 + rd.z * 2.0 + hh * 17.0) - 0.5);
+    vec3 rp = rd * rb;
+    // facets: flatten its top a little, as a worn stone's
+    rp.y = min(rp.y, 0.9 + 0.1 * vnoise(rd.xz * 2.0 + hh * 9.0));
+    vec3 rs = vec3(rk.z * 1.2, rp.y > 0.0 ? up : down, rk.z * (0.8 + 0.35 * fract(hh * 5.3)));
+    float ry = hh * 18.85;
+    mat2 RR = mat2(cos(ry), -sin(ry), sin(ry), cos(ry));
+    vec3 rn = rd / rs;
+    rp *= rs;
+    rp.xz = RR * rp.xz;
+    rn.xz = RR * rn.xz;
+    vN = normalize(rn);
+    vec3 rw = vec3(rk.x, cy, rk.y) + rp;
+    vWP = rw;
+    vFog = fogAt(rw);
+    vShade = dynAt(rk.xy).g;
+    vH = hh;
+    gl_Position = projectionMatrix * viewMatrix * vec4(rw, 1.0);
+    return;
+  }
   vec2 r = uStoneTile.xy + mod(aStone.xy - uStoneTile.xy + 0.5 * uStoneTile.z, uStoneTile.z) - 0.5 * uStoneTile.z;
   vec4 ter = terrainAt(r);
   float band = smoothstep(uMarsh.z - 0.2, uMarsh.z - 0.12, ter.x) * (1.0 - smoothstep(uMarsh.z + 0.07, uMarsh.z + 0.15, ter.x));
@@ -1822,6 +1923,7 @@ void main() {
 
   float kind = kindAt(r, aFlower.w);
   vec4 ter = terrainAt(r);
+  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
   vec4 dyn = dynAt(r);
   vec4 pf = paintAt(r);
   float H = uBlade.x * s0.x * (0.66 + 0.42 * aJit.y) * uFlower.z * bloom * mix(0.6, 1.0, vis);
@@ -1965,7 +2067,7 @@ void main() {
   // snow the mower threw up: lit as the snow it came from, a touch lighter in the air
   vSnow = 0.0;
   vSnowTone = 0.0;
-  if (uMarsh.x > 0.0 && abs(iExtra.z - uSnowC.y) < 0.5) {
+  if (uMarsh.x > 0.0 && uSand.x <= 0.0 && abs(iExtra.z - uSnowC.y) < 0.5) {
     // on the Marsh that row is the water's: a splash's drops, lit pale as the water's light
     vSnow = 1.0;
     vSnowTone = 0.82 + 0.12 * sun + iShape.w + rl;
@@ -2183,6 +2285,8 @@ void main() {
     float st = sandTone(xz, terrainAt(xz).yzw, dyn, 1.0 - smoothstep(0.018, 0.035, px), true);
     st += brushRing(xz) * 0.22 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
     c = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
+    // by the oasis the sand is wet and darker, a band a few centimetres over the water
+    if (uMarsh.x > 0.0) c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.7), smoothstep(uMarsh.y + 0.14, uMarsh.y + 0.01, vWP.y));
   } else if (uSnow.z > 0.0) {
     // snow on the ground, with the painter's darker foreground as the grass has; where a mower stroke
     // has just cleared it, it lies thin and the cut straw shows through; a mown path's walls tip the
@@ -2629,8 +2733,9 @@ void main() {
 // a painter's, not a physicist's: face-on it is faint, so the near water shows its bed, and toward the
 // distance it takes over (uWater.zw). Colours come from the water's ramp (the snow's row: the Marsh's
 // cover keys in daylight.js), so they follow the hour. Rain greys it toward steel (uWater2.z).
-export const waterFrag = COC + /* glsl */ `
+export const waterFrag = COC + TERRAIN + /* glsl */ `
 uniform sampler2D uScene;
+uniform vec4 uFlow;      // the Stream: 1 if its water runs, how fast (× streamFlow), white water at its rocks, flecks carried on it
 uniform sampler2D uLut;
 uniform sampler2D uDyn;
 uniform vec4 uDynRect;
@@ -2800,6 +2905,95 @@ vec3 waterSparkle(vec3 col, float amt) {
   return mix(col, mix(uRayCol, vec3(1.0), 0.8), max(core, rays * 0.85) * life * litS);
 }
 
+// The Stream's white water (streamRock): where the current meets a rock, a bow of foam hugging its
+// upstream side and white slashes torn past its flanks and carried off behind it; behind it a V of
+// light ripple lines spreading downstream at about 20 degrees. x: how white, y: the V's light lines
+vec2 riffles(vec2 xz, float fw) {
+  vec2 acc = vec2(0.0);
+  int i0 = int(floor(xz.x / 1.7));
+  for (int k = -3; k <= 1; k++) {
+    vec4 rk = streamRock(i0 + k);
+    if (rk.w < 0.5) continue;
+    vec2 rel = xz - rk.xy;
+    if (dot(rel, rel) > 20.0) continue;
+    vec2 fv = streamFlow(rk.xy) * uFlow.y;
+    float sp = length(fv);
+    vec2 t = fv / max(sp, 1e-3), nn = vec2(-t.y, t.x);
+    float a = dot(rel, t), b = dot(rel, nn);
+    // its waterline: where the water's level cuts its dome (as stoneVert shapes it); once the water rises
+    // over it, it boils up over its top instead, fading as it goes deeper
+    float hh = fract(rk.z * 41.7 + rk.x * 0.137);
+    float top = uMarsh.z + 0.06 + 0.14 * hh, hu = rk.z * (0.55 + 0.25 * fract(hh * 3.1));
+    float yy = (uMarsh.y - top + hu) / hu;
+    float r = rk.z * 1.1 * sqrt(max(1.0 - yy * yy, 0.0)) + 0.015;
+    float sub = uMarsh.y - top;
+    if (sub > -0.005) {
+      float g = 1.0 - smoothstep(0.02, 0.2, sub);
+      float boil = (1.0 - smoothstep(0.3, 1.0, length((rel - t * rk.z * 0.5) / vec2(rk.z * 1.1)))) * smoothstep(0.3, 0.6, wNoise(rel * 9.0 - fv * uTime * 3.0 + float(i0 + k) * 7.0));
+      float tail = (1.0 - smoothstep(rk.z * 0.4, rk.z * 0.9, abs(b))) * smoothstep(0.0, rk.z, a) * (1.0 - smoothstep(0.0, 0.5 + sp, a));
+      tail *= smoothstep(0.4, 0.62, wNoise(vec2(a * 2.6 - uTime * sp * 3.2, b * 15.0) + float(i0 + k) * 13.1));
+      acc.x += (boil + tail * 0.8) * g;
+      continue;
+    }
+    float d = length(rel) - r;
+    float up = 1.0 - smoothstep(-0.8, 0.5, a / r);
+    // slashes: streaks torn off its flanks, long along the current and thin across it, racing past
+    float sid = float(i0 + k) * 13.1;
+    float slash = smoothstep(0.36, 0.6, wNoise(vec2(a * 2.6 - uTime * sp * 3.2, b * 15.0) + sid));
+    slash = max(slash, 0.8 * smoothstep(0.45, 0.66, wNoise(vec2(a * 4.5 - uTime * sp * 5.5, b * 26.0) + sid + 5.0)));
+    // the pillow of foam it pushes up on its upstream side, broken at its outer edge
+    float bw = 0.03 + 0.16 * up * (0.6 + 0.4 * sp);
+    float bow = (1.0 - smoothstep(bw * (0.4 + 0.6 * wNoise(vec2(atan(rel.y, rel.x) * 3.0, uTime * 2.0) + sid)), bw, d)) * step(-0.01, d);
+    // the white water streaming off both flanks: widest just past it, tapering and breaking up behind
+    float L = 0.5 + 1.4 * sp;
+    float wid = r * (1.0 + 0.5 * smoothstep(0.0, L, a)) + 0.06;
+    float side = (1.0 - smoothstep(wid * 0.55, wid, abs(b))) * smoothstep(-r * 0.9, -r * 0.2, a) * (1.0 - smoothstep(0.2 * L, L, a)) * step(0.0, d);
+    side *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, r * 0.7, abs(b))) * smoothstep(r, 2.0 * r, a); // (calmer right behind it)
+    acc.x += bow * (0.65 + 0.35 * slash) + side * slash;
+    if (a > 0.0) {
+      float vb = abs(b) - (r * 0.8 + a * 0.36);
+      float w = 0.018 + fw;
+      acc.y += (1.0 - smoothstep(w * 0.4, w, abs(vb))) * exp(-a * 0.7) * clamp(0.03 / w, 0.0, 1.0) * (0.6 + 0.4 * sin(a * 9.0 - uTime * 6.0));
+    }
+  }
+  return min(acc, vec2(1.0));
+}
+// The Stream's flecks: small bits of foam and the odd leaf floating down, each in its own lane across
+// the stream (0.3 m wide) at that lane's speed, turning a little as they go. rgb its colour (at
+// midday's light), a how much it covers the pixel
+vec4 flecks(vec2 xz, float fw) {
+  vec3 s = streamAt(xz);
+  if (abs(s.x) > s.y) return vec4(0.0);
+  float lane = floor(s.x / 0.3), lc = (lane + 0.5) * 0.3;
+  float q = min(abs(lc) / s.y, 1.0);
+  float sp = 0.75 * (1.25 / s.y) * (1.0 - 0.75 * q * q) * uFlow.y;
+  float u = xz.x - sp * 0.85 * uTime + lane * 3.7;
+  float cell = floor(u / 1.3);
+  float h = ihash(ivec2(int(cell), int(lane) + 300));
+  if (h > 0.45 * uFlow.w) return vec4(0.0);
+  float h2 = fract(h * 7.31), h3 = fract(h * 13.7);
+  vec2 d = vec2(u - (cell + 0.25 + 0.5 * h2) * 1.3, s.x - lc - (h3 - 0.5) * 0.14);
+  float an = h * 40.0 + uTime * (h2 - 0.5) * 0.8;
+  d = mat2(cos(an), -sin(an), sin(an), cos(an)) * d;
+  float aa = fw * 0.8 + 0.002;
+  if (h3 < 0.3) {
+    // a leaf: a pointed oval, green to autumn gold, a darker vein down it
+    vec2 e = d / vec2(0.075, 0.034);
+    float l = length(e) + 0.25 * abs(e.x) * e.x * e.x * 0.3;
+    float m = 1.0 - smoothstep(1.0 - aa / 0.034, 1.0, l);
+    vec3 c = mix(vec3(0.42, 0.52, 0.16), vec3(0.78, 0.55, 0.16), fract(h * 3.3)) * (1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.004 + aa, abs(d.y))));
+    return vec4(c, m * clamp(0.03 / (fw + 1e-4), 0.0, 1.0));
+  }
+  // foam: a few small blobs clustered
+  float m = 0.0;
+  for (int j = 0; j < 3; j++) {
+    vec2 o = (vec2(fract(h * 17.0 * float(j + 1)) * 2.0, fract(h * 29.0 * float(j + 1))) - vec2(1.0, 0.5)) * 0.1;
+    float rr = 0.022 + 0.02 * fract(h * 5.0 * float(j + 2));
+    m = max(m, 1.0 - smoothstep(rr - aa, rr, length(d - o)));
+  }
+  return vec4(vec3(0.95, 0.96, 0.94), m * 0.85 * clamp(0.025 / (fw + 1e-4), 0.0, 1.0));
+}
+
 // Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
 // new spot each time, and a ring runs out from it and fades. Each drop stays within its cell's
 // neighbourhood, so only the four nearest cells are looked at. Returns the rings' slope (to tilt the
@@ -2942,6 +3136,21 @@ void main() {
   float stroke = mix(0.5, sAB.x, strokeK);
   float dash = mix(0.5, sAB.y, strokeK);
 
+  // the Stream's current: what drifts on its surface (ripples, light lines, the light on its bed) is
+  // carried along it. Carried by time alone it would shear apart where the current is faster than beside
+  // it, so it is read twice, each carried for only a while and then started afresh, half a period apart,
+  // and the two are crossfaded (each fades out as it starts afresh): a flow map
+  bool flowing = uFlow.x > 0.0;
+  vec2 fv = flowing ? streamFlow(S.xz) * uFlow.y : vec2(0.0);
+  const float FT = 1.2;
+  float fa = fract(uTime / FT), fb = fract(uTime / FT + 0.5);
+  float wa = 1.0 - abs(2.0 * fa - 1.0);
+  vec2 oa = -fv * (fa - 0.5) * FT, ob = -fv * (fb - 0.5) * FT + vec2(7.3, 3.1);
+  float fsp = min(length(fv) / 0.8, 1.6);
+  // and in running water its ripples are drawn out along the current
+  vec2 tf = fv / max(length(fv), 1e-3), nf = vec2(-tf.y, tf.x);
+  #define ALONG(x) (tf * dot(x, tf) * 0.5 + nf * dot(x, nf) * 1.3)
+
   vec2 duv = (S.xz - uDynRect.xy) / uDynRect.zw;
   vec2 da = abs(duv - 0.5);
   float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y))); // cloud shade on it
@@ -2965,8 +3174,12 @@ void main() {
   amp *= 1.0 + 1.5 * min(uRain.z, 1.2) * smoothstep(14.0, 32.0, ts);
   amp *= mix(1.0, 0.45, smoothstep(0.01, 0.04, fw));
   rf *= 1.0 - smoothstep(0.025, 0.05, fw); // the rings: only where a ring is several pixels wide
-  vec3 n = waterNormal(S.xz, amp);
-  vec4 dr = uRain.z > 0.0 && rf > 0.0 ? dropRings(S.xz, min(uRain.z * 0.8, 0.95)) : vec4(0.0);
+  // (a running stream is choppier, most where it runs fastest)
+  amp *= 1.0 + 1.3 * fsp;
+  vec3 n = flowing ? normalize(waterNormal(S.xz + oa, amp) * wa + waterNormal(S.xz + ob, amp) * (1.0 - wa)) : waterNormal(S.xz, amp);
+  // (on the Dunes' oasis, blown sand dimples it as rain would: uDrops.w)
+  float dRate = max(uRain.z * 0.8, uDrops.w);
+  vec4 dr = dRate > 0.0 && rf > 0.0 ? dropRings(S.xz, min(dRate, 0.95)) : vec4(0.0);
   n = normalize(n - vec3(dr.x, 0.0, dr.y) * 0.45 * rf);
   // where the cursor stirred it: its rings and wake tilt the surface (so they show in the reflection)
   vec3 wv = waveAt(S.xz);
@@ -2987,7 +3200,7 @@ void main() {
   // the sun's rippling light on it, strongest in the shallows, gone under cloud and as the sun sets
   float cK = uClear.x * dayK * sun * lit * (1.0 - steel) * smoothstep(0.0, 0.03, under) * exp(-under * 2.5) * smoothstep(0.03, 0.2, uSunDir.y);
   if (cK > 0.0) {
-    float ca = caustics(B.xz, fw) * cK;
+    float ca = (flowing ? caustics(B.xz + oa, fw) * wa + caustics(B.xz + ob, fw) * (1.0 - wa) : caustics(B.xz, fw)) * cK;
     bedc += bedc * ca * 1.1 + mix(uRayCol, vec3(1.0), 0.5) * ca * 0.1;
   }
   // a clear water by its depth: the bed shows through it, the water taking the reds first and the
@@ -3059,9 +3272,23 @@ void main() {
   if (uClear.y > 0.0) {
     // (in the water's own lightest colour, and faint once the sun is low: at sunset and at night a white
     // line would only stand out)
-    float rl = rippleLines(S.xz, fw) * uClear.y * (0.45 + 0.4 * sun * lit) * (1.0 - 0.75 * steel) * smoothstep(0.01, 0.05, under);
+    float rl = (flowing ? rippleLines(ALONG(S.xz + oa), fw * 1.3) * wa + rippleLines(ALONG(S.xz + ob), fw * 1.3) * (1.0 - wa) : rippleLines(S.xz, fw)) * uClear.y * (0.45 + 0.4 * sun * lit) * (1.0 - 0.75 * steel) * smoothstep(0.01, 0.05, under);
     rl *= (0.25 + 0.75 * smoothstep(0.03, 0.3, uSunDir.y)) * mix(0.3, 1.0, dayK);
     col = mix(col, mix(sky, mix(ramp(0.98), vec3(1.0), 0.5 * smoothstep(0.1, 0.4, uSunDir.y)), 0.7), min(rl * 0.75, 0.9));
+  }
+  if (flowing) {
+    // the Stream's white water at its rocks, foam streaking along its banks where it runs fast, and the
+    // flecks it carries (all lit as the hour and the weather light the water)
+    float light = mix(0.55, 1.0, sun * lit) * mix(0.35, 1.0, dayK);
+    vec3 white = mix(mix(sky, vec3(1.0), 0.75), ramp(0.98), 0.25) * light;
+    vec2 rf2 = riffles(S.xz, fw) * uFlow.z;
+    col = mix(col, white, min(rf2.x, 1.0) * 0.92);
+    col = mix(col, mix(sky, white, 0.5), min(rf2.y * 0.55, 0.6));
+    vec2 qf = vec2(dot(S.xz + oa, tf), dot(S.xz + oa, vec2(-tf.y, tf.x))), qg = vec2(dot(S.xz + ob, tf), dot(S.xz + ob, vec2(-tf.y, tf.x)));
+    float streak = smoothstep(0.5, 0.75, wNoise(qf * vec2(3.0, 18.0)) * wa + wNoise(qg * vec2(3.0, 18.0)) * (1.0 - wa));
+    col = mix(col, white, (1.0 - smoothstep(0.01, 0.12, shore)) * streak * fsp * 0.6 * uFlow.z);
+    vec4 fk = flecks(S.xz, fw);
+    col = mix(col, fk.rgb * light * dot(uBed, vec3(0.3333)) / 0.257 * 1.1, fk.a);
   }
   col = waterSparkle(col, uClear.z * dayK);
   // under rain cloud the water greys toward steel

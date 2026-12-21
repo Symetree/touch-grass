@@ -222,6 +222,18 @@ export function buildStones(tile = 36, spacing = 0.55, seed = 41) {
   return g
 }
 
+// The Stream's rocks (stoneVert with uStone.z 1): one instance per 1.7 m step along it, 48 of them;
+// a rock's place and size come from streamRock in the shader
+export function buildStreamRocks() {
+  const geo = new THREE.IcosahedronGeometry(1, 3)
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', geo.getAttribute('position'))
+  if (geo.index) g.setIndex(geo.index)
+  g.setAttribute('aStone', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: 48 }, (_, i) => [i, 0, 0, 0]).flat()), 4))
+  g.instanceCount = 48
+  return g
+}
+
 // The Marsh's lily pads (lilyVert): one instance per pad on a jittered grid (xz, hash, flower hash); the
 // pad (z 0, a quad in its radii). With flowers, the other mesh: the flower's outer petals (z 1..8) and
 // inner ones (z 9..14) as cards, and its heart (z 15), for only the pads that may flower (flower hash

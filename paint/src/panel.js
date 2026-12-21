@@ -167,13 +167,6 @@ export function createPanel(P, onChange) {
   on(grF.addColor(P.grade, 'cornerTint').name('corner colour'), 'live')
   on(grF.add(P.grade, 'grain', 0, 0.08, 0.001).name('canvas grain'), 'live')
 
-  const pxF = gui.addFolder('Pixel art  ( P )')
-  on(pxF.add(P.pixel, 'on').name('pixel art').listen(), 'size')
-  on(pxF.add(P.pixel, 'lines', 120, 540, 1).name('art pixels down'), 'size')
-  on(pxF.add(P.pixel, 'detail', 1, 4, 1).name('samples each way'), 'size')
-  on(pxF.add(P.pixel, 'colors', 8, 48, 1).name('palette colours'), 'live')
-  on(pxF.add(P.pixel, 'dither', 0, 1, 0.01).name('dither'), 'live')
-  on(pxF.add(P.pixel, 'outline', 0, 1, 0.01).name('dark edges'), 'live')
   const camf = gui.addFolder('Game camera & focus')
   const C = P.cam, D = P.dof, L = P.lod, I = P.interact
   on(camf.add(C, 'fov', 20, 60, 0.5).name('field of view'), 'live')
@@ -243,7 +236,7 @@ export function createPanel(P, onChange) {
     onChange('all')
   }
 
-  for (const f of [pal, todF, pf, lf, kf, cf, rf, bf, wf, mf, spF, flF, pushF, clipF, grF, pxF, camf, lodf, vf, pr]) f.close()
+  for (const f of [pal, todF, pf, lf, kf, cf, rf, bf, wf, mf, spF, flF, pushF, clipF, grF, camf, lodf, vf, pr]) f.close()
   gui.close() // the notebook starts shut: the meadow first, the numbers a click away
   return { gui, apply }
 }

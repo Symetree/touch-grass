@@ -112,11 +112,6 @@ export const DEFAULTS = {
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does
-  // pixel art (P): the finished frame drawn as pixel art, `lines` art pixels down the screen, the scene
-  // drawn at detail x detail samples per art pixel and averaged; every pixel snapped to a palette of the
-  // colours the meadow can take now (at most `colors`), dithered (4x4 ordered) between the two nearest;
-  // outline darkens an art pixel under a much lighter one
-  pixel: { on: false, lines: 270, detail: 2, colors: 32, dither: 0.6, outline: 0.35 },
   cam: { pitch: 32, dist: 9, fov: 35, minDist: 5, maxDist: 13 },
   // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
   // does: the foreground blurs fast, the distance approaches a maximum.

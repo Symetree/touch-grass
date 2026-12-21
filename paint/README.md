@@ -6,8 +6,7 @@ overgrown by summer. That means lemon-lime grass in full sun under deep teal-gre
 white daisies with blue, orange and a little pink among them, and warm light that glows. References
 1, 2 and 4, which the earlier look was fitted to, are still in `public/refs/`. Shares no code with
 `proto/`. A gently rolling meadow under trees (their shade, no sky or props) is seen through a low,
-close, Tiny Glade-style camera with tilt-shift depth of field. It can be drawn painted or as **pixel
-art** (`P`). The camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the
+close, Tiny Glade-style camera with tilt-shift depth of field. The camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the
 map ends just past what it can ever see.
 
 ```
@@ -26,12 +25,13 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
-| `P` (or **Paint / Pixel** on the ticket) | painted ↔ pixel art |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
 
-The HUD is an old carriage ticket (cream card, rust stamp, punched notches either side of a tear line)
-with pixel-art icons. The time slider's track is the day itself: night, blue hour, morning gold, the
+The HUD uses the proto game's dark theme (near-black glass card with a faint border and blur, light
+grey text, muted grey labels, amber and lime accents) and one pixel typeface, Pixelify Sans
+(`@fontsource/pixelify-sans`), for every word in the HUD and the panel, at 12 px and up so it stays
+readable. Icons are pixel art. The time slider's track is the day itself: night, blue hour, morning gold, the
 lime midday, evening gold, sunset. Over the meadow the cursor is pixel scissors (mowing), a sprout
 (sowing) or a closed hand (turning). Icons, cursors and the favicon (the carriage cat's face) are character maps in
 `src/ui.js`, drawn as crisp SVG rects.
@@ -41,7 +41,7 @@ blur (*Game camera & focus → tools fade from / gone at blur*): the ring dims, 
 cuts shallower and paint goes on thinner. Nothing stops abruptly. Hand paint (lighter / darker) is a
 tuning tool: pick it in *Mowing → left drag*.
 
-The panel (lil-gui, themed as cream *field notes*, shut at start) edits every parameter live.
+The panel (lil-gui, *Field notes*, in the same theme and type, shut at start) edits every parameter live.
 **Presets** saves named looks in localStorage and copies or pastes them as JSON. **View → reference
 overlay** pins a reference in the corner.
 
@@ -138,25 +138,6 @@ and a fifth deep shade):
   sunlit tips; motion is continuous.
 - **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
-
-## Pixel art (`P`)
-The finished frame (glow, grade and all), drawn as pixel art. *Pixel art* in the panel has the knobs.
-- **Resolution.** `lines` art pixels down the screen (270: 4 screen pixels each at 1080p, so
-  480×270). The canvas itself holds the art pixels and the browser scales it up square with no
-  smoothing. The scene is drawn at `detail` × `detail` samples per art pixel (2: half the screen's
-  resolution) and averaged down. So blades and petals stay steady instead of crawling, and pixel art
-  costs less to draw than the painting.
-- **Palette.** At most `colors` (32) of what the meadow can be at this hour: the live ramp and the
-  midpoint of each pair of its stops, the species growing (the field's and each one sown) and their seed
-  heads, the petals in shade and light, and the light's own colour for the haze. Colours within a
-  just-visible step (OKLab 0.03) are merged. It is rebuilt when the hour, the palette or what is sown
-  changes, so it follows the day.
-- **Dither.** Each art pixel takes the nearest of the two closest palette colours or the second, by a
-  4×4 Bayer threshold, according to how far between them its colour lies. A tone between two colours
-  becomes a checker of the two, and one on a palette colour stays flat. `dither` narrows the mix toward
-  a hard step. The grain is off in pixel art: the dither is the grain.
-- `outline` darkens an art pixel under a much lighter one (lit tips over shade, a petal against the
-  grass).
 
 ## The game camera, the endless field and the blur
 - **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
@@ -377,8 +358,6 @@ Re-run `python3 scripts/match.py --export` if the references or their crop boxes
     at 512². *View → leaf shade detail* trades the two.
   - Leaf shade against cloud shadows, the wildflowers and the glow make no difference beyond the noise
     in `abbench`.
-  - Pixel art draws the scene at half resolution and is about 20% cheaper than painted (108 against
-    139 ms in one `abbench` run).
   - Single runs on this machine swing by 20% or more, so compare only interleaved runs.
 - **Frame cost, game camera:** about 8 ms with the lens and side blur (against 5.5 ms for the old
   fixed orthographic view and 9.0 ms before the lighter density), measured interleaved. The machine

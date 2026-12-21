@@ -5,8 +5,10 @@ import { createLut, createFields, createSpeciesTable, terrainHeight } from './fi
 import { buildBlades, buildStalks, buildTrefoils, buildFlowers } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
-import { sunAt, keyAt, clock, oklab, fromOklab } from './daylight.js'
+import { sunAt, keyAt, clock } from './daylight.js'
 import * as S from './shaders.js'
+import '@fontsource/pixelify-sans/500.css'
+import '@fontsource/pixelify-sans/600.css'
 import { createPanel } from './panel.js'
 import { icon, cursor, DAY_BAND } from './ui.js'
 
@@ -173,16 +175,6 @@ const GRADEU = {
   uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
 }
 const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, ...GRADEU })
-// pixel art: the finished frame at detail x detail texels per art pixel, then one art pixel per fragment
-// into the (small) canvas, snapped to the palette
-const finalRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
-const PAL_N = 48
-const pixMat = post(S.pixelFrag, {
-  uFinal: { value: finalRT.texture }, uSS: { value: 2 }, uPalN: { value: 0 }, uPixK: { value: new THREE.Vector4() },
-  uPalLab: { value: Array.from({ length: PAL_N }, () => new THREE.Vector3()) },
-  uPalRgb: { value: Array.from({ length: PAL_N }, () => new THREE.Vector3()) },
-})
-const pix = { px: 1, ss: 1, n: 0 }
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
 postQuad.frustumCulled = false
 const postScene = new THREE.Scene().add(postQuad)
@@ -248,19 +240,11 @@ const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.
 function resize() {
   const w = window.innerWidth, h = window.innerHeight
   const dpr = Math.min(window.devicePixelRatio || 1, 2) * P.view.renderScale
-  // pixel art: the canvas holds the art pixels themselves (the browser scales it up square, no
-  // smoothing), and the scene is drawn at `detail` samples per art pixel each way and averaged down
-  const X = P.pixel
-  pix.px = X.on ? Math.max(2, Math.round((h * dpr) / X.lines)) : 1
-  pix.ss = X.on ? Math.max(1, Math.min(4, pix.px, Math.round(X.detail))) : 1
-  renderer.setPixelRatio(dpr / pix.px)
+  renderer.setPixelRatio(dpr)
   renderer.setSize(w, h, false)
   canvas.style.width = w + 'px'
   canvas.style.height = h + 'px'
-  canvas.style.imageRendering = X.on ? 'pixelated' : ''
-  const W = renderer.domElement.width * pix.ss, H = renderer.domElement.height * pix.ss
-  finalRT.setSize(X.on ? W : 1, X.on ? H : 1)
-  pixMat.uniforms.uSS.value = pix.ss
+  const W = renderer.domElement.width, H = renderer.domElement.height
   sceneRT.setSize(W, H)
   halfRT.setSize(W >> 1, H >> 1)
   blurRT.setSize(W >> 1, H >> 1)
@@ -340,14 +324,11 @@ function syncUniforms() {
   compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
   const Gr = P.grade
   brightMat.uniforms.uBloomK.value.set(Gr.threshold, 0.12, 0, 0)
-  // in pixel art the dither is the grain
-  GRADEU.uGrade.value.set(Gr.bloom, Gr.corners, P.pixel.on ? 0 : Gr.grain, Gr.saturation)
-  pixMat.uniforms.uPixK.value.set(P.pixel.dither, P.pixel.outline, 0, 0)
+  GRADEU.uGrade.value.set(Gr.bloom, Gr.corners, Gr.grain, Gr.saturation)
   hexVec(Gr.glow, GRADEU.uBloomTint.value)
   hexVec(Gr.cornerTint, GRADEU.uVigTint.value)
   clampGoal()
   applyDay()
-  updatePalette()
 }
 // Time of day on top of the tuned values: the blended colour key, the sun (or moon), how much the
 // light shapes the tone, and the godray haze. At midday it changes nothing.
@@ -370,48 +351,6 @@ function applyDay() {
   day.applied = P.tod.hour
   day.name = k.name
   hud.swatches()
-  updatePalette()
-}
-// The palette pixel art snaps to: what the meadow can be at this hour. The live ramp and the midpoint
-// of each pair of its stops; the species growing (the field's and every one sown) with their heads'
-// colours; the petals (daisies wear clover's white) in shade and light; the light's own colour for the
-// haze. Merged where two are within a just-visible step (OKLab 0.03, widened until they fit in
-// P.pixel.colors, at most 48). The ramp goes first, so it is never what gets merged away. A species
-// that isn't growing stays out: its colours would only turn up as stray specks in the dither.
-const _labMid = (a, b) => a.map((v, i) => (v + b[i]) / 2)
-const _rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255) }
-const _hexOf = (v) => '#' + [v.x, v.y, v.z].map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('')
-const growing = new Set()
-function updatePalette() {
-  if (!P.pixel.on) return
-  const rows = lut.rows(), base = rows[0]
-  const cand = []
-  base.forEach((hex, i) => {
-    cand.push(oklab(hex))
-    if (i < base.length - 1) cand.push(_labMid(oklab(hex), oklab(base[i + 1])))
-  })
-  growing.clear()
-  growing.add(SP[P.species.field] ?? SP.fescue)
-  for (const c of sown.values()) { growing.add(c.id); if (c.old >= 0) growing.add(c.old) }
-  const accents = new Set(['cloverWhite', 'petalBlue', 'petalOrange', 'petalPink', 'petalGold'])
-  for (const id of growing) {
-    for (const i of [1, 3, 5, 7]) cand.push(oklab(rows[ROW[SPECIES[id].key]][i]))
-    if (SPECIES[id].stalk) accents.add(SPECIES[id].stalk.accent)
-  }
-  for (const a of accents) for (const i of [3, 5, 7]) cand.push(oklab(rows[ROW[a]][i]))
-  cand.push(oklab(_hexOf(U.uRayCol.value)))
-  let tol = 0.03, kept
-  do {
-    kept = []
-    for (const c of cand) if (kept.every((k) => Math.hypot(k[0] - c[0], k[1] - c[1], k[2] - c[2]) > tol)) kept.push(c)
-    tol *= 1.08
-  } while (kept.length > Math.min(PAL_N, P.pixel.colors))
-  const u = pixMat.uniforms
-  kept.forEach((lab, i) => {
-    u.uPalLab.value[i].set(...lab)
-    u.uPalRgb.value[i].set(..._rgbOf(fromOklab(lab)))
-  })
-  u.uPalN.value = pix.n = kept.length
 }
 const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 0 }
 
@@ -505,17 +444,12 @@ function updateZones() {
 // ---- HUD, tools, input ------------------------------------------------------------------------
 const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
-// An old carriage ticket in ref5's colours (the cat's cream, the benches' rust, moss and sunlight), with
-// pixel-art icons
+// The HUD card, in the proto game's dark theme, with pixel-art icons
 hudEl.innerHTML = `
   <section class="ticket" aria-label="Touch Grass">
     <header>
       <div class="stamp">No. 5 &middot; Meadow line &middot; single</div>
-      <div class="title"><h1>Touch Grass</h1>
-        <div class="seg look" role="group" aria-label="art style">
-          <button data-act="painted" title="P: painted">Paint</button><button data-act="pixel" title="P: pixel art">Pixel</button>
-        </div>
-      </div>
+      <h1>Touch Grass</h1>
     </header>
     <div class="row tools">
       <div class="seg" role="group" aria-label="left-drag tool">
@@ -545,7 +479,6 @@ const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('
 const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
 const mowEl = hudEl.querySelector('[data-act=mow]')
-const paintedEl = hudEl.querySelector('[data-act=painted]'), pixelEl = hudEl.querySelector('[data-act=pixel]')
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.swatches'), spNameEl = hudEl.querySelector('.spname')
 // the species you can sow so far (forms not built yet are left out)
 swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"></button>`).join('')
@@ -581,16 +514,9 @@ const hud = {
     speedEl.querySelector('b').textContent = `${state.speed}×`
     speedEl.classList.toggle('on', state.speed > 1)
   },
-  // painted or pixel art
-  look() {
-    paintedEl.classList.toggle('on', !P.pixel.on)
-    pixelEl.classList.toggle('on', P.pixel.on)
-    document.body.classList.toggle('pixel', P.pixel.on)
-  },
   stats() {
     hud.clock()
     hud.speed()
-    hud.look()
     camLabel.textContent = P.view.camera
     hud.swatches()
   },
@@ -614,11 +540,6 @@ function cycleSpeed() {
   state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length]
   hud.speed()
 }
-function setPixel(on) {
-  P.pixel.on = on
-  onChange('size')
-  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
-}
 function toggleCam() {
   P.view.camera = P.view.camera === 'game' ? 'low' : 'game'
   onChange('camera')
@@ -630,7 +551,6 @@ hudEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'cam') toggleCam()
   if (b.dataset.act === 'play') togglePlay()
   if (b.dataset.act === 'speed') cycleSpeed()
-  if (b.dataset.act === 'painted' || b.dataset.act === 'pixel') setPixel(b.dataset.act === 'pixel')
   if (b.dataset.act === 'clear') { fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.bakePaint(P); clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true }
   if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
   if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
@@ -642,7 +562,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'c' || e.key === 'C') toggleCam()
   if (e.key === 't' || e.key === 'T') togglePlay()
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
-  if ((e.key === 'p' || e.key === 'P') && !e.repeat) setPixel(!P.pixel.on)
   if (e.key === '`') panel.gui.show(panel.gui._hidden)
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
@@ -773,7 +692,6 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
       sown.set(key, { old: cur === (SP[S.field] ?? SP.fescue) ? -1 : cur, id, at: state.now })
     }
   }
-  if (P.pixel.on && !growing.has(id)) updatePalette() // a new species in the ground: its colours join
 }
 // one pass of the mower at (x, z) along (dx, dz) at strength k (it fades into the blur)
 // sowId: this is the sow brush cutting before it sows (species sowId): no mow mark is left (the stubble
@@ -1055,10 +973,7 @@ function render() {
   if (blur || P.dof.debug || glow) pass(cocMat, halfRT)
   if (blur || P.dof.debug) pass(gatherMat, blurRT)
   if (glow) bloom()
-  if (P.pixel.on) {
-    pass(compMat, finalRT)
-    pass(pixMat, null)
-  } else pass(compMat, null)
+  pass(compMat, null)
 }
 // the glow: threshold the half-res scene into a quarter, blur it there, then again at an eighth (wider)
 function bloom() {
@@ -1205,8 +1120,6 @@ window.__paint = {
   // godray spots and the canopy tone probe they are picked from (r tone, g cloud light), for tuning
   rays: { slots, probe() { probeFrame = -1; probe(); return { size: PROBE, half: P.rays.spread + 1, data: probeBuf } } },
   apply: (next) => panel.apply(merged(next)),
-  setPixel,
-  palette: () => pixMat.uniforms.uPalRgb.value.slice(0, pix.n).map(_hexOf),
   setView,
   setGame,
   setCamera: (c) => (c === 'game' ? setGame() : (P.view.camera = 'low', onChange('camera'))),

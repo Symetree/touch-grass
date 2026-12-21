@@ -507,10 +507,11 @@ Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/
 [desert photography tips (Adorama)](https://www.adorama.com/alc/desert-photography-tips-to-capture-the-magic/),
 [a stylised desert scene (80.lv)](https://80.lv/articles/working-on-a-stylized-desert-scene-in-unity/).
 
-**The oasis.** In the lowest hollow within 9 m of the middle lies a pool 10 m across (*Dunes → oasis
-across*; 0 for none). On each visit `placeOasis` (main.js) finds that hollow and sets the water 10 cm
+**The oasis.** In the lowest hollow within 9 m of the middle lies a pool about 6 m across (*Dunes →
+oasis across*; 0 for none). Its outline is no circle (`oasisR`): drawn out along one way, with broad
+lobes and bays round it and smaller coves in its shore. On each visit `placeOasis` (main.js) finds that hollow and sets the water 10 cm
 under the lowest dune anywhere the game camera can see, so no other hollow fills. `oasisH` (shaders.js,
-mirrored in fields.js) then carves a bowl 70 cm deep down to it, its banks rising 35 cm a metre and run
+mirrored in fields.js) then carves a bowl 55 cm deep down to it, its banks rising 35 cm a metre and run
 into the dunes with a smooth minimum. The water is the Marsh's (the same pass, its pebble bed and
 stones): clear turquoise over a pale sandy bed, its own ramp row taking the Marsh's at that hour. It
 never rises or falls. The Dunes' weather ruffles and dulls it instead: the wind roughens it, dust haze

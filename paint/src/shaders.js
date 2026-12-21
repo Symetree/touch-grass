@@ -131,18 +131,29 @@ float streamH(vec2 w, vec2 p) {
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 2.2 * smoothstep(1.5, 7.0, e);
   return (e < 0.0 ? bed : bank) + hills;
 }
-// The oasis on the Dunes (also in fields.js): a round hollow at o.xy (in the map's noise), o.z m across
-// at the waterline, the water standing at o.w: a bowl 0.7 m deep, its banks rising gently (0.35 m a
-// metre) out to meet the dunes (a smooth minimum, so the two run into each other)
+// The oasis on the Dunes (also in fields.js): a hollow at o.xy (in the map's noise), about o.z m across
+// at the waterline, the water standing at o.w. Its outline is no circle: drawn out along one way, with
+// broad lobes and bays round it and smaller coves in its shore. oasisR: how far out p lies (1 at the
+// waterline)
+float oasisR(vec2 p, vec4 o) {
+  vec2 q = p - o.xy;
+  q = mat2(0.76, 0.65, -0.65, 0.76) * q / vec2(1.3, 0.78);
+  float l = length(q);
+  vec2 dir = q / max(l, 1e-4);
+  float edge = 1.0 + 1.2 * (tfbm(dir * 0.95 + vec2(31.0, 7.0)) - 0.5) + 0.3 * (tfbm(p * 0.7 + vec2(13.0, 29.0)) - 0.5);
+  return l / (0.5 * o.z * edge);
+}
+// a bowl 0.55 m deep, its banks rising gently (0.35 m a metre) out to meet the dunes (a smooth minimum,
+// so the two run into each other)
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 float oasisH(vec2 p, float h, vec4 o) {
-  float r = length(p - o.xy) / (0.5 * o.z);
-  float bowl = r < 1.0 ? o.w - 0.7 * (1.0 - r * r) : o.w + 0.35 * (r - 1.0) * 0.5 * o.z;
+  float r = oasisR(p, o);
+  float bowl = r < 1.0 ? o.w - 0.55 * (1.0 - r * r) : o.w + 0.35 * (r - 1.0) * 0.5 * o.z;
   return smin(h, bowl, 0.5);
 }
 // and grass all round it, in a ring from its waterline out to about twice its radius
 float oasisVeg(vec2 p, float v, vec4 o) {
-  float r = length(p - o.xy) / (0.5 * o.z);
+  float r = oasisR(p, o);
   return max(v, smoothstep(0.92, 1.05, r) * (1.0 - smoothstep(1.35, 2.1, r + 0.4 * (tfbm(p * 0.4 + vec2(6.0, 2.0)) - 0.5))));
 }
 // the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,

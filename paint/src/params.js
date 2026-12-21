@@ -120,7 +120,7 @@ export const DEFAULTS = {
   // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
-  sand: { oasis: 10, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  sand: { oasis: 6, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

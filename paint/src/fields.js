@@ -49,12 +49,19 @@ function streamH(wx, wz, px, pz) {
 // the Dunes' oasis: as oasisH() and oasisVeg() in shaders.js (o: x, z in the map's noise, d across at
 // the waterline, level)
 const smin = (a, b, k) => { const h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h) }
+function oasisR(px, pz, o) {
+  const dx = px - o.x, dz = pz - o.z
+  const qx = (0.76 * dx - 0.65 * dz) / 1.3, qz = (0.65 * dx + 0.76 * dz) / 0.78
+  const l = Math.hypot(qx, qz), il = 1 / Math.max(l, 1e-4)
+  const edge = 1 + 1.2 * (tfbm(qx * il * 0.95 + 31, qz * il * 0.95 + 7) - 0.5) + 0.3 * (tfbm(px * 0.7 + 13, pz * 0.7 + 29) - 0.5)
+  return l / (0.5 * o.d * edge)
+}
 function oasisH(px, pz, h, o) {
-  const r = Math.hypot(px - o.x, pz - o.z) / (0.5 * o.d)
-  return smin(h, r < 1 ? o.level - 0.7 * (1 - r * r) : o.level + 0.35 * (r - 1) * 0.5 * o.d, 0.5)
+  const r = oasisR(px, pz, o)
+  return smin(h, r < 1 ? o.level - 0.55 * (1 - r * r) : o.level + 0.35 * (r - 1) * 0.5 * o.d, 0.5)
 }
 function oasisVeg(px, pz, v, o) {
-  const r = Math.hypot(px - o.x, pz - o.z) / (0.5 * o.d)
+  const r = oasisR(px, pz, o)
   return Math.max(v, sstep(0.92, 1.05, r) * (1 - sstep(1.35, 2.1, r + 0.4 * (tfbm(px * 0.4 + 6, pz * 0.4 + 2) - 0.5))))
 }
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and

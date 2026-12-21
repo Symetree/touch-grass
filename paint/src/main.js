@@ -773,7 +773,7 @@ function clearField() {
   snow.cutAt = sand.cutAt = -Infinity
   ground.material = groundMats.plain
 }
-// The Dunes' oasis: a pool P.sand.oasis m across (0: none) in the lowest hollow within 9 m of the
+// The Dunes' oasis: a pool about P.sand.oasis m across (0: none; oasisR shapes it) in the lowest hollow within 9 m of the
 // middle. Its water stands 10 cm under the lowest dune anywhere the game camera can see (beyond the
 // oasis itself), so no other hollow fills; the bowl is carved down to it (oasisH in shaders.js)
 function placeOasis() {
@@ -785,7 +785,7 @@ function placeOasis() {
     const h = duneHeight(x, z)
     if (h < best) { best = h; cx = x; cz = z }
   }
-  const R = mapRadius() + 6, keep = D * 0.5 + 1.5
+  const R = mapRadius() + 6, keep = D * 1.1 + 1.5 // (clear of its longest lobe)
   let low = Infinity
   for (let x = -R; x <= R; x += 0.75) for (let z = -R; z <= R; z += 0.75) {
     if (x * x + z * z > R * R || Math.hypot(x - cx, z - cz) < keep) continue

@@ -22,8 +22,11 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
 | wheel | zoom (5–13 m); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
-| time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×) |
-| `F` (or **Speed**) | world speed 1× → 2× → 4× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
+| time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
+| `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → back (`?map=snow` or `?map=desert` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm |
+| left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
@@ -58,7 +61,7 @@ and a fifth deep shade):
 - **Light and shade** run harder than the old fit: stronger slope light and leaf shade, darker roots,
   more deep-shade blades and per-blade jitter, so sunlit grass shows its strokes the way ref5's does.
 - **Leaf shade** replaces the drifting cloud shadows as the dark shapes (below).
-- **Wildflowers** (below), a **glow** on the sunlit grass, and a painter's **finish** (below).
+- **Wildflowers** (below, off by default), a **glow** on the sunlit grass, and a painter's **finish** (below).
 
 - **Calm shading.** Blades share their mass's colour: per-blade jitter, deep-shade blades and the
   base-to-tip gradient are kept small, and sun sheen follows the lean the whole mass shares, not each
@@ -117,7 +120,7 @@ and a fifth deep shade):
   directional, low under diffuse sky light. Below the horizon the light turns, through the blue hour, to
   a moon high on the other side. The godray haze fades out by a height, and a low sun puts that height
   far along the beam, so beams are capped at their midday length rather than stretching across the field.
-- **Wildflowers** (`flowers`): instanced stems with a camera-facing head, the petals drawn in the
+- **Wildflowers** (`flowers`, off by default: *Wildflowers → share* 0.42 brings ref5's meadow back): instanced stems with a camera-facing head, the petals drawn in the
   fragment shader, with alpha to coverage. The kinds are daisy (white, 13 notched petals, gold eye, 45%),
   forget-me-not (blue, 22%), poppy (orange cup with a dark eye, 15%), buttercup (gold, 10%) and campion
   (pink, notched, 8%).
@@ -236,14 +239,36 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   each of two runners (`trefoilVert`, `buildTrefoils`). A leaf comes up folded, its three leaflets
   pressed upward together on a short stalk, then the stalk lengthens and the leaflets open out
   nearly flat (centre leaf 4–30% of the 16 s grow time, the runners' 30–55% and 50–75%, so the plant
-  visibly spreads). Leaves tip a little toward the camera so their faces read from above, and have a
-  paler centre, white clover's chevron. A fifth of plants flower (75–100%): a stem with a green bud
-  that opens into a round, cream-white head of florets, the lower ones older and shaded. The mower
+  visibly spreads). Each leaflet is a plain egg shape, broad end out. A leaf lies nearly flat in the
+  world, tipped its own way by 10–26° and about 10° toward the sun (clover's leaflets follow the
+  light, and the species plan tilts them toward the light so the low camera sees their faces). Its
+  set is fixed in the world, so leaves don't turn or re-tilt as the camera turns. Only about 45% of
+  plants put up leaves, larger ones, so gaps show between them and each leaf reads as three.
+  Leaves are painted like blades: each takes its tone from the painted field where it stands, so
+  the field's gradients, light flushes and cloud shadows run on across a patch. A leaf facing the
+  sun sits higher on the ramp and one facing away lower, the low leaves sit a little under the high
+  ones, and leaves share the field's sun sheen, so the leaves read as separate dabs without the
+  patch going dark at any hour.
+  One plant in fifty flowers (75–100%), so heads are sparse accents, like the flower dots in
+  reference 1: a thin stem from the plant's centre and a small head, drawn with the leaves rather
+  than as a seed stalk. A white clover head is a globe of many small florets, painted as two flat
+  shapes: its outline, seven round scallops in the head's shade (a cool pale green; the florets show
+  only there, the way blades show only at a mass's edge), and a dab of light over most of it toward
+  the sun, so the shade is a crescent on the far side. Its light is a soft warm cream, never paper
+  white, so a head sits in the field's tones rather than standing out from them. In a cloud's shadow the light dab sinks
+  toward the shade. A head looks the same from every side, so it faces the eye and hangs with
+  gravity, but its light follows the sun. A bud swells and turns from green to cream, filling out from
+  the bottom up; as it ripens its lowest scallops droop and blush dusty rose-tan (the 'clover aged'
+  accent), from the bottom of the head up, each head its own way along (about one in eight still
+  fresh, the rest up to half spent). The mower
   takes the leaves standing above its height and the flowers; the runners lie under it, so clover
   regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
-  Cut clover throws small leaf bits rather than blade tops. Leaves are a cooler, deeper green than
-  the grass; the ground under clover reads as its lower leaves in shade. In the far ring (in the
-  blur) low blades in clover's colour stand in for its leaves.
+  Cut clover throws small leaf bits rather than blade tops. Leaves are the grass's own colours a
+  touch cooler and greyer (the species plan's shift, 8° / ×0.86 / +0.01); a patch is set apart by
+  its shape, not by a darker colour, since dark only comes from cloud shadow. The ground under clover
+  is nearly the canopy's tone (its lower leaves, not the deep roots of a sward), so at noon, dusk and
+  dawn a patch measures as light as the grass around it. In the far ring (in the blur) low blades in
+  clover's colour stand in for its leaves.
 - **Shape** (per species, against Fescue): height, blade width, how far the blades follow the clump's
   fan and the comb (Ryegrass stands combed upright), droop (Wild and Snowbend lie over), height
   spread and tufting (Wild's patchiness), taper, root darkening (Ashgrass), sheen (Ryegrass ×1.6)
@@ -253,7 +278,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   whole patches yellow, cyan or white; a species keeps their direction at a fraction of their size
   (hue ×0.35 up to 25°, lightness halfway, chroma ¾ of the way down but only halfway up), so all
   stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Heads and
-  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white). All rows sit in
+  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
 - **HUD.** A swatch per species you can sow, in its colour as the light has it now. Picking one turns
@@ -266,7 +291,9 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   grows, so only the clumps under a clover sowing are drawn: every cell sown with a runner (plus a
   margin for the sowing's soft rim) is kept until Clear, and the near tile's clumps there are
   copied into the drawn instances. At 3042×1842: 7.8 ms default (unchanged), 8.0 ms with a 1.5 m
-  clover patch (3.4k leaves), 7.35 ms with the whole field clover.
+  clover patch (3.4k leaves), 7.35 ms with the whole field clover. With today's leaves and floret
+  heads, at 2709×1842: 7.0–7.3 ms default, 7.1 ms with a 1.5 m clover patch, 8.2 ms with the whole
+  field clover.
 
 ## Smooth turning
 
@@ -285,6 +312,207 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
 - Checked with `scripts/poptest.mjs` (time frozen, the camera turned 0.01° a step): nothing in the
   grass jumps as the view turns. The default field changes 0–2 pixels a step; sown patches only
   their high-contrast edges by a fraction of a pixel.
+
+## The Snowfield (a second map)
+**Map** (`M`) switches between the summer Meadow and the winter Snowfield. `?map=snow` in the URL
+opens straight into the Snowfield. The Snowfield is always winter and its own stretch of country:
+the terrain and painted-mass noise is read from another place, so it has different hills. Switching
+starts the field afresh, with no mowing or sowing carried over.
+
+The Meadow is unchanged. Every snow path is gated on uniforms that are 0 there. The identity check
+against the old field shows 0 pixels changed, and so does a Meadow → Snowfield → Meadow round trip.
+
+**Weather.** The **Weather** list (or `W`) picks one of four conditions. The wind and the snow in
+the air follow within about a second (faster still as a storm dies down), the light within about
+two. Each flake keeps its part (falling or skimming) and thins out or gathers on its own, and they
+move by how far the wind has carried them, so a change slows them down instead of scrambling them.
+The snow's depth settles to what that weather leaves within about 10 s, deepening or thinning:
+
+| Weather | Cover it leaves | Look |
+|---|---|---|
+| Clear and still | patchy (0.58): snow lies in the drifts (49 cm) and most of the straw stands clear of it; the land's own bumps show through | crisp sun, full tree and mountain shadows, godrays, light wind |
+| Light flurries | a blanket (55 cm) with many tufts standing through (0.8) | sun still out, a few flakes |
+| Steady snowfall | full blanket (60 cm, *depth in snowfall*); fewer, shorter tufts (1) | overcast: the light flattens, shadows fade, the snow goes soft lavender-grey, steady flakes |
+| Heavy snow / blizzard | deep (70 cm, 1.35): no tufts, only a few tips stand through, and the land smooths under it | strong wind, driven flakes drawn as dashes, the distance whitens |
+
+The depths and looks are in `WEATHER` (daylight.js), and *Snowfield → cover changes ×* speeds the
+settling up or down.
+
+**Colour.** The palettes were measured from three painted winter references: a midday valley with
+mountains, a birch wood with a fox, and a pine wood at golden hour. The references aren't in the
+repo. Snow gets its own ramp row, and the Snowfield has its own key at every hour of the time of day:
+- **Midday:** snow from slate-lavender shade up to a cream light (never paper white). The straw is
+  golden tan, from the first reference's tufts.
+- **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
+- **Evening and sunset:** lilac shade and apricot light, from the pine reference.
+- **Night and blue hour:** the same structure, moved toward blue.
+
+The grass is straw, with no clover flowers in winter. The sun stands lower (*winter sun height*),
+which lengthens every shadow.
+
+**How the cover lies.**
+- **Burial:** the blades sink into the snow, drifts first and hollows last. A blade wholly under the
+  snow isn't drawn, so the Snowfield costs less than the Meadow.
+- **Tufts:** single plants and loose clusters in the hollows stand through (*tufts standing
+  through*), as straw sprigs dot the snow in the first reference. The heavier the weather, the fewer
+  stand through and the lower they stand; a blizzard buries them all.
+- **Depth shows:** the deeper it lies, the more it smooths the land's own bumps and the more its
+  drifts swell. The surface follows the snow's depth, so tufts sit in shallow dips and the drifts
+  round over. Where it lies only a few centimetres deep (the tufts' hollows, in clear weather) the
+  straw shows through. A mown trench is as deep as a share of the snow there (see *Mowing in snow*).
+- **Snow line:** the blades blend into the snow's tone where they meet it, and frost lightens their
+  tips (more while it snows).
+- **Held by the snow:** a blade, stalk or leaf bends from where it comes out of the snow, not from
+  its buried root, and it sways less in the wind and under the cursor the more of it is buried
+  (*snow holds the grass*, 0.6: half buried, it keeps 70% of its lean, over half its length).
+
+The snow's tone comes from the land's slope, broad drifts (a slow noise baked beside the paint
+map) and shade. Shadows on snow shift down its own ramp toward blue; they never darken toward black.
+
+**Shadows of what's off the field.** There's no foliage. Instead, the cloud-shadow bake also casts:
+- **A forest:** a seeded ring of 48 pines and birches 40–56 m out, as soft trunk stripes, tiered
+  pine cones and lacy birch crowns.
+- **A mountain skyline:** peaks to the south-west and south-east. Their shadow edge sweeps across
+  the field in the morning and around noon, and the low western hills let the evening gold in.
+
+The shadow lengths follow the sun: crown shadows near the centre at midday, long trunk shadows
+streaking across at low sun. They fade under cloud.
+
+**Snowfall.** The snow moves the way the Dunes' sand does. Flakes are small instanced dashes, each
+drawn along its flight. Most are borne along by the wind, drifting down slowly and swirling as they
+go. The rest is snow the wind lifts off the surface, skimming low in long hops. Some always skims,
+even when it's clear; a blizzard drives far more of both, faster. They are lit near the top of the
+snow's ramp and fogged to the sky. Those near the lens thin out, so the blur doesn't blow them up
+into discs.
+
+**Mowing in snow.** A stroke clears a path: thin snow over straw stubble, with a spray of snow
+thrown up alongside the clippings (fewer grass tops fly, since only the tufts stand above the snow).
+The spray flies as small lumps that sink into the snow as they land.
+
+The path is a real trench, 40% as deep as the snow lying there (*mown trench*): about 20 cm in a
+drift on a clear day, 24 cm in steady snowfall and 28 cm in a blizzard, shallower in the hollows. The ground is
+drawn at the snow's surface, so where a path is open each of its pixels follows the view ray down to
+the trench's floor or far wall, draws that point, and writes its depth. The stubble stands on the
+floor, the far wall hides what is behind it, and the clippings come to rest on the floor or on the
+snow. The wall facing the sun catches the light and the other falls into shade. The edge is read
+through a soft filter over the mow field, so it curves smoothly instead of following its 4.7 cm
+texels.
+
+The snow is cleared exactly where the grass is cut, blade by blade, so no uncut grass stands bare
+along a stroke's edge. What was cut regrows only as the snow fills back over it, so an open path
+keeps its stubble. The trench work runs only while a path is open, and only on pixels near one:
+the ground then switches to a material that writes its own depth, and back once the snow has filled
+the path in. In the game view a fresh pair of strokes measured 5.1 ms a frame against 5.0 ms unmown.
+The path fills back in on the snowfall's own clock: over about 40 s in steady snowfall (*mown path
+fills in*), faster in a blizzard, and hardly at all while it's clear.
+
+**Cost.** In the editor view: Meadow 4.8 ms; Snowfield 3.5–3.8 ms in every weather, because the
+buried blades are skipped.
+
+The *Snowfield* folder in the panel holds every setting. For stills: `__paint.setMap('snow')`,
+`__paint.weather(key, settle)` (settle jumps straight to that weather's cover and look) and
+`__paint.coverTo(c)`.
+
+## The Dunes (a third map)
+**Map** (`M`) goes on from the Snowfield to the Dunes; `?map=desert` (or `?map=dunes`) opens straight
+into them. Like the Snowfield, they are their own stretch of country and start afresh on each visit.
+The Meadow and the Snowfield are unchanged: every sand path is gated on a uniform that is 0 there, and
+the identity check shows 0 pixels changed on both.
+
+**The land.** Low dunes in ridges across the wind (the same 25° as the wind), about 9 m apart and
+0.4–1.6 m tall. Each rises on a long gentle slope to a sharp brink and drops down a steep slip face.
+Their crests snake in two meanders and break into crescents where a ridge runs low, all on a slow
+swell. The camera rides over them: it lifts softly to keep 1.2 m above the sand under it. The scale is
+set by the close game camera, so a few crest lines cross every view.
+
+**The sand.** The sand has its own ramp row, and its tone comes from the slope to the sun. Lit faces
+go warm, lee faces and hollows slide down the ramp toward lavender and violet, never toward black.
+Broad soft masses and faint streaks along the wind sit over that. **Wind ripples** are painted
+across the wind about 24 cm apart, in patches on the flatter sand. Each ripple's lee is a thin cool
+band. They fade out where a pixel grows too big to hold them, and soften when the sun is low.
+
+**The dune grass.** Marram (Stormgrass) grows only in the lowest hollows and at the feet of the low
+ridges. It stands in loose patches of bunches with bare sand between, sunk into the sand it grows
+through, and thins to nothing on the crests and slopes. It is a pale dry sage that turns straw in the
+light. There are no flowers in the desert. Sown plants still grow anywhere on the sand. Clover keeps
+its meadow height here and on the Snowfield: it spreads over the sand or snow (sunk 2 cm at most)
+rather than standing in it as the straw and dune grass do, so it stays in view. The sand holds
+the grass as snow does (*sand holds the grass*): it bends from the surface and sways less the deeper
+it stands, so in a sandstorm the deep-buried bunches stir far less than the wind alone would drive them.
+
+**The rake.** A left-drag cuts any grass it crosses (clippings fly, with a puff of sand) and presses a
+real groove 12 cm deep (*Dunes → raked groove*; 9 cm in calm, settled sand, 15 cm in a sandstorm's
+loose drifts), traced into the ground the same way as a mown path
+through snow (see *Mowing in snow*). The cut grass stands on the groove's floor, the clippings come to
+rest in it, and the puff of sand flies as small lumps that sink into the sand as they land. Its edge
+is read through the same soft filter, and the mow field is stamped every 4 cm along a stroke, so the
+rim runs smoothly rather than in steps or scallops. Where the wind ripples run up to the rim, its top
+edge waves with them. One wall is in light and the other in a softened lavender shade. The wind fills it
+back in on the weather's clock: over about 40 s when breezy, about 13 s in a sandstorm, a minute and
+a half in a dust haze, and over ten minutes when calm.
+
+**Weather.** The **Weather** list (or `W`) picks one of four conditions. The wind and the flying
+sand follow within about a second (faster still as a storm dies down), the light within about two:
+
+| Weather | Look |
+|---|---|
+| Calm and clear | crisp shadows, still air; a faint heat shimmer in the distance when the sun is high |
+| Breezy, sand drifting (the default) | low sand streams slide over the windward slopes, grains hop along the sand, the grass sways harder |
+| Dust haze | the light flattens and the shadows soften; the distance fills with the hour's warm dust colour |
+| Sandstorm | flat light, strong wind, flying sand and high dust, and the distance vanishes into ochre dust |
+
+The wind also heaps loose sand over the dune grass, and its depth settles within about 10 s. In calm,
+settled sand the bunches stand tallest (sunk 7 cm). Breezy sinks them to 22 cm, a dust haze sits
+between, and a sandstorm drifts over them to 37 cm, so only the tallest leaves show.
+
+The conditions are in `DUST` (daylight.js). The haze colour is each hour's `dust`: ochre by day,
+rose at sunset, dusky blue at night.
+
+**Shadows of what's off the field.** The desert sky is clear, so there are no cloud shadows, tree
+shadows or godrays. The shadow bake casts three things instead:
+- **The dunes' own shadows:** a short march over the height field toward the sun, so slip faces and
+  hollows fill with violet as the sun drops.
+- **A mesa:** a long flat-topped cliff 26 m tall, 42 m off toward the noon sun's side, its ends
+  falling away in talus. Its hard-edged shadow covers the field at sunrise and sweeps off it by about
+  9 am.
+- **A range of tall dunes:** about 110 m off all round. Their scalloped shadow edge comes in with the
+  low evening sun.
+
+*Dunes → dune / mesa / range shadows* sets each one's depth.
+
+**Grains.** Wind-blown sand uses the snowflakes' instancing. Most grains hop in short arcs
+(saltation, 0.5–1.7 m long) close over the sand's surface. A share fly high as dust in a haze or
+storm. They are drawn in the sand's tones, as short streaks along their path.
+
+**Colour.** I researched the palette from how painters and desert photographers describe dune light:
+- Sunlit sand is warm, and the shade is lit by the blue sky, so it turns cool. Painters push dune
+  shadows toward lavender, violet and blue rather than darkening the sand's own colour.
+- Midday bleaches the desert: pale and low in contrast. So the midday key is a cream light over
+  lavender-grey shade.
+- The low sun of the golden hours carves the dunes with long shadows and carries the most colour and
+  contrast: apricot and amber lights against ultramarine-violet shade. The evening runs redder than
+  the morning.
+- Between golden hour and blue hour a rosy sunset key sits, as on the Meadow. After sunset the sky's
+  blue takes everything over.
+- Stylised desert scenes keep to a few warm sand tones with cool shadows and soft gradients, which is
+  this style's narrow brightness band already.
+
+The keys are `DESERT` in daylight.js, one at every hour of the Meadow's clock. The sand ramp never
+reaches paper white.
+
+Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/a-lesson-on-color-temperature/),
+[painting sand dunes (CY Paint)](https://cypaint.com/article/how-to-paint-sand-dunes-and-sea-oats),
+[desert dunes, topography and light (BudgetPixel)](https://budgetpixel.com/blog/how-to-compose-desert-dune-landscapes-sand-topography-and-light-shifts),
+[desert photography (DesertUSA)](https://www.desertusa.com/photography/photography-3.html),
+[desert photography tips (Adorama)](https://www.adorama.com/alc/desert-photography-tips-to-capture-the-magic/),
+[a stylised desert scene (80.lv)](https://80.lv/articles/working-on-a-stylized-desert-scene-in-unity/).
+
+**Cost.** Game camera, same session: Dunes 7.3 ms against the Meadow's 7.8 ms. Most of the sand
+buries its blades, which are skipped. Another tab was rendering on the same GPU during the bench, so
+both figures run high.
+
+The *Dunes* folder in the panel holds every setting. For stills: `__paint.setMap('desert')`,
+`__paint.weather(key, settle)` and `__paint.sand` (the weather's eased state and the groove clock).
 
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure
@@ -336,12 +564,12 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `scripts/tune.sh <tag> [preset]` | shot + match in one go |
 | `node scripts/fit.mjs [start.json]` | auto-fits tone and palette knobs to the references (coordinate descent on the in-page histogram; ~9 s a pass) → `presets/fit.json`. Art-direction choices are not fitted: per-blade jitter, deep blades and dark clusters are excluded, streaks are capped at 0.18, and sheen and cloud shade have floors |
 | `node scripts/clip.mjs <view> <out.mp4> [secs]` | deterministic 30 fps motion clip |
-| `node scripts/bench.mjs` | median GPU-synced ms per frame per view |
+| `node scripts/bench.mjs` | median GPU-synced ms per frame per view (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/abbench.mjs '<A>' '<B>'` | A/B two settings in one session, interleaved, so machine load hits both alike |
 | `node scripts/mowtest.mjs` | real mouse strokes from the near blur through the focus into the far blur; prints tool strength by screen height and width |
 | `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that right-drag, A / D and the wheel move the camera and left / middle drags don't |
 | `node scripts/parts.mjs`, `probe.mjs cases.json` | frame cost with parts hidden / of any named setups |
-| `node scripts/ident.mjs save <tag>`, `diff <a> <b>`, `png <tag>` | pixel-exact stills of the default field (read straight from the drawing buffer), and how two differ, per pixel and in 16×16 block averages: proves a change leaves today's look alone |
+| `node scripts/ident.mjs save <tag>`, `diff <a> <b>`, `png <tag>` | pixel-exact stills of the default field (read straight from the drawing buffer), and how two differ, per pixel and in 16×16 block averages: proves a change leaves today's look alone (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/stages.mjs <tag> [species] [times]` | growth contact sheet: sows a patch of each species near the focus, stills at times after sowing → `.shots/stages/<tag>.png` (`DIST`, `HOUR`, `JIT` sprout jitter, `DOF=1`, `RAD` sowing radius, `MOWAT` mows across at that time, `ZOOM=1` the middle at full resolution) |
 | `node scripts/poptest.mjs <tag> [deg] [steps]` | pops while turning: time frozen, the camera turned in sub-pixel steps; counts pixels that change a lot per step and marks them (`SOW=1`, `DOF=1`, `CROP=x,y` for a zoomed before/after/difference) |
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |

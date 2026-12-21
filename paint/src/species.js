@@ -18,8 +18,10 @@
 //             plant, how far the ripe head nods
 //
 // A runner (clover) grows no blades: each plant is a few trefoil leaves on creeping runners (stolons).
-// For it, w is the leaf's size, posture how far its leaves tip toward the camera (they lie flat), and
-// its stalk is a flower stem with a round head.
+// For it, w is the leaf's size, posture how far its leaves turn toward the sun (they lie nearly flat,
+// fixed in the world), and its stalk is the flower: share, accent and h as for a tuft's, drawn by the
+// clover's own mesh as a stem and a flat painted head of florets (head 'globe'), whose lowest
+// florets turn the accent 'aged' and droop as it ripens.
 
 import { oklab, fromOklab } from './daylight.js'
 
@@ -27,7 +29,7 @@ export const FORMS = ['tuft', 'cereal', 'panicle', 'runner', 'culm', 'spine']
 export const BUILT = new Set(['tuft', 'runner'])
 
 // head shapes, as the stalk shader knows them
-export const HEADS = { none: 0, spike: 1, panicle: 2, foxtail: 3, plume: 4, globe: 5 }
+export const HEADS = { none: 0, spike: 1, panicle: 2, foxtail: 3, plume: 4, globe: 5 } // globe: clover's head
 
 // accent ramps: the live ramp turned further, for heads, flowers and withering
 export const ACCENTS = {
@@ -37,7 +39,8 @@ export const ACCENTS = {
   ashPlume: [175, 0.35, 1.08],
   redHead: [-80, 0.5, 1.02], // red fescue's heads: a muted purple-straw
   wither: [-45, 0.5, 1.0], // an old plant giving way to the new: dry straw, not rust
-  cloverWhite: [-25, 0.2, 1.32], // white clover's heads: cream white, the light end near white
+  cloverWhite: [-25, 0.38, 1.12], // white clover's head: a soft warm cream in its light (never paper white), a pale olive in its shade
+  cloverAged: [-105, 0.38, 1.1], // its spent florets, drooping from the bottom of the head up: dusty rose-tan
   // wildflower petals (ref5's meadow: white daisies, blue forget-me-nots, orange poppies, buttercups,
   // a little pink). A turn of the ramp would drag a petal's hue along the ramp's own swing (teal shade
   // to lemon light) and turn an orange poppy green in the shade, so these hold their own hue: the
@@ -62,10 +65,10 @@ export const SPECIES = [
     stalk: { share: 0, head: 'panicle', accent: 'redHead', h: 1.3, nod: 0.15 } }),
   T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.6,
     shift: [-14, 1.14, lift(0.035)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
-  // clover's leaves are a cooler, deeper green than the grass around them (the game's shift was
-  // nearly none, so it is set here)
-  R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 0.6,
-    shift: [34, 0.95, lift(-0.035)], stalk: { share: 0.2, head: 'globe', accent: 'cloverWhite', h: 1.35, nod: 0 } }),
+  // clover's leaves are the grass's own colours, a touch cooler and greyer (the species plan's shift);
+  // its shape, not a darker colour, sets a patch apart: dark only comes from cloud shadow
+  R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 1,
+    shift: [8, 0.86, lift(0.01)], stalk: { share: 0.02, head: 'globe', accent: 'cloverWhite', aged: 'cloverAged', h: 1.35, nod: 0 } }),
   { key: 'sunwheat', name: 'Sunwheat', real: 'bread wheat', form: 'cereal', growT: 23, h: 1.5, shift: [-48, 0.88, lift(0.04)] },
   { key: 'rainreed', name: 'Rainreed', real: 'common reed', form: 'panicle', growT: 36, h: 1.8, shift: [14, 0.66, lift(-0.01)] },
   { key: 'bamboo', name: 'Bamboo', real: 'running bamboo', form: 'culm', growT: 26, h: 2, shift: [2, 0.94, lift(0.02)] },
@@ -91,12 +94,14 @@ export const built = (s) => BUILT.has(s.form)
 
 // ---- colour rows -------------------------------------------------------------------------------
 // Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..18 are the
-// species, then one row per accent. Fescue's row is row 0 exactly: an identity shift is copied, never
-// sent through OKLab, so today's grass keeps every bit of its colour.
+// species, then one row per accent, then the snow's own ramp (not turned from the grass's: it comes
+// from the snow keys in daylight.js). Fescue's row is row 0 exactly: an identity shift is copied,
+// never sent through OKLab, so today's grass keeps every bit of its colour.
 export const ROW = { base: 0 }
 SPECIES.forEach((s, i) => (ROW[s.key] = 1 + i))
 Object.keys(ACCENTS).forEach((k, i) => (ROW[k] = 1 + SPECIES.length + i))
-export const LUT_ROWS = 1 + SPECIES.length + Object.keys(ACCENTS).length
+ROW.snow = 1 + SPECIES.length + Object.keys(ACCENTS).length
+export const LUT_ROWS = ROW.snow + 1
 
 const D2R = Math.PI / 180
 // The game's shifts were set for its own colour space and, taken at face value in OKLab, turn whole
@@ -134,11 +139,12 @@ export function hold(stops, { hue, chroma, light, keep }) {
     return fromOklab([Math.min(0.98, L * light), C * Math.cos(H), C * Math.sin(H)])
   })
 }
-// every row's stops, for the ramp `stops` as the time of day has it
-export function rows(stops) {
+// every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
+export function rows(stops, snow) {
   const out = [stops.slice()]
   for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
   for (const a of Object.values(ACCENTS)) out.push(Array.isArray(a) ? turn(stops, a) : hold(stops, a))
+  out.push((snow || stops).slice())
   return out
 }
 
@@ -147,7 +153,7 @@ export function rows(stops) {
 //   1: grow seconds (after the speed), regrow stage, sheen, wind
 //   2: LUT row, stalk share, head shape, head LUT row
 //   3: hVar, taper, clump, root
-//   4: stalk height, nod, form, -
+//   4: stalk height, nod, form, spent-head LUT row
 export const TAB_W = 5
 export function table(P, out = new Float32Array(TAB_W * 4 * SPECIES.length)) {
   const speed = Math.max(0.05, P.species.speed)
@@ -159,7 +165,7 @@ export function table(P, out = new Float32Array(TAB_W * 4 * SPECIES.length)) {
       s.growT / speed, s.regrow ?? 0.1, s.sheen ?? 1, s.wind ?? 1,
       ROW[s.key], built(s) ? share : 0, HEADS[st.head], ROW[st.accent],
       s.hVar ?? 1, s.taper ?? 1, s.clump ?? 0, s.root ?? 1,
-      st.h, st.nod, FORMS.indexOf(s.form), 0,
+      st.h, st.nod, FORMS.indexOf(s.form), ROW[st.aged ?? st.accent],
     ]
     out.set(v, i * TAB_W * 4)
   })

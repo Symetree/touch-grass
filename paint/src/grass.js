@@ -108,27 +108,37 @@ export function buildStalks(clumps, maxShare = 0.5) {
 }
 
 // Clover: a trefoil leaf per instance, three per clump (one at the plant's centre and one out along
-// each of two runners), placed and grown in the vertex shader. A leaflet is a fan around its middle:
-// rounded, widest past halfway, a slight notch at the tip. position: x across (-1..1 as a share of the
-// half-width), y from where it joins the leaf stalk (0) to its tip (1), z the leaflet (0..2), or 3 for
-// the leaf stalk (x -1..1, y 0 ground .. 1 leaf).
+// each of two runners), placed and grown in the vertex shader. A leaflet is a plain egg shape, broad
+// end out (white clover's leaflets are obovate), a fan around its middle, starting a little out from
+// the leaf's centre so the three read apart. The centre leaf's instance also carries the plant's
+// flower: a thin stem and a flat painted head of two shapes, its lobed silhouette and a dab of light.
+// position: x across (-1..1 as a share of the half-width), y from where it joins the leaf stalk (0) to
+// its tip (1), z the leaflet (0..2); z = 3 the leaf stalk (x -1..1, y 0 ground .. 1 leaf); z = 4 the
+// flower stem (the same); z = 5 the head (seven scallops, the florets in the outline) and z = 6 its
+// light, x y in head radii.
 export function buildTrefoils(clumps, perClump = 3, seed = 11) {
-  const side = [[0.12, 0.2], [0.4, 0.5], [0.68, 0.58], [0.9, 0.42]] // [along, half-width]
-  const outline = [[0, 0]]
-  for (const [y, w] of side) outline.push([w, y])
-  outline.push([0.2, 1.0], [0, 0.95], [-0.2, 1.0])
-  for (const [y, w] of side.slice().reverse()) outline.push([-w, y])
   const pos = [], idx = []
-  for (let l = 0; l < 3; l++) {
+  const fan = (cx, cy, z, n, ring) => {
     const c = pos.length / 3
-    pos.push(0, 0.5, l)
-    for (const [x, y] of outline) pos.push(x, y, l)
-    const n = outline.length
+    pos.push(cx, cy, z)
+    for (let i = 0; i < n; i++) { const [x, y] = ring((i / n) * Math.PI * 2); pos.push(x, y, z) }
     for (let i = 0; i < n; i++) idx.push(c, c + 1 + i, c + 1 + ((i + 1) % n))
   }
-  const p = pos.length / 3
-  pos.push(-1, 0, 3, 1, 0, 3, -1, 1, 3, 1, 1, 3)
-  idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2)
+  for (let l = 0; l < 3; l++) fan(0, 0.55, l, 12, (a) => {
+    const y = 0.53 - 0.47 * Math.cos(a)
+    return [0.5 * Math.sin(a) * (0.78 + 0.42 * (y - 0.06) / 0.94), y]
+  })
+  const quad = (z) => {
+    const p = pos.length / 3
+    pos.push(-1, 0, z, 1, 0, z, -1, 1, z, 1, 1, z)
+    idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2)
+  }
+  quad(3) // leaf stalk
+  quad(4) // flower stem
+  // the head: seven round scallops with narrow notches between them, five vertices to each
+  fan(0, 0, 5, 35, (a) => { const k = 0.86 + 0.14 * Math.sqrt(Math.abs(Math.cos(3.5 * a + 0.4))); return [k * Math.cos(a), k * Math.sin(a)] })
+  // its light: a round dab
+  fan(0, 0, 6, 12, (a) => [Math.cos(a), Math.sin(a)])
   const rand = mulberry32(seed)
   const clump = [], leaf = []
   for (let i = 0; i < clumps.length; i += 4) {

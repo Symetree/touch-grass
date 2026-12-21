@@ -72,11 +72,26 @@ and a fifth deep shade):
   only from shadow.
 - **Leaf shade** (`canopy`, *Leaf shade → mode leaves*): the shade of trees overhead. fbm canopy
   masses are thresholded to the `cover` share (the threshold is placed with an inverse normal, fitted to
-  the noise's measured spread, so `cover 0.38` shades about 38%). The edge is leafy from finer noise.
-  Inside, sunflecks show where light gets through the leaves: round spots stretched along the sun's
-  azimuth by 1/sin(elevation), capped at 3, that twinkle as the leaves flutter. The whole pattern shifts by
-  the sun's direction times the canopy `height`, so the shade slides across the meadow as the hours pass
+  the noise's measured spread, so `cover 0.38` shades about 38%). The masses are bent by a coarser noise
+  (a one-octave domain warp), so they lobe and branch like crowns instead of rounding into blobs. The
+  edge is leafy from finer noise. A crown is dense at its heart and thin toward its edge, where more sun
+  gets through (the shade eases to 72% there), and pockets open between its branches. Sunflecks show
+  where light gets through the leaves: spots stretched along the sun's azimuth by 1/sin(elevation),
+  capped at 3, that twinkle as the leaves flutter. Each has its own size and strength, a few bright
+  pools among many faint glints, so they never read as a polka dot. The whole pattern shifts by the
+  sun's direction times the canopy `height`, so the shade slides across the meadow as the hours pass
   and leans long in the evening.
+- **Shadows in the grass.** The light field holds the shadow cast on the ground. A point h m up a
+  blade meets the canopy (or a cloud, a tree, a dune crest) along the sun from a ground point
+  h / tan(elevation) nearer the sun, so every point of a blade, seed stalk, clover leaf and head reads
+  the light at its own height (`lightAt` in the shaders), not its root's. At a shadow's edge the tips
+  reach into the light while their roots stay in shade, so the edge slants through the sward instead of
+  lying on it like a decal. The ground under the blades takes the canopy's light at 0.3 m. Two more
+  terms shape the grass's own light, both only where it is lit:
+  - *low sun lights only the tops* (`light.skim`, 0.35): a low sun skims the sward, so the lower leaf
+    sits in its neighbours' shade (gone by about 37° of elevation).
+  - *glow through leaves* (`light.through`, 0.3): a leaf between the eye and the sun glows with the
+    light coming through it, most at its tip, so backlit grass rims with light.
 - **Cloud shadows** (*mode clouds*, the earlier look): cumulus footprints, each a core plus a ring of round
   lobes, so the outline scallops.
   - They drift gently with the wind and their lobes breathe slightly.
@@ -106,15 +121,24 @@ and a fifth deep shade):
 
   | hour | key | ramp ends (shade → light) | light shapes the tone | godrays |
   |---|---|---|---|---|
-  | 20:36-4:48 | night | blue-black → muted blue-green, values low and close | 0.55 | none |
-  | 5:36, 19:24 | blue hour | deep blue → grey-sage | 0.4 | faint |
+  | 20:36-4:30 | night | indigo → moonlit sea-green with silvery tips | 0.95 | faint moonbeams |
+  | 5:30 | first light | violet → periwinkle and teal → peach | 0.85 | faint, rosy |
   | 6:42 | morning gold | deep teal → lemon gold | 1.1 | most (morning haze) |
   | 10:00-15:00 | midday | the tuned ramp: deep teal → pale lemon | 1.0 | as tuned |
   | 17:30 | evening gold | blue-teal → gold | 1.15 | strong, amber |
-  | 18:30 | sunset | violet → orange-pink | 1.1 | rosy, lighter |
+  | 18:30 | sunset | violet → golden green, gold and peach only at the tips | 1.1 | rosy, lighter |
+  | 19:24 | blue hour | deep blue → sage | 0.75 | faint |
 
-  Like the midday look, the golden hours keep the shade deep and the light high, so they read as the
-  same painting in another light rather than a flatter one.
+  Like the midday look, every key keeps the shade deep and the light high, so each reads as the same
+  painting in another light rather than a flatter one. Night is painted as moonlight, not as darkness:
+  crisp moon shadows over a field that still holds its colour. The sunset keeps green in its midtones,
+  so the meadow stays alive instead of turning to hay.
+
+  Each key also sets the hour's **finish** and **air** (`keyAt` blends them with the colours): the glow's
+  colour, strength and onset (× *Finish → glow* and *threshold*), the corners' tint, the saturation,
+  the mist (denser, and starting nearer, at dawn and dusk), how much that mist glows with the sun's or
+  the moon's light, how many fireflies are out, and how much the snow and sand glint. Night and blue
+  hour raise the glow's onset, so only the fireflies and the brightest moonlit tips glow.
 
   *light shapes the tone* scales slope shading, sheen and cloud shade: high where the sun is low and
   directional, low under diffuse sky light. Below the horizon the light turns, through the blue hour, to
@@ -132,10 +156,20 @@ and a fifth deep shade):
 - **Finish** (`grade`, *Finish (glow, colour)*): the sunlit grass glows. The bright parts of the
   half-res frame pass a soft-knee threshold, are blurred at a quarter and an eighth of the resolution,
   tinted warm, and screen-blended over the frame. Then a touch of saturation, corners that settle
-  into cool shade (`cornerTint`) and a fixed canvas grain.
+  into cool shade (`cornerTint`) and a fixed canvas grain. These are midday's; every other hour scales
+  and tints them with its key (above).
+- **Glowing mist.** Before the grade, the haze along each view ray glows with the light: looking toward
+  the sun (or the moon) the mist lights up as morning mist and evening air do (forward scattering), and a
+  little all round; the farther the ray runs through the mist, the more of it there is.
+- **Fireflies** (Meadow, dusk to dawn): 150 warm sparks wander about their own spots in a 9 m disc
+  around the focus, 0.3-1.2 m over the grass, each on its own slow beat (a breath of light, then a
+  rest). Most are yellow-green, a few amber. Camera-facing additive cards with a bright core and a soft
+  halo, drawn before the blur, so out-of-focus ones open into soft discs. They come out through blue
+  hour, all are out by 20:36, and the last ones go at first light.
 - **Light** shifts tone along the ramp instead of darkening:
   - slope to the sun;
   - sheen;
+  - light through the leaves toward the sun, and a low sun's shade on the lower leaf (above);
   - a painter's darker foreground.
 - **Wind** bakes the gust and cloud field each frame (512² pass). It bends blades and brightens
   sunlit tips; motion is continuous.
@@ -345,7 +379,12 @@ repo. Snow gets its own ramp row, and the Snowfield has its own key at every hou
   golden tan, from the first reference's tufts.
 - **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
 - **Evening and sunset:** lilac shade and apricot light, from the pine reference.
-- **Night and blue hour:** the same structure, moved toward blue.
+- **Night and blue hour:** the same structure, moved toward blue: deep ultramarine shade under moonlit
+  periwinkle snow.
+- **Glints:** the snow's crystals are tiny mirrors, so the few turned just so flash the sun or the moon
+  at the eye. One facet per cell at most; the cells are about four pixels across (never under 3 cm), on
+  power-of-two sizes blended into each other, so a glint stays a pixel or so wide at any distance and
+  changes as the view turns. Strongest at night and in the clear midday sun; the sand glints too, faintly.
 
 The grass is straw, with no clover flowers in winter. The sun stands lower (*winter sun height*),
 which lengthens every shadow.
@@ -487,8 +526,9 @@ storm. They are drawn in the sand's tones, as short streaks along their path.
 **Colour.** I researched the palette from how painters and desert photographers describe dune light:
 - Sunlit sand is warm, and the shade is lit by the blue sky, so it turns cool. Painters push dune
   shadows toward lavender, violet and blue rather than darkening the sand's own colour.
-- Midday bleaches the desert: pale and low in contrast. So the midday key is a cream light over
-  lavender-grey shade.
+- Midday bleaches the desert: pale and low in contrast. The midday key keeps its warmth anyway:
+  apricot-gold light over lavender shade, olive-green marram, and less haze than the other hours, so it
+  reads as sunlit rather than washed out.
 - The low sun of the golden hours carves the dunes with long shadows and carries the most colour and
   contrast: apricot and amber lights against ultramarine-violet shade. The evening runs redder than
   the morning.
@@ -564,8 +604,10 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `scripts/tune.sh <tag> [preset]` | shot + match in one go |
 | `node scripts/fit.mjs [start.json]` | auto-fits tone and palette knobs to the references (coordinate descent on the in-page histogram; ~9 s a pass) → `presets/fit.json`. Art-direction choices are not fitted: per-blade jitter, deep blades and dark clusters are excluded, streaks are capped at 0.18, and sheen and cloud shade have floors |
 | `node scripts/clip.mjs <view> <out.mp4> [secs]` | deterministic 30 fps motion clip |
+| `node scripts/survey.mjs <tag>` | contact sheets of every map across the day → `.shots/<tag>/<map>.png` (`MAPS`, `HOURS`, `COLS`, `W`/`H`, `T` the animation clock, `GAME`, `WEATHER`, `PRESET`, `PRE`) |
 | `node scripts/bench.mjs` | median GPU-synced ms per frame per view (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/abbench.mjs '<A>' '<B>'` | A/B two settings in one session, interleaved, so machine load hits both alike |
+| `node scripts/compiles.mjs [ms]` | every shader program's cold compile time, slowest first, each alone in a fresh Chrome as a first visit pays it (visits the night, clover, the Snowfield with a mown path and the Dunes to meet the later ones); only those over `ms` |
 | `node scripts/mowtest.mjs` | real mouse strokes from the near blur through the focus into the far blur; prints tool strength by screen height and width |
 | `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that right-drag, A / D and the wheel move the camera and left / middle drags don't |
 | `node scripts/parts.mjs`, `probe.mjs cases.json` | frame cost with parts hidden / of any named setups |
@@ -579,6 +621,30 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 Re-run `python3 scripts/match.py --export` if the references or their crop boxes change.
 
 ## Where it stands (M4, Chrome, 1920×1080, MSAA)
+- **The light pass** (shadows in the grass, crowns, the hours' finish, mist glow, fireflies, glints), on
+  the Intel Iris Xe laptop in `vsold` (game camera, 1920×1080, five interleaved rounds): 88 ms a frame
+  against 84 ms before it, about 5% (single runs swing ±10%).
+- **First load:** a cold Chrome profile compiles every shader before the first frame (the browser's
+  shader cache makes later loads quick). Under Direct3D (Windows) on the Iris Xe laptop the page loads
+  in about 8 s, where it took ~30 s. The ground's program compiles in about 2 s (it took 20 s), its
+  trench variant in about 2 s (41 s) and the terrain bake in about half a second (3.7 s). Direct3D's
+  compiler unrolls loops of a fixed count and builds a copy of a function at every call, so the
+  repeated reads now run in loops it can't unroll (see `uOne` in `shaders.js`). `compiles.mjs` lists
+  every program's cold compile. The look is unchanged: in seeded stills with the frame loop stopped,
+  a dozen pixels at most differ from the old shaders' on the Snowfield, the Dunes and in both
+  trenches, by 1-2 of 255, and the Meadow differs less than two runs of the same code do.
+  (`ident.mjs` can't show this, because its beams and flakes move with the load time.) The scripts
+  wait up to 3 minutes for a load.
+- **Less compiling mid-game:** after the first frame the page compiles, in the background and one
+  program at a time (`KHR_parallel_shader_compile`), what it hasn't drawn yet: the clover, the flowers,
+  the fireflies, the snowflakes and the trench variant. All are ready about 8 s after load, and frames
+  run about 20% slower until then. After that, dusk and the switch to the Snowfield hold a frame for
+  0.2 s at most (dusk took 0.5 s), and the first mown path in snow or sand no longer waits for the
+  trench variant (up to 41 s). The small passes that stamp a mow or a sowing into the fields
+  (`mowStamp` and `sowMat` in `fields.js`) still compile at first use: 0.6 s at the first mow, and
+  0.1-1.8 s at the first sowing (1.6-1.9 s before).
+- **The ground's frame cost** is the same or lower on every map, timed on the GPU around its draw
+  against the shaders before this work: an open trench draws in about 45 ms against 55 ms.
 - **The ref5 look on an Intel Iris Xe laptop** (Chrome, Windows, game camera, interleaved runs):
   - At 1920×1080 it is about 10 ms a frame dearer than the previous commit (60 → 70 ms in `vsold`).
   - Most of that is the dyn bake (gusts, leaf shade and sunflecks), which now runs at 1024² for the

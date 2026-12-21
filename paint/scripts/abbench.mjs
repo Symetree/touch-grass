@@ -4,7 +4,7 @@ import { launch } from './chrome.mjs'
 const [A = '{}', B = '{}', R = '4'] = process.argv.slice(2)
 const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
-await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
+await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0', timeout: 180000 })
 const res = { A: [], B: [] }
 for (let r = 0; r < Number(R); r++) for (const [k, p] of [['A', A], ['B', B]]) {
   res[k].push(await page.evaluate((p) => { const g = window.__paint; g.apply(JSON.parse(p)); g.setCamera('game'); g.bench(20); return g.bench(90).msMedian }, p))

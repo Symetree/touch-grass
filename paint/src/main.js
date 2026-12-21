@@ -97,6 +97,13 @@ const U = {
   uSand: { value: new THREE.Vector4() },
   uSandK: { value: new THREE.Vector4() },
   uSandW: { value: new THREE.Vector4() },
+  // 1: the loop count of the cover's repeated reads (shaders: uOne), which the compiler can't see, so
+  // it keeps them as loops rather than unrolling and inlining every pass (that took the ground's
+  // program 20 s to compile under Direct3D, and its mown-trench variant 41 s)
+  uOne: { value: 1 },
+  // glints on snow and sand (the hour's amount, the share of facets that can), in the light's colour
+  uSparkle: { value: new THREE.Vector4() },
+  uSparkCol: { value: new THREE.Vector3(1, 1, 1) },
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
 
@@ -179,6 +186,27 @@ const flakes = (() => {
   scene.add(m)
   return m
 })()
+// fireflies over the meadow at night: a card each, added onto the scene (shaders: fireflyVert)
+const FIREFLIES = 150
+const fireflies = (() => {
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
+  g.setIndex([0, 1, 2, 2, 1, 3])
+  const a = new Float32Array(FIREFLIES * 4)
+  let seed = 4421
+  for (let i = 0; i < a.length; i++) a[i] = (seed = (seed * 16807) % 2147483647) / 2147483647
+  g.setAttribute('aFly', new THREE.InstancedBufferAttribute(a, 4))
+  g.instanceCount = FIREFLIES
+  const m = new THREE.Mesh(g, mat(S.fireflyVert, S.fireflyFrag, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }, {
+    uFire: { value: 0 },
+    uFlyC: { value: new THREE.Vector4(0, 0, 9, 0.17) },
+  }))
+  m.frustumCulled = false
+  m.visible = false
+  m.renderOrder = 2
+  scene.add(m)
+  return m
+})()
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   near.geometry.dispose()
@@ -216,7 +244,10 @@ const GRADEU = {
   uBloom1: { value: bloomRT[0].texture }, uBloom2: { value: bloomRT[2].texture },
   uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
 }
-const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() }, ...GRADEU })
+const compMat = post(S.compositeFrag, {
+  uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() },
+  uHaze: { value: new THREE.Vector4() }, uHazeCol: { value: new THREE.Vector3() }, ...GRADEU,
+})
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
 postQuad.frustumCulled = false
 const postScene = new THREE.Scene().add(postQuad)
@@ -354,7 +385,7 @@ function syncUniforms() {
   U.uBlade.value.set(B.height, B.width, B.fan, B.taper)
   U.uBlade2.value.set(B.bend, B.heightVar, B.yawJitter, B.facing)
   U.uCombAmt.value = B.comb
-  U.uSheen.value.set(L.sheen, L.sheenView, 0, 0)
+  U.uSheen.value.set(L.sheen, L.sheenView, L.through, L.skim)
   U.uShade.value.set(L.deepBlade, L.deepSkew, L.nearShade, L.nearDist)
   U.uNearFade.value = P.lod.fade
   far.material.uniforms.uBladeK.value.set(P.lod.farWidth, P.lod.farHeight)
@@ -397,6 +428,13 @@ function syncUniforms() {
   GRADEU.uGrade.value.set(Gr.bloom, Gr.corners, Gr.grain, Gr.saturation)
   hexVec(Gr.glow, GRADEU.uBloomTint.value)
   hexVec(Gr.cornerTint, GRADEU.uVigTint.value)
+  // midday's air (applyDay sets the hour's): a touch of glowing haze, no fireflies, glints on snow
+  compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, 0.15, 0)
+  hexVec(P.rays.color, compMat.uniforms.uHazeCol.value)
+  U.uSparkle.value.set(0.5, world.map === 'desert' ? 0.22 : 0.55, 0, 0)
+  hexVec(P.rays.color, U.uSparkCol.value)
+  fireflies.material.uniforms.uFire.value = 0
+  fireflies.visible = false
   clampGoal()
   applyDay()
 }
@@ -427,6 +465,15 @@ function applyDay() {
   // beam at its tuned (midday) length instead of letting it stretch across the field
   U.uRayP.value.z *= Math.min(1, U.uSunDir.value.y / Math.sin(P.light.sunEl * D2R))
   hexVec(k.rayCol, U.uRayCol.value)
+  // the hour's finish: the glow's colour, strength and onset, the corners' tint, the colour's strength;
+  // and the mist, thicker and starting nearer
+  const Gr = P.grade
+  GRADEU.uGrade.value.set(Gr.bloom * k.bloom, Gr.corners, Gr.grain, Gr.saturation * k.sat)
+  brightMat.uniforms.uBloomK.value.x = Gr.threshold * k.thresh
+  hexVec(k.glow, GRADEU.uBloomTint.value)
+  hexVec(k.corner, GRADEU.uVigTint.value)
+  U.uLight2.value.z *= k.mist
+  U.uLight2.value.w /= Math.sqrt(k.mist)
   if (desert) {
     // the Dunes' weather: dust flattens the light and fades its shadows, fills the distance with its
     // own warm colour (the hour's dust: ochre by day, rose at sunset, dusky blue at night), and the wind
@@ -456,6 +503,13 @@ function applyDay() {
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
   }
+  // the mist glows with the light (the sun's or the moon's); glints on the cover; fireflies on the Meadow
+  compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, k.haze, 0)
+  hexVec(k.rayCol, compMat.uniforms.uHazeCol.value)
+  U.uSparkle.value.x = k.sparkle
+  hexVec(k.rayCol, U.uSparkCol.value).lerp(_white, 0.5)
+  fireflies.material.uniforms.uFire.value = world.map === 'meadow' ? k.fire : 0
+  fireflies.visible = world.map === 'meadow' && k.fire > 0.001
   day.applied = P.tod.hour
   day.name = k.name
   snow.applied.w = w
@@ -464,6 +518,7 @@ function applyDay() {
 }
 const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 0 }
 const _bg = new THREE.Vector3()
+const _white = new THREE.Vector3(1, 1, 1)
 
 // ---- maps, and the Snowfield's and the Dunes' weather ------------------------------------------------
 // Three maps, each its own stretch of country (land: where in the terrain and paint noise it lies;
@@ -1311,6 +1366,7 @@ function frameUniforms() {
     fu.uFlake2.value.w = 0
   }
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
+  fireflies.material.uniforms.uFlyC.value.set(_f.x, _f.z, 9, 0.17)
   // heat haze over the far sand, in calm air with the sun high
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, U.uSunDir.value.y) : 0, state.time, 0, 0)
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
@@ -1386,6 +1442,28 @@ function paceCheck(now, iv) {
   pace.every = Math.min(pace.every + 1, Math.floor(34 / pace.vsync))
 }
 function paceReset() { pace.every = 1; pace.drawn.length = 0; pace.from = 0 }
+// After the first frame, compile in the background (KHR_parallel_shader_compile) the programs it
+// didn't draw: whatever is hidden for now (the clover until it's sown, the fireflies until dusk, the
+// flowers, the snowflakes) and the ground's trench variant (the first mown path on the Snowfield or
+// the Dunes), so none of them stalls a frame the first time it shows. One at a time, from a moment
+// after load, so they share the processor with the frames rather than crowd them out; each for the
+// scene's target, as it's drawn.
+let warm = false
+async function prewarm() {
+  warm = true
+  await new Promise((r) => setTimeout(r, 1500))
+  const one = (o, m = o.material) => {
+    const rt = renderer.getRenderTarget(), was = o.material
+    renderer.setRenderTarget(sceneRT)
+    o.material = m
+    const done = renderer.compileAsync(o, camera(), scene)
+    o.material = was
+    renderer.setRenderTarget(rt)
+    return done.catch(() => {})
+  }
+  for (const o of scene.children) await one(o)
+  await one(ground, ground.material === groundMats.plain ? groundMats.snow : groundMats.plain)
+}
 function frame(now) {
   requestAnimationFrame(frame)
   if (!paceFrame(now)) return
@@ -1412,6 +1490,7 @@ function frame(now) {
   followCursor(dt)
   easeCursor(dt)
   render()
+  if (!warm) prewarm()
   perf.acc += dt
   perf.frames++
   if (perf.acc > 0.5) {
@@ -1463,7 +1542,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, flakes, world,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, fireflies, snow, sand, flakes, world,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
@@ -1510,6 +1589,8 @@ window.__paint = {
   mapRadius,
   // render one frame at a fixed animation time (for stills and A/B)
   frameAt(t, now = state.now) { state.time = t; state.now = now; render() },
+  // jump to an hour of the day (the key, the sun, the HUD's clock), as dragging the time slider does
+  hour(h) { P.tod.on = true; P.tod.hour = ((h % 24) + 24) % 24; syncUniforms(); hud.clock() },
   // advance n frames of dt as the loop does (clippings, the cursor's spring), then draw
   step(n = 1, dt = 1 / 60) {
     for (let i = 0; i < n; i++) {

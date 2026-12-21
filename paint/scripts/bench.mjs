@@ -8,7 +8,7 @@ const MAP = process.env.MAP || ''
 const SET = JSON.parse(process.env.SET || '{}')
 const browser = await launch({ args: ['--enable-gpu', '--ignore-gpu-blocklist'], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })
 const page = await browser.newPage()
-await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
+await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0', timeout: 180000 })
 const out = {}
 for (let r = 0; r < RUNS; r++) {
   for (const v of ['low', 'ref2', 'ref4', 'game']) {

@@ -84,6 +84,8 @@ export function createPanel(P, onChange) {
   on(rf.addColor(r, 'color').name('haze colour'), 'live')
   on(lf.add(l, 'sheen', 0, 0.6, 0.005).name('sheen (lean to sun)'), 'live')
   on(lf.add(l, 'sheenView', -0.3, 0.3, 0.005).name('sheen (lean to viewer)'), 'live')
+  on(lf.add(l, 'through', 0, 1, 0.01).name('glow through leaves (toward the sun)'), 'live')
+  on(lf.add(l, 'skim', 0, 1, 0.01).name('low sun lights only the tops'), 'live')
   on(lf.add(l, 'deepBlade', 0, 0.6, 0.005).name('deep blades'), 'live')
   on(lf.add(l, 'deepSkew', 1, 8, 0.1).name('deep blades rarity'), 'live')
   on(lf.add(l, 'nearShade', 0, 0.4, 0.005).name('foreground shade'), 'live')

@@ -59,8 +59,8 @@ page.on('pageerror', (e) => console.log('pageerror:', e.message))
 page.on('console', (m) => m.type() === 'error' && console.log('console:', m.text().slice(0, 500)))
 // load twice: the first load after an edit (the dev server transforming files) runs slow enough that
 // the capture can come out different (seen twice; the cause wasn't pinned down)
-await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
-await page.reload({ waitUntil: 'networkidle0' })
+await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0', timeout: 180000 })
+await page.reload({ waitUntil: 'networkidle0', timeout: 180000 })
 await page.evaluate(() => { window.requestAnimationFrame = () => 0 })
 await new Promise((r) => setTimeout(r, 300))
 for (const v of VIEWS) {

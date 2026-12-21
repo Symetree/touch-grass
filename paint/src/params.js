@@ -41,6 +41,8 @@ export const DEFAULTS = {
     rootDark: 0.3, // bases darker: depth between blades, the mid-green strokes inside sunlit grass
     sheen: 0.22, // tone gained by blades leaning toward the sun
     sheenView: 0.06, // blades leaning toward the viewer show their darker underside
+    through: 0.3, // a leaf between the eye and the sun glows with the light through it (most at its tip)
+    skim: 0.35, // a low sun lights only the tops: the lower leaf sits in its neighbours' shade
     deepBlade: 0.16, // how far the shadiest blades drop: ref5's darker strokes among the lit blades
     deepSkew: 2.5, // higher = fewer deep blades
     nearShade: 0.1, // foreground darkening (perspective view only)

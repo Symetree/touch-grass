@@ -7,7 +7,7 @@ const pages = {}
 for (const [k, url] of [['old game', 'http://localhost:5191/?clean'], ['new game', 'http://localhost:5190/?clean']]) {
   pages[k] = await browser.newPage()
   pages[k].on('pageerror', (e) => console.log(k, 'pageerror:', e.message))
-  await pages[k].goto(url, { waitUntil: 'networkidle0' })
+  await pages[k].goto(url, { waitUntil: 'networkidle0', timeout: 180000 })
 }
 const res = { 'old game': [], 'new game': [], 'new no blur': [] }
 for (let r = 0; r < R; r++) {

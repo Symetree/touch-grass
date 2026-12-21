@@ -181,7 +181,7 @@ export function createFields(renderer) {
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
   const uLand = { value: new THREE.Vector2() }, uKind = { value: 0 }
-  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind })
+  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind, uOne: { value: 1 } })
   const paintMat = mat(paintBakeFrag, {
     uLand, uKind,
     uRect: { value: W.paint.rect },

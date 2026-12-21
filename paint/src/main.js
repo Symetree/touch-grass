@@ -899,7 +899,7 @@ hudEl.innerHTML = `
         <button data-act="sow" title="sow with left-drag (or hold S)">${icon('sow')}<span>Sow</span></button>
       </div>
       <button data-act="clear" class="icon" title="clear the mowing, sowing and painting">${icon('clear')}</button>
-      <button data-act="cam" class="icon" title="C: game camera / low orbit camera">${icon('cam')}<b></b></button>
+      <button data-act="cam" class="icon" title="C: game camera / low orbit camera">${icon('cam')}</button>
     </div>
     <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
     <div class="row world">
@@ -921,7 +921,7 @@ hudEl.querySelector('.tod').style.setProperty('--day', `linear-gradient(90deg, $
 // pixel cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
 for (const [k, c] of Object.entries({ mow: cursor('mow', 6, 6), sow: cursor('sow', 5, 11), turn: cursor('grab', 6, 6) })) document.documentElement.style.setProperty(`--cur-${k}`, c)
 const statsEl = hudEl.querySelector('.stats')
-const camLabel = hudEl.querySelector('[data-act=cam] b')
+const camEl = hudEl.querySelector('[data-act=cam]')
 const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.clock b'), dayEl = hudEl.querySelector('.clock span')
 const playEl = hudEl.querySelector('[data-act=play]')
@@ -983,7 +983,7 @@ const hud = {
     hud.clock()
     hud.speed()
     hud.map()
-    camLabel.textContent = P.view.camera
+    camEl.setAttribute('aria-label', P.view.camera + ' camera')
     hud.swatches()
   },
 }

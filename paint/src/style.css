@@ -71,10 +71,8 @@ svg.px { display: block; image-rendering: pixelated; flex: none; }
 #hud .seg button:hover { background: rgb(255 255 255 / 0.05); }
 #hud .seg button.on, #hud .seg button.on:hover { color: var(--primary-fg); background: transparent; }
 .tools .seg { margin-right: auto; }
-/* play / pause joined to the world's speed */
-.join { display: inline-flex; flex: none; }
-.join button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.join button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+/* play / pause beside the world's speed, a button each */
+.join { display: inline-flex; flex: none; gap: 6px; }
 #hud .join button[data-act='speed'] { min-width: 58px; }
 
 /* seeds: a chip per species, in its colour as the light has it now */

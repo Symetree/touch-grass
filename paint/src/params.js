@@ -127,7 +127,11 @@ export const DEFAULTS = {
   // absorb, how fast it closes over what lies under it (per metre of water the eye looks through);
   // ripples, how much the wind ruffles it; near / far, how much it mirrors seen face-on and at a grazing
   // view (a painter's, not physics': face-on it shows its bed); clouds, soft clouds in the sky it reflects
-  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6 },
+  // The rain: drops, the streaks in the air in a downpour (fewer in lighter rain; up to 4800); splashes,
+  // droplets thrown up where they land (up to 1200); rings, how strongly drops ring the water; veils,
+  // rain falling far off; mist, low mist over the water (most after rain); wet, how much the rain
+  // deepens the grass; glints, drops on the grass catching the sun
+  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6, drops: 4800, splashes: 900, rings: 1, veils: 1, mist: 1, wet: 1, glints: 1 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

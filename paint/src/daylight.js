@@ -136,12 +136,14 @@ for (const k of MARSH) if (k.same !== undefined) Object.assign(k, { ...MARSH[k.s
 // about 15 s): after rain the pools sit low in their hollows, a downpour floods out over the grass
 // around them. sun (1 clear .. low under rain cloud: the light flattens, shadows fade, the water greys
 // toward steel), haze (the distance fills with the hour's mist), wind (× P.wind.strength; it roughens
-// the water), rays (godrays), rain (how hard it falls: stage 2 draws it).
+// the water), rays (godrays), rain (how hard it falls: streaks in the air, splashes, rings on the
+// water, veils far off), wet (how wet the grass and mud are: deeper in colour), glint (drops on the
+// grass glinting in the sun), mist (low mist lying over the water, in wisps).
 export const RAIN = [
-  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0 },
-  { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15 },
-  { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55 },
-  { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2 },
+  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0, wet: 0.55, glint: 1, mist: 0.9 },
+  { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15, wet: 0.6, glint: 0.3, mist: 0.6 },
+  { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55, wet: 0.85, glint: 0.05, mist: 0.4 },
+  { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, glint: 0, mist: 0.2 },
 ]
 
 // The Snowfield's weather. cover: the snow it leaves (0.58 patchy, half the straw showing .. 1 a blanket

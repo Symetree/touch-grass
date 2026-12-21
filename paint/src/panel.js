@@ -179,6 +179,13 @@ export function createPanel(P, onChange) {
   on(maF.add(P.marsh, 'near', 0, 1, 0.01).name('mirror face-on'), 'live')
   on(maF.add(P.marsh, 'far', 0, 1, 0.01).name('mirror at a grazing view'), 'live')
   on(maF.add(P.marsh, 'clouds', 0, 1, 0.01).name('clouds in the reflection'), 'live')
+  on(maF.add(P.marsh, 'drops', 0, 4800, 50).name('rain streaks (downpour)'), 'live')
+  on(maF.add(P.marsh, 'splashes', 0, 1200, 25).name('splashes (downpour)'), 'live')
+  on(maF.add(P.marsh, 'rings', 0, 2, 0.01).name('drop rings on the water'), 'live')
+  on(maF.add(P.marsh, 'veils', 0, 2, 0.01).name('rain veils far off'), 'live')
+  on(maF.add(P.marsh, 'mist', 0, 2, 0.01).name('mist over the water'), 'live')
+  on(maF.add(P.marsh, 'wet', 0, 2, 0.01).name('wet grass'), 'live')
+  on(maF.add(P.marsh, 'glints', 0, 2, 0.01).name('drops glinting'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

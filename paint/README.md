@@ -520,9 +520,10 @@ stretch of country and starts afresh on each visit, like the others. The Meadow,
 Dunes are unchanged: every water path is gated on a uniform that is 0 there (*Where it stands* below has
 the check).
 
-*Stage 1 of 4*: the land, the water, its level and its reflections. Rain in the air, drop rings,
-splashes and wet grass (2), reeds and lily pads (3), and a wake, the cursor stirring the water and
-splash spray (4) come next.
+*Stages 1 and 2 of 4*: the land, the water, its level and its reflections (1); the rain: streaks in the
+air, splashes, drop rings on the water, wet grass, drops glinting after rain, mist and veils of rain far
+off (2). Reeds and lily pads (3), and a wake, the cursor stirring the water and splash spray (4) come
+next.
 
 **The land.** Low, nearly flat land with broad hollows (`marshH`: pools about 10-15 m across that run
 into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
@@ -537,10 +538,10 @@ under water, so a weather names a share rather than a height:
 
 | Weather | Under water | Look |
 |---|---|---|
-| After rain | 30%: the pools sit low in their hollows | clear sky, full sun and shadows, godrays, still water that mirrors the banks |
-| Drizzle (the default) | 40% | the sun softens, a little mist |
-| Steady rain | 50% | overcast: flat light, shadows fade, the water greys toward steel, the distance mists over |
-| Downpour | 60%: the water spreads out over the grass | the light flattens most, strong wind roughens the water, the distance closes in |
+| After rain | 30%: the pools sit low in their hollows | clear sky, full sun and shadows, godrays, still water that mirrors the banks; drops glinting on the grass; low mist lying over the water |
+| Drizzle (the default) | 40% | the sun softens, a little haze; a few short, slow streaks and a ring here and there on the water |
+| Steady rain | 50% | overcast: flat light, shadows fade, the water greys toward steel and is ringed all over, the distance mists over |
+| Downpour | 60%: the water spreads out over the grass | the light flattens most, dense streaks slant in a strong wind, the water is pocked all over, splashes, the grass darkest, veils of rain far off |
 
 The level eases to the new weather's within about 15 s (*Marsh → water level changes ×*), so pools spread
 into the grass and low islands go under. The camera rides the water where it stands over the land. The
@@ -573,6 +574,32 @@ water first:
 - A glint where a ripple turns the sun to the eye; a thin light line where the water meets the bank;
   under rain cloud the water greys toward steel.
 
+**The rain** (`RAIN` in daylight.js gives each weather its rain, wetness, glints and mist):
+- *Streaks:* up to 4800 drops (*rain streaks*, a downpour's; fewer in lighter rain) fall in a 20 m box
+  around the focus, faster in heavier rain (4 m/s for drizzle's small drops, 8.5 in a downpour) and
+  slanting downwind. Each is drawn as a thin streak along its flight, as long as it falls in 1/25 s,
+  about a pixel and a half wide wherever it is. They are the snowflakes' quads (`flakeVert`, kind 3),
+  drawn after the water's pass (`rainFrag`, so a streak over a pool shows the water behind it, not the
+  bare bed), see-through, hidden by hand where the scene's depth stands in front. A painter sets a streak
+  against what is behind it, so each takes the water's light over the dark water and shade, and a cool
+  grey a little darker than the bright grass over it.
+- *Splashes:* up to 1200 droplets (*splashes*) hop a few centimetres up where a drop lands, each at a new
+  spot every half second or so.
+- *Rings on the water* (`dropRings` in waterFrag): in each cell of three offset grids (1.2 m cells) a drop
+  lands at its own spot and time, a new spot each time, and a ring runs out from it to about 28 cm and
+  fades; how many cells have one goes with the rain (a few in drizzle, nearly all in a downpour). Each
+  ring tilts the surface (so it shows in the reflection), its crest catches the light, and where a drop
+  has just struck there is a bright dot. They are painted larger than real ones so they read from the game
+  camera. Past about 20 m, where they would be under a pixel, the rain roughens the water instead.
+- *Wet grass:* the rain lowers the grass on its ramp, deeper toward the root (`uRain.x`), and the mud
+  everywhere darkens a little.
+- *Drops glinting* (`dropGlints`): after rain in the sun, small four-pointed stars flash a moment on the
+  sunlit grass, each at its own spot and then at another. They are placed on the screen, in cells, so each
+  is drawn whole; one shows only where its spot is grass out of cloud shadow.
+- *Mist:* low mist lying up to 80 cm over the water, in wisps, by how far the view runs through it: most
+  after rain, thinning as the rain gets heavier (the haze takes over).
+- *Veils:* in the rain, fine slanting streaks fall in the far distance, lighter, in the haze.
+
 **Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
 hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
@@ -580,15 +607,18 @@ overhead the water reflects, and the mist rain fills the distance with (grey-blu
 hours). Painters see rain deepen the land's colours and turn water the colour of steel, and paint rainy
 water in inky blues, greys and lavender; the keys follow that.
 
-**Cost.** Game camera, 2839×1842, RTX 4070 laptop, interleaved: the Marsh 9.5-10 ms a frame, the Meadow
-9.5-9.7 ms, in every weather. The water pass is about paid for by the blades the pools don't draw.
+**Cost.** Game camera, 2839×1842, RTX 4070 laptop, interleaved: the Marsh 9.4-9.5 ms a frame after rain
+and 10.0-10.4 ms in drizzle, steady rain and a downpour; the Meadow 8.6-9.5 ms. The water pass is about
+paid for by the blades the pools don't draw; the rain costs about half a millisecond to one.
 
-**Where it stands.** Checked in Chrome against the last commit, in a fixed frame (the clock held,
-reading the drawing buffer): the Dunes are bit-identical in both views and the Meadow's low view too.
-The Meadow's game view changes 78 of 5.2 million pixels (at most 22/255) on every load: blade edges whose
-MSAA samples flip because the blade shader, with the Marsh's branch in it, compiles a little differently.
-The Snowfield's differences fall inside its own noise between two loads of the same code (14-65 thousand
-pixels, from its falling flakes). (`scripts/ident.mjs` timed out on this machine waiting for the page to
+**Where it stands.** Checked in Chrome in a fixed frame (the clock held, reading the drawing buffer).
+Stage 1 against the commit before the Marsh: the Dunes bit-identical in both views and the Meadow's low
+view too; the Meadow's game view changed 78 of 5.2 million pixels (at most 22/255) on every load, blade
+edges whose MSAA samples flip because the blade shader, with the Marsh's branch in it, compiles a little
+differently. Stage 2 against stage 1, with godrays off (a beam's spot is picked by when it starts, so it
+varies from load to load): the Meadow and the Dunes bit-identical in both views. The Snowfield's
+differences each time fall inside its own noise between two loads of the same code (up to about 135
+thousand pixels, from its falling flakes). (`scripts/ident.mjs` timed out on this machine waiting for the page to
 go quiet, before and after the change alike, so the same capture was run in the browser.) The water's
 depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
 

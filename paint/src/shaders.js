@@ -879,6 +879,7 @@ float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? san
 // ---- the Marsh's water (P.marsh) ----
 // The water itself is drawn after the scene (waterFrag); here the land knows where it stands.
 uniform vec4 uMarsh; // on, the water's level (m), the pools' lowest level (after rain), -
+uniform vec4 uRain;  // the Marsh's rain: how wet everything is, drops glinting on the grass, rain (drops on the water), mist
 uniform vec3 uBed;   // the silt under the water, at this hour
 // whether a clump standing at land height h is inside the pools that never dry (below their lowest
 // level): bare silt there. The land is flat, so a few centimetres are metres of shore: the grass thins
@@ -1030,6 +1031,11 @@ void main() {
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
+  if (uMarsh.x > 0.0) {
+    // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
+    // gathers). (Drops glinting on it are drawn over the scene: waterFrag's dropGlints.)
+    vTone -= uRain.x * (0.08 + 0.1 * (1.0 - t));
+  }
   if (uSnow.x > 0.0) {
     // the blade melts into the snow where it stands in it, and holds a little on its upper part
     float line = sd > 0.0 ? (1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above)) * (1.0 - coverCleared) : 0.0;
@@ -1790,7 +1796,7 @@ void main() {
     vec3 silt = uBed * lit * (0.86 + 0.28 * sfbm(xz * 0.75 + 3.0));
     c = mix(c, silt, bed);
     float wet = smoothstep(uMarsh.y + 0.07, uMarsh.y + 0.005, h) * (1.0 - bed);
-    c = mix(c, c * vec3(0.74, 0.78, 0.8), wet * 0.65);
+    c = mix(c, c * vec3(0.74, 0.78, 0.8), max(wet * 0.65, uRain.x * 0.35)); // the rain wets it all a little
   }
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
@@ -1808,7 +1814,8 @@ uniform vec4 uTravel;  // how far the wind has carried them (m at speed 1 of uGr
 uniform vec4 uFlake;   // box width (m), height (m), fall speed (m/s), flake size (m)
 uniform vec4 uFlake2;  // focus xyz, how many of the high ones are out (share of them: sand's dust, falling snow)
 uniform float uStreak; // how far a driven flake smears along its flight (0 round .. 3)
-uniform vec4 uGrain;   // 1 the Dunes' flying sand, 2 snow; hop height (m), speed (m/s), how many of the low ones are out (share of them: hopping sand, skimming snow)
+uniform vec4 uGrain;   // 1 the Dunes' flying sand, 2 snow, 3 rain; hop height (m), speed (m/s), how many of the low ones are out (share of them: hopping sand, skimming snow, rain's splashes)
+uniform vec4 uMarsh;   // on, the water's level (m), -, -
 uniform sampler2D uTerrain;
 uniform vec4 uTerrRect;
 uniform vec2 uWindDir;
@@ -1818,18 +1825,64 @@ uniform vec4 uLight2;
 out vec2 vUv;
 out float vFog;
 out float vTone;
+out float vAlpha;
 void main() {
   vUv = position.xy;
   vFog = 0.0;
   vTone = 0.0;
+  vAlpha = 1.0;
   float ph = aFlake.w * 37.0;
-  // each keeps its part for good (high: sand's dust or falling snow; low: hopping sand or skimming snow),
-  // and is out while its part's share is above its own threshold, shrinking away as it nears it: as
-  // the weather changes they thin or gather one by one, and none switches part midway
-  bool high = fract(ph * 7.1) < (uGrain.x > 1.5 ? 0.65 : 0.5);
+  // each keeps its part for good (high: sand's dust, falling snow or rain; low: hopping sand, skimming
+  // snow or rain's splashes), and is out while its part's share is above its own threshold, shrinking
+  // away as it nears it: as the weather changes they thin or gather one by one, and none switches part
+  bool high = fract(ph * 7.1) < (uGrain.x > 2.5 ? 0.8 : uGrain.x > 1.5 ? 0.65 : 0.5);
   float dens = high ? uFlake2.w : uGrain.w, r = fract(ph * 11.3);
   if (r >= dens) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 c, vel;
+  if (uGrain.x > 2.5) {
+    // rain: drops falling fast, slanting downwind, each drawn as a long thin streak along its flight
+    // (as the eye smears it), pale; where they land, a drop's splash throws up a droplet or two
+    vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    float fk = 0.8 + 0.4 * fract(ph * 4.3);
+    vec2 xz, half_;
+    if (high) {
+      xz = aFlake.xy * uFlake.x + uWindDir * fk * uTravel.x;
+      xz = uFlake2.xz + mod(xz - uFlake2.xz + 0.5 * uFlake.x, uFlake.x) - 0.5 * uFlake.x;
+      float ground = max(texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r, uMarsh.y);
+      float y = uFlake.y * (1.0 - fract(aFlake.z + uTravel.y * fk / uFlake.y));
+      c = vec3(xz.x, ground + y, xz.y);
+      vel = vec3(uWindDir.x * uGrain.z * fk, -uFlake.z * fk, uWindDir.y * uGrain.z * fk);
+      // ~1/25 s of its fall, and about a pixel and a half wide wherever it is
+      half_ = vec2(0.0018 + 0.00022 * length(c - uCamPos), length(vel) * 0.02);
+      vAlpha = 0.55 * smoothstep(0.0, 0.25, y);
+    } else {
+      // a splash: each a droplet thrown up where a drop lands, a new spot every time (a short hop, then
+      // gone until the next)
+      float per = 0.5 + 0.4 * fract(ph * 2.9);
+      float tt = uFlakeT / per + aFlake.z, cyc = floor(tt), a = fract(tt) * 2.2;
+      if (a >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      vec2 h = fract(sin(vec2(cyc * 12.9898 + ph * 78.233, cyc * 39.346 + ph * 11.135)) * 43758.5453);
+      xz = uFlake2.xz + (h - 0.5) * uFlake.x * 0.6;
+      float ground = max(texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r, uMarsh.y);
+      float ang = fract(ph * 5.7) * 6.2831853, Hh = uGrain.y * (0.4 + 0.6 * fract(ph * 1.9));
+      vec2 out_ = vec2(cos(ang), sin(ang)) * 0.05 * a;
+      c = vec3(xz.x + out_.x, ground + 0.005 + Hh * 4.0 * a * (1.0 - a), xz.y + out_.y);
+      vel = vec3(out_.x, Hh * 4.0 * (1.0 - 2.0 * a), out_.y);
+      half_ = vec2(0.004, 0.006 + 0.01 * abs(1.0 - 2.0 * a));
+      vAlpha = 0.8;
+    }
+    float d = length(c - uCamPos);
+    half_ *= smoothstep(2.0, 5.0, d) * clamp((dens - r) / 0.04, 0.0, 1.0);
+    vec2 sv = vec2(dot(vel, camR), dot(vel, camU));
+    vec2 dir = dot(sv, sv) > 1e-6 ? normalize(sv) : vec2(0.0, 1.0);
+    vec2 q = dir * position.y * half_.y + vec2(dir.y, -dir.x) * position.x * half_.x;
+    vec3 p = c + camR * q.x + camU * q.y;
+    vFog = 0.75 * (1.0 - exp(-max(d - uLight2.w, 0.0) * uLight2.z));
+    vTone = 0.9 + 0.08 * fract(ph * 5.3);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+    return;
+  }
   if (uGrain.x > 1.5) {
     // snow, carried the way the sand is: most of it flakes borne along by the wind, drifting down slowly
     // as they go and swirling, and the rest snow lifted off the surface, skimming low in long hops
@@ -1895,11 +1948,42 @@ uniform vec3 uBg;
 in vec2 vUv;
 in float vFog;
 in float vTone;
+in float vAlpha;
 out vec4 o;
 void main() {
   float a = 1.0 - smoothstep(0.5, 1.0, length(vUv));
+  if (vAlpha < 1.0) a *= vAlpha; // rain: faint (snow and sand keep exactly their own)
   if (a <= 0.01) discard;
   vec3 c = texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb;
+  o = vec4(mix(c, uBg, vFog), a);
+}
+`
+
+// the Marsh's rain: the same quads, drawn after the water's pass (so a streak over a pool shows the
+// water behind it, not the bare bed), see-through, and hidden by hand where the scene stands in front
+export const rainFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform sampler2D uDepth;
+uniform sampler2D uScene; // the scene before the water (over land, what the eye sees behind a streak)
+uniform vec4 uSpK;
+uniform vec4 uSnowC;
+uniform vec3 uBg;
+in vec2 vUv;
+in float vFog;
+in float vTone;
+in float vAlpha;
+out vec4 o;
+void main() {
+  if (gl_FragCoord.z > texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+  // full across most of its width, tapering toward both ends
+  float a = (1.0 - smoothstep(0.5, 1.0, abs(vUv.x))) * (1.0 - smoothstep(0.3, 1.0, abs(vUv.y))) * vAlpha;
+  if (a <= 0.004) discard;
+  // the rain's colour, as a painter sets a streak against what is behind it: the water's light over
+  // dark water and shade, a cool grey a little darker than bright grass over it
+  vec3 behind = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
+  float bl = dot(behind, vec3(0.2126, 0.7152, 0.0722));
+  vec3 light = mix(texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb, uBg, 0.3);
+  vec3 c = mix(light, mix(uBg, behind, 0.35) * 0.66, smoothstep(0.42, 0.62, bl));
   o = vec4(mix(c, uBg, vFog), a);
 }
 `
@@ -2133,6 +2217,8 @@ uniform vec3 uCamPos, uSunDir, uBg, uSky, uRayCol;
 uniform vec4 uMarsh;   // on, level (m), lowest level, -
 uniform vec4 uWater;   // absorption (1/m), ripples, reflection face-on, reflection at a grazing view
 uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky, steel (0 clear .. 1 grey under rain cloud), sun
+uniform vec4 uRain;    // wet, glints, rain (0 none .. 1.2 a downpour), mist
+uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
 uniform vec2 uWindDir;
 uniform float uTime;
 uniform vec4 uLight2;  // -, -, fog density, fog start
@@ -2173,6 +2259,107 @@ vec3 soft(vec2 uv, float r) {
 }
 vec2 toUv(vec3 p, out float w) { vec4 c = uViewProj * vec4(p, 1.0); w = c.w; return c.xy / c.w * 0.5 + 0.5; }
 
+// Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
+// new spot each time, and a ring runs out from it and fades. Each drop stays within its cell's
+// neighbourhood, so only the four nearest cells are looked at. Returns the rings' slope (to tilt the
+// surface by) in xy; z the rings' crests (catching the light), w the moment of impact (a bright dot).
+vec4 dropRings(vec2 xz, float rate) {
+  vec4 acc = vec4(0.0);
+  const float CELL = 1.2, RMAX = 0.28; // (painted large, so they read from the game camera)
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float per = 0.75 + 0.2 * fk;
+    vec2 p = xz / CELL + vec2(0.37, 0.71) * fk - 0.5; // (the four cells whose centres are nearest)
+    vec2 base = floor(p);
+    for (int j = 0; j < 4; j++) {
+      vec2 id = base + vec2(float(j & 1), float(j >> 1));
+      float h0 = wHash(id * 1.17 + fk * 31.7);
+      float tt = uTime / per + h0, cyc = floor(tt), age = fract(tt);
+      vec2 hc = id + fk * 7.3 + cyc * vec2(0.123, 0.311);
+      if (wHash(hc + 5.1) >= rate) continue;
+      vec2 dp = (id + 0.5 + (vec2(wHash(hc), wHash(hc + 2.7)) - 0.5) * 0.5 - vec2(0.37, 0.71) * fk) * CELL;
+      vec2 dd = xz - dp;
+      float dist = length(dd);
+      float R = RMAX * sqrt(age) * (0.6 + 0.4 * wHash(hc + 9.3));
+      float x = dist - R;
+      float env = (1.0 - age) * (1.0 - age) * exp(-x * x * 1500.0);
+      float s = -sin(x * 110.0) * env;
+      acc.xy += dd / max(dist, 1e-4) * s;
+      acc.z += max(s, 0.0) + 0.6 * exp(-x * x * 6000.0) * (1.0 - age);
+      acc.w += (1.0 - smoothstep(0.01, 0.03, dist)) * (1.0 - smoothstep(0.0, 0.1, age));
+    }
+  }
+  return acc;
+}
+
+// the air over the Marsh: low mist lying over the water (wisps drifting), and far off, veils of rain
+// falling (lighter streaks in the haze); both over whatever the pixel shows, d m away along the ray v
+vec3 marshAir(vec3 col, vec3 v, float d) {
+  // mist: in a layer up to 0.8 m over the water, by how far the ray runs through it
+  float y0 = uCamPos.y - uMarsh.y, top = 0.8;
+  float inL = 0.0;
+  if (v.y < 0.0) {
+    float t0 = max((y0 - top) / -v.y, 0.0), t1 = min(y0 / -v.y, d);
+    inL = max(t1 - t0, 0.0);
+    float tm = 0.5 * (t0 + max(t1, t0));
+    vec3 m = uCamPos + v * tm;
+    float wisp = wNoise(m.xz * 0.09 + uWindDir * uTime * 0.05) * 0.7 + wNoise(m.xz * 0.23 - uWindDir * uTime * 0.03 + 9.0) * 0.5;
+    inL *= smoothstep(0.25, 0.9, wisp) * smoothstep(4.0, 14.0, tm);
+  }
+  float mist = (1.0 - exp(-inL * 0.06 * uRain.w)) * uDrops.z;
+  col = mix(col, mix(uBg, vec3(1.0), 0.12), mist);
+  // rain veils: fine slanting streaks in screen space, moving down, only far off and in the rain
+  if (uRain.z > 0.0) {
+    vec2 sp = vUv * vec2(textureSize(uScene, 0)) / float(textureSize(uScene, 0).y);
+    float slant = -0.18 * uWindDir.x;
+    vec2 g = vec2((sp.x + sp.y * slant) * 160.0, sp.y * 3.0 + uTime * 2.6);
+    float st = smoothstep(0.55, 0.95, wNoise(g)) * wNoise(g * vec2(0.13, 0.5) + 3.0);
+    vec2 g2 = vec2((sp.x + sp.y * slant) * 90.0 + 50.0, sp.y * 2.0 + uTime * 1.8);
+    st += 0.7 * smoothstep(0.6, 0.95, wNoise(g2)) * wNoise(g2 * vec2(0.11, 0.4) + 8.0);
+    float far = smoothstep(9.0, 40.0, d);
+    col = mix(col, mix(uBg, vec3(1.0), 0.25), st * far * min(uRain.z, 1.2) * 0.35 * uDrops.y);
+  }
+  return col;
+}
+
+// drops left on the grass glinting in the sun (after rain most): small four-pointed stars (a bright
+// core and short rays, as a painter flicks in sparkle), each flashing a moment at its own spot and then
+// at another. Placed on the screen, in cells, so each is drawn whole wherever it falls; one shows only
+// where its spot is sunlit grass, not too far off (the scene there, before the water)
+vec3 dropGlints(vec3 col) {
+  if (uRain.y <= 0.0 || uWater2.w <= 0.0 || uSunDir.y <= 0.0) return col;
+  vec2 res = vec2(textureSize(uScene, 0));
+  vec2 px = vUv * res;
+  float CS = 40.0 * res.y / 1080.0; // cell size (px), the same share of the screen at any resolution
+  vec2 id = floor(px / CS);
+  float h = wHash(id * 1.37 + 0.37);
+  float per = 1.4 + 1.6 * h;
+  float tt = uTime / per + h * 7.0, cyc = floor(tt), a = fract(tt);
+  if (a > 0.22) return col;                    // it flashes over the first part of its period
+  vec2 hc = id * 0.913 + cyc * vec2(0.71, 0.29);
+  if (wHash(hc + 3.3) > 0.6 * min(uRain.y, 1.5)) return col;
+  vec2 sp = (id + 0.3 + 0.4 * vec2(wHash(hc + 1.1), wHash(hc + 2.2))) * CS;
+  vec2 suv = sp / res;
+  // the spot: grass (not the pools' dark beds), out of cloud shadow; on its darker blades a glint
+  // stands out most, so they are not left out
+  vec3 at = texture(uScene, suv).rgb;
+  float d0 = viewDepth(suv);
+  vec4 qs = uInvProj * vec4(suv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dvs = normalize(qs.xyz / qs.w);
+  vec3 Ps = uCamPos + normalize(mat3(uCamWorld) * dvs) * d0 / max(-dvs.z, 1e-4);
+  if (Ps.y < uMarsh.y + 0.01) return col;
+  vec2 duv = (Ps.xz - uDynRect.xy) / uDynRect.zw;
+  float shade = texture(uDyn, duv).g;
+  float lit = smoothstep(0.3, 0.45, dot(at, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.6, 0.9, shade) * (1.0 - smoothstep(18.0, 32.0, d0));
+  if (lit <= 0.0) return col;
+  float life = sin(3.14159 * a / 0.22);
+  vec2 d = (px - sp) / (CS * 0.36 * mix(1.0, 0.55, smoothstep(6.0, 24.0, d0)) * (0.6 + 0.4 * life));
+  float core = 1.0 - smoothstep(0.06, 0.22, length(d));
+  float rays = max((1.0 - smoothstep(0.0, 0.06, abs(d.y))) * (1.0 - smoothstep(0.05, 1.0, abs(d.x))),
+                   (1.0 - smoothstep(0.0, 0.06, abs(d.x))) * (1.0 - smoothstep(0.05, 1.0, abs(d.y))));
+  return mix(col, mix(uRayCol, vec3(1.0), 0.75), max(core, rays * 0.9) * life * lit);
+}
+
 void main() {
   vec4 sc = texture(uScene, vUv);
   o = sc;
@@ -2180,10 +2367,10 @@ void main() {
   vec4 q = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 dv = normalize(q.xyz / q.w);
   vec3 v = normalize(mat3(uCamWorld) * dv);
-  if (v.y > -1e-3) return;
   float T = viewDepth(vUv) / max(-dv.z, 1e-4); // how far along the ray the scene lies
-  float ts = (uMarsh.y - uCamPos.y) / v.y;     // and the water's surface
-  if (ts <= 0.0 || ts >= T) return;            // the scene stands above the water here
+  float ts = v.y < -1e-3 ? (uMarsh.y - uCamPos.y) / v.y : -1.0; // and the water's surface
+  // the scene stands above the water here (or the ray never meets it): only the air over it
+  if (ts <= 0.0 || ts >= T) { o = vec4(marshAir(dropGlints(sc.rgb), v, T), 1.0); return; }
   vec3 S = uCamPos + v * ts;
   float path = min(T - ts, 20.0);              // through the water, to what lies under it
   float under = path * -v.y;                   // how deep that is
@@ -2207,8 +2394,14 @@ void main() {
   float slick = smoothstep(0.38, 0.72, wNoise(S.xz * vec2(0.11, 0.16) - uWindDir * uTime * 0.12 + 7.0));
   // the surface: ripples (rougher in the wind and in the slicks; fading into the distance, where they
   // would only shimmer)
+  // rain pocks the water: rings near by; farther off, where they would be under a pixel, a fine
+  // roughness that catches more of the sky
+  float rf = (1.0 - smoothstep(14.0, 32.0, ts)) * uDrops.x;
   float amp = uWater.y * (0.3 + uWater2.x) * (0.45 + 1.1 * slick) * mix(1.0, 0.35, smoothstep(5.0, 28.0, ts));
+  amp *= 1.0 + 1.5 * min(uRain.z, 1.2) * smoothstep(14.0, 32.0, ts);
   vec3 n = waterNormal(S.xz, amp);
+  vec4 dr = uRain.z > 0.0 && rf > 0.0 ? dropRings(S.xz, min(uRain.z * 0.8, 0.95)) : vec4(0.0);
+  n = normalize(n - vec3(dr.x, 0.0, dr.y) * 0.45 * rf);
   vec3 r = reflect(v, n);
   r.y = max(r.y, 0.03);
   r = normalize(r);
@@ -2255,11 +2448,14 @@ void main() {
   col += uRayCol * pow(max(dot(r, uSunDir), 0.0), 260.0) * lit * sun * step(0.0, uSunDir.y) * 1.2;
   // a thin light line where the water meets the bank (the meniscus catching the sky)
   col = mix(col, sky, (1.0 - smoothstep(0.004, 0.025, under)) * 0.22);
+  // the rings' crests catch the light, and where a drop has just struck, a bright dot
+  col = mix(col, mix(sky, ramp(0.97), 0.5), min(dr.z * 0.35, 0.5) * rf);
+  col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);
   // under rain cloud the water greys toward steel
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4);
   float fog = 1.0 - exp(-max(ts - uLight2.w, 0.0) * uLight2.z);
   float edge = smoothstep(0.9, 1.0, length(S.xz - uGroundOrigin) / uGroundR);
-  o = vec4(mix(col, uBg, max(fog, edge)), 1.0);
+  o = vec4(marshAir(mix(col, uBg, max(fog, edge)), v, ts), 1.0);
 }
 `

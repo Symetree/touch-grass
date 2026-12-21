@@ -171,6 +171,14 @@ export function createPanel(P, onChange) {
   on(duF.add(P.sand, 'mesa', 0, 1, 0.01).name('mesa shadow'), 'live')
   on(duF.add(P.sand, 'range', 0, 1, 0.01).name("tall dunes' shadows"), 'live')
   on(duF.add(P.sand, 'shimmer', 0, 5, 0.1).name('heat shimmer (px)'), 'live')
+  const maF = gui.addFolder('Marsh (map M)')
+  on(maF.add(P.marsh, 'weather', { 'after rain': 'after', drizzle: 'drizzle', 'steady rain': 'rain', downpour: 'downpour' }).name('weather (W)').listen(), 'live')
+  on(maF.add(P.marsh, 'change', 0.25, 8, 0.05).name('water level changes ×'), 'live')
+  on(maF.add(P.marsh, 'absorb', 0.2, 8, 0.05).name('water closes over (per m)'), 'live')
+  on(maF.add(P.marsh, 'ripples', 0, 4, 0.01).name('wind ripples'), 'live')
+  on(maF.add(P.marsh, 'near', 0, 1, 0.01).name('mirror face-on'), 'live')
+  on(maF.add(P.marsh, 'far', 0, 1, 0.01).name('mirror at a grazing view'), 'live')
+  on(maF.add(P.marsh, 'clouds', 0, 1, 0.01).name('clouds in the reflection'), 'live')
 
   const pushF = gui.addFolder('Cursor bend')
   const Pu = P.push

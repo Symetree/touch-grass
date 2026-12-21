@@ -104,6 +104,46 @@ export const DESERT = [
 ]
 for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k.same], h: k.h, name: k.name })
 
+// The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
+// water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through sea green, up to
+// the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and
+// at sunset to rose. bed: the silt under the shallows (olive-brown, cooler and darker toward night). sky:
+// the sky overhead, which the water reflects away from the horizon (bg is the haze at it). mist: what
+// rain fills the distance with (grey-blue, warming at the golden hours). The grass has no ramp of its own
+// here: it is the Meadow's at every hour, turned a little cooler and richer (marshGrass below).
+export const MARSH = [
+  { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#13233a', bed: '#151b1e', sky: '#283b56', mist: '#2a3446',
+    cover: ['#0a1420', '#0e1b2a', '#132434', '#192e3e', '#203948', '#294452', '#34505c', '#415d68'] },
+  { h: 4.8, name: 'night', same: 0 },
+  { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c8e0', bg: '#48608a', bed: '#2b2c3a', sky: '#6a7aa8', mist: '#5e6a8a',
+    cover: ['#141a36', '#1b2645', '#233352', '#2c425f', '#38526b', '#486377', '#5c7584', '#748892'] },
+  { h: 6.7, name: 'morning gold', shade: 1.1, rays: 1.4, rayCol: '#f6d68e', bg: '#a6b4b2', bed: '#4a4630', sky: '#e8cc92', mist: '#b8b4a6',
+    cover: ['#12293a', '#173a46', '#1f4d52', '#2d625e', '#477868', '#748c70', '#a8a47a', '#d8c08e'] },
+  { h: 10, name: 'midday', shade: 1, rays: 1, rayCol: '#f7e98a', bg: '#a3c2bc', bed: '#4b4a30', sky: '#86bcd4', mist: '#a7b4b8',
+    cover: ['#102c33', '#153d45', '#1b5055', '#256664', '#357c76', '#53948a', '#7fb0a2', '#b0cfc0'] },
+  { h: 15, name: 'midday', same: 4 },
+  { h: 17.5, name: 'evening gold', shade: 1.15, rays: 1.3, rayCol: '#ffc57a', bg: '#c09a7a', bed: '#4e3e2c', sky: '#f0be84', mist: '#b29a8a',
+    cover: ['#142636', '#1a3742', '#234a4c', '#335c54', '#55705a', '#88845e', '#bf9a66', '#e8b67c'] },
+  { h: 18.5, name: 'sunset', shade: 1.1, rays: 0.6, rayCol: '#ffb08a', bg: '#b07a78', bed: '#3e3036', sky: '#e8a296', mist: '#9a7e88',
+    cover: ['#1a1a35', '#232a46', '#2e3b52', '#40495a', '#5e5a66', '#86687a', '#b47c86', '#e0a093'] },
+  { h: 19.4, name: 'blue hour', same: 2 },
+  { h: 20.6, name: 'night', same: 0 },
+  { h: 24, name: 'night', same: 0 },
+]
+for (const k of MARSH) if (k.same !== undefined) Object.assign(k, { ...MARSH[k.same], h: k.h, name: k.name })
+
+// The Marsh's weather. level: the share of the land the water stands over once it has settled (within
+// about 15 s): after rain the pools sit low in their hollows, a downpour floods out over the grass
+// around them. sun (1 clear .. low under rain cloud: the light flattens, shadows fade, the water greys
+// toward steel), haze (the distance fills with the hour's mist), wind (× P.wind.strength; it roughens
+// the water), rays (godrays), rain (how hard it falls: stage 2 draws it).
+export const RAIN = [
+  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0 },
+  { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15 },
+  { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55 },
+  { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2 },
+]
+
 // The Snowfield's weather. cover: the snow it leaves (0.58 patchy, half the straw showing .. 1 a blanket
 // with tufts .. 1.35 deep, nearly all buried), which the cover settles to within about 10 s (× P.snow
 // .change). The look: fall (flakes, share of P.snow
@@ -198,14 +238,16 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
   if (winter <= 0 && straw <= 0) return key
   // a map's keys share the hours (and so i and t) with the summer ones
   const wa = keys[i], wb = keys[i + 1]
+  const extra = (k) => (wa[k] ? mixHex(wa[k], wb[k], t) : null)
   const W = {
     cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], t)),
-    grass: wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)),
+    // a map without a grass ramp of its own (the Marsh) keeps the summer one, turned
+    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : key.palette.map(marshGrass),
     bg: mixHex(wa.bg, wb.bg, t),
     rayCol: mixHex(wa.rayCol, wb.rayCol, t),
     shade: wa.shade + (wb.shade - wa.shade) * t,
     rays: wa.rays + (wb.rays - wa.rays) * t,
-    dust: wa.dust ? mixHex(wa.dust, wb.dust, t) : null,
+    dust: extra('dust'),
   }
   return {
     name: winter > 0.5 ? `${label}, ${t < 0.5 ? wa.name : wb.name}` : key.name,
@@ -216,7 +258,19 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     rays: key.rays + (W.rays - key.rays) * winter,
     cover: W.cover,
     dust: W.dust,
+    bed: extra('bed'),
+    sky: extra('sky'),
+    mist: extra('mist'),
   }
+}
+
+// The Marsh's grass: the summer ramp turned toward the water's teal (hue +9° in OKLab, from lime toward
+// sea green), a touch richer (rain deepens colour: painters see the countryside's greens intensify in
+// it) and a touch lower, so the wet grass reads as the meadow's own green on a grey day, not a new one.
+export function marshGrass(hex) {
+  const [L, a, b] = oklab(hex)
+  const c = Math.hypot(a, b) * 1.05, h = Math.atan2(b, a) + 9 * D2R
+  return fromOklab([L * 0.97, c * Math.cos(h), c * Math.sin(h)])
 }
 
 export const clock = (hour) => {

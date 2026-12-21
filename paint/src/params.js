@@ -121,6 +121,13 @@ export const DEFAULTS = {
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
   sand: { weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
+  // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
+  // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
+  // absorb, how fast it closes over what lies under it (per metre of water the eye looks through);
+  // ripples, how much the wind ruffles it; near / far, how much it mirrors seen face-on and at a grazing
+  // view (a painter's, not physics': face-on it shows its bed); clouds, soft clouds in the sky it reflects
+  marsh: { weather: 'drizzle', change: 1, absorb: 2.4, ripples: 1, near: 0.38, far: 0.92, clouds: 0.6 },
   // the cursor parts the grass: blades under it are held bent out from its centre (and swept along
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)

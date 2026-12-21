@@ -24,8 +24,8 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → back (`?map=snow` or `?map=desert` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → back (`?map=snow`, `?map=desert` or `?map=marsh` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm. Marsh: after rain → drizzle → steady rain → downpour, the water rising and falling with it |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
@@ -513,6 +513,95 @@ both figures run high.
 
 The *Dunes* folder in the panel holds every setting. For stills: `__paint.setMap('desert')`,
 `__paint.weather(key, settle)` and `__paint.sand` (the weather's eased state and the groove clock).
+
+## The Marsh (a fourth map)
+**Map** (`M`) goes on from the Dunes to the Marsh; `?map=marsh` opens straight into it. It is its own
+stretch of country and starts afresh on each visit, like the others. The Meadow, the Snowfield and the
+Dunes are unchanged: every water path is gated on a uniform that is 0 there (*Where it stands* below has
+the check).
+
+*Stage 1 of 4*: the land, the water, its level and its reflections. Rain in the air, drop rings,
+splashes and wet grass (2), reeds and lily pads (3), and a wake, the cursor stirring the water and
+splash spray (4) come next.
+
+**The land.** Low, nearly flat land with broad hollows (`marshH`: pools about 10-15 m across that run
+into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
+after rain's level and a downpour's are about 19 cm apart here, so a few
+centimetres of water are metres of shore. Its stretch of noise was picked by a search over the noise
+so the focus stands on a shore with about 40% of the view under water, as the camera can only turn
+about that one spot.
+
+**The water level.** The water is a level plane over the land. On arrival the map measures the land's
+heights (`landShares`: a 160² grid over a 96 m square) and keeps the level that leaves each share of it
+under water, so a weather names a share rather than a height:
+
+| Weather | Under water | Look |
+|---|---|---|
+| After rain | 30%: the pools sit low in their hollows | clear sky, full sun and shadows, godrays, still water that mirrors the banks |
+| Drizzle (the default) | 40% | the sun softens, a little mist |
+| Steady rain | 50% | overcast: flat light, shadows fade, the water greys toward steel, the distance mists over |
+| Downpour | 60%: the water spreads out over the grass | the light flattens most, strong wind roughens the water, the distance closes in |
+
+The level eases to the new weather's within about 15 s (*Marsh → water level changes ×*), so pools spread
+into the grass and low islands go under. The camera rides the water where it stands over the land. The
+weathers are `RAIN` in daylight.js.
+
+**Grass and water.** Nothing grows below the pools' lowest level (after rain's): their beds are bare
+silt. Over a band from 6 cm above that level to 3 cm below it the grass thins clump by clump (by each
+clump's hash), so the shoreline is ragged and a few clumps stand out into the shallows. Above it the grass
+grows as on the Meadow and simply stands in the water when the level rises, so a flooded meadow shows
+water between its blades. The mud along the water's edge and under flooded grass is wet and darker. The
+grass is the Meadow's ramp at every hour, turned 9° toward the water's teal in OKLab and a touch richer
+and lower (`marshGrass`).
+
+**The water** (`waterFrag`) is drawn over the finished scene, before the blur. Each pixel's view ray
+meets the water plane in closed form; where the scene behind the pixel lies under it, the ray crossed
+water first:
+- *Through it:* what lies under the water (silt, the stems of flooded grass) takes the water's clear teal
+  and closes over toward its deep colour by how much water the ray went through (*water closes over*,
+  2.4 per metre). So the shallows show their bed and the middle of a pool goes deep.
+- *On it:* the ray, turned about the rippled surface, is marched through the scene's depth (34 growing
+  steps, then 5 halvings): what it finds standing over the water (the banks, grass on the far shore,
+  flooded blades) is mirrored, softened a little by the ripples. Where it finds nothing on screen it
+  shows the sky: the haze at the horizon, the sky overhead higher up, with soft clouds drifting in it.
+- *How much:* a painter's mirror rather than physics. Face-on it is faint (*mirror face-on* 0.38), so the
+  near water shows what is under it, and it grows toward a grazing view (0.92), so the far water is
+  mostly sky.
+- *Ripples* run downwind, longer across the wind than along it, over a slow swell. **Wind slicks**, broad
+  patches drifting downwind, are rougher and catch more sky beside calm patches that mirror darker, so
+  the water lies in a few bands as a painter lays it. Ripples fade into the distance, where they would only shimmer.
+- A glint where a ripple turns the sun to the eye; a thin light line where the water meets the bank;
+  under rain cloud the water greys toward steel.
+
+**Colour.** The water has its own ramp row (the snow's), and the Marsh has its own key at every hour
+(`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
+hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
+overhead the water reflects, and the mist rain fills the distance with (grey-blue, warmer at the golden
+hours). Painters see rain deepen the land's colours and turn water the colour of steel, and paint rainy
+water in inky blues, greys and lavender; the keys follow that.
+
+**Cost.** Game camera, 2839×1842, RTX 4070 laptop, interleaved: the Marsh 9.5-10 ms a frame, the Meadow
+9.5-9.7 ms, in every weather. The water pass is about paid for by the blades the pools don't draw.
+
+**Where it stands.** Checked in Chrome against the last commit, in a fixed frame (the clock held,
+reading the drawing buffer): the Dunes are bit-identical in both views and the Meadow's low view too.
+The Meadow's game view changes 78 of 5.2 million pixels (at most 22/255) on every load: blade edges whose
+MSAA samples flip because the blade shader, with the Marsh's branch in it, compiles a little differently.
+The Snowfield's differences fall inside its own noise between two loads of the same code (14-65 thousand
+pixels, from its falling flakes). (`scripts/ident.mjs` timed out on this machine waiting for the page to
+go quiet, before and after the change alike, so the same capture was run in the browser.) The water's
+depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
+
+The *Marsh* folder in the panel holds every setting. For stills: `__paint.setMap('marsh')`,
+`__paint.weather(key, settle)` (settle jumps straight to that weather's level and look) and
+`__paint.marsh` (the level, the share under water and the weather's eased state).
+
+Sources: [rainy surface ripples (deepspacebanana)](https://deepspacebanana.github.io/blog/shader/art/unreal%20engine/Rainy-Surface-Shader-Part-1),
+[realtime rain VFX breakdown](https://sahmed19.github.io/realtime-rain-vfx-breakdown/),
+[stylised water for Nimue (80.lv)](https://80.lv/articles/how-to-build-stylized-water-shader-design-implementation-for-nimue),
+[painting in the rain (Simon Stephens)](https://simonrobinstephensart.pages.dev/blog/painting-in-the-rain-british-weather-watercolour),
+[painting in the rain 1587-1890 (Eclectic Light)](https://eclecticlight.co/2020/01/25/painting-in-the-rain-1-1587-1890),
+[why bad weather makes great painting (Draw Paint Academy)](https://drawpaintacademy.com/?p=4149).
 
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure

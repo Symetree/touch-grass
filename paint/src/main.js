@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
-import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg } from './fields.js'
+import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, landShares } from './fields.js'
 import { buildBlades, buildStalks, buildTrefoils, buildFlowers } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
-import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST } from './daylight.js'
+import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, RAIN } from './daylight.js'
 import * as S from './shaders.js'
 import '@fontsource/pixelify-sans/500.css'
 import '@fontsource/pixelify-sans/600.css'
@@ -97,6 +97,9 @@ const U = {
   uSand: { value: new THREE.Vector4() },
   uSandK: { value: new THREE.Vector4() },
   uSandW: { value: new THREE.Vector4() },
+  // the Marsh's water (see stepMarsh): on, level, the pools' lowest level; the silt under it
+  uMarsh: { value: new THREE.Vector4() },
+  uBed: { value: new THREE.Vector3() },
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
 
@@ -216,6 +219,14 @@ const GRADEU = {
   uBloom1: { value: bloomRT[0].texture }, uBloom2: { value: bloomRT[2].texture },
   uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
 }
+// the Marsh's water, drawn over the scene before the blur (only there: elsewhere the passes read the scene)
+const waterRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
+const WATERU = {
+  uLut: U.uLut, uMarsh: U.uMarsh, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime, uLight2: U.uLight2, uGroundOrigin: U.uGroundOrigin, uGroundR: U.uGroundR,
+  uWaterRow: { value: (ROW.snow + 0.5) / LUT_ROWS }, uViewProj: { value: new THREE.Matrix4() }, uSky: { value: new THREE.Vector3() },
+  uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() },
+}
+const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() }, ...GRADEU })
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
 postQuad.frustumCulled = false
@@ -253,17 +264,19 @@ function clampGoal() {
   g.dist = Math.min(C.maxDist, Math.max(C.minDist, g.dist))
   g.pitch = C.pitch // the tilt is fixed: only zoom and turn are the player's
 }
+// what the camera rides over: the land, or on the Marsh the water standing over it
+const groundY = (x, z) => (world.map === 'marsh' ? Math.max(terrainHeight(x, z), marsh.level) : terrainHeight(x, z))
 function placeGame(dt) {
   const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 9)
   for (const key of ['x', 'z', 'yaw', 'pitch', 'dist']) G.cur[key] += (G.goal[key] - G.cur[key]) * k
   const c = G.cur
-  G.y += (terrainHeight(c.x, c.z) - G.y) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)) // ride the ground softly
+  G.y += (groundY(c.x, c.z) - G.y) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)) // ride the ground softly
   const pitch = c.pitch * D2R, yaw = c.yaw * D2R
   const fh = Math.cos(pitch) * c.dist
   game.position.set(c.x - Math.sin(yaw) * fh, G.y + Math.sin(pitch) * c.dist, c.z + Math.cos(yaw) * fh)
   // keep clear of the land under the camera (a dune's crest can stand higher than the focus): lifted,
   // softly, to 1.2 m over it
-  const clear = Math.max(0, terrainHeight(game.position.x, game.position.z) + 1.2 - game.position.y)
+  const clear = Math.max(0, groundY(game.position.x, game.position.z) + 1.2 - game.position.y)
   G.lift += (clear - G.lift) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 6))
   game.position.y += G.lift
   game.lookAt(c.x, G.y, c.z)
@@ -294,6 +307,7 @@ function resize() {
   canvas.style.height = h + 'px'
   const W = renderer.domElement.width, H = renderer.domElement.height
   sceneRT.setSize(W, H)
+  waterRT.setSize(W, H)
   halfRT.setSize(W >> 1, H >> 1)
   blurRT.setSize(W >> 1, H >> 1)
   bloomRT[0].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
@@ -404,8 +418,8 @@ function syncUniforms() {
 // light shapes the tone, and the godray haze. At midday it changes nothing.
 function applyDay() {
   // the Snowfield and the Dunes bring in their own keys (with the time of day off, at noon's)
-  const desert = world.map === 'desert'
-  const w = desert ? 1 : snow.w, straw = desert ? 1 : smooth(0.05, 0.6, snow.s)
+  const desert = world.map === 'desert', wet = world.map === 'marsh'
+  const w = desert || wet ? 1 : snow.w, straw = desert || wet ? 1 : smooth(0.05, 0.6, snow.s)
   if (!P.tod.on && w <= 0 && straw <= 0) {
     if (snow.applied.w > 0 || snow.applied.s > 0) { lut.set(P.palette, null, P.steps); hud.swatches() } // back on the meadow
     snow.applied.w = w
@@ -413,9 +427,9 @@ function applyDay() {
     return
   }
   const hour = P.tod.on ? P.tod.hour : 12
-  const k = keyAt(P, hour, w, straw, desert ? DESERT : WINTER, desert ? 'dunes' : 'snow')
+  const k = keyAt(P, hour, w, straw, desert ? DESERT : wet ? MARSH : WINTER, desert ? 'dunes' : wet ? 'marsh' : 'snow')
   lut.set(k.palette, k.cover, P.steps)
-  sunAt(P, hour, U.uSunDir.value, desert ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
+  sunAt(P, hour, U.uSunDir.value, desert || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
   U.uSheen.value.x *= k.shade
@@ -440,6 +454,25 @@ function applyDay() {
     U.uBg.value.lerp(hexVec(k.dust, _bg), Math.min(1, 0.35 * (1 - x.sun) + 0.55 * x.haze))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
+  } else if (wet) {
+    // the Marsh's weather: under rain cloud the light flattens and its shadows and godrays fade, rain fills
+    // the distance with the hour's mist, and the wind roughens the water; the water itself takes the hour's
+    // silt, sky and ramp (its row of the LUT) and greys toward steel as the sun goes
+    const x = marsh.wx, M = P.marsh
+    U.uLight.value.x *= 0.35 + 0.65 * x.sun
+    U.uLight.value.y *= 0.2 + 0.8 * x.sun
+    U.uSheen.value.x *= x.sun
+    U.uRayP.value.x *= x.rays
+    U.uRayP.value.y *= x.rays
+    U.uLight2.value.z *= 1 + 3 * x.haze
+    U.uLight2.value.w *= 1 - 0.55 * x.haze
+    U.uBg.value.lerp(hexVec(k.mist, _bg), Math.min(1, 0.3 * (1 - x.sun) + 0.5 * x.haze))
+    renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
+    U.uWind.value.x *= x.wind
+    hexVec(k.bed, U.uBed.value)
+    hexVec(k.sky, WATERU.uSky.value).lerp(U.uBg.value, Math.min(1, 1.2 * (1 - x.sun)))
+    WATERU.uWater.value.set(M.absorb, M.ripples, M.near, M.far)
+    WATERU.uWater2.value.set(x.wind, M.clouds, 1 - x.sun, x.sun)
   } else if (snow.w > 0) {
     // the weather: under cloud the light flattens and its shadows and godrays fade; snowfall whitens the
     // distance toward the snow's own light, and a blizzard's wind drives everything
@@ -474,8 +507,10 @@ const MAPS = {
   meadow: { name: 'Meadow', land: [0, 0], kind: 0 },
   snow: { name: 'Snowfield', land: [173.3, -91.7], kind: 0 },
   desert: { name: 'Dunes', land: [142.8, -324.6], kind: 1, field: 'stormgrass' },
+  // its stretch was picked so the focus stands on a shore, with about 40% of the view under water
+  marsh: { name: 'Marsh', land: [-393.2, 917.8], kind: 2 },
 }
-const MAP_ORDER = ['meadow', 'snow', 'desert']
+const MAP_ORDER = ['meadow', 'snow', 'desert', 'marsh']
 const world = { map: 'meadow', field: null }
 // w: the winter light and the woods' shadows (1 on the Snowfield); cover: the snow lying (0.58 patchy
 // .. 1 a blanket with tufts .. 1.35 deep), easing toward what the weather leaves; s, deep: the
@@ -491,10 +526,40 @@ const weatherOf = (key) => WEATHER.find((c) => c.key === key) ?? WEATHER[1]
 const CALM = { sun: 1, haze: 0, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.5 }
 const sand = { wx: { ...CALM }, clock: 1000, stream: 0, cutAt: -Infinity, applied: '' } // cutAt: as snow's, on the wind's clock
 const dustOf = (key) => DUST.find((c) => c.key === key) ?? DUST[1]
+// The Marsh: wx, the weather's look, eased (RAIN); share: the share of the land under water, easing toward
+// the weather's level (within about 15 s, × P.marsh.change); heights: the water level that leaves each share
+// of this land under water (measured once, on arrival), so a share is a level
+const DRY = { sun: 1, haze: 0, wind: 1, rays: 1, rain: 0 }
+const marsh = { wx: { ...DRY }, share: 0.4, level: 0, lowest: 0, heights: null, applied: '' }
+const rainOf = (key) => RAIN.find((c) => c.key === key) ?? RAIN[1]
+const LEVEL_TAU = 5 // s: 95% of the way in 15 s
+// the level that leaves `share` of the land under water (between the measured shares, linearly)
+function levelFor(share) {
+  const H = marsh.heights
+  if (!H) return 0
+  const f = Math.min(1, Math.max(0, share)) * (H.length - 1), i = Math.min(H.length - 2, Math.floor(f))
+  return H[i] + (H[i + 1] - H[i]) * (f - i)
+}
+function stepMarsh(dt) {
+  if (world.map !== 'marsh') return
+  const c = rainOf(P.marsh.weather)
+  for (const k in DRY) marsh.wx[k] += (c[k] - marsh.wx[k]) * wxEase(k, c[k] < marsh.wx[k], dt)
+  marsh.share += (c.level - marsh.share) * (1 - Math.exp(-dt * P.marsh.change / LEVEL_TAU))
+  marsh.level = levelFor(marsh.share)
+  U.uMarsh.value.y = marsh.level
+  const key = Object.values(marsh.wx).map((v) => v.toFixed(3)).join()
+  if (key !== marsh.applied) {
+    const was = marsh.applied.split(',').map(Number), now = key.split(',').map(Number)
+    if (!marsh.applied || now.some((v, i) => Math.abs(v - was[i]) > 0.004)) {
+      marsh.applied = key
+      syncUniforms()
+    }
+  }
+}
 // how far a weather value moves toward the new weather's this frame. What moves (the wind, the snow and
 // sand in the air) follows within about a second, quicker still as a storm dies down (down: the value
 // falls); the light and the haze take about two; the depth of the cover settles within about ten (DEPTH_TAU)
-const WX_FAST = new Set(['fall', 'skim', 'wind', 'drift', 'grains', 'lift'])
+const WX_FAST = new Set(['fall', 'skim', 'wind', 'drift', 'grains', 'lift', 'rain'])
 const DEPTH_TAU = 3.3 // s: 95% of the way in 10 s
 function wxEase(k, down, dt) {
   const tau = k === 'bury' ? DEPTH_TAU : WX_FAST.has(k) ? (down ? 0.5 : 0.8) : 2
@@ -586,7 +651,18 @@ function setMap(name) {
   const desert = name === 'desert', d = dustOf(P.sand.weather)
   for (const k in CALM) sand.wx[k] = desert ? d[k] : CALM[k]
   sand.applied = ''
-  G.y = terrainHeight(G.cur.x, G.cur.z)
+  // the Marsh: its water already standing where the weather leaves it
+  const wet = name === 'marsh', r = rainOf(P.marsh.weather)
+  for (const k in DRY) marsh.wx[k] = wet ? r[k] : DRY[k]
+  marsh.applied = ''
+  if (wet) {
+    marsh.heights = landShares(Array.from({ length: 21 }, (_, i) => i / 20))
+    marsh.share = r.level
+    marsh.level = levelFor(marsh.share)
+    marsh.lowest = levelFor(RAIN[0].level) // the pools that never dry: no grass grows below it
+  }
+  U.uMarsh.value.set(wet ? 1 : 0, marsh.level, marsh.lowest, 0)
+  G.y = groundY(G.cur.x, G.cur.z)
   snowUniforms()
   syncUniforms()
   hud.stats()
@@ -599,6 +675,7 @@ function toggleMap() { setMap(MAP_ORDER[(MAP_ORDER.indexOf(world.map) + 1) % MAP
 function setWeather(key) {
   if (world.map === 'snow') P.snow.weather = key
   else if (world.map === 'desert') P.sand.weather = key
+  else if (world.map === 'marsh') P.marsh.weather = key
   else return
   hud.map()
   panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
@@ -610,6 +687,9 @@ function cycleWeather() {
   } else if (world.map === 'desert') {
     const i = DUST.findIndex((c) => c.key === P.sand.weather)
     P.sand.weather = DUST[(i + 1) % DUST.length].key
+  } else if (world.map === 'marsh') {
+    const i = RAIN.findIndex((c) => c.key === P.marsh.weather)
+    P.marsh.weather = RAIN[(i + 1) % RAIN.length].key
   } else return
   hud.map()
   panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
@@ -723,8 +803,8 @@ hudEl.innerHTML = `
     </div>
     <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
     <div class="row world">
-      <label class="pick" title="M: the summer Meadow, the winter Snowfield or the Dunes">Map <select data-act="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm">Weather <select data-act="weather"></select></label>
+      <label class="pick" title="M: the summer Meadow, the winter Snowfield, the Dunes or the Marsh">Map <select data-act="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
+      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm; Marsh: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">Weather <select data-act="weather"></select></label>
     </div>
     <div class="tear" aria-hidden="true"></div>
     <div class="row day">
@@ -788,12 +868,12 @@ const hud = {
   map() {
     mapEl.value = world.map
     weatherBox.style.display = world.map === 'meadow' ? 'none' : ''
-    const list = world.map === 'desert' ? DUST : WEATHER
+    const list = world.map === 'desert' ? DUST : world.map === 'marsh' ? RAIN : WEATHER
     if (weatherEl.dataset.map !== world.map) {
       weatherEl.innerHTML = list.map((c) => `<option value="${c.key}">${c.name}</option>`).join('')
       weatherEl.dataset.map = world.map
     }
-    weatherEl.value = world.map === 'desert' ? P.sand.weather : P.snow.weather
+    weatherEl.value = world.map === 'desert' ? P.sand.weather : world.map === 'marsh' ? P.marsh.weather : P.snow.weather
   },
   stats() {
     hud.clock()
@@ -1326,6 +1406,16 @@ function render() {
   renderer.setRenderTarget(sceneRT)
   renderer.clear()
   renderer.render(scene, camera())
+  // on the Marsh the water goes over the scene, and the blur and the finish read that
+  const water = world.map === 'marsh'
+  if (water) {
+    const cam = camera()
+    WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    pass(waterMat, waterRT)
+  }
+  const src = water ? waterRT.texture : sceneRT.texture
+  cocMat.uniforms.uScene.value = src
+  compMat.uniforms.uScene.value = src
   const glow = P.grade.bloom > 0
   if (blur || P.dof.debug || glow) pass(cocMat, halfRT)
   if (blur || P.dof.debug) pass(gatherMat, blurRT)
@@ -1404,6 +1494,7 @@ function frame(now) {
   }
   stepSnow(worldDt)
   stepSand(worldDt)
+  stepMarsh(worldDt)
   const wd = P.wind.strength * 0.9
   clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
@@ -1457,16 +1548,30 @@ onChange('all')
 setGame()
 if (params.get('map') === 'snow') setMap('snow')
 if (params.get('map') === 'desert' || params.get('map') === 'dunes') setMap('desert')
+if (params.get('map') === 'marsh') setMap('marsh')
 if (params.get('view')) setView(params.get('view'))
 else if (params.get('cam') === 'low') { P.view.camera = 'low'; onChange('camera') }
 requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, flakes, world,
+  P, U, G, state, renderer, fields, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, world,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
+    if (world.map === 'marsh') {
+      const c = rainOf(key)
+      P.marsh.weather = c.key
+      if (settle) {
+        for (const k in DRY) marsh.wx[k] = c[k]
+        marsh.share = c.level
+        marsh.level = U.uMarsh.value.y = levelFor(c.level)
+        marsh.applied = ''
+        syncUniforms()
+      }
+      hud.map()
+      return
+    }
     if (world.map === 'desert') {
       const c = dustOf(key)
       P.sand.weather = c.key

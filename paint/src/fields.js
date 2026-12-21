@@ -29,13 +29,25 @@ function duneH(x, y) {
   else hn = Math.pow(1 - (f - CREST) / (1 - CREST), 1.15)
   return [amp * hn + (tfbm(x * 0.035 + 5, y * 0.035 + 1) - 0.5) * 1.1 + (tfbm(x * 0.5 + 2, y * 0.5 + 8) - 0.5) * 0.05, hn, amp]
 }
+// the Marsh: as marshH() in shaders.js. Low, nearly flat land with broad hollows (pools ~10-15 m across)
+// that run into each other, gentler rises between them, and a little hummocky detail on the banks
+const marshH = (x, y) => (tfbm(x * 0.062 + 3, y * 0.062 + 8) - 0.5) * 1.6 + (tfbm(x * 0.17 + 11, y * 0.17 + 2) - 0.5) * 0.5 + (tfbm(x * 0.47 + 5, y * 0.47 + 1) - 0.5) * 0.1
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes)
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh)
 export const land = { x: 0, z: 0, kind: 0 }
 export function terrainHeight(x, z) {
   x += land.x; z += land.z
   if (land.kind === 1) return duneH(x, z)[0]
+  if (land.kind === 2) return marshH(x, z)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
+}
+// the land's heights below which each share of it lies (shares 0..1, sorted or not), measured over the
+// map (a 96 m square around its middle): the water level that leaves that share of the land under water
+export function landShares(shares, half = 48, n = 160) {
+  const h = new Float32Array(n * n)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = terrainHeight(((i + 0.5) / n * 2 - 1) * half, ((j + 0.5) / n * 2 - 1) * half)
+  h.sort()
+  return shares.map((s) => h[Math.min(h.length - 1, Math.max(0, Math.round(s * (h.length - 1))))])
 }
 // where dune grass can grow at (x, z) (0..1), as duneVeg() in shaders.js
 export function duneVeg(x, z) {

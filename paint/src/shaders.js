@@ -89,8 +89,14 @@ float duneVeg(vec2 p) {
   float v = max(1.0 - smoothstep(0.04, 0.26, hn), 0.7 * (1.0 - smoothstep(0.5, 0.95, amp)) * (1.0 - smoothstep(0.2, 0.5, hn)));
   return v * smoothstep(0.4, 0.62, tfbm(p * 0.3 + vec2(17.0, 3.0)));
 }
-// the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes
+// The Marsh (also marshH() in fields.js): low, nearly flat land with broad hollows (pools ~10-15 m
+// across) that run into each other, gentler rises between, and a little hummocky detail on the banks
+float marshH(vec2 p) {
+  return (tfbm(p * 0.062 + vec2(3.0, 8.0)) - 0.5) * 1.6 + (tfbm(p * 0.17 + vec2(11.0, 2.0)) - 0.5) * 0.5 + (tfbm(p * 0.47 + vec2(5.0, 1.0)) - 0.5) * 0.1;
+}
+// the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh
 float landHeight(vec2 p, float kind) {
+  if (kind > 1.5) return marshH(p);
   if (kind > 0.5) { float hn, amp; return duneH(p, hn, amp); }
   return theight(p);
 }
@@ -151,7 +157,7 @@ void main() {
   vec2 hu = (w - uEditRect.xy) / uEditRect.zw;
   if (all(greaterThan(hu, vec2(0.0))) && all(lessThan(hu, vec2(1.0)))) t += clamp(texture(uHand, hu).r, -0.6, 0.6);
   // the lie of the snow (only snow reads it): soft drifts over metres, high where it piles up
-  float lie = uKind > 0.5 ? duneVeg(p) : fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
+  float lie = uKind > 0.5 && uKind < 1.5 ? duneVeg(p) : fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
   o = vec4(t, cd, lie);
 }
 `
@@ -870,6 +876,15 @@ float sandTone(vec2 xz, vec3 n, vec4 dyn, float rip, bool frag) {
 float swayKept(float sd, float H, float hold) { return 1.0 - hold * clamp(sd / H, 0.0, 1.0); }
 float coverDepth(vec2 xz, vec2 at, float lie, float h) { return uSand.x > 0.0 ? sandDepth(xz, at, lie, h) : snowDepth(xz, at, lie, h); }
 float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? sandTone(xz, n, dyn, 0.0, false) : snowTone(xz, n, dyn, pf, false); }
+// ---- the Marsh's water (P.marsh) ----
+// The water itself is drawn after the scene (waterFrag); here the land knows where it stands.
+uniform vec4 uMarsh; // on, the water's level (m), the pools' lowest level (after rain), -
+uniform vec3 uBed;   // the silt under the water, at this hour
+// whether a clump standing at land height h is inside the pools that never dry (below their lowest
+// level): bare silt there. The land is flat, so a few centimetres are metres of shore: the grass thins
+// out over a band from 6 cm above that level to 3 cm below it (each clump by its hash), so the
+// shoreline is ragged rather than a contour line, and a few clumps stand out into the shallows.
+bool inPool(float h, float hash) { return uMarsh.x > 0.0 && h < uMarsh.z - 0.03 + 0.09 * hash; }
 // the mower's grow (mowAt) for a plant: in snow, what a stroke cut regrows only as the snow fills back
 // over it, so the path holds its stubble and nothing comes back tall and bare while it lies open
 vec3 mowHeld(vec2 xz, float R) {
@@ -935,6 +950,8 @@ void main() {
   float tuft = 1.0 + s3.z * (vnoise(cpos * 1.1) - 0.5) * 2.0;
 
   vec4 ter = terrainAt(r);
+  // on the Marsh nothing grows in the pools that never dry (the clump goes as one)
+  if (uMarsh.x > 0.0 && inPool(terrainAt(cpos).x, aClump.w)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
   vec4 dyn = dynAt(r);
   vec3 mw = mowHeld(r, s1.x * (1.0 - s1.y));
   float grow = mw.x * (1.0 - pl.cut); // sowing cuts the old plant to stubble first
@@ -1763,6 +1780,17 @@ void main() {
     // where it lies only a few cm deep (the tufts' hollows, in thin snow) the straw shows through
     float cov = smoothstep(0.015, 0.09, snowBlanket(xz, paintAt(xz).a, 0.5));
     c = mix(c, sc, uSnow.z * cov * (1.0 - 0.6 * cl));
+  } else if (uMarsh.x > 0.0) {
+    // the Marsh: the pools' beds are silt (olive-brown, mottled in soft dabs, lit by their slope and
+    // shaded by cloud), and the mud along the water's edge and under the flooded grass is wet and darker.
+    // The water over them is drawn after the scene (waterFrag).
+    float h = vWP.y;
+    float bed = smoothstep(uMarsh.z + 0.05, uMarsh.z - 0.04, h);
+    float lit = 0.84 + (dot(normalize(vN), uSunDir) - 0.55) * 0.5 * uLight.x - (1.0 - dyn.g) * 0.22;
+    vec3 silt = uBed * lit * (0.86 + 0.28 * sfbm(xz * 0.75 + 3.0));
+    c = mix(c, silt, bed);
+    float wet = smoothstep(uMarsh.y + 0.07, uMarsh.y + 0.005, h) * (1.0 - bed);
+    c = mix(c, c * vec3(0.74, 0.78, 0.8), wet * 0.65);
   }
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
@@ -2080,5 +2108,158 @@ void main() {
   col = grade(col, vUv);
   if (uDebug > 0.5) col = mix(col, c < 0.0 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.45, 0.2), abs(c) * 0.75);
   o = vec4(col, 1.0);
+}
+`
+
+// ---- the Marsh's water: drawn over the finished scene, before the blur ------------------------------
+// The water is a level plane (uMarsh.y). Each pixel's view ray is met with it in closed form: where the
+// scene behind the pixel lies under that plane, the ray crossed water first. What the eye sees through it
+// (the silt, the stems of flooded grass) is tinted by how much water the ray went through, toward the
+// water's own deep colour, so the shallows show their bed and the deep pools close over. On top, the
+// surface reflects: the ray, turned about the rippled surface, is marched through the scene's depth (the
+// banks, reeds and grass standing over the water, smeared by the ripples like a brush dragged down), and
+// where it finds nothing on screen it shows the sky, with soft painted clouds in it. The reflection is
+// a painter's, not a physicist's: face-on it is faint, so the near water shows its bed, and toward the
+// distance it takes over (uWater.zw). Colours come from the water's ramp (the snow's row: the Marsh's
+// cover keys in daylight.js), so they follow the hour. Rain greys it toward steel (uWater2.z).
+export const waterFrag = COC + /* glsl */ `
+uniform sampler2D uScene;
+uniform sampler2D uLut;
+uniform sampler2D uDyn;
+uniform vec4 uDynRect;
+uniform float uWaterRow;  // the water's ramp row, as a v coordinate
+uniform mat4 uInvProj, uCamWorld, uViewProj;
+uniform vec3 uCamPos, uSunDir, uBg, uSky, uRayCol;
+uniform vec4 uMarsh;   // on, level (m), lowest level, -
+uniform vec4 uWater;   // absorption (1/m), ripples, reflection face-on, reflection at a grazing view
+uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky, steel (0 clear .. 1 grey under rain cloud), sun
+uniform vec2 uWindDir;
+uniform float uTime;
+uniform vec4 uLight2;  // -, -, fog density, fog start
+uniform vec2 uGroundOrigin;
+uniform float uGroundR;
+in vec2 vUv;
+out vec4 o;
+
+float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float wNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
+}
+// the surface's height over the level (m): wind ripples running downwind, longer across the wind than
+// along it, in two sizes, over a slow swell that wanders
+float waveH(vec2 xz) {
+  vec2 wd = uWindDir, wp = vec2(-wd.y, wd.x);
+  vec2 q = vec2(dot(xz, wd), dot(xz, wp));
+  float a = wNoise(vec2(q.x * 1.7 - uTime * 1.2, q.y * 0.8));
+  float b = wNoise(vec2(q.x * 3.9 - uTime * 2.4, q.y * 1.9) + 17.0);
+  float c = wNoise(xz * 0.32 + vec2(uTime * 0.05, -uTime * 0.04) + 40.0);
+  return (a * 0.62 + b * 0.3) * 0.012 + c * 0.008;
+}
+vec3 waterNormal(vec2 xz, float amp) {
+  const float E = 0.035;
+  float hx = waveH(xz + vec2(E, 0.0)) - waveH(xz - vec2(E, 0.0));
+  float hz = waveH(xz + vec2(0.0, E)) - waveH(xz - vec2(0.0, E));
+  return normalize(vec3(-hx * amp, 2.0 * E, -hz * amp));
+}
+vec3 ramp(float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), uWaterRow)).rgb; }
+float cloudsAt(vec2 p) { return wNoise(p) * 0.55 + wNoise(p * 2.1 + 5.3) * 0.3 + wNoise(p * 4.3 + 1.7) * 0.15; }
+// the scene, softened: what the ripples smear (r px)
+vec3 soft(vec2 uv, float r) {
+  vec2 t = r / vec2(textureSize(uScene, 0));
+  return (texture(uScene, uv).rgb * 2.0 + texture(uScene, uv + vec2(0.0, t.y)).rgb + texture(uScene, uv - vec2(0.0, t.y)).rgb
+        + texture(uScene, uv + vec2(t.x, 0.0) * 0.5).rgb + texture(uScene, uv - vec2(t.x, 0.0) * 0.5).rgb) / 6.0;
+}
+vec2 toUv(vec3 p, out float w) { vec4 c = uViewProj * vec4(p, 1.0); w = c.w; return c.xy / c.w * 0.5 + 0.5; }
+
+void main() {
+  vec4 sc = texture(uScene, vUv);
+  o = sc;
+  if (uMarsh.x <= 0.0) return;
+  vec4 q = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dv = normalize(q.xyz / q.w);
+  vec3 v = normalize(mat3(uCamWorld) * dv);
+  if (v.y > -1e-3) return;
+  float T = viewDepth(vUv) / max(-dv.z, 1e-4); // how far along the ray the scene lies
+  float ts = (uMarsh.y - uCamPos.y) / v.y;     // and the water's surface
+  if (ts <= 0.0 || ts >= T) return;            // the scene stands above the water here
+  vec3 S = uCamPos + v * ts;
+  float path = min(T - ts, 20.0);              // through the water, to what lies under it
+  float under = path * -v.y;                   // how deep that is
+
+  vec2 duv = (S.xz - uDynRect.xy) / uDynRect.zw;
+  vec2 da = abs(duv - 0.5);
+  float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y))); // cloud shade on it
+  float sun = uWater2.w;
+  float steel = uWater2.z;
+
+  // what is under the water, through it: the water's own clear teal over the bed, closing over toward
+  // its deep colour (lit by the sky: lighter in the sun than under cloud)
+  vec3 deep = ramp(0.2 + 0.2 * lit * sun);
+  vec3 clear = ramp(0.6);
+  vec3 tint = clear / max(dot(clear, vec3(0.3333)), 1e-3);
+  vec3 col = sc.rgb * mix(vec3(1.0), tint, 0.55 * smoothstep(0.0, 0.1, path));
+  col = mix(col, deep, 1.0 - exp(-path * uWater.x));
+
+  // wind slicks: broad patches drifting downwind where gusts roughen the water (they catch more of the
+  // sky, light, beside calm patches that mirror darker), as a painter lays the water in a few bands
+  float slick = smoothstep(0.38, 0.72, wNoise(S.xz * vec2(0.11, 0.16) - uWindDir * uTime * 0.12 + 7.0));
+  // the surface: ripples (rougher in the wind and in the slicks; fading into the distance, where they
+  // would only shimmer)
+  float amp = uWater.y * (0.3 + uWater2.x) * (0.45 + 1.1 * slick) * mix(1.0, 0.35, smoothstep(5.0, 28.0, ts));
+  vec3 n = waterNormal(S.xz, amp);
+  vec3 r = reflect(v, n);
+  r.y = max(r.y, 0.03);
+  r = normalize(r);
+  // the sky it reflects: the haze at the horizon, the sky overhead higher up (through the water's own
+  // light, so it stays in the ramp's family), and soft clouds drifting
+  vec3 sky = mix(mix(uBg, ramp(0.88), 0.5), uSky, smoothstep(0.04, 0.6, r.y));
+  vec2 cp = r.xz / (r.y + 0.2) * 1.4 + uWindDir * uTime * 0.015;
+  float cl = smoothstep(0.42, 0.78, cloudsAt(cp)) * uWater2.y * (1.0 - 0.7 * steel);
+  sky = mix(sky, mix(ramp(0.97), vec3(1.0), 0.15), cl * 0.55);
+  vec3 refl = sky;
+  // what stands over the water, found along the reflected ray in the scene's depth
+  vec3 p = S + r * 0.03, prev = p;
+  float stp = 0.05;
+  for (int i = 0; i < 34; i++) {
+    prev = p;
+    p += r * stp;
+    stp *= 1.15;
+    float w;
+    vec2 uv = toUv(p, w);
+    if (w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+    float sd = viewDepth(uv);
+    if (w > sd + 0.01 && w < sd + 0.3 + stp) {
+      vec3 a = prev, b = p;
+      for (int j = 0; j < 5; j++) {
+        vec3 m = 0.5 * (a + b);
+        float wm;
+        vec2 um = toUv(m, wm);
+        if (wm > viewDepth(um) + 0.01) b = m; else a = m;
+      }
+      float wb;
+      vec2 ub = toUv(b, wb);
+      // fades out toward the screen's edges, where what it would show is off screen
+      float e = smoothstep(0.0, 0.08, min(min(ub.x, 1.0 - ub.x), 1.0 - ub.y));
+      refl = mix(sky, soft(ub, 1.5 + 60.0 * amp * length(b - S) / max(ts, 1.0)), e);
+      break;
+    }
+  }
+  // face-on the water shows what is under it, and the mirror grows toward a grazing view; in the
+  // shallows at the edge it fades in over the first few centimetres
+  float cosT = clamp(dot(-v, n), 0.0, 1.0);
+  float F = mix(uWater.z, uWater.w, pow(1.0 - cosT, 3.0)) * (0.6 + 0.65 * slick) * smoothstep(0.0, 0.05, under);
+  col = mix(col, refl, F);
+  // a glint where a ripple turns the sun to the eye
+  col += uRayCol * pow(max(dot(r, uSunDir), 0.0), 260.0) * lit * sun * step(0.0, uSunDir.y) * 1.2;
+  // a thin light line where the water meets the bank (the meniscus catching the sky)
+  col = mix(col, sky, (1.0 - smoothstep(0.004, 0.025, under)) * 0.22);
+  // under rain cloud the water greys toward steel
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4);
+  float fog = 1.0 - exp(-max(ts - uLight2.w, 0.0) * uLight2.z);
+  float edge = smoothstep(0.9, 1.0, length(S.xz - uGroundOrigin) / uGroundR);
+  o = vec4(mix(col, uBg, max(fog, edge)), 1.0);
 }
 `

@@ -185,3 +185,77 @@ export function buildFlowers(clumps, maxShare = 0.22, seed = 23) {
   g.instanceCount = fl.length / 4
   return g
 }
+
+// The Marsh's reeds (reedVert): one instance per clump on a jittered grid over a tile (tile m across,
+// about `spacing` apart); the clump's parts are one geometry: seven strap leaves (z 0..6, rows up to the
+// tip), and two stems (z 7, 8) with their heads (z 9, 10) and spikes (z 11, 12). x -1..1 across, y 0..1.
+export function buildReeds(tile = 40, spacing = 0.6, seed = 31) {
+  const pos = [], idx = []
+  const strip = (z, ys) => {
+    const b = pos.length / 3
+    for (const y of ys) pos.push(-1, y, z, 1, y, z)
+    for (let i = 0; i < ys.length - 1; i++) { const a = b + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+  }
+  for (let z = 0; z < 7; z++) strip(z, [0, 0.3, 0.55, 0.78, 1])
+  for (let k = 0; k < 2; k++) { strip(7 + k, [0, 1]); strip(9 + k, [0, 0.2, 0.5, 0.8, 1]); strip(11 + k, [0, 1]) }
+  const rnd = mulberry32(seed), n = Math.round(tile / spacing), inst = []
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) inst.push((i + 0.15 + 0.7 * rnd()) * spacing - tile / 2, (j + 0.15 + 0.7 * rnd()) * spacing - tile / 2, rnd(), 0)
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4))
+  g.instanceCount = inst.length / 4
+  return g
+}
+
+// The Marsh's stones (stoneVert): a rounded sphere (an icosahedron, twice subdivided) and one instance per
+// candidate spot on a jittered grid (xz, hash, the threshold a spot's cluster must pass to show)
+export function buildStones(tile = 36, spacing = 0.55, seed = 41) {
+  const geo = new THREE.IcosahedronGeometry(1, 2)
+  const rnd = mulberry32(seed), n = Math.round(tile / spacing), inst = []
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) inst.push((i + 0.1 + 0.8 * rnd()) * spacing - tile / 2, (j + 0.1 + 0.8 * rnd()) * spacing - tile / 2, rnd(), 0.05 + 0.9 * rnd())
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', geo.getAttribute('position'))
+  if (geo.index) g.setIndex(geo.index)
+  g.setAttribute('aStone', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4))
+  g.instanceCount = inst.length / 4
+  return g
+}
+
+// The Stream's rocks (stoneVert with uStone.z 1): one instance per 1.7 m step along it, 48 of them;
+// a rock's place and size come from streamRock in the shader
+export function buildStreamRocks() {
+  const geo = new THREE.IcosahedronGeometry(1, 3)
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', geo.getAttribute('position'))
+  if (geo.index) g.setIndex(geo.index)
+  g.setAttribute('aStone', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: 48 }, (_, i) => [i, 0, 0, 0]).flat()), 4))
+  g.instanceCount = 48
+  return g
+}
+
+// The Marsh's lily pads (lilyVert): one instance per pad on a jittered grid (xz, hash, flower hash); the
+// pad (z 0, a quad in its radii). With flowers, the other mesh: the flower's outer petals (z 1..8) and
+// inner ones (z 9..14) as cards, and its heart (z 15), for only the pads that may flower (flower hash
+// under maxFlower: the lilies slider's top).
+export function buildLilies(tile = 36, spacing = 0.5, seed = 37, flowers = false, maxFlower = 0.5) {
+  const pos = [], idx = []
+  const quad = (z, x0, x1, y0, y1) => {
+    const b = pos.length / 3
+    pos.push(x0, y0, z, x1, y0, z, x0, y1, z, x1, y1, z)
+    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2)
+  }
+  if (!flowers) quad(0, -1, 1, -1, 1)
+  else { for (let z = 1; z < 15; z++) quad(z, -1, 1, 0, 1); quad(15, -1, 1, -1, 1) }
+  const rnd = mulberry32(seed), n = Math.round(tile / spacing), inst = []
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + rnd()) * spacing - tile / 2, z = (j + rnd()) * spacing - tile / 2, h = rnd(), f = rnd()
+    if (!flowers || f < maxFlower) inst.push(x, z, h, f)
+  }
+  const g = new THREE.InstancedBufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.setAttribute('aPad', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4))
+  g.instanceCount = inst.length / 4
+  return g
+}

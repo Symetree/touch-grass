@@ -1,4 +1,4 @@
-// The HUD's look: pixel-art icons and a white cat (ref5's), drawn from character maps so they stay crisp
+// The HUD's look: pixel-art icons and cursors (and the favicon's cat, from ref5), drawn from character maps so they stay crisp
 // at any scale. One character per pixel; a palette maps characters to colours ('.' is clear, 'o' is
 // the ink, which follows the button's text colour).
 
@@ -144,45 +144,6 @@ export const ICONS = {
   ],
 }
 
-// the white cat from ref5, sitting side-on and looking toward the light; two tail frames for its sway
-const CAT_BODY = [
-  '..k....k..............',
-  '.kpk..kpk.............',
-  '.kwwkkwwwk............',
-  'kwwwwwwwwwk...........',
-  'kwwekwwwwwk...........',
-  'kwwwwwwwwwk...........',
-  'kpwwwwwwwgk...........',
-  '.kwwwwwwggk...........',
-  '..kkwwwwwgkk..........',
-  '...kwwwwwwwwk.........',
-  '..kwwwwwwwwwwk........',
-  '..kwwwwwwwwwwgk.......',
-  '..kwwwwwwwwwwggk......',
-  '..kwwwwwwwwwgggk......',
-  '..kwwwwwwwwggggk......',
-  '..kwwwwwwwgggggk......',
-  '..kwkwwkwggggggk......',
-  '..kwkwwkggggggggk.....',
-  '..kkkkkkkkkkkkkkk.....',
-]
-const CAT_TAIL = [
-  [
-    '....................kk',
-    '...................kwk',
-    '..................kwk.',
-    '.................kgk..',
-    '................kgk...',
-  ],
-  [
-    '......................',
-    '....................kk',
-    '..................kkwk',
-    '.................kggk.',
-    '................kgk...',
-  ],
-]
-
 function rects(rows, x0 = 0, y0 = 0, over = null) {
   const pal = over ? { ...PAL, ...over } : PAL
   let out = ''
@@ -205,14 +166,6 @@ export function icon(name, scale = 2) {
   const rows = ICONS[name]
   const w = rows[0].length, h = rows.length
   return `<svg class="px" viewBox="0 0 ${w} ${h}" width="${w * scale}" height="${h * scale}" shape-rendering="crispEdges" aria-hidden="true">${rects(rows)}</svg>`
-}
-
-// the cat: body, the tail in two frames (CSS swaps them), and eyelids that blink now and then
-export function cat(scale = 3) {
-  const w = CAT_BODY[0].length, h = CAT_BODY.length
-  const tails = CAT_TAIL.map((t, i) => `<g class="tail t${i}">${rects(t, 0, 12)}</g>`).join('')
-  const lids = `<g class="lid">${rects(['kk'], 3, 4)}</g>`
-  return `<svg class="px cat" viewBox="0 0 ${w} ${h}" width="${w * scale}" height="${h * scale}" shape-rendering="crispEdges" aria-hidden="true">${tails}${rects(CAT_BODY)}${lids}</svg>`
 }
 
 // the day as a band under the time slider: night, blue hour, morning gold, the lime midday, evening

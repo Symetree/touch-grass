@@ -31,10 +31,9 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
 
 The HUD is an old carriage ticket (cream card, rust stamp, punched notches either side of a tear line)
-with pixel-art icons and the carriage's white cat sitting on its top edge, flicking its tail and
-blinking now and then. The time slider's track is the day itself: night, blue hour, morning gold, the
+with pixel-art icons. The time slider's track is the day itself: night, blue hour, morning gold, the
 lime midday, evening gold, sunset. Over the meadow the cursor is pixel scissors (mowing), a sprout
-(sowing) or a closed hand (turning). Icons, cat, cursors and the favicon are character maps in
+(sowing) or a closed hand (turning). Icons, cursors and the favicon (the carriage cat's face) are character maps in
 `src/ui.js`, drawn as crisp SVG rects.
 
 In the game camera every tool is full strength in the sharp band and fades smoothly through the

@@ -8,7 +8,7 @@ import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, oklab, fromOklab } from './daylight.js'
 import * as S from './shaders.js'
 import { createPanel } from './panel.js'
-import { icon, cat, cursor, DAY_BAND } from './ui.js'
+import { icon, cursor, DAY_BAND } from './ui.js'
 
 THREE.ColorManagement.enabled = false
 
@@ -506,10 +506,9 @@ function updateZones() {
 const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
 // An old carriage ticket in ref5's colours (the cat's cream, the benches' rust, moss and sunlight), with
-// pixel-art icons and the white cat sitting on its top edge
+// pixel-art icons
 hudEl.innerHTML = `
   <section class="ticket" aria-label="Touch Grass">
-    <div class="perch" title="the carriage cat">${cat(3)}</div>
     <header>
       <div class="stamp">No. 5 &middot; Meadow line &middot; single</div>
       <div class="title"><h1>Touch Grass</h1>
@@ -535,13 +534,11 @@ hudEl.innerHTML = `
       <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
     </div>
   </section>
-  <div class="hint"></div>
   <div class="stats"></div>`
 hudEl.querySelector('.tod').style.setProperty('--day', `linear-gradient(90deg, ${DAY_BAND})`)
 // pixel cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
 for (const [k, c] of Object.entries({ mow: cursor('mow', 6, 6), sow: cursor('sow', 5, 11), turn: cursor('grab', 6, 6) })) document.documentElement.style.setProperty(`--cur-${k}`, c)
 const statsEl = hudEl.querySelector('.stats')
-const hintEl = hudEl.querySelector('.hint')
 const camLabel = hudEl.querySelector('[data-act=cam] b')
 const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.clock b'), dayEl = hudEl.querySelector('.clock span')
@@ -595,8 +592,6 @@ const hud = {
     hud.speed()
     hud.look()
     camLabel.textContent = P.view.camera
-    hintEl.style.display = P.view.camera === 'game' ? '' : 'none'
-    hintEl.innerHTML = '<b>left-drag</b> mow &middot; <b>S</b> + drag sow &middot; <b>right-drag</b> or <b>A</b> / <b>D</b> turn &middot; <b>wheel</b> zoom &middot; <b>P</b> pixel art &middot; <b>H</b> hide'
     hud.swatches()
   },
 }

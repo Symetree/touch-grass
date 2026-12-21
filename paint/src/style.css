@@ -29,12 +29,12 @@ svg.px { display: block; image-rendering: pixelated; flex: none; }
 #hud > * { pointer-events: auto; }
 
 .ticket {
-  position: absolute; left: 16px; top: 62px; width: 318px; isolation: isolate;
+  position: absolute; left: 16px; top: 44px; width: 318px; isolation: isolate;
   padding: 12px 14px 12px;
   filter: drop-shadow(0 14px 18px #10261c55) drop-shadow(0 2px 3px #10261c40);
 }
 /* the card itself, with punched notches either side of the tear line (a mask on the card only, so the
-   cat on top is not cut) */
+   card's contents are not cut) */
 .ticket::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 12px;
   background: var(--paper), linear-gradient(180deg, #fbf5e2, var(--cream) 40%, #f1e6c8);
@@ -44,19 +44,6 @@ svg.px { display: block; image-rendering: pixelated; flex: none; }
           mask: radial-gradient(circle 9px at 0 calc(100% - 53px), #0000 98%, #000) left / 51% 100% no-repeat,
                 radial-gradient(circle 9px at 100% calc(100% - 53px), #0000 98%, #000) right / 51% 100% no-repeat;
 }
-/* the cat sits on the ticket's top edge */
-.perch { position: absolute; left: 118px; top: -54px; cursor: default; }
-.perch svg { transform-origin: 50% 100%; }
-.perch:hover svg { animation: hop 0.5s steps(2) 1; }
-@keyframes hop { 50% { transform: translateY(-3px); } }
-.cat .t1 { opacity: 0; }
-.cat .t0 { animation: tailA 2.6s steps(1) infinite; }
-.cat .t1 { animation: tailB 2.6s steps(1) infinite; }
-@keyframes tailA { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
-@keyframes tailB { 0%, 55% { opacity: 0; } 56%, 100% { opacity: 1; } }
-.cat .lid { opacity: 0; animation: blink 6s steps(1) infinite; }
-@keyframes blink { 0%, 93% { opacity: 0; } 94%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
-
 .ticket header { display: flex; flex-direction: column; gap: 1px; padding: 0 0 9px; margin-bottom: 9px; border-bottom: 1px solid #6e5a3540; }
 .ticket .stamp {
   align-self: flex-start; font: 700 10px/1 var(--print); letter-spacing: 0.14em; text-transform: uppercase;
@@ -115,21 +102,13 @@ svg.px { display: block; image-rendering: pixelated; flex: none; }
 .day .clock b { font: 700 16px/1 var(--print); font-variant-numeric: tabular-nums; color: var(--ink); }
 .day .clock span { font: italic 12px/1.2 var(--serif); color: var(--ink-soft); white-space: nowrap; }
 
-/* the hint: a cream slip at the bottom */
-#hud .hint {
-  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); white-space: nowrap;
-  padding: 7px 14px; border-radius: 999px; font: 12px/1 var(--sans); color: var(--ink-soft);
-  background: var(--paper), #f6efd9e6; box-shadow: 0 0 0 1px #6e5a3533, 0 6px 18px #10261c44;
-}
-#hud .hint b { color: var(--rust-dark); font-weight: 700; }
 #hud .stats { position: absolute; left: 16px; bottom: 16px; max-width: 30vw; font: 10.5px/1.3 var(--print); color: #f6efd9; opacity: 0.75; text-shadow: 0 1px 2px #0b1d14cc; pointer-events: none; }
 
 #ref { position: fixed; right: 12px; bottom: 12px; width: 32vw; border: 3px solid var(--cream); border-radius: 6px; box-shadow: 0 10px 30px #10261c66; display: none; pointer-events: none; }
 body.clean #hud, body.clean #ref { display: none !important; }
 
 @media (max-width: 600px) {
-  #hud .hint { display: none; }
-  .ticket { top: 54px; left: 10px; }
+  .ticket { top: 40px; left: 10px; }
 }
 
 /* ---- the tuning panel (lil-gui), as a field notebook in the same colours ----

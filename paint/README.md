@@ -572,8 +572,20 @@ water first:
 - *Ripples* run downwind, longer across the wind than along it, over a slow swell. **Wind slicks**, broad
   patches drifting downwind, are rougher and catch more sky beside calm patches that mirror darker, so
   the water lies in a few bands as a painter lays it. Ripples fade into the distance, where they would only shimmer.
-- A glint where a ripple turns the sun to the eye; a thin light line where the water meets the bank;
-  under rain cloud the water greys toward steel.
+- *Painted, not photographed* (after the stages, to sit with the painted grass; tuned from the game
+  camera): the colour goes by depth in soft bands, a clear jade over the shallows (the bed's grain mostly
+  lost under it, where it had read as grey speckled concrete), a sea green, then the deep teal; over the
+  shallows the mirror gives way so the jade shows, and the water tints what it mirrors with its own
+  teal (not at the warm hours, where that only muddied it). **Strokes**: bands across the view, fixed on
+  the water and drifting downwind, break the reflections sideways and lighten and darken them a little,
+  as horizontal brush strokes. Reflections are smeared down the screen (`smear`) rather than mirrored
+  crisp, which also hides the stair-steps thin reeds left in them. The sun's path is a broad lobe broken
+  into short light dashes instead of per-pixel sparkle. The light line at the bank wavers, with a softer
+  light band just inside it. Detail finer than a couple of pixels on the water (fine ripples, far rings,
+  the strokes themselves) fades out by each pixel's width there (`fw`), so the far water stays calm
+  instead of shimmering into a grid.
+- Under rain cloud the water greys toward steel. At the golden hours it takes the evening's warm haze and
+  reads taupe; that is the palette's (`MARSH` in daylight.js), not the water's mixing.
 
 **The rain** (`RAIN` in daylight.js gives each weather its rain, wetness, glints and mist):
 - *Streaks:* up to 4800 drops (*rain streaks*, a downpour's; fewer in lighter rain) fall in a 20 m box
@@ -655,7 +667,8 @@ paid for by the blades the pools don't draw; the rain costs about half a millise
 (stage 3), timed alone on the GPU in a downpour from the game camera: 0.34 ms together. Whole-frame times
 on this machine wandered too much that day (the Meadow alone 12-15 ms) to show it. The stirred water
 (stage 4): its step timed alone on the GPU at about 0.005 ms, up to three a frame, plus four texture reads
-per water pixel.
+per water pixel. The painted water pass: 1.14 ms on the GPU in drizzle from the game camera, against
+0.87 ms before it (the reflection's smear takes nine reads instead of six).
 
 **Where it stands.** Checked in Chrome in a fixed frame (the clock held, reading the drawing buffer).
 Stage 1 against the commit before the Marsh: the Dunes bit-identical in both views and the Meadow's low

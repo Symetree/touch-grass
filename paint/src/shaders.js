@@ -2491,6 +2491,7 @@ uniform vec4 uMarsh;   // on, level (m), lowest level, -
 uniform vec4 uWater;   // absorption (1/m), ripples, reflection face-on, reflection at a grazing view
 uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky, steel (0 clear .. 1 grey under rain cloud), sun
 uniform vec4 uRain;    // wet, glints, rain (0 none .. 1.2 a downpour), mist
+uniform vec3 uBed;     // the silt under the water, at this hour
 uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
@@ -2541,6 +2542,17 @@ vec3 soft(vec2 uv, float r) {
   vec2 t = r / vec2(textureSize(uScene, 0));
   return (texture(uScene, uv).rgb * 2.0 + texture(uScene, uv + vec2(0.0, t.y)).rgb + texture(uScene, uv - vec2(0.0, t.y)).rgb
         + texture(uScene, uv + vec2(t.x, 0.0) * 0.5).rgb + texture(uScene, uv - vec2(t.x, 0.0) * 0.5).rgb) / 6.0;
+}
+// the scene smeared down the screen, as a painter drags a reflection down in short vertical strokes
+// (r px: the smear's half-length; it is narrower across)
+vec3 smear(vec2 uv, float r) {
+  vec2 t = r / vec2(textureSize(uScene, 0));
+  vec3 c = texture(uScene, uv).rgb * 2.0;
+  c += texture(uScene, uv + vec2(0.0, t.y * 0.35)).rgb + texture(uScene, uv - vec2(0.0, t.y * 0.35)).rgb;
+  c += texture(uScene, uv + vec2(0.0, t.y * 0.7)).rgb + texture(uScene, uv - vec2(0.0, t.y * 0.7)).rgb;
+  c += texture(uScene, uv + vec2(0.0, t.y)).rgb * 0.5 + texture(uScene, uv - vec2(0.0, t.y)).rgb * 0.5;
+  c += texture(uScene, uv + vec2(t.x * 0.25, 0.0)).rgb + texture(uScene, uv - vec2(t.x * 0.25, 0.0)).rgb;
+  return c / 9.0;
 }
 vec2 toUv(vec3 p, out float w) { vec4 c = uViewProj * vec4(p, 1.0); w = c.w; return c.xy / c.w * 0.5 + 0.5; }
 
@@ -2659,6 +2671,19 @@ void main() {
   vec3 S = uCamPos + v * ts;
   float path = min(T - ts, 20.0);              // through the water, to what lies under it
   float under = path * -v.y;                   // how deep that is
+  // how wide a pixel is on the water here (m): any detail finer than about two of them only flickers
+  vec2 res = vec2(textureSize(uScene, 0));
+  vec4 q1 = uInvProj * vec4((vUv + vec2(0.0, 1.0 / res.y)) * 2.0 - 1.0, 1.0, 1.0);
+  float fw = length(normalize(q1.xyz / q1.w) - dv) * ts / max(-v.y, 0.04);
+  // painted strokes: bands across the view (horizontal on the screen), long along it and short in
+  // depth, fixed on the water and drifting slowly downwind; they break the reflections and the sun's
+  // path into dashes as a painter lays water in. Faded out where they would be finer than a few pixels.
+  vec2 camR = normalize(uCamWorld[0].xz + vec2(1e-5, 0.0));
+  vec2 sxz = S.xz - uWindDir * uTime * 0.06;
+  float sa = dot(sxz, camR), sb = dot(sxz, vec2(-camR.y, camR.x));
+  float strokeK = 1.0 - smoothstep(0.012, 0.035, fw);
+  float stroke = mix(0.5, wNoise(vec2(sa * 0.7, sb * 8.0)) * 0.6 + wNoise(vec2(sa * 1.9, sb * 21.0) + 4.0) * 0.4, strokeK);
+  float dash = mix(0.5, wNoise(vec2(sa * 2.6, sb * 30.0) + 11.0), strokeK);
 
   vec2 duv = (S.xz - uDynRect.xy) / uDynRect.zw;
   vec2 da = abs(duv - 0.5);
@@ -2668,11 +2693,16 @@ void main() {
 
   // what is under the water, through it: the water's own clear teal over the bed, closing over toward
   // its deep colour (lit by the sky: lighter in the sun than under cloud)
+  // a painter's water by its depth: clear jade over the shallows (the bed showing through, its grain
+  // mostly lost), a sea green, then the deep teal in the middle; the bands meet softly
   vec3 deep = ramp(0.2 + 0.2 * lit * sun);
   vec3 clear = ramp(0.6);
   vec3 tint = clear / max(dot(clear, vec3(0.3333)), 1e-3);
+  vec3 jade = mix(ramp(0.5 + 0.2 * lit * sun), uBed * 2.2, 0.1);
   vec3 col = sc.rgb * mix(vec3(1.0), tint, 0.55 * smoothstep(0.0, 0.1, path));
-  col = mix(col, deep, 1.0 - exp(-path * uWater.x));
+  col = mix(col, jade * (0.8 + 0.4 * dot(sc.rgb, vec3(0.3333)) / max(dot(jade, vec3(0.3333)), 1e-3)), 0.5 * smoothstep(0.0, 0.04, under));
+  col = mix(col, mix(jade, deep, 0.45), smoothstep(0.03, 0.18, under) * 0.75);
+  col = mix(col, deep, max(smoothstep(0.12, 0.45, under), 1.0 - exp(-path * uWater.x)) * 0.92);
 
   // wind slicks: broad patches drifting downwind where gusts roughen the water (they catch more of the
   // sky, light, beside calm patches that mirror darker), as a painter lays the water in a few bands
@@ -2684,6 +2714,8 @@ void main() {
   float rf = (1.0 - smoothstep(14.0, 32.0, ts)) * uDrops.x;
   float amp = uWater.y * (0.3 + uWater2.x) * (0.45 + 1.1 * slick) * mix(1.0, 0.35, smoothstep(5.0, 28.0, ts));
   amp *= 1.0 + 1.5 * min(uRain.z, 1.2) * smoothstep(14.0, 32.0, ts);
+  amp *= mix(1.0, 0.45, smoothstep(0.01, 0.04, fw));
+  rf *= 1.0 - smoothstep(0.025, 0.05, fw); // the rings: only where a ring is several pixels wide
   vec3 n = waterNormal(S.xz, amp);
   vec4 dr = uRain.z > 0.0 && rf > 0.0 ? dropRings(S.xz, min(uRain.z * 0.8, 0.95)) : vec4(0.0);
   n = normalize(n - vec3(dr.x, 0.0, dr.y) * 0.45 * rf);
@@ -2723,7 +2755,9 @@ void main() {
       vec2 ub = toUv(b, wb);
       // fades out toward the screen's edges, where what it would show is off screen
       float e = smoothstep(0.0, 0.08, min(min(ub.x, 1.0 - ub.x), 1.0 - ub.y));
-      refl = mix(sky, soft(ub, 1.5 + 60.0 * amp * length(b - S) / max(ts, 1.0)), e);
+      // smeared down and broken sideways by the strokes, softer the farther it is reflected from
+      vec2 su = ub + vec2((stroke - 0.5) * 0.006 * strokeK, 0.0);
+      refl = mix(sky, smear(su, 3.0 + 4.0 * strokeK + 60.0 * amp * length(b - S) / max(ts, 1.0)), e);
       break;
     }
   }
@@ -2731,11 +2765,22 @@ void main() {
   // shallows at the edge it fades in over the first few centimetres
   float cosT = clamp(dot(-v, n), 0.0, 1.0);
   float F = mix(uWater.z, uWater.w, pow(1.0 - cosT, 3.0)) * (0.6 + 0.65 * slick) * smoothstep(0.0, 0.05, under);
+  // the strokes lighten and darken the mirror a little, in bands; the water colours what it mirrors a
+  // little with its own clear teal; over the shallows the mirror gives way so their jade shows
+  refl *= 0.93 + 0.14 * stroke;
+  refl = mix(refl, refl * tint, 0.3 * smoothstep(-0.05, 0.1, tint.b - tint.r)); // (only a cool tint: a warm one only muddies it)
+  F *= mix(0.45, 1.0, smoothstep(0.02, 0.16, under));
   col = mix(col, refl, F);
-  // a glint where a ripple turns the sun to the eye
-  col += uRayCol * pow(max(dot(r, uSunDir), 0.0), 260.0) * lit * sun * step(0.0, uSunDir.y) * 1.2;
-  // a thin light line where the water meets the bank (the meniscus catching the sky)
-  col = mix(col, sky, (1.0 - smoothstep(0.004, 0.025, under)) * 0.22);
+  // the sun's path on the water: a broad lobe broken into short light dashes (no per-pixel sparkle)
+  vec3 rs = reflect(v, normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.5)));
+  float spath = pow(max(dot(rs, uSunDir), 0.0), 60.0);
+  float sdash = smoothstep(0.55, 0.75, dash + 0.25 * spath);
+  col = mix(col, mix(uRayCol, vec3(1.0), 0.45), min(spath * sdash * 1.4, 0.85) * lit * sun * step(0.0, uSunDir.y) * mix(0.35, 1.0, strokeK));
+  // a light line where the water meets the bank (the meniscus catching the sky), wavering as a painted
+  // line does, with a soft lighter band just inside it
+  float rim = 0.012 + 0.012 * wNoise(S.xz * 2.3 + 3.0);
+  col = mix(col, mix(sky, ramp(0.95), 0.4), (1.0 - smoothstep(0.003, rim, under)) * 0.45);
+  col = mix(col, mix(col, sky, 0.5), (1.0 - smoothstep(rim, rim * 4.0, under)) * 0.25);
   // the rings' crests catch the light, and where a drop has just struck, a bright dot
   col = mix(col, mix(sky, ramp(0.97), 0.5), min(dr.z * 0.35, 0.5) * rf);
   col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);

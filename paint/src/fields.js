@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
@@ -220,6 +220,7 @@ export function createFields(renderer) {
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
+    cover: fieldWindow(56, 1024), // 5.5 cm: the snow's and the sand's relief, and the tussocks in it
     dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
     edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
     push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
@@ -227,6 +228,7 @@ export function createFields(renderer) {
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
+  const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
@@ -261,6 +263,12 @@ export function createFields(renderer) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   })
+  const coverMat = mat(coverBakeFrag, {
+    uLand, uKind, uOasis, uOne: { value: 1 },
+    uRect: { value: W.cover.rect },
+    uCoverKind: { value: 0 },
+    uWindDir: { value: new THREE.Vector2(1, 0) },
+  })
   const woods = forest()
   const dynMat = mat(dynBakeFrag, {
     uRect: { value: W.dyn.rect },
@@ -282,6 +290,15 @@ export function createFields(renderer) {
     uDesert: { value: new THREE.Vector4() },
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
+    uCover: { value: coverRT.texture },
+    uCoverRect: { value: W.cover.rect },
+    uStand: { value: new THREE.Vector4() },
+    uCut: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uSown: { value: new THREE.Vector4() },
+    uMow: { value: null },
+    uSpField: { value: null },
+    uSpTab: { value: null },
+    uEditRect: { value: W.edit.rect },
   })
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
@@ -340,14 +357,24 @@ export function createFields(renderer) {
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMat, terrainRT)
-  // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
-  function setLand(x, z, P, kind = 0) {
+  // the ground cover (cover: 0 none, 1 sand, 2 snow): once for a map, and as its window follows the focus
+  function bakeCover() {
+    if (!coverMat.uniforms.uCoverKind.value) return
+    const a = ((lastP ? lastP.wind.dirDeg : 25) * Math.PI) / 180
+    coverMat.uniforms.uWindDir.value.set(Math.cos(a), Math.sin(a))
+    bake(coverMat, coverRT)
+  }
+  // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses, and
+  // what covers its ground
+  function setLand(x, z, P, kind = 0, cover = 0) {
+    coverMat.uniforms.uCoverKind.value = cover
     land.x = x; land.z = z; land.kind = kind; land.oasis = null
     uLand.value.set(x, z)
     uKind.value = kind
     uOasis.value.set(0, 0, 0, 0)
     bakeTerrain()
     bakePaint(P)
+    bakeCover()
   }
   // the Dunes' oasis (o: x, z in the map's noise, d across at the waterline, level), or null for none
   function setOasis(o) {
@@ -355,6 +382,7 @@ export function createFields(renderer) {
     uOasis.value.set(o ? o.x : 0, o ? o.z : 0, o ? o.d : 0, o ? o.level : 0)
     bakeTerrain()
     if (lastP) bakePaint(lastP)
+    bakeCover()
   }
   let lastP = null
   // worldBox [x0, z0, x1, z1]: rebake only the texels a brush stroke touched
@@ -388,21 +416,34 @@ export function createFields(renderer) {
   // cloudTime: the clouds' clock (defaults to the wind's)
   // woods: what stands out of view ({ sun, trees, mountains, dunes, mesa, range, clouds }: the sun's
   // direction; how dark the shadows fall (0 = none) of the snow's forest and mountains, and of the
-  // Dunes' own dunes on each other, the mesa and the tall dunes beyond; clouds false: a clear sky)
+  // Dunes' own dunes on each other, the mesa and the tall dunes beyond; clouds false: a clear sky; soft:
+  // few, thin clouds whose shade has no edge to it (over the smooth snow a cloud's lobes would show))
   // sun: the light's direction (leaf shade); canopy: leaf shade overhead (the Meadow) or clouds
-  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true) {
+  // stand: the tussocks that throw shadows on snow or sand ({ at: the threshold they show at, h: how tall
+  // they stand (m), cut, sown: the mower's clocks and the sowing's (uCut, uSown in dynBakeFrag), species: the
+  // species' table }), or null
+  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true, stand = null) {
     const u = dynMat.uniforms
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
     u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
     if (woods) u.uSunDir.value.copy(woods.sun)
+    u.uStand.value.set(stand ? stand.at : 0, stand ? stand.h : 0, W.dyn.cx, W.dyn.cz)
+    if (stand) {
+      u.uCut.value.fromArray(stand.cut)
+      u.uSown.value.fromArray(stand.sown)
+      u.uSpTab.value = stand.species
+    }
+    u.uMow.value = mowRT[cur.mow].texture
+    u.uSpField.value = spRT[cur.sp].texture
     u.uTime.value = time
     u.uCloudT.value = cloudTime
     u.uWindDir.value.copy(windDir)
     u.uGust.value.set(P.wind.gustScale, P.wind.gustSpeed, 0, 0)
     const c = P.clouds
-    u.uCloud.value.set(c.size, c.stretch, c.speed, c.soft)
-    u.uCloud2.value.set(P.light.cloudShadow > 0 && woods?.clouds !== false ? c.count : 0, c.puff, c.sway, c.domain)
-    u.uCloudDensity.value = c.density
+    const thin = !!woods?.soft
+    u.uCloud.value.set(c.size, c.stretch, c.speed, thin ? c.size * 0.6 : c.soft)
+    u.uCloud2.value.set(P.light.cloudShadow > 0 && woods?.clouds !== false ? (thin ? Math.ceil(c.count * 0.5) : c.count) : 0, c.puff, c.sway, c.domain)
+    u.uCloudDensity.value = thin ? c.density * 0.6 : c.density
     // leaf shade: the canopy's noise threshold for the wanted cover (fbm plus the leafy outline is ~normal around 0.5, sd ~0.16; measured with shadowCover)
     const k = P.canopy, leaves = canopy && c.mode !== 'clouds'
     const cover = Math.min(0.98, Math.max(0.02, k.cover))
@@ -475,6 +516,7 @@ export function createFields(renderer) {
     if (W.terrain.follow(x, z, 16, 20)) { bakeTerrain(); moved.terrain = true }
     if (W.edit.follow(x, z, 6, 8)) { shiftEdit(mowRT, 'mow'); shiftEdit(handRT, 'hand'); shiftEdit(spRT, 'sp'); moved.edit = true }
     if (W.paint.follow(x, z, 8, 14) || moved.edit) { if (lastP) bakePaint(lastP); moved.paint = true }
+    if (W.cover.follow(x, z, 7, 9)) bakeCover()
     const t = W.dyn.texel // the dyn window snaps to its own texels every frame
     W.dyn.cx = Math.round(x / t) * t
     W.dyn.cz = Math.round(z / t) * t
@@ -543,7 +585,7 @@ export function createFields(renderer) {
 
   return {
     W, dynRT, paintRT, setDynRes, prewarm,
-    terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
+    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],

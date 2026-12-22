@@ -60,14 +60,15 @@ sward takes on every hour's, map's and species' own colours.
 | | Lightness (mean, spread) | Hue, dark → light | Contrast at 1, 2, 4, 8, 16 px |
 |---|---|---|---|
 | Sunlit, photo | 77, 13 | 119 → 114 | 6.3, 3.6, 3.5, 2.9, 2.3 |
-| Sunlit, game | 73, 15 | 132 → 110 | 7.7, 4.0, 4.0, 3.3, 2.7 |
+| Sunlit, game | 75, 14 | 137 → 108 | 5.8, 3.6, 4.0, 3.5, 2.9 |
 | Shade, photo | 33 to 38, 10 to 12 | 140 → 139 | 3.8, 2.8, 3.0, 2.8, 2.1 |
-| Shade, game | 33 to 35, 9 | 142 → 134 | 4.4, 2.6, 2.9, 2.6, 2.1 |
+| Shade, game | 37 to 38, 9 to 10 | 152 → 138 | 4.2, 2.4, 2.7, 2.5, 2.0 |
 
-- **Ramp** `#051c02 → #14340c → #2b501e → #52752d → #849f3d → #b4c655 → #d8e57d → #f3faa6`: the photo's
-  own greens sorted by value, from near-black forest green through sap green to pale lime tips. Nothing in
-  it leans toward teal. Sunlit grass sits high on it (`largeLo`/`largeHi` 0.8/0.92) and its neighbours'
-  shadows bring in the middle greens.
+- **Ramp** `#052711 → #14401d → #2e5c2c → #527c39 → #84a249 → #b6c764 → #dee289 → #f9f6b1`: the photo's
+  greens sorted by value, in the light of two painted references beside it (an overgrown train carriage and
+  a station at sunset): the shade a cooler forest green than the photo's, the light a warm lime that ends in
+  cream. Sunlit grass sits high on it (`largeLo`/`largeHi` 0.8/0.92) and its neighbours' shadows bring in
+  the middle greens.
 - **The light in the sward** (*Sward (light and leaves)*, `sward`; `LEAF` and `leafFrag` in `shaders.js`)
   does most of the work:
   - *Leaves' shadows on each other* (`shadows`): a pattern of slips of light (`src/grain.js`) is laid
@@ -88,7 +89,9 @@ sward takes on every hour's, map's and species' own colours.
   stalks instead, like the photo's clover and ivy (`leaves`, `leafSize`, `leafHeight`). They are the same
   instances with the same vertices, so they add nothing to the cost. Summer maps only.
 - **In snow and sand** the grass grows as tussocks instead: all their leaves long, broader and stiffer, dense
-  and dark within (`tussock`, on the Snowfield and the Dunes).
+  and dark within (`tussock`, on the Snowfield and the Dunes). Each is lit as one round clump, with a side
+  to the sun and a side from it (`domeAt`), and throws its own shadow (*The shadows of what stands there*,
+  under the Dunes).
 - **Under cloud.** Rain cloud, snowfall or dust takes the sun from the grass and leaves it the sky's light
   alone, the same in and out of the trees' shade (`leafLight`): deeper, softer greens, not a sunny sward in
   the rain.
@@ -143,11 +146,23 @@ sward takes on every hour's, map's and species' own colours.
     the cycle; the defaults keep 0–2 in view. A cloud drifting over its spot fades it.
   - A beam is a bundle of finer shafts: brightness varies across it, never along it (`streaks`).
   - The haze is integrated along each camera ray through every beam's Gaussian profile in closed form (an
-    erf), in the depth-of-field passes, so blades in front cut it and the blur softens it. It eases in just
+    erf), in the air's pass (*Light in the air*), as far as whatever stands in front, so blades cut it. It eases in just
     above the grass, thins out by `height` (3 m keeps the shaft near its landing spot), fades within a few
-    metres of the camera, and leans toward the haze colour, never past it (at most 40%).
+    metres of the camera, and leans toward the light's colour, never past it (at most 45%).
   - Where a beam lands, sunlit grass moves up the ramp by `ground`.
   - Cost: about 1 ms with all six beams on (4070, 3186×1842).
+- **Light in the air** (`air`, *Light in the air*; `airFrag` in `shaders.js`). A thin haze lies over the
+  land and shows the light. Each view ray takes 12 steps through it, at a quarter of the frame's resolution,
+  and asks the light field at each whether the sun reaches the air there: sunlit air glows in the hour's
+  light, shaded air takes the hour's far colour.
+  - It glows most looking toward the sun (*toward*), and breaks into broad soft beams that fan out from it,
+    each brightening and fading on its own (*beams*); no beams where nothing breaks the light, as on the
+    Dunes.
+  - It gathers past the point the camera looks at, so what you play on stays crisp and the distance dissolves
+    into gold. It thins out over `height` (2.2 m) and drifts with the wind in uneven *banks*.
+  - It covers bright ground more than it adds to it, so sunlit sand and snow never burn out.
+  - Each hour sets how much of it there is (`haze` in the keys): most at first light, and more under the
+    Meadow's trees than on the open snow and sand. A dust haze or a snowfall thickens it and lights it evenly.
 - **Time of day** (`tod`, `src/daylight.js`). The sun rises at 6:00 in the east, peaks at 12:30 and
   sets at 19:00 in the west; at 12:00 it stands exactly at *sun azimuth / elevation*, and 10:00-15:00 is
   the tuned look unchanged (palette, haze, godray colour), so the reference fits still hold. Away from
@@ -157,12 +172,13 @@ sward takes on every hour's, map's and species' own colours.
   | hour | key | ramp ends (shade → light) | light shapes the tone | godrays |
   |---|---|---|---|---|
   | 20:36-4:30 | night | blue-black → moonlit sea-green | 0.88 | faint moonbeams |
-  | 5:30 | first light | blue-teal → misty green and straw | 0.3 | faint, rosy |
+  | 5:30 | first light | blue-teal → misty green and straw | 0.34 | faint |
   | 6:42 | morning gold | forest green → lemon gold | 0.92 | most (morning haze) |
   | 10:00-15:00 | midday | the photo's ramp: forest green → pale lime | 1.0 | as tuned |
   | 17:30 | evening gold | forest green → gold | 0.94 | strong, amber |
-  | 18:30 | sunset | deep teal-green → olive and gold, peach only at the tips | 0.9 | rosy, lighter |
-  | 19:24 | blue hour | deep blue → sage | 0.35 | faint |
+  | 18:30 | sunset | deep teal-green → olive and gold, peach only at the tips | 0.9 | peach, lighter |
+  | 18:57 | afterglow | teal → soft gold: the sun is down, its light still in the sky | 0.55 | faint, peach |
+  | 19:24 | blue hour | deep blue → sage | 0.38 | faint |
 
   Like the midday look, every key keeps the shade deep and the light high, so each reads as the same
   painting in another light rather than a flatter one. Night is painted as moonlight, not as darkness:
@@ -171,8 +187,8 @@ sward takes on every hour's, map's and species' own colours.
 
   Each key also sets the hour's **finish** and **air** (`keyAt` blends them with the colours): the glow's
   colour, strength and onset (× *Finish → glow* and *threshold*), the corners' tint, the saturation,
-  the mist (denser, and starting nearer, at dawn and dusk), how much that mist glows with the sun's or
-  the moon's light, how many fireflies are out, and how much the snow and sand glint. Night and blue
+  the mist (denser, and starting nearer, at dawn and dusk), how much of the sun's or the moon's light
+  the air holds (*Light in the air*), how many fireflies are out, and how much the snow and sand glint. Night and blue
   hour raise the glow's onset, so only the fireflies and the brightest moonlit tips glow.
 
   *light shapes the tone* scales slope shading, sheen and cloud shade: high where the sun is low and
@@ -199,18 +215,17 @@ sward takes on every hour's, map's and species' own colours.
   - *split tone* (`split`, 0.3; `lift` and `gain`): the shade leans toward a deep blue-teal and the
     light toward a warm cream, adding only each tint's colour, never more than it has, so a blue shade
     can't turn the darks electric.
-  - *contrast* (`contrast`, 0.18, a gentle S-curve) and a touch of saturation that favours the
-    quieter colours, then a *highlight roll-off* (`shoulder`, 0.82): past it the light eases off
-    instead of clipping, so paper white lands on cream (soft, as film is).
+  - a touch of saturation that favours the quieter colours, then a *highlight roll-off* (`shoulder`,
+    0.82): past it the light eases off instead of clipping, so paper white lands on cream (soft, as film
+    is). It eases the whole colour off together, by its strongest part, so bright gold stays gold; easing
+    red, green and blue apart turned it lemon, then white. Then *contrast* (`contrast`, 0.18, a gentle
+    S-curve).
   - *light from the sun's side* (`leak`, 0.32): the side of the frame toward the sun (or the moon)
     glows a little in the glow's colour, most when the eye faces it, as the sun flares into a lens.
   - corners that settle into cool shade (`cornerTint`) and a fixed canvas grain.
 
   These are midday's; every other hour scales and tints them with its key (above): the key's `lift`
   and `gain` replace midday's tints, and its `split` and `leak` scale theirs.
-- **Glowing mist.** Before the grade, the haze along each view ray glows with the light: looking toward
-  the sun (or the moon) the mist lights up as morning mist and evening air do (forward scattering), and a
-  little all round; the farther the ray runs through the mist, the more of it there is.
 - **Fireflies** (Meadow, dusk to dawn): 150 warm sparks wander about their own spots in a 9 m disc
   around the focus, 0.3-1.2 m over the grass, each on its own slow beat (a breath of light, then a
   rest). Most are yellow-green, a few amber. Camera-facing additive cards with a bright core and a soft
@@ -269,8 +284,8 @@ sward takes on every hour's, map's and species' own colours.
   camera shows large, which is why the near density is 650/m² (950/m² looked nearly the
   same and cost 1.4 ms more).
 - **Field windows.** Every field texture is a window that follows the focus and recentres in whole
-  texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, gusts and clouds 80 m (every
-  frame), and mowing and hand paint 48 m. Edits are carried along when the edit window recentres;
+  texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, the snow's and the sand's
+  relief 56 m, gusts and light 80 m (every frame), and mowing and hand paint 48 m. Edits are carried along when the edit window recentres;
   ones more than ~24 m behind are dropped. The terrain height is an integer-hash noise computed the
   same way in JS and GLSL, so picking lands exactly on the drawn ground.
 - **Level of detail** (`lod`). All of it fades blade by blade, and all of it sits inside the blur.
@@ -415,21 +430,20 @@ The snow's depth settles to what that weather leaves within about 10 s, deepenin
 |---|---|---|
 | Clear and still | patchy (0.58): snow lies in the drifts (49 cm) and most of the straw stands clear of it; the land's own bumps show through | crisp sun, full tree and mountain shadows, godrays, light wind |
 | Light flurries | a blanket (55 cm) with many tufts standing through (0.8) | sun still out, a few flakes |
-| Steady snowfall | full blanket (60 cm, *depth in snowfall*); fewer, shorter tufts (1) | overcast: the light flattens, shadows fade, the snow goes soft lavender-grey, steady flakes |
+| Steady snowfall | full blanket (60 cm, *depth in snowfall*); fewer, shorter tufts (1) | overcast: the light flattens, shadows fade, the snow goes a soft blue-grey, steady flakes |
 | Heavy snow / blizzard | deep (70 cm, 1.35): no tufts, only a few tips stand through, and the land smooths under it | strong wind, driven flakes drawn as dashes, the distance whitens |
 
 The depths and looks are in `WEATHER` (daylight.js), and *Snowfield → cover changes ×* speeds the
 settling up or down.
 
-**Colour.** The palettes were measured from three painted winter references: a midday valley with
-mountains, a birch wood with a fox, and a pine wood at golden hour. The references aren't in the
-repo. Snow gets its own ramp row, and the Snowfield has its own key at every hour of the time of day:
-- **Midday:** snow from slate-lavender shade up to a cream light (never paper white). The straw is
-  winter grass, olive at its roots and pale straw at its tips.
-- **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
-- **Evening and sunset:** lilac shade and apricot light, from the pine reference.
-- **Night and blue hour:** the same structure, moved toward blue: deep ultramarine shade under moonlit
-  periwinkle snow.
+**Colour.** Warm light on a clear blue shade. The snow gets its own ramp row, and the Snowfield has its own
+key at every hour of the time of day. The shade stays a clean sky blue at every hour, never violet or grey;
+it crosses to the light at a pale neutral, and the low sun turns only the light:
+- **Midday:** cream light (never paper white) over sky-blue shade. The straw is winter grass, olive at its
+  roots and golden at its tips.
+- **Morning:** cream-gold light, and long blue tree shadows.
+- **Evening, sunset and afterglow:** gold light, then peach, over the same blue.
+- **Night and blue hour:** the same structure moved toward blue: deep blue shade under pale moonlit snow.
 - **Glints:** the snow's crystals are tiny mirrors, so the few turned just so flash the sun or the moon
   at the eye. One facet per cell at most; the cells are about four pixels across (never under 3 cm), on
   power-of-two sizes blended into each other, so a glint stays a pixel or so wide at any distance and
@@ -455,14 +469,19 @@ which lengthens every shadow.
   its buried root, and it sways less in the wind and under the cursor the more of it is buried
   (*snow holds the grass*, 0.6: half buried, it keeps 70% of its lean, over half its length).
 
-The snow's tone comes from the land's slope, broad drifts (a slow noise baked beside the paint
-map) and shade. Shadows on snow shift down its own ramp toward blue; they never darken toward black.
+The snow's tone is how much sun falls on it: the slope of the drifts (long ones across the wind, a tail
+of snow in the lee of each tussock, a hollow blown round its foot) turns it toward the light or away, so a low
+sun picks out every rise in gold and leaves every hollow blue. Shadows on snow shift down its own ramp
+toward blue; they never darken toward black. The shape of the drifts is baked beside the paint map
+(`coverBakeFrag`).
 
 **Shadows of what's off the field.** There's no foliage. Instead, the cloud-shadow bake also casts:
 - **A forest:** a seeded ring of 48 pines and birches 40–56 m out, as soft trunk stripes, tiered
   pine cones and lacy birch crowns.
-- **A mountain skyline:** peaks to the south-west and south-east. Their shadow edge sweeps across
-  the field in the morning and around noon, and the low western hills let the evening gold in.
+- **A mountain skyline:** peaks to the south-west and south-east, low enough to stay under the winter sun
+  from soon after it rises until it sets. So the snow lies in its light all day (56-93% of the ground
+  round the focus between 7:00 and 17:00), and what falls across it is the forest's shade.
+- **Thin clouds:** a few, with no edge to their shade; a cumulus's round lobes would show on smooth snow.
 
 The shadow lengths follow the sun: crown shadows near the centre at midday, long trunk shadows
 streaking across at low sun. They fade under cloud.
@@ -515,9 +534,9 @@ swell. The camera rides over them: it lifts softly to keep 1.2 m above the sand 
 set by the close game camera, so a few crest lines cross every view.
 
 **The sand.** The sand has its own ramp row, and its tone comes from the slope to the sun. Lit faces
-go warm, lee faces and hollows slide down the ramp toward lavender and violet, never toward black.
+go warm, lee faces and hollows slide down the ramp into a warm umber, never toward black or purple.
 Broad soft masses and faint streaks along the wind sit over that. **Wind ripples** are painted
-across the wind about 24 cm apart, in patches on the flatter sand. Each ripple's lee is a thin cool
+across the wind about 24 cm apart, in patches on the flatter sand. Each ripple's lee is a thin umber
 band. They fade out where a pixel grows too big to hold them, and soften when the sun is low.
 
 **The dune grass.** Marram (Stormgrass) grows only in the lowest hollows and at the feet of the low
@@ -537,7 +556,7 @@ through snow (see *Mowing in snow*). The cut grass stands on the groove's floor,
 rest in it, and the puff of sand flies as small lumps that sink into the sand as they land. Its edge
 is read through the same soft filter, and the mow field is stamped every 4 cm along a stroke, so the
 rim runs smoothly rather than in steps or scallops. Where the wind ripples run up to the rim, its top
-edge waves with them. One wall is in light and the other in a softened lavender shade. The wind fills it
+edge waves with them. One wall is in light and the other in a softened umber shade. The wind fills it
 back in on the weather's clock: over about 40 s when breezy, about 13 s in a sandstorm, a minute and
 a half in a dust haze, and over ten minutes when calm.
 
@@ -556,37 +575,45 @@ settled sand the bunches stand tallest (sunk 7 cm). Breezy sinks them to 22 cm, 
 between, and a sandstorm drifts over them to 37 cm, so only the tallest leaves show.
 
 The conditions are in `DUST` (daylight.js). The haze colour is each hour's `dust`: ochre by day,
-rose at sunset, dusky blue at night.
+terracotta at sunset, dusky teal at night.
 
 **Shadows of what's off the field.** The desert sky is clear, so there are no cloud shadows, tree
 shadows or godrays. The shadow bake casts three things instead:
 - **The dunes' own shadows:** a short march over the height field toward the sun, so slip faces and
-  hollows fill with violet as the sun drops.
+  hollows fill with umber as the sun drops, and soften with the distance they fall.
 - **A mesa:** a long flat-topped cliff 26 m tall, 42 m off toward the noon sun's side, its ends
-  falling away in talus. Its hard-edged shadow covers the field at sunrise and sweeps off it by about
-  9 am.
+  falling away in talus. Its shadow lies over about half the field in the early morning and is off the
+  middle by about 10 am.
 - **A range of tall dunes:** about 110 m off all round. Their scalloped shadow edge comes in with the
   low evening sun.
 
 *Dunes → dune / mesa / range shadows* sets each one's depth.
 
+**The shadows of what stands there.** On the sand, as on the snow, each tussock throws its shadow: long
+fingers of single leaves in a low sun, closing to one mass at its foot. For every texel of the light field near
+the focus `tuftsOver` walks toward the sun over the tussocks (18 steps, as far as the tallest one's shadow
+reaches) and keeps how far that point lies under their tops; the cover draws the leaves from it
+(`tuftShade`). What the mower has cut throws no shadow, and what you sow throws its own, as tall as it has
+grown. Those two reads are made only while something is cut or sown.
+
 **Grains.** Wind-blown sand uses the snowflakes' instancing. Most grains hop in short arcs
 (saltation, 0.5–1.7 m long) close over the sand's surface. A share fly high as dust in a haze or
 storm. They are drawn in the sand's tones, as short streaks along their path.
 
-**Colour.** I researched the palette from how painters and desert photographers describe dune light:
-- Sunlit sand is warm, and the shade is lit by the blue sky, so it turns cool. Painters push dune
-  shadows toward lavender, violet and blue rather than darkening the sand's own colour.
-- Midday bleaches the desert: pale and low in contrast. The midday key keeps its warmth anyway:
-  apricot-gold light over lavender shade, olive-green marram, and less haze than the other hours, so it
-  reads as sunlit rather than washed out.
+**Colour.** The sand's shade is the sand's own colour gone deeper and redder, a warm umber, as the shaded
+planks are in the station-at-sunset reference: the sunlit sand all round fills it with its own light.
+(Painters and photographers often push dune shadows toward lavender and blue, as the sky lights them. The
+Dunes did that at first, and it read as purple, so they don't now.) The picture's cool half is the oasis and
+its grass instead, teal-green against the gold.
+- Midday bleaches the desert: pale and low in contrast. The midday key keeps its warmth anyway: honey and
+  cream over umber, gold-green marram, and less haze than the other hours, so it reads as sunlit rather than
+  washed out.
 - The low sun of the golden hours carves the dunes with long shadows and carries the most colour and
-  contrast: apricot and amber lights against ultramarine-violet shade. The evening runs redder than
-  the morning.
-- Between golden hour and blue hour a rosy sunset key sits, as on the Meadow. After sunset the sky's
-  blue takes everything over.
-- Stylised desert scenes keep to a few warm sand tones with cool shadows and soft gradients, which is
-  this style's narrow brightness band already.
+  contrast: honey and amber lights against deep umber. The evening runs redder than the morning.
+- Sunset is terracotta, and so is the afterglow after it. Only then does the sky fill everything: a teal
+  shade under pale moonlight.
+- Stylised desert scenes keep to a few warm sand tones and soft gradients, which is this style's narrow
+  brightness band already.
 
 The keys are `DESERT` in daylight.js, one at every hour of the Meadow's clock. The sand ramp never
 reaches paper white.
@@ -830,7 +857,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
 
 **Colour.** The water has its own ramp row (`ROW.water`), and the Marsh has its own key at every hour
 (`MARSH` in daylight.js): a deep blue-teal through sea green up to the sky's own colour, which at golden
-hour turns to gold and at sunset to rose. Each key also holds the silt under the shallows, the sky
+hour turns to gold and at sunset to peach. Each key also holds the silt under the shallows, the sky
 overhead the water reflects, and the mist rain fills the distance with (grey-blue, warmer at the golden
 hours). Painters see rain deepen the land's colours and turn water the colour of steel, and paint rainy
 water in inky blues, greys and lavender; the keys follow that.
@@ -917,19 +944,22 @@ For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__pa
 rocks' mesh, `__paint.world.oasis` the Dunes' oasis.
 
 ## Art direction: a film's light at every hour
-Ten references set the look: an ink-and-watercolour city, an overgrown station in hazy sunbeams,
+Golden light against a cool shade full of colour, balanced but vivid, leaning a little toward the golden
+hours all day. Ten references set the look: an ink-and-watercolour city, an overgrown station in hazy sunbeams,
 anime stations and train carriages with dappled cream-yellow light and deep teal shade, a golden
 ginkgo glowing against a red wall, a Ghibli gouache study of many greens, a stylised forest in shafts
 of light, and two clear streams (caustics on pebbles over teal depth; emerald water mirroring the
 sky). The grass itself then went to a photo (*How the look is made*): its greens are a real wood's, and what
 the references give it is the light, the hours and the finish. What they share, and what the code does with it:
 - **Shade carries colour.** No shadow goes grey or black: in the grass it is a deep forest green (blue-teal
-  at night, teal at dawn), on snow and sand violet and blue, and the ramps travel round the hue wheel from
-  shade to light. They are drawn in OKLCh, stop by stop, with their chroma held inside the screen's gamut
+  at night, teal at dawn), on snow a clear blue, on sand a warm umber (never purple), and the ramps travel
+  round the hue wheel from shade to light. They are drawn in OKLCh, stop by stop, with their chroma held inside the screen's gamut
   and the blues held low.
 - **The light is warm and glows.** Sunlit grass is lime at noon and gold in the golden hours,
   with cream and peach kept for the tips; the glow blooms into the shade, backlit grass
   rims with light, and the side of the frame toward the sun flares softly.
+- **The air holds light.** Haze glows where the sun reaches it, breaks into soft beams under the trees, and
+  the distance dissolves into gold (*Light in the air*).
 - **Never flat.** Every blade is part lit, part shaded; each patch of grass drifts a little in hue (the
   finish's colour drift), and the highlights roll off like film rather than clipping.
 - **Every hour as rich as noon.** First light and blue hour are soft and almost shadowless but
@@ -956,8 +986,9 @@ black, nothing neon. What the sources agree on, and how each point shaped the ke
   into the ground despite its different shade; general practice is to match the light's colour to the
   sky's. So every key keeps the ramp's structure (only its ends move), and the distance haze follows
   each key's sky.
-- Between golden hour and blue hour a straight blend goes grey-olive, so a sunset key (peach-gold
-  lights, teal-blue shade) sits between them.
+- Between golden hour and blue hour a straight blend goes grey-olive (muddy brown on sand), so two keys sit
+  between them: a sunset (peach-gold lights, teal-blue shade) and an afterglow (the lights still warm, the
+  shade already teal).
 
 Sources: [Tiny Glade review (indie-hive)](https://indie-hive.com/tiny-glade/),
 [Tiny Glade review (Gameluster)](https://gameluster.com/?p=107947),
@@ -1004,6 +1035,19 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 Re-run `python3 scripts/match.py --export` if the references or their crop boxes change.
 
 ## Where it stands (M4, Chrome, 1920×1080, MSAA)
+- **The golden light** (light in the air, the new keys and finish, the tussocks' shadows and the way sun falls on
+  snow and sand) costs no frames. Median ms a frame at 1920×1080, noon, game camera, on the Iris Xe laptop
+  plugged in, the two versions taking turns (`before` is the photo's grass, below):
+
+  | | Meadow | Snowfield | Dunes | Marsh | Stream |
+  |---|---|---|---|---|---|
+  | before | 36 | 37 | 91 | 94 | 61 |
+  | now | 34 | 33 | 83 | 81 | 59 |
+
+  With grass sown and mown on screen, whose shadows take two more reads a step, the Snowfield takes 71
+  against 68 and the Dunes 116 against 114. A cold first load takes 8.2 s against 8.6. Single runs swing by a
+  third, so read the small differences as "no slower". Anything else drawing on the same chip (the game open in
+  another tab or in a preview pane) doubles them.
 - **The photo's grass** is faster to draw than the grass before it, on every map. Median ms a frame at
   1920×1080, noon, game camera, on the Iris Xe laptop on battery (so slow all round), the two versions
   taking turns:

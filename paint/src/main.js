@@ -7,7 +7,7 @@ import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN, lush } from './daylight.js'
 import * as S from './shaders.js'
-import { createGrain } from './grain.js'
+import { createGrain, createRipple } from './grain.js'
 import '@fontsource/pixelify-sans/500.css'
 import '@fontsource/pixelify-sans/600.css'
 import { createPanel } from './panel.js'
@@ -93,6 +93,10 @@ const U = {
   uUnder: { value: new THREE.Vector4() },
   uPx: { value: 0.0006 },
   uGrain: { value: createGrain() },
+  uGrainT: { value: null }, // (the same tile, for the fields' own reads)
+  uRip: { value: createRipple() },
+  uCover: { value: fields.coverTex },
+  uCoverRect: { value: fields.W.cover.rect },
   uBg: { value: new THREE.Vector3() },
   uGroundOrigin: { value: new THREE.Vector2() },
   uGroundR: { value: GROUND_R },
@@ -125,6 +129,7 @@ const U = {
   uRain: { value: new THREE.Vector4() },
   uBed: { value: new THREE.Vector3() },
 }
+U.uGrainT.value = U.uGrain.value
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
 
 // ---- scene -------------------------------------------------------------------------------------
@@ -301,6 +306,12 @@ const gatherMat = post(S.gatherFrag, { uHalf: { value: halfRT.texture }, uTexel:
 const bloomRT = [0, 1, 2, 3].map(() => new THREE.WebGLRenderTarget(1, 1, halfOpts)) // quarter A, B; eighth A, B
 const brightMat = post(S.brightFrag, { uSrc: { value: halfRT.texture }, uTexel: { value: new THREE.Vector2() }, uBloomK: { value: new THREE.Vector4() } })
 const blurMat = post(S.blurFrag, { uSrc: { value: null }, uDir: { value: new THREE.Vector2() } })
+// the light in the air, at a quarter of the resolution (shaders: airFrag): walked, then smoothed
+const airRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, halfOpts))
+const AIRU = { uAir: { value: new THREE.Vector4() }, uAir2: { value: new THREE.Vector4() }, uAir3: { value: new THREE.Vector4() }, uAirSky: { value: new THREE.Vector3() } }
+const airMat = post(S.airFrag, { ...AIRU, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uGrain: U.uGrain, uWindDir: U.uWindDir, uOne: U.uOne })
+const airBlurMat = post(S.airBlurFrag, { uSrc: { value: airRT[0].texture }, uTexel: { value: new THREE.Vector2() } })
+brightMat.uniforms.uAirTex = { value: airRT[1].texture }
 const GRADEU = {
   uBloom1: { value: bloomRT[0].texture }, uBloom2: { value: bloomRT[2].texture },
   uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
@@ -373,7 +384,7 @@ rain.visible = false
 rainScene.add(rain)
 const compMat = post(S.compositeFrag, {
   uScene: { value: sceneRT.texture }, uBlur: { value: blurRT.texture }, uOn: { value: 1 }, uDebug: { value: 0 }, uShimmer: { value: new THREE.Vector4() },
-  uHaze: { value: new THREE.Vector4() }, uHazeCol: { value: new THREE.Vector3() }, ...GRADEU,
+  uAirTex: { value: airRT[1].texture }, ...GRADEU,
 })
 const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
 postQuad.frustumCulled = false
@@ -487,6 +498,8 @@ function resize() {
   bloomRT[1].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
   bloomRT[2].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3))
   bloomRT[3].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3))
+  for (const rt of airRT) rt.setSize(Math.max(1, W >> 2), Math.max(1, H >> 2))
+  airBlurMat.uniforms.uTexel.value.set(1 / Math.max(1, W >> 2), 1 / Math.max(1, H >> 2))
   GRADEU.uAspect.value = W / H
   gatherMat.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1))
   for (const c of [low, game]) { c.aspect = w / h; c.updateProjectionMatrix() }
@@ -554,8 +567,8 @@ function syncUniforms() {
   renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
   U.uPushK.value.set(P.push.strength, P.push.variety, world.map === 'snow' ? P.snow.hold : world.map === 'desert' ? P.sand.hold : 0, world.map === 'snow' ? P.snow.tussock : world.map === 'desert' ? P.sand.tussock : 0)
   // past a full blanket (deep) the snow lies deeper, fewer tufts stand through and those stand
-  // lower in it. The tufts' share of the field is a threshold on the noise that places them (mean 0.5,
-  // spread ~0.13). Under cloud the shadows on it fade with the light.
+  // lower in it. The tufts' share of the field sets how high a tussock must stand in the cover's bake to
+  // show (coverBakeFrag). Under cloud the shadows on it fade with the light.
   const x = snow.wx
   // each weather reads apart by how deep the drifts lie and how much straw stands through them. With
   // P.snow.depth 0.6 (steady snowfall's drifts): 49 cm clear, 55 flurries, 60 snowfall, 70 blizzard;
@@ -565,8 +578,8 @@ function syncUniforms() {
   U.uSnowK.value.set(P.snow.depth * (0.55 + 0.45 * cv), 0.5 + (0.5 - P.snow.tufts * tk) * 0.36, P.snow.relief, P.snow.shade * (0.3 + 0.7 * x.sun))
   U.uSnowC.value.set(P.snow.refill, ROW.snow, snow.clock, 0)
   U.uSnowW.value.set(x.sun, ts, Math.min(1, Math.max(0, (snow.cover - 0.58) / 0.77)), 0)
-  // the Dunes' sand: where grass stands (a threshold on where it can grow: P.sand.grass 0.5 covers about
-  // half the hollows), how deep a tuft stands in the sand, and the weather's light: dust dims and
+  // the Dunes' sand: where grass stands (how high a tussock must stand in the cover's bake to show, from
+  // P.sand.grass), how deep a tuft stands in the sand, and the weather's light: dust dims and
   // flattens it, the ripples soften, and the shadows on it fade with the sun
   const d = sand.wx
   U.uSand.value.set(world.map === 'desert' ? 1 : 0, P.sand.ripples * (1 - 0.5 * d.haze), P.sand.groove, d.drift)
@@ -593,8 +606,11 @@ function syncUniforms() {
   hexVec(Gr.lift, GRADEU.uLift.value)
   hexVec(Gr.gain, GRADEU.uGain.value)
   // midday's air (applyDay sets the hour's): a touch of glowing haze, no fireflies, glints on snow
-  compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, 0.15, 0)
-  hexVec(P.rays.color, compMat.uniforms.uHazeCol.value)
+  const A = P.air
+  AIRU.uAir.value.set(A.haze * 0.3, A.height, A.toward, 1)
+  AIRU.uAir2.value.set(0, 0, A.banks, A.sky)
+  AIRU.uAir3.value.set(A.beams, 0, 0, 0)
+  AIRU.uAirSky.value.copy(U.uBg.value)
   U.uSparkle.value.set(0.5, world.map === 'desert' ? 0.22 : 0.55, 0, 0)
   hexVec(P.rays.color, U.uSparkCol.value)
   fireflies.material.uniforms.uFire.value = 0
@@ -709,15 +725,19 @@ function applyDay() {
     U.uRayP.value.y *= x.rays
     U.uLight2.value.z *= 1 + 2.5 * x.haze
     U.uLight2.value.w *= 1 - 0.5 * x.haze
-    // toward the snow's mid lavender-grey, so the white flakes still read against it
+    // toward the snow's mid blue, so the white flakes still read against it
     U.uBg.value.lerp(hexVec(k.cover[3], _bg), Math.min(1, 0.4 * (1 - x.sun) + 0.3 * x.haze))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
     U.uWind.value.z = 1 - x.sun
   }
-  // the mist glows with the light (the sun's or the moon's); glints on the cover; fireflies on the Meadow
-  compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, k.haze, 0)
-  hexVec(k.rayCol, compMat.uniforms.uHazeCol.value)
+  // the haze glows with the light (the sun's or the moon's, uRayCol), less of it direct under cloud or dust
+  // and before sunrise; glints on the cover; fireflies on the Meadow
+  const wx = desert ? sand.wx : wet ? marsh.wx : snow.w > 0 ? snow.wx : null
+  AIRU.uAir.value.x = P.air.haze * k.haze * (1 + (wx ? wx.haze : 0))
+  AIRU.uAir.value.w = Math.min(1, k.shade * 1.15) * (wx ? 0.25 + 0.75 * wx.sun : 1)
+  AIRU.uAirSky.value.copy(U.uBg.value)
+  AIRU.uAir3.value.x = P.air.beams * Math.min(1, k.rays) // (none where no leaves, branches or clouds break the light)
   U.uSparkle.value.x = k.sparkle
   hexVec(k.rayCol, U.uSparkCol.value).lerp(_white, 0.5)
   fireflies.material.uniforms.uFire.value = world.map === 'meadow' ? k.fire : 0
@@ -929,7 +949,7 @@ function setMap(name) {
   // a map with a field of its own: keep the one it replaces, to put back on leaving
   if (m.field) { world.field ??= P.species.field; P.species.field = m.field }
   else if (world.field !== null) { P.species.field = world.field; world.field = null }
-  fields.setLand(m.land[0], m.land[1], P, m.kind)
+  fields.setLand(m.land[0], m.land[1], P, m.kind, name === 'desert' ? 1 : name === 'snow' ? 2 : 0)
   // the Dunes' oasis, carved into them
   world.oasis = name === 'desert' ? placeOasis() : null
   if (world.oasis) fields.setOasis(world.oasis)
@@ -1361,6 +1381,7 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
 }
 // where the mow field was last stamped in this stroke (null: a new stroke)
 let fieldLast = null
+let cutUntil = 0 // when the last of what the mower has cut will have grown back
 // one pass of the mower at (x, z) along (dx, dz) at strength k (it fades into the blur)
 // sowId: this is the sow brush cutting before it sows (species sowId): no mow mark is left (the stubble
 // is the sowing's, in the species field), and cells already growing that species aren't cut
@@ -1380,6 +1401,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     if (d < R) for (let s = 0.04; s < d; s += 0.04) fields.mowAt(L[0] + ((x - L[0]) * s) / d, L[1] + ((z - L[1]) * s) / d, R, state.now, dx * k, dz * k, RG * k, clk)
     fields.mowAt(x, z, R, state.now, dx * k, dz * k, RG * k, clk)
     fieldLast = [x, z]
+    cutUntil = Math.max(cutUntil, state.now + RG * k)
   }
   if (sowId < 0 && world.map === 'snow') snow.cutAt = snow.clock
   if (sowId < 0 && desert) sand.cutAt = sand.clock
@@ -1735,8 +1757,18 @@ function frameUniforms() {
   woods.mesa = desert ? P.sand.mesa : 0
   woods.range = desert ? P.sand.range : 0
   woods.clouds = !desert
+  woods.soft = world.map === 'snow'
+  // the tussocks that throw shadows on the sand and the snow; the mower's clocks (one that is cut throws
+  // none); and what is sown, which stands in their place and throws its own
+  const snowy = world.map === 'snow', open = snowy && snow.clock - snow.cutAt < P.snow.refill
+  const stand = desert ? { at: U.uSandK.value.x, h: 0.5 } : snowy ? { at: U.uSnowK.value.y, h: Math.max(0.1, 0.5 - U.uSnowK.value.x * U.uSnowW.value.y) } : null
+  if (stand) {
+    stand.cut = [state.now, open || state.now < cutUntil ? U.uMowP.value.y : 0, snow.clock, snowy ? P.snow.refill : 0]
+    stand.sown = [SOW_CUT + P.species.jitter * 0.5, (P.blades.height * U.uPushK.value.w) / stand.h, desert ? 1 : 0, sown.size ? 1 : 0]
+    stand.species = spTable.tex
+  }
   // leaf shade overhead on the Meadow; the other maps keep their open sky (clouds, or none on the Dunes)
-  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert ? woods : null, U.uSunDir.value, world.map === 'meadow')
+  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert ? woods : null, U.uSunDir.value, world.map === 'meadow', stand)
   // snowflakes in a box around the focus
   const fu = flakes.material.uniforms
   // they move by the distance the wind has carried them and they have fallen, summed at this frame's
@@ -1816,6 +1848,10 @@ function frameUniforms() {
   // heat haze over the far sand, in calm air with the sun high
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, U.uSunDir.value.y) : 0, state.time, 0, 0)
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
+  AIRU.uAir2.value.x = _f.y
+  AIRU.uAir2.value.y = state.time * P.air.drift
+  AIRU.uAir3.value.y = state.time
+  AIRU.uAir3.value.z = Math.max(1, cam.position.distanceTo(_f))
 }
 function render() {
   if (tref.dirty || tref.field !== P.species.field) updateTrefoils()
@@ -1847,6 +1883,8 @@ function render() {
   cocMat.uniforms.uScene.value = src
   compMat.uniforms.uScene.value = src
   const glow = P.grade.bloom > 0
+  pass(airMat, airRT[0])
+  pass(airBlurMat, airRT[1])
   if (blur || P.dof.debug || glow) pass(cocMat, halfRT)
   if (blur || P.dof.debug) pass(gatherMat, blurRT)
   if (glow) bloom()

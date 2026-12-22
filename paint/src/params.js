@@ -1,17 +1,17 @@
 // Every tunable number lives here. The panel edits this object; presets save copies of it.
 // The grass follows a photo of an overgrown station in a wood, in afternoon sun: fine long blades over a
 // short leafy turf, lime where the sun reaches it, forest green in the shade, dark in its depths. Measured
-// from the photo (OKLCh): sunlit grass averages L 77 at hue 116, shade L 35 at hue 139, and nothing in it
-// leans toward teal.
+// from the photo (OKLCh): sunlit grass averages L 77 at hue 116, shade L 35 at hue 139. The light on it
+// leans a little toward the golden hours, after two painted references beside that photo.
 
 export const DEFAULTS = {
   // the hue-shifted ramp every grass colour is read from: index 0 deepest shade .. last highlight.
   // The photo's own value-sorted greens: near-black forest green, the shade's mid greens, then sap and
   // lime up to the palest sunlit tips
-  palette: ['#051c02', '#14340c', '#2b501e', '#52752d', '#849f3d', '#b4c655', '#d8e57d', '#f3faa6'],
+  palette: ['#052711', '#14401d', '#2e5c2c', '#527c39', '#84a249', '#b6c764', '#dee289', '#f9f6b1'],
   // the ramp clusters into its colours (0 smooth .. 1 flat bands, like a painter's mixed piles)
   steps: 0,
-  bg: '#a9c890', // haze colour far out: the bright green air under the trees
+  bg: '#bfd09a', // haze colour far out: the bright gold-green air under the trees
   // time of day: the sun's path and a colour key per part of the day (src/daylight.js). Midday
   // (10:00-15:00) is the tuned look above unchanged; at 12:00 the sun is exactly at light.sunAz / sunEl.
   // speed = game hours per real minute (0 holds the hour)
@@ -70,6 +70,12 @@ export const DEFAULTS = {
   // easing in, holding with a slow flicker, easing out, then lands on another light spot; on average
   // count x life are in view. A beam is a bundle of finer shafts (`streaks` sets how much they vary).
   rays: { count: 4, period: 26, life: 0.6, spread: 7, step: 5.5, radius: 0.85, height: 3.5, air: 0.5, ground: 0.08, streaks: 0.75, color: '#f7e98a' },
+  // the light in the air (shaders: airFrag): haze lying low over the land, lit by the sun between the shadows,
+  // so its pools of light rise off the ground as soft shafts. haze: how much (each hour brings its own share:
+  // daylight.js); height: it thins over this height (m); toward: how much more it glows looking into the
+  // sun; beams: how far it breaks into beams there; banks: how unevenly it hangs; sky: how much light the
+  // shaded air still has, from the sky; drift: how fast the wind carries it (m/s)
+  air: { haze: 0.2, height: 2.2, toward: 1, beams: 0.85, banks: 0.5, sky: 0.04, drift: 0.25 },
   blades: {
     density: 650, // blades per m^2 (lighter: 950 looked nearly the same and cost 1.4 ms more)
     perClump: 8,
@@ -123,7 +129,7 @@ export const DEFAULTS = {
   // the Dunes map (Map list, M): low rolling dunes under desert light (DESERT keys in daylight.js),
   // no clouds. weather (Weather list, W): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
   // grass: how much of the hollows dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
-  // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in lavender);
+  // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in umber);
   // shade: how far the shadows on it fall along the ramp. ripples: the wind ripples' strength. A left-drag
   // rakes a groove `groove` m deep (and cuts the grass); hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
   // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
@@ -171,8 +177,8 @@ export const DEFAULTS = {
   // toward `gain` (each hour brings its own: daylight.js); contrast, a gentle S; shoulder, where the
   // lights start to roll off into cream; drift, how far the painter's colour drift over the land turns
   // the hue (radians, either way); leak, the glow on the side of the frame toward the sun (or moon)
-  grade: { bloom: 0.5, threshold: 0.62, glow: '#fff2b0', saturation: 1.06, corners: 0.38, cornerTint: '#7d9468', grain: 0.022,
-    split: 0.3, lift: '#14321a', gain: '#fff3c4', contrast: 0.18, shoulder: 0.82, drift: 0.26, leak: 0.32 },
+  grade: { bloom: 0.5, threshold: 0.62, glow: '#fff2b0', saturation: 1.06, corners: 0.38, cornerTint: '#6f9476', grain: 0.022,
+    split: 0.3, lift: '#12331d', gain: '#fdf3c2', contrast: 0.18, shoulder: 0.82, drift: 0.26, leak: 0.32 },
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does

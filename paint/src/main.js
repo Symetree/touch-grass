@@ -5,7 +5,7 @@ import { createLut, createFields, createSpeciesTable, terrainHeight, duneHeight,
 import { buildBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies, buildStones, buildStreamRocks } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
-import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN } from './daylight.js'
+import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN, lush } from './daylight.js'
 import * as S from './shaders.js'
 import '@fontsource/pixelify-sans/500.css'
 import '@fontsource/pixelify-sans/600.css'
@@ -284,6 +284,7 @@ const blurMat = post(S.blurFrag, { uSrc: { value: null }, uDir: { value: new THR
 const GRADEU = {
   uBloom1: { value: bloomRT[0].texture }, uBloom2: { value: bloomRT[2].texture },
   uGrade: { value: new THREE.Vector4() }, uBloomTint: { value: new THREE.Vector3() }, uVigTint: { value: new THREE.Vector3() }, uAspect: { value: 1 },
+  uGrade2: { value: new THREE.Vector4() }, uGrade3: { value: new THREE.Vector4() }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() },
 }
 // the Marsh's water, drawn over the scene before the blur (only there: elsewhere the passes read the scene)
 const waterRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
@@ -556,6 +557,10 @@ function syncUniforms() {
   GRADEU.uGrade.value.set(Gr.bloom, Gr.corners, Gr.grain, Gr.saturation)
   hexVec(Gr.glow, GRADEU.uBloomTint.value)
   hexVec(Gr.cornerTint, GRADEU.uVigTint.value)
+  GRADEU.uGrade2.value.set(Gr.split, Gr.contrast, Gr.shoulder, Gr.drift)
+  GRADEU.uGrade3.value.set(Gr.leak, 0, 0, 0)
+  hexVec(Gr.lift, GRADEU.uLift.value)
+  hexVec(Gr.gain, GRADEU.uGain.value)
   // midday's air (applyDay sets the hour's): a touch of glowing haze, no fireflies, glints on snow
   compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, 0.15, 0)
   hexVec(P.rays.color, compMat.uniforms.uHazeCol.value)
@@ -584,7 +589,7 @@ function applyDay() {
   // the water's ramp: the map's own cover on the Marsh and the Stream; the Marsh's at this hour for the
   // Dunes' oasis, and the summer meadow's green for the lush grass round it
   const wk = desert && world.oasis ? keyAt(P, hour, 1, 1, MARSH, 'marsh') : null
-  lut.set(k.palette, k.cover, P.steps, wk ? wk.cover : wet ? k.cover : null, wk ? keyAt(P, hour, 0, 0, MARSH, 'marsh').palette : null)
+  lut.set(k.palette, k.cover, P.steps, wk ? wk.cover : wet ? k.cover : null, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : null)
   sunAt(P, hour, U.uSunDir.value, desert || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
@@ -604,6 +609,11 @@ function applyDay() {
   brightMat.uniforms.uBloomK.value.x = Gr.threshold * k.thresh
   hexVec(k.glow, GRADEU.uBloomTint.value)
   hexVec(k.corner, GRADEU.uVigTint.value)
+  // the split tone toward the hour's shade and light colours, and the light from the sun's side
+  GRADEU.uGrade2.value.set(Gr.split * k.split, Gr.contrast, Gr.shoulder, Gr.drift)
+  GRADEU.uGrade3.value.set(Gr.leak * k.leak, 0, 0, 0)
+  hexVec(k.lift, GRADEU.uLift.value)
+  hexVec(k.gain, GRADEU.uGain.value)
   U.uLight2.value.z *= k.mist
   U.uLight2.value.w /= Math.sqrt(k.mist)
   if (desert) {

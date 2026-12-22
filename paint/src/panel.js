@@ -237,6 +237,13 @@ export function createPanel(P, onChange) {
   on(grF.add(P.grade, 'corners', 0, 1, 0.01).name('corners settle'), 'live')
   on(grF.addColor(P.grade, 'cornerTint').name('corner colour'), 'live')
   on(grF.add(P.grade, 'grain', 0, 0.08, 0.001).name('canvas grain'), 'live')
+  on(grF.add(P.grade, 'split', 0, 0.6, 0.01).name('split tone'), 'live')
+  on(grF.addColor(P.grade, 'lift').name('shade colour'), 'live')
+  on(grF.addColor(P.grade, 'gain').name('light colour'), 'live')
+  on(grF.add(P.grade, 'contrast', 0, 0.5, 0.01), 'live')
+  on(grF.add(P.grade, 'shoulder', 0.6, 1, 0.01).name('highlight roll-off'), 'live')
+  on(grF.add(P.grade, 'drift', 0, 0.4, 0.01).name('colour drift'), 'live')
+  on(grF.add(P.grade, 'leak', 0, 1, 0.01).name('light from the sun side'), 'live')
 
   const camf = gui.addFolder('Game camera & focus')
   const C = P.cam, D = P.dof, L = P.lod, I = P.interact

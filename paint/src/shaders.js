@@ -728,11 +728,17 @@ vec2 shadeShift() { return uSunDir.xz / max(uSunDir.y, 0.1); }
 float lightAt(vec2 xz, float h) { return dynAt(xz - shadeShift() * h).g; }
 // What the sward does to the light it lets in, at a point t (0 root .. 1 tip) up a leaf in light lit:
 // a low sun skims the tops, so the lower leaf sits in its neighbours' shade (uSheen.w); and a leaf
-// between the eye and the sun glows with the light coming through it (uSheen.z), most at its tip
-float grassLight(vec3 p, float t, float lit) {
+// between the eye and the sun glows with the light coming through it (uSheen.z), most at its tip. The
+// leaves stand upright, so what counts is the sun's side as the eye sees it across the ground: looking
+// down toward a low sun the whole sward rims with light (as backlit leaves do), not only the far field.
+// The glow fills the shade; a leaf the sun already lights keeps its colour rather than bleaching
+float grassLight(vec3 p, float t, float lit, float tone) {
   float low = 1.0 - smoothstep(0.08, 0.6, uSunDir.y);
-  float back = max(dot(normalize(p - uCamPos), uSunDir), 0.0);
-  return (-(1.0 - t) * (1.0 - t) * uSheen.w * low + back * back * t * uSheen.z) * lit;
+  vec3 v = normalize(p - uCamPos);
+  float back = max(dot(v, uSunDir), 0.0);
+  float side = max(dot(normalize(v.xz + 1e-4), normalize(uSunDir.xz + 1e-4)), 0.0) * (1.0 - smoothstep(0.12, 0.7, uSunDir.y));
+  float glow = (back * back + 0.7 * side * side) * t * uSheen.z * (1.0 - smoothstep(0.5, 0.9, tone));
+  return (-(1.0 - t) * (1.0 - t) * uSheen.w * low + glow) * lit;
 }
 float baseTone(float paint, vec3 n, vec4 dyn) {
   float t = paint;
@@ -1214,7 +1220,7 @@ void main() {
   float rl = rayLift(vec3(r.x, ter.x, r.y), dyn);
   tone += brushRing(r) * 0.22 + rl;
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
-  vTone += grassLight(p, t, dyn.g);
+  vTone += grassLight(p, t, dyn.g, vTone);
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
   // by the oasis's water the dune grass turns lush (toward the summer meadow's own green)
@@ -1339,7 +1345,7 @@ void main() {
   tone += rayLift(vec3(r.x, ter.x, r.y), dyn);
   // the head stands above the canopy in the open light: lighter than the leaves below it
   tone += t * uLight.z * mix(0.5, 1.0, dyn.g) * 1.3 + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
-  vTone = tone + grassLight(p, t, dyn.g);
+  vTone = tone + grassLight(p, t, dyn.g, tone);
   vRows = vec2(s2.x, s2.w);
   vMix = step(HEAD0 - 0.001, t) * mix(0.15, 0.8, ripe);
   vSnow = 0.0;
@@ -2854,20 +2860,75 @@ void main() {
   o = vec4(c, 1.0);
 }
 `
+// The finish is graded as a film is, in the hour's own colours (the keys in daylight.js):
+//  - the glow spills from the light into the shade around it, but spares the light itself, so sunlit
+//    grass keeps its strokes instead of washing to a pale sheet
+//  - the painter's colour drift: over the land, in patches metres across, the hue leans a little
+//    toward blue-green or toward yellow-green, as a painted field mixes many greens (the Ghibli
+//    backgrounds); fixed to the land, so it never crawls
+//  - a split tone: the darks lean toward the hour's shade colour, the lights toward its light colour,
+//    which ties the grass, the water, the sand and the snow into one light
+//  - colour, a gentle film contrast and a soft shoulder, so the brightest lights roll off into cream
+//    instead of clipping to white
+//  - the light from the sun's side: the side of the frame toward the sun (or the moon) glows a little
+//    with its light, most when the view looks into it, as air and lens do against the light
+//  - the corners settle into the hour's shade, and a fine canvas grain
 const GRADE = /* glsl */ `
 uniform sampler2D uBloom1, uBloom2; // the glow: a quarter-res and a wider eighth-res
 uniform vec4 uGrade;     // glow strength, corner settle, canvas grain, saturation
+uniform vec4 uGrade2;    // split tone, contrast, the shoulder (where it starts), colour drift (radians)
+uniform vec4 uGrade3;    // the light from the sun's side, -, -, -
 uniform vec3 uBloomTint; // the glow's colour (warm sunlight)
 uniform vec3 uVigTint;   // what the corners lean toward (cool shade)
+uniform vec3 uLift, uGain; // the colours the darks and the lights lean toward
 uniform float uAspect;
 float gHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-vec3 grade(vec3 col, vec2 uv) {
+float gNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1, 0)), u.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), u.x), u.y);
+}
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// the hue turned by a (radians) about the grey axis of YIQ: the value stays, the colour turns
+vec3 turnHue(vec3 c, float a) {
+  float y = dot(c, vec3(0.299, 0.587, 0.114));
+  vec2 iq = vec2(dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312)));
+  float cs = cos(a), sn = sin(a);
+  iq = vec2(iq.x * cs - iq.y * sn, iq.x * sn + iq.y * cs);
+  return vec3(y + 0.956 * iq.x + 0.621 * iq.y, y - 0.272 * iq.x - 0.647 * iq.y, y - 1.106 * iq.x + 1.703 * iq.y);
+}
+// wp: the world point under the pixel; dist: how far away it is
+vec3 grade(vec3 col, vec2 uv, vec3 wp, float dist) {
+  float l0 = luma(col);
   vec3 b = texture(uBloom1, uv).rgb * 0.6 + texture(uBloom2, uv).rgb * 0.85;
+  b *= mix(1.0, 0.4, smoothstep(0.5, 0.95, l0));
   col = 1.0 - (1.0 - col) * (1.0 - clamp(b * uBloomTint * uGrade.x, 0.0, 1.0));
-  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = max(mix(vec3(l), col, uGrade.w), 0.0);
-  // the corners settle into cool shade, as a painting's edges fall away from its lit middle
+  if (uGrade2.w > 0.0) {
+    float n = gNoise(wp.xz * 0.11) * 0.65 + gNoise(wp.xz * 0.29 + 7.1) * 0.35 - 0.5;
+    col = max(turnHue(col, 2.0 * n * uGrade2.w * (1.0 - smoothstep(26.0, 44.0, dist))), 0.0);
+  }
+  // (as a grader's lift and gain: each adds its tint's own colour, never more than the tint has, so a
+  // blue shade colour can't turn the darks electric)
+  float l = luma(col);
+  col += uGrade2.x * ((uLift - luma(uLift)) * (1.0 - smoothstep(0.04, 0.5, l)) + (uGain - luma(uGain)) * smoothstep(0.45, 1.0, l));
+  l = luma(col);
+  float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
+  float vib = 1.0 + 0.1 * (1.0 - smoothstep(0.1, 0.5, (mx - mn) / max(mx, 1e-3)));
+  col = clamp(mix(vec3(l), col, uGrade.w * vib), 0.0, 1.0);
+  col = mix(col, col * col * (3.0 - 2.0 * col), uGrade2.y);
+  // past the shoulder the light rolls off (paper white lands on cream: 0.82 puts it at 0.93)
+  float s = uGrade2.z;
+  if (s < 0.999) col = min(col, vec3(s)) + (1.0 - s) * (1.0 - exp(-max(col - s, 0.0) / (1.0 - s)));
+  // the light from the sun's side of the frame (the sun in the camera's own axes: x right, y up)
   vec2 q = (uv - 0.5) * vec2(uAspect, 1.0) / max(uAspect, 1.0) * 2.0;
+  if (uGrade3.x > 0.0) {
+    vec3 sv = transpose(mat3(uCamWorld)) * uSunDir;
+    float sl = length(sv.xy);
+    float g = smoothstep(-0.45, 1.05, dot(q, sv.xy / max(sl, 1e-3)));
+    float ahead = clamp(0.55 - 0.6 * sv.z, 0.3, 1.0);
+    col = 1.0 - (1.0 - col) * (1.0 - uBloomTint * clamp(g * g * ahead * smoothstep(0.02, 0.3, sl) * uGrade3.x, 0.0, 0.6));
+  }
+  // the corners settle into the hour's shade, as a painting's edges fall away from its lit middle
   float v = smoothstep(0.55, 1.45, length(q * vec2(0.9, 1.1)));
   col = mix(col, col * uVigTint, v * uGrade.y);
   // a fine canvas grain, fixed to the screen like the tooth of the paper
@@ -2916,7 +2977,11 @@ void main() {
     col = mix(col, b.rgb, max(smoothstep(0.0, 0.18, abs(c)), b.a));
   }
   col = withMistGlow(col, uv, d);
-  col = grade(col, vUv);
+  // the world point under the pixel, for the colour drift laid over the land
+  vec4 q4 = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dv = normalize(q4.xyz / q4.w);
+  float dist = min(d / max(-dv.z, 1e-3), 120.0);
+  col = grade(col, vUv, uCamPos + normalize(mat3(uCamWorld) * dv) * dist, dist);
   if (uDebug > 0.5) col = mix(col, c < 0.0 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.45, 0.2), abs(c) * 0.75);
   o = vec4(col, 1.0);
 }

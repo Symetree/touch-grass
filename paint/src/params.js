@@ -7,7 +7,8 @@ export const DEFAULTS = {
   // the hue-shifted ramp every grass colour is read from: index 0 deepest shade .. last highlight.
   // Even steps through ref5's own value-sorted ramp (deep green shade, olive edge, lemon-lime light),
   // the very bottom a cool teal for the deepest shade
-  palette: ['#0f2b2c', '#183f2b', '#275630', '#42702f', '#6f9435', '#a8c24c', '#d4e36f', '#eef6a2'],
+  // (shade carries colour: a deep blue-teal, then sea green and emerald before the sap and lemon light)
+  palette: ['#062930', '#0e3e35', '#195835', '#3d762f', '#70982f', '#a8c241', '#d6e26a', '#f4f4a5'],
   // the ramp clusters into its colours (0 smooth .. 1 flat bands, like a painter's mixed piles)
   steps: 0.25,
   bg: '#8fbf8a', // haze colour far out: the bright green air beyond the windows
@@ -17,8 +18,8 @@ export const DEFAULTS = {
   tod: { on: true, hour: 12, speed: 0 },
   paint: {
     largeScale: 0.1, // big colour masses (metres^-1)
-    largeLo: 0.68, // sunlit grass sits high on the ramp: ref5's light is most of its grass
-    largeHi: 0.83,
+    largeLo: 0.64, // sunlit grass sits high on the ramp, lemon-lime with cream only at the tips
+    largeHi: 0.8,
     medScale: 0.45,
     medAmt: 0.15,
     darkScale: 1, // deep teal clusters
@@ -37,18 +38,18 @@ export const DEFAULTS = {
     sunEl: 40,
     slopeK: 0.5, // how much the terrain's slope to the sun moves colour along the ramp
     cloudShadow: 0.6, // how far shade (leaves or cloud) drops the tone: ref5's shade is deep
-    tipLift: 0.1, // tips lighter than bases
+    tipLift: 0.06, // tips lighter than bases
     rootDark: 0.3, // bases darker: depth between blades, the mid-green strokes inside sunlit grass
     sheen: 0.22, // tone gained by blades leaning toward the sun
     sheenView: 0.06, // blades leaning toward the viewer show their darker underside
     through: 0.3, // a leaf between the eye and the sun glows with the light through it (most at its tip)
     skim: 0.35, // a low sun lights only the tops: the lower leaf sits in its neighbours' shade
-    deepBlade: 0.16, // how far the shadiest blades drop: ref5's darker strokes among the lit blades
+    deepBlade: 0.22, // how far the shadiest blades drop: the darker strokes among the lit blades
     deepSkew: 2.5, // higher = fewer deep blades
     nearShade: 0.1, // foreground darkening (perspective view only)
     nearDist: 4,
     gustLift: 0.08, // gusts brighten the tips as they pass
-    jitter: 0.09, // per-blade tone variation inside a mass
+    jitter: 0.13, // per-blade tone variation inside a mass: a painter's strokes, not a flat sheet
     fog: 0.012,
     fogStart: 16, // metres from the camera before haze begins
   },
@@ -160,8 +161,12 @@ export const DEFAULTS = {
   clip: { tops: 160, flecks: 30, fling: 1, size: 1, settle: 15 },
   // the painter's finish (compositeFrag): the sunlit grass glows into the shade around it (bloom above
   // `threshold`, warm `glow` colour), colour `saturation`, the corners settle toward `cornerTint`, and a
-  // fine canvas grain
-  grade: { bloom: 0.55, threshold: 0.6, glow: '#fff2a8', saturation: 1.06, corners: 0.38, cornerTint: '#5d8a86', grain: 0.022 },
+  // fine canvas grain. Graded like film: split, how far the darks lean toward `lift` and the lights
+  // toward `gain` (each hour brings its own: daylight.js); contrast, a gentle S; shoulder, where the
+  // lights start to roll off into cream; drift, how far the painter's colour drift over the land turns
+  // the hue (radians, either way); leak, the glow on the side of the frame toward the sun (or moon)
+  grade: { bloom: 0.5, threshold: 0.62, glow: '#fff2a8', saturation: 1.06, corners: 0.38, cornerTint: '#5d8a86', grain: 0.022,
+    split: 0.3, lift: '#16405a', gain: '#fff1bc', contrast: 0.18, shoulder: 0.82, drift: 0.26, leak: 0.32 },
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does

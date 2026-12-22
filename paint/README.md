@@ -55,11 +55,15 @@ normal, so inside a mass the blades melt together and show only at transitions, 
 
 **The ref5 look** (measured off the reference's grass with canvas reads: half of it is bright, v > 0.75,
 and a fifth deep shade):
-- **Ramp** `#0f2b2c → #183f2b → #275630 → #42702f → #6f9435 → #a8c24c → #d4e36f → #eef6a2`, deep
-  teal-green to pale lemon, with `steps 0.25` (*settle into colours*). Each stop holds over more of
-  its span, so tones gather into the palette's colours the way a painter's mixed piles do.
+- **Ramp** `#062930 → #0e3e35 → #195835 → #3d762f → #70982f → #a8c241 → #d6e26a → #f4f4a5`: the
+  shade carries colour (a deep blue-teal, then sea green and emerald) before the sap greens and the
+  lemon light, with `steps 0.25` (*settle into colours*). Each stop holds over more of its span, so
+  tones gather into the palette's colours the way a painter's mixed piles do. Sunlit grass sits high
+  on it (`largeLo`/`largeHi` 0.64/0.8), lemon-lime with cream only at the tips, so noon glows
+  rather than bleaching.
 - **Light and shade** run harder than the old fit: stronger slope light and leaf shade, darker roots,
-  more deep-shade blades and per-blade jitter, so sunlit grass shows its strokes the way ref5's does.
+  more deep-shade blades and per-blade jitter (0.13: a painter's strokes, not a flat sheet), so sunlit
+  grass shows its strokes the way ref5's does.
 - **Leaf shade** replaces the drifting cloud shadows as the dark shapes (below).
 - **Wildflowers** (below, off by default), a **glow** on the sunlit grass, and a painter's **finish** (below).
 
@@ -91,7 +95,10 @@ and a fifth deep shade):
   - *low sun lights only the tops* (`light.skim`, 0.35): a low sun skims the sward, so the lower leaf
     sits in its neighbours' shade (gone by about 37° of elevation).
   - *glow through leaves* (`light.through`, 0.3): a leaf between the eye and the sun glows with the
-    light coming through it, most at its tip, so backlit grass rims with light.
+    light coming through it, most at its tip, so backlit grass rims with light. The leaves stand
+    upright, so it goes by the sun's side as the eye sees it across the ground: looking down toward a
+    low sun the whole sward glows, as backlit leaves do in a film. The glow fills the shade; a leaf the
+    sun already lights keeps its colour rather than bleaching.
 - **Cloud shadows** (*mode clouds*, the earlier look): cumulus footprints, each a core plus a ring of round
   lobes, so the outline scallops.
   - They drift gently with the wind and their lobes breathe slightly.
@@ -153,11 +160,25 @@ and a fifth deep shade):
   - The mower cuts them, sowing replaces them, and clover crowds them out.
   - Petal colours are LUT rows that hold their own hue (`hold()` in `species.js`) and take only the
     ramp's lightness, so a poppy stays orange in shade and greys with moonlight.
-- **Finish** (`grade`, *Finish (glow, colour)*): the sunlit grass glows. The bright parts of the
-  half-res frame pass a soft-knee threshold, are blurred at a quarter and an eighth of the resolution,
-  tinted warm, and screen-blended over the frame. Then a touch of saturation, corners that settle
-  into cool shade (`cornerTint`) and a fixed canvas grain. These are midday's; every other hour scales
-  and tints them with its key (above).
+- **Finish** (`grade`, *Finish (glow, colour)*), a film's grade, in order:
+  - *glow*: the bright parts of the half-res frame pass a soft-knee threshold, are blurred at a quarter
+    and an eighth of the resolution, tinted warm, and screen-blended over the frame. It spares what is
+    already light, so it blooms the light into the shade around it instead of washing it out.
+  - *colour drift* (`drift`, 0.26): a broad, slow noise laid over the land turns the hue a little
+    either way, as a gouache painter mixes each patch afresh (ref 7's many greens); it fades out in the
+    distance, where the haze takes over.
+  - *split tone* (`split`, 0.3; `lift` and `gain`): the shade leans toward a deep blue-teal and the
+    light toward a warm cream, adding only each tint's colour, never more than it has, so a blue shade
+    can't turn the darks electric.
+  - *contrast* (`contrast`, 0.18, a gentle S-curve) and a touch of saturation that favours the
+    quieter colours, then a *highlight roll-off* (`shoulder`, 0.82): past it the light eases off
+    instead of clipping, so paper white lands on cream (soft, as film is).
+  - *light from the sun's side* (`leak`, 0.32): the side of the frame toward the sun (or the moon)
+    glows a little in the glow's colour, most when the eye faces it, as the sun flares into a lens.
+  - corners that settle into cool shade (`cornerTint`) and a fixed canvas grain.
+
+  These are midday's; every other hour scales and tints them with its key (above): the key's `lift`
+  and `gain` replace midday's tints, and its `split` and `leak` scale theirs.
 - **Glowing mist.** Before the grade, the haze along each view ray glows with the light: looking toward
   the sun (or the moon) the mist lights up as morning mist and evening air do (forward scattering), and a
   little all round; the farther the ray runs through the mist, the more of it there is.
@@ -862,6 +883,24 @@ errors on any map. No pixel comparison was run against the commit before.
 For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__paint.rocks` is the
 rocks' mesh, `__paint.world.oasis` the Dunes' oasis.
 
+## Art direction: a film's light at every hour
+Ten references set the look: an ink-and-watercolour city, an overgrown station in hazy sunbeams,
+anime stations and train carriages with dappled cream-yellow light and deep teal shade, a golden
+ginkgo glowing against a red wall, a Ghibli gouache study of many greens, a stylised forest in shafts
+of light, and two clear streams (caustics on pebbles over teal depth; emerald water mirroring the
+sky). What they share, and what the code does with it:
+- **Shade carries colour.** No shadow goes grey or black: shade is a deep teal (blue-teal at night,
+  lilac-blue at dawn), and the ramps travel round the hue wheel from shade to light. They are drawn in
+  OKLCh, stop by stop, with their chroma held inside the screen's gamut and the blues held low.
+- **The light is warm and glows.** Sunlit grass is lemon-lime at noon, gold in the golden hours,
+  peach at sunset, with cream kept for the tips; the glow blooms into the shade, backlit grass
+  rims with light, and the side of the frame toward the sun flares softly.
+- **Painted, not flat.** Each patch of grass drifts a little in hue (the finish's colour drift),
+  blades jitter like strokes, and the highlights roll off like film rather than clipping.
+- **Every hour as rich as noon.** First light and blue hour are soft and almost shadowless but
+  pastel, never murky; night is a calm teal-blue with fireflies, never electric; the water follows
+  each hour's sky (teal by day, gold-green at sunset, dark blue at night).
+
 ## Research: palettes for the time of day
 The look is soft, painterly and cozy: a hue-shifting ramp (teal shade → yellow-green light), no pure
 black, nothing neon. What the sources agree on, and how each point shaped the keys:
@@ -882,8 +921,8 @@ black, nothing neon. What the sources agree on, and how each point shaped the ke
   into the ground despite its different shade; general practice is to match the light's colour to the
   sky's. So every key keeps the ramp's structure (only its ends move), and the distance haze follows
   each key's sky.
-- Between golden hour and blue hour a straight blend goes grey-olive, so a rosy sunset key (orange-pink
-  lights, violet shade) sits between them.
+- Between golden hour and blue hour a straight blend goes grey-olive, so a sunset key (peach-gold
+  lights, teal-blue shade) sits between them.
 
 Sources: [Tiny Glade review (indie-hive)](https://indie-hive.com/tiny-glade/),
 [Tiny Glade review (Gameluster)](https://gameluster.com/?p=107947),

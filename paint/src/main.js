@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, duneHeight, duneVeg, landShares, land, STREAM_LAND, warmUp } from './fields.js'
-import { buildBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies, buildStones, buildStreamRocks } from './grass.js'
+import { buildBlades, buildMirrorBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies, buildStones, buildStreamRocks } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { sunAt, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN, lush } from './daylight.js'
 import * as S from './shaders.js'
+import { createGrain } from './grain.js'
 import '@fontsource/pixelify-sans/500.css'
 import '@fontsource/pixelify-sans/600.css'
 import { createPanel } from './panel.js'
@@ -26,6 +27,12 @@ const canvas = document.getElementById('view')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace // colours are authored in display space
 renderer.getContext().getExtension('EXT_float_blend') // the mow texture blends in 32-bit float
+// What a shader passes on `flat` WebGL reads from a triangle's last corner and Direct3D from its first. To make
+// up the difference Chrome on Windows sends every such triangle through a geometry shader, which on the blades
+// took a third of the frame. The blades pass nothing flat now, and for what still does (the stones, lilies and
+// flowers) the first corner will do: ours is the same at all three
+const firstCorner = renderer.getContext().getExtension('WEBGL_provoking_vertex')
+if (firstCorner) firstCorner.provokingVertexWEBGL(firstCorner.FIRST_VERTEX_CONVENTION_WEBGL)
 const hexVec = (hex, v = new THREE.Vector3()) => {
   const n = parseInt(hex.slice(1), 16)
   return v.set(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255)
@@ -81,6 +88,11 @@ const U = {
   uCombAmt: { value: 0 },
   uSheen: { value: new THREE.Vector4() },
   uShade: { value: new THREE.Vector4() },
+  // a leaf up close (shaders: LEAF): its neighbours' shadows, the undergrowth, a pixel's size, the detail tile
+  uLeaf: { value: new THREE.Vector4() },
+  uUnder: { value: new THREE.Vector4() },
+  uPx: { value: 0.0006 },
+  uGrain: { value: createGrain() },
   uBg: { value: new THREE.Vector3() },
   uGroundOrigin: { value: new THREE.Vector2() },
   uGroundR: { value: GROUND_R },
@@ -151,7 +163,7 @@ const near = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(0))
 const far = new THREE.Mesh(new THREE.BufferGeometry(), bladeMat(1))
 for (const m of [near, far]) { m.frustumCulled = false; scene.add(m) }
 // seed stalks over the near blades' clumps (they wrap with the near tile)
-const stalks = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.stalkVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
+const stalks = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.stalkVert, S.stalkFrag, { side: THREE.DoubleSide, alphaToCoverage: true }, { uTile: near.material.uniforms.uTile }))
 stalks.frustumCulled = false
 scene.add(stalks)
 // clover's trefoil leaves, three per near clump (only drawn where clover grows)
@@ -187,7 +199,7 @@ scene.add(lilies)
 const lilyFlowers = new THREE.Mesh(buildLilies(36, 0.5, 37, true), lilies.material)
 lilyFlowers.frustumCulled = false
 lilies.add(lilyFlowers)
-const trefoils = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.trefoilVert, S.toneFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
+const trefoils = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.trefoilVert, S.cloverFrag, { side: THREE.DoubleSide }, { uTile: near.material.uniforms.uTile }))
 trefoils.frustumCulled = false
 scene.add(trefoils)
 // wildflowers over the near clumps (they wrap with the near tile); petal edges by alpha to coverage
@@ -248,8 +260,16 @@ const fireflies = (() => {
   scene.add(m)
   return m
 })()
+// the field as the water's mirror draws it (renderReflection), made when there is first water to show it
+const mirrored = new Map()
+function mirrorOf(blades) {
+  if (!mirrored.has(blades)) mirrored.set(blades, buildMirrorBlades(blades, blades === near.geometry ? 3 : 2))
+  return mirrored.get(blades)
+}
 function rebuildBlades() {
   const B = P.blades, L = P.lod
+  for (const g of mirrored.values()) g.dispose()
+  mirrored.clear()
   near.geometry.dispose()
   near.geometry = buildBlades({ tile: L.nearTile, density: B.density, perClump: B.perClump, clumpR: B.clumpR, rows: 5 })
   near.material.uniforms.uTile.value.z = L.nearTile
@@ -321,10 +341,17 @@ function renderReflection(cam, level) {
   renderer.getClearColor(_mClear)
   const alpha = renderer.getClearAlpha()
   renderer.setClearColor(0x000000, 0)
+  U.uPx.value *= 2 // (half the resolution)
+  // drawing the field again costs by the vertex, so half its blades, broader and in fewer rows, stand in for
+  // it: the water shows them small, bent and smeared
+  const field = [near, far], full = field.map((m) => m.geometry), broad = 1.8
+  field.forEach((m) => { m.geometry = mirrorOf(m.geometry); m.material.uniforms.uBladeK.value.x *= broad })
   renderer.setRenderTarget(reflRT)
   renderer.clear()
   renderer.render(scene, mirror)
   renderer.setClearColor(_mClear, alpha)
+  U.uPx.value /= 2
+  field.forEach((m, i) => { m.geometry = full[i]; m.material.uniforms.uBladeK.value.x /= broad })
   hide.forEach((m, i) => (m.visible = was[i]))
   WATERU.uReflVP.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse)
 }
@@ -512,7 +539,11 @@ function syncUniforms() {
   U.uWindDir.value.set(Math.cos(wd), Math.sin(wd))
   U.uWind.value.set(W.strength, W.flutter, 0, 0)
   U.uBlade.value.set(B.height, B.width, B.fan, B.taper)
-  U.uBlade2.value.set(B.bend, B.heightVar, B.yawJitter, B.facing)
+  U.uBlade2.value.set(B.arch, B.heightVar, B.tufts, B.facing)
+  const V = P.sward
+  U.uLeaf.value.set(V.shadows, V.dense, V.face, V.spread)
+  // (the undergrowth is the summer maps': none under the snow, nor on dry sand)
+  U.uUnder.value.set(rainy() || world.map === 'meadow' ? V.leaves : 0, V.leafSize, V.leafHeight, V.straw)
   U.uCombAmt.value = B.comb
   U.uSheen.value.set(L.sheen, L.sheenView, L.through, L.skim)
   U.uShade.value.set(L.deepBlade, L.deepSkew, L.nearShade, L.nearDist)
@@ -521,7 +552,7 @@ function syncUniforms() {
   fields.paintMean(P, U.uPaintMean.value)
   hexVec(P.bg, U.uBg.value)
   renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
-  U.uPushK.value.set(P.push.strength, P.push.variety, world.map === 'snow' ? P.snow.hold : world.map === 'desert' ? P.sand.hold : 0, 0)
+  U.uPushK.value.set(P.push.strength, P.push.variety, world.map === 'snow' ? P.snow.hold : world.map === 'desert' ? P.sand.hold : 0, world.map === 'snow' ? P.snow.tussock : world.map === 'desert' ? P.sand.tussock : 0)
   // past a full blanket (deep) the snow lies deeper, fewer tufts stand through and those stand
   // lower in it. The tufts' share of the field is a threshold on the noise that places them (mean 0.5,
   // spread ~0.13). Under cloud the shadows on it fade with the light.
@@ -610,7 +641,7 @@ function applyDay() {
   hexVec(k.glow, GRADEU.uBloomTint.value)
   hexVec(k.corner, GRADEU.uVigTint.value)
   // the split tone toward the hour's shade and light colours, and the light from the sun's side
-  GRADEU.uGrade2.value.set(Gr.split * k.split, Gr.contrast, Gr.shoulder, Gr.drift)
+  GRADEU.uGrade2.value.set(Gr.split * k.split, Gr.contrast, Gr.shoulder, Gr.drift * k.drift)
   GRADEU.uGrade3.value.set(Gr.leak * k.leak, 0, 0, 0)
   hexVec(k.lift, GRADEU.uLift.value)
   hexVec(k.gain, GRADEU.uGain.value)
@@ -631,6 +662,7 @@ function applyDay() {
     if (x.rain > 0.001) U.uBg.value.lerp(hexVec(keyAt(P, hour, 1, 1, MARSH, 'marsh').mistCol, _bg), 0.45 * Math.min(1, x.rain / 0.6))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
+    U.uWind.value.z = 1 - x.sun
     // rain on the dunes: the grass wet and deeper in colour, drops ringing the oasis, veils far off
     U.uRain.value.set(0.6 * x.rain * P.marsh.wet, 0, x.rain, 0)
     if (wk) {
@@ -658,6 +690,7 @@ function applyDay() {
     U.uBg.value.lerp(hexVec(k.mistCol, _bg), Math.min(1, 0.3 * (1 - x.sun) + 0.5 * x.haze))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
+    U.uWind.value.z = 1 - x.sun
     hexVec(k.bed, U.uBed.value)
     hexVec(k.sky, WATERU.uSky.value).lerp(U.uBg.value, Math.min(1, 1.2 * (1 - x.sun)))
     WATERU.uWater.value.set(M.absorb, M.ripples, M.near, M.far)
@@ -680,6 +713,7 @@ function applyDay() {
     U.uBg.value.lerp(hexVec(k.cover[3], _bg), Math.min(1, 0.4 * (1 - x.sun) + 0.3 * x.haze))
     renderer.setClearColor(new THREE.Color().setRGB(...U.uBg.value.toArray()), 1)
     U.uWind.value.x *= x.wind
+    U.uWind.value.z = 1 - x.sun
   }
   // the mist glows with the light (the sun's or the moon's); glints on the cover; fireflies on the Meadow
   compMat.uniforms.uHaze.value.set(U.uLight2.value.z, U.uLight2.value.w, k.haze, 0)
@@ -1045,6 +1079,7 @@ function updateZones() {
   // the lens
   DOF.uDof.value.set(F, P.dof.band, P.dof.aperture, (P.dof.maxBlur / 2) * (sceneRT.height / 1080))
   DOF.uClip.value.set(cam.near, cam.far)
+  U.uPx.value = 2 * Math.tan(half) / sceneRT.height
   groundClip.value.set(cam.near, cam.far)
   DOF.uSide.value.set(P.dof.sideFrom, P.dof.sideAmt, P.dof.sideBottom, 0)
 }
@@ -1353,7 +1388,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const sp = SPECIES[here]
   const cutH = Math.min(1, M.height / sp.h) // the mower cuts at one height whatever grows there
   const now = cutH + (1 - cutH) * after // blade height left, as a fraction
-  const o = { tops: 0, flecks: 0, dx, dz, H: B.height * sp.h, was: 1, now, width: B.width * (sp.w ?? 1), heightVar: B.heightVar, camX: cam.x, camZ: cam.z, row: ROW[sp.key], snow: desert || (world.map === 'snow' && snow.s > 0.05) }
+  const o = { tops: 0, flecks: 0, dx, dz, H: B.height * sp.h * (U.uPushK.value.w || 1), was: 1, now, width: B.width * (sp.w ?? 1), heightVar: B.heightVar, camX: cam.x, camZ: cam.z, row: ROW[sp.key], snow: desert || (world.map === 'snow' && snow.s > 0.05) }
   // under snow only the tufts standing through it have tops to lose; on the Dunes only the hollows'
   // grass (roughly: where it can grow against the threshold the shaders use)
   const above = 1 - 0.85 * smooth(0.2, 0.9, snow.s), th = 0.85 - 0.6 * P.sand.grass
@@ -1763,7 +1798,7 @@ function frameUniforms() {
     ru.uReedTile.value.x = lu.uLilyTile.value.x = _f.x
     ru.uReedTile.value.y = lu.uLilyTile.value.y = _f.z
     // (the oasis's reeds die back as it dries, and come up again as it fills)
-    ru.uReed.value.set(M.reedHeight, 0.034, M.reeds * (world.map === 'stream' ? 0.45 : desert ? 0.8 * smooth(0.1, 0.6, sand.green) : 1), M.cattails)
+    ru.uReed.value.set(M.reedHeight, 0.027, M.reeds * (world.map === 'stream' ? 0.45 : desert ? 0.8 * smooth(0.1, 0.6, sand.green) : 1), M.cattails)
     U.uMarsh.value.w = M.pebbles
     const su = stones.material.uniforms
     su.uStoneTile.value.x = _f.x

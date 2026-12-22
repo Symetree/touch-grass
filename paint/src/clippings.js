@@ -57,7 +57,8 @@ export function createClippings(material, terrainHeight, max = 8000) {
       b.x = cx + (rnd() - 0.5) * cell
       b.z = cz + (rnd() - 0.5) * cell
       const ground = terrainHeight(b.x, b.z)
-      const h = o.H * (1 + (rnd() - 0.5) * 2 * o.heightVar) // this blade's full height
+      // this blade's full height, as bladeVert's: most short, a few long (in snow or sand, tussocks: all long)
+      const h = o.H * (o.snow ? 1.1 + (rnd() - 0.5) * 1.2 * o.heightVar : Math.max(1 + (rnd() ** 1.6 - 0.36) * 2 * o.heightVar, 0.25))
       const stub = h * o.now
       b.rest = o.snow ? ground + 0.005 + 0.01 * rnd() : ground + stub * (0.6 + 0.3 * rnd())
       common(b, p)
@@ -91,7 +92,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
       } else {
         b.top = 0
         b.t0 = 0.6
-        b.wid = (0.03 + 0.02 * rnd()) * p.size
+        b.wid = (o.melt ? 0.03 + 0.02 * rnd() : 0.012 + 0.012 * rnd()) * p.size // (bits as fine as the blades they come from)
         b.len = o.melt ? b.wid * (1 + 0.3 * rnd()) : (0.06 + 0.07 * rnd()) * p.size // snow flies as lumps
         b.tone = 0.03 + (rnd() - 0.5) * 0.08
         b.y = ground + stub + h * (o.was - o.now) * rnd()

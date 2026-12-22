@@ -1,10 +1,10 @@
 # Painted grass — the carriage meadow
 
-A standalone high-fidelity prototype of the painterly grass look. The look now follows **ref5**
-(`public/refs/ref5-carriage.jpg`): an anime background painting of an abandoned railway carriage
-overgrown by summer. That means lemon-lime grass in full sun under deep teal-green leaf shade, small
-white daisies with blue, orange and a little pink among them, and warm light that glows. References
-1, 2 and 4, which the earlier look was fitted to, are still in `public/refs/`. Shares no code with
+A standalone high-fidelity prototype of the grass. The **grass** follows a photo of an abandoned railway
+station overgrown in a wood, in afternoon sun: fine long blades over a short leafy turf, lime where the
+sun reaches it, forest green in the shade, dark in its depths. The light, the hours and the film finish
+follow ten painted and filmed references (*Art direction*, below). References 1, 2, 4 and 5, which the
+earlier looks were fitted to, are still in `public/refs/`. Shares no code with
 `proto/`. A gently rolling meadow under trees (their shade, no sky or props) is seen through a low,
 close, Tiny Glade-style camera with tilt-shift depth of field. The camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the
 map ends just past what it can ever see.
@@ -49,34 +49,62 @@ The panel (lil-gui, *Field notes*, in the same theme and type, shut at start) ed
 overlay** pins a reference in the corner.
 
 ## How the look is made
-Colour comes from a painted field, not from the blade. Each blade reads one tone at its root, then
-runs a short base-to-tip gradient through a hue-shifted ramp (`palette`). It is lit with the terrain's
-normal, so inside a mass the blades melt together and show only at transitions, as spiky fringes.
+Every leaf reads a tone, and the tone is looked up on a hue-shifted ramp (`palette`): dark to light, each
+step its own green. The tone starts from the painted field where the leaf stands, lit with the terrain's
+normal, so the field keeps its broad gradients; then each point of the leaf adds the light it lies in,
+on top in the sun or down among its neighbours' shadows. Because the light works in tones, the same
+sward takes on every hour's, map's and species' own colours.
 
-**The ref5 look** (measured off the reference's grass with canvas reads: half of it is bright, v > 0.75,
-and a fifth deep shade):
-- **Ramp** `#062930 → #0e3e35 → #195835 → #3d762f → #70982f → #a8c241 → #d6e26a → #f4f4a5`: the
-  shade carries colour (a deep blue-teal, then sea green and emerald) before the sap greens and the
-  lemon light, with `steps 0.25` (*settle into colours*). Each stop holds over more of its span, so
-  tones gather into the palette's colours the way a painter's mixed piles do. Sunlit grass sits high
-  on it (`largeLo`/`largeHi` 0.64/0.8), lemon-lime with cream only at the tips, so noon glows
-  rather than bleaching.
-- **Light and shade** run harder than the old fit: stronger slope light and leaf shade, darker roots,
-  more deep-shade blades and per-blade jitter (0.13: a painter's strokes, not a flat sheet), so sunlit
-  grass shows its strokes the way ref5's does.
-- **Leaf shade** replaces the drifting cloud shadows as the dark shapes (below).
-- **Wildflowers** (below, off by default), a **glow** on the sunlit grass, and a painter's **finish** (below).
+**The photo's grass**, measured in OKLCh beside the game's at noon:
 
-- **Calm shading.** Blades share their mass's colour: per-blade jitter, deep-shade blades and the
-  base-to-tip gradient are kept small, and sun sheen follows the lean the whole mass shares, not each
-  blade's own. Individual blades show only as spiky fringes at shadow edges and along silhouettes.
+| | Lightness (mean, spread) | Hue, dark → light | Contrast at 1, 2, 4, 8, 16 px |
+|---|---|---|---|
+| Sunlit, photo | 77, 13 | 119 → 114 | 6.3, 3.6, 3.5, 2.9, 2.3 |
+| Sunlit, game | 73, 15 | 132 → 110 | 7.7, 4.0, 4.0, 3.3, 2.7 |
+| Shade, photo | 33 to 38, 10 to 12 | 140 → 139 | 3.8, 2.8, 3.0, 2.8, 2.1 |
+| Shade, game | 33 to 35, 9 | 142 → 134 | 4.4, 2.6, 2.9, 2.6, 2.1 |
+
+- **Ramp** `#051c02 → #14340c → #2b501e → #52752d → #849f3d → #b4c655 → #d8e57d → #f3faa6`: the photo's
+  own greens sorted by value, from near-black forest green through sap green to pale lime tips. Nothing in
+  it leans toward teal. Sunlit grass sits high on it (`largeLo`/`largeHi` 0.8/0.92) and its neighbours'
+  shadows bring in the middle greens.
+- **The light in the sward** (*Sward (light and leaves)*, `sward`; `LEAF` and `leafFrag` in `shaders.js`)
+  does most of the work:
+  - *Leaves' shadows on each other* (`shadows`): a pattern of slips of light (`src/grain.js`) is laid
+    across the sun's rays. Every point along one ray has the same place on it, so a shadow runs on from
+    leaf to leaf, and it is drawn per pixel, so one blade is part lit and part shaded. The sun thins with
+    the depth it has come through (`dense`), so a hand's depth down it is dark. What the mower leaves is
+    dense for its height and goes dark sooner, which is what makes the stubble read as turf.
+  - *Faces to the sun* (`face`): a leaf facing the sun is bright, one seen against it glows warmer with
+    the light coming through, and in the shade it is the leaves lying flat that catch the sky.
+  - Each leaf is folded along a pale midrib, leans its own way toward yellow or blue-green (`spread`),
+    and one blade in fifty has gone dry (`straw`).
+- **Blades.** 650/m² in clumps of eight, 21 mm wide and keeping their width most of the way before they
+  run to a point. Most make a short turf and a few in each tuft grow long and stand over it
+  (`heightVar`), in mounds and hollows about a metre across (`tufts`). A blade bends in an arc that keeps
+  its length, so one that leans far hangs its tip (`arch`). It lies across its own lean, turned partly to
+  the eye (`facing`), and is never drawn finer than 1.3 pixels, so none break up into dots. 4× MSAA.
+- **Undergrowth.** In patches, up to three quarters of the field's own blades are low broad leaves on thin
+  stalks instead, like the photo's clover and ivy (`leaves`, `leafSize`, `leafHeight`). They are the same
+  instances with the same vertices, so they add nothing to the cost. Summer maps only.
+- **In snow and sand** the grass grows as tussocks instead: all their leaves long, broader and stiffer, dense
+  and dark within (`tussock`, on the Snowfield and the Dunes).
+- **Under cloud.** Rain cloud, snowfall or dust takes the sun from the grass and leaves it the sky's light
+  alone, the same in and out of the trees' shade (`leafLight`): deeper, softer greens, not a sunny sward in
+  the rain.
+- **Calm in motion.** Sheen follows the lean the whole mass shares, and per-blade jitter and deep-shade
+  blades are kept small. A leaf too thin for the pixels it covers takes on its neighbours' mean
+  (`evenOut`), one turning edge-on goes from its lit face to its shaded one smoothly, the shadows sway with
+  the leaves they lie on, and a tuft flutters nearly together. Against a render at twice the size: turning
+  0.1° a frame (3 pixels), 7.7% of the pixels jump and come back (8.0% at twice the size, so that is
+  detail going by, not aliasing; the photo slid as far gives 24%); creeping 0.01° a step, 0.3% (0.05%).
 - **Painted field** (baked once): big soft gradients, soft yellow light flushes, faint brush streaks
   laid along the comb, plus hand painting. It also stores the **comb**: the grass's resting lean
-  follows a slowly turning flow field. The old dark grass clusters are off (`darkAmt 0`). Darks come
-  only from shadow.
+  follows a slowly turning flow field (faintly, 0.16: the photo's grass leans every way). The old dark
+  grass clusters are off (`darkAmt 0`). Darks come only from shadow.
 - **Leaf shade** (`canopy`, *Leaf shade → mode leaves*): the shade of trees overhead. fbm canopy
   masses are thresholded to the `cover` share (the threshold is placed with an inverse normal, fitted to
-  the noise's measured spread, so `cover 0.38` shades about 38%). The masses are bent by a coarser noise
+  the noise's measured spread, so `cover 0.44` shades about 44%). The masses are bent by a coarser noise
   (a one-octave domain warp), so they lobe and branch like crowns instead of rounding into blobs. The
   edge is leafy from finer noise. A crown is dense at its heart and thin toward its edge, where more sun
   gets through (the shade eases to 72% there), and pockets open between its branches. Sunflecks show
@@ -128,13 +156,13 @@ and a fifth deep shade):
 
   | hour | key | ramp ends (shade → light) | light shapes the tone | godrays |
   |---|---|---|---|---|
-  | 20:36-4:30 | night | indigo → moonlit sea-green with silvery tips | 0.95 | faint moonbeams |
-  | 5:30 | first light | violet → periwinkle and teal → peach | 0.85 | faint, rosy |
-  | 6:42 | morning gold | deep teal → lemon gold | 1.1 | most (morning haze) |
-  | 10:00-15:00 | midday | the tuned ramp: deep teal → pale lemon | 1.0 | as tuned |
-  | 17:30 | evening gold | blue-teal → gold | 1.15 | strong, amber |
-  | 18:30 | sunset | violet → golden green, gold and peach only at the tips | 1.1 | rosy, lighter |
-  | 19:24 | blue hour | deep blue → sage | 0.75 | faint |
+  | 20:36-4:30 | night | blue-black → moonlit sea-green | 0.88 | faint moonbeams |
+  | 5:30 | first light | blue-teal → misty green and straw | 0.3 | faint, rosy |
+  | 6:42 | morning gold | forest green → lemon gold | 0.92 | most (morning haze) |
+  | 10:00-15:00 | midday | the photo's ramp: forest green → pale lime | 1.0 | as tuned |
+  | 17:30 | evening gold | forest green → gold | 0.94 | strong, amber |
+  | 18:30 | sunset | deep teal-green → olive and gold, peach only at the tips | 0.9 | rosy, lighter |
+  | 19:24 | blue hour | deep blue → sage | 0.35 | faint |
 
   Like the midday look, every key keeps the shade deep and the light high, so each reads as the same
   painting in another light rather than a flatter one. Night is painted as moonlight, not as darkness:
@@ -166,7 +194,8 @@ and a fifth deep shade):
     already light, so it blooms the light into the shade around it instead of washing it out.
   - *colour drift* (`drift`, 0.26): a broad, slow noise laid over the land turns the hue a little
     either way, as a gouache painter mixes each patch afresh (ref 7's many greens); it fades out in the
-    distance, where the haze takes over.
+    distance, where the haze takes over. Each hour scales it: less than half on the grass maps, whose
+    greens stay the photo's, and in full on snow and sand.
   - *split tone* (`split`, 0.3; `lift` and `gain`): the shade leans toward a deep blue-teal and the
     light toward a warm cream, adding only each tint's colour, never more than it has, so a blue shade
     can't turn the darks electric.
@@ -194,8 +223,6 @@ and a fifth deep shade):
   - a painter's darker foreground.
 - **Wind** bakes the gust and cloud field each frame (512² pass). It bends blades and brightens
   sunlit tips; motion is continuous.
-- **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
-  camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
 
 ## The game camera, the endless field and the blur
 - **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
@@ -220,16 +247,17 @@ and a fifth deep shade):
     tips over the way it is thrown and falls. So the grass looks sliced rather than vanishing.
     160 per m² of full-height grass (a quarter of the blades).
   - *Flecks* are small chopped bits flung higher, tumbling fast, a touch lighter (fresh cut).
+  - Each takes the light at its own height, by how its face lies to the sun.
   - All drift with the wind, land on the stubble, turn to lie flat, and shrink away after *lie for (s)*.
   - One instanced quad each, up to 8000, simulated on the CPU: a normal stroke keeps a few hundred
     in flight (well under 0.5 ms); the full 8000 in the air at once costs 2.5 ms, lying 0.4 ms. No
     measurable GPU cost.
 - **Depth of field** (`dof`, game camera only unless *blur the low camera too*). Blur follows a lens: `(d − F) / d` against the focus distance F, so the
-  foreground blurs fast and the distance approaches a maximum. A band of ±0.2 stays fully sharp
-  (about the middle third of the screen at any zoom). A half-resolution scatter-as-gather disc blur
-  (64 taps, reading the scene's depth texture) lets blurred foreground spread over sharp grass behind it, and never haloes sharp grass
-  with blurred background. *show blur map* tints near blur blue and far blur orange.
-- **Side blur.** The left and right also soften: from 45% of the way out (*side blur starts*) to 0.55
+  foreground blurs fast and the distance approaches a maximum. It is gentle, as the photo is sharp nearly to
+  its edges: a band of ±0.4 stays fully sharp (most of the screen) and only the far end softens. A
+  half-resolution scatter-as-gather disc blur (64 taps, reading the scene's depth texture) lets blurred
+  foreground spread over sharp grass behind it, and never haloes sharp grass with blurred background. *show blur map* tints near blur blue and far blur orange.
+- **Side blur.** The left and right also soften: from 50% of the way out (*side blur starts*) to 0.15
   at the edges (*side blur at the edge*). The side blur tapers to 30% of that toward the bottom
   (*side blur kept at the bottom*), where the foreground is already blurred, and it doesn't stack
   with the lens blur (the larger wins), so the bottom corners stay no softer than the bottom middle.
@@ -238,8 +266,8 @@ and a fifth deep shade):
   does: the top corners of the screen at the farthest zoom, on a 16:9 or wider screen, plus 25% for
   terrain dips and the edge fade (about 37 m at the default tilt). It saves nothing per frame. The
   distant ground and far blades were already almost free; the cost is the near blades the close
-  camera shows large, which is why the near density is 650/m² with 0.09 m blades (950/m² at
-  0.075 m looked nearly the same and cost 1.4 ms more).
+  camera shows large, which is why the near density is 650/m² (950/m² looked nearly the
+  same and cost 1.4 ms more).
 - **Field windows.** Every field texture is a window that follows the focus and recentres in whole
   texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, gusts and clouds 80 m (every
   frame), and mowing and hand paint 48 m. Edits are carried along when the edit window recentres;
@@ -281,8 +309,10 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   (10–45% of the grow time), then the tillers around it (45–75%) as the clump fans out from
   upright. Left to grow, a share of clumps sends up a **seed stalk** (75–100%): the stem rises with
   the head inside it, the head pushes out, then ripens from green to its own colour and nods.
-  Heads come in four shapes (spike, open panicle, foxtail, plume); panicles and plumes step in and
-  out along their outline, spikelet by spikelet. Fescue sends up none by default (*Fescue seed
+  Heads come in four kinds, each drawn on its card as what it is made of (`stalkFrag`): a spike's plump
+  grains, an open panicle's grains out on fine branches, a foxtail's short hairs, a plume's long silky
+  ones, in two ranks up a thin axis. Their edges are antialiased into covered samples (alpha to
+  coverage), so a far head thins out instead of sparkling. Fescue sends up none by default (*Fescue seed
   stalks*), so the default field keeps its look.
 - **Grow times** map the game's 25–380 s onto 10–40 s on a log scale, keeping its order: Wild 10 s,
   Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Stormgrass 37 s, Ashgrass 40 s
@@ -294,24 +324,22 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   each of two runners (`trefoilVert`, `buildTrefoils`). A leaf comes up folded, its three leaflets
   pressed upward together on a short stalk, then the stalk lengthens and the leaflets open out
   nearly flat (centre leaf 4–30% of the 16 s grow time, the runners' 30–55% and 50–75%, so the plant
-  visibly spreads). Each leaflet is a plain egg shape, broad end out. A leaf lies nearly flat in the
+  visibly spreads). Each leaflet is an egg shape, broad end out, with white clover's pale chevron and fine side veins
+  (`cloverFrag`). A leaf lies nearly flat in the
   world, tipped its own way by 10–26° and about 10° toward the sun (clover's leaflets follow the
   light, and the species plan tilts them toward the light so the low camera sees their faces). Its
   set is fixed in the world, so leaves don't turn or re-tilt as the camera turns. Only about 45% of
   plants put up leaves, larger ones, so gaps show between them and each leaf reads as three.
-  Leaves are painted like blades: each takes its tone from the painted field where it stands, so
-  the field's gradients, light flushes and cloud shadows run on across a patch. A leaf facing the
-  sun sits higher on the ramp and one facing away lower, the low leaves sit a little under the high
-  ones, and leaves share the field's sun sheen, so the leaves read as separate dabs without the
-  patch going dark at any hour.
+  Leaves are lit like blades: each takes its tone from the painted field where it stands, so
+  the field's gradients, light flushes and cloud shadows run on across a patch, then each leaflet by its
+  own lie to the sun, with its neighbours' shadows on the low ones.
   One plant in fifty flowers (75–100%), so heads are sparse accents, like the flower dots in
   reference 1: a thin stem from the plant's centre and a small head, drawn with the leaves rather
-  than as a seed stalk. A white clover head is a globe of many small florets, painted as two flat
-  shapes: its outline, seven round scallops in the head's shade (a cool pale green; the florets show
-  only there, the way blades show only at a mass's edge), and a dab of light over most of it toward
-  the sun, so the shade is a crescent on the far side. Its light is a soft warm cream, never paper
-  white, so a head sits in the field's tones rather than standing out from them. In a cloud's shadow the light dab sinks
-  toward the shade. A head looks the same from every side, so it faces the eye and hangs with
+  than as a seed stalk. A white clover head is a globe of many small florets: its outline, seven round
+  scallops in the head's shade (a cool pale green), and the light over most of it toward the sun, so the
+  shade is a crescent on the far side, with rings of florets drawn on both. Its light is a soft warm cream,
+  never paper white, so a head sits in the field's tones rather than standing out from them. In a cloud's
+  shadow the light dab sinks toward the shade. A head looks the same from every side, so it faces the eye and hangs with
   gravity, but its light follows the sun. A bud swells and turns from green to cream, filling out from
   the bottom up; as it ripens its lowest scallops droop and blush dusty rose-tan (the 'clover aged'
   accent), from the bottom of the head up, each head its own way along (about one in eight still
@@ -319,14 +347,14 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   takes the leaves standing above its height and the flowers; the runners lie under it, so clover
   regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
   Cut clover throws small leaf bits rather than blade tops. Leaves are the grass's own colours a
-  touch cooler and greyer (the species plan's shift, 8° / ×0.86 / +0.01); a patch is set apart by
+  touch cooler (9° / ×1.06 / −0.03: the photo's clover is a fresh, deeper green); a patch is set apart by
   its shape, not by a darker colour, since dark only comes from cloud shadow. The ground under clover
   is nearly the canopy's tone (its lower leaves, not the deep roots of a sward), so at noon, dusk and
   dawn a patch measures as light as the grass around it. In the far ring (in the blur) low blades in
   clover's colour stand in for its leaves.
 - **Shape** (per species, against Fescue): height, blade width, how far the blades follow the clump's
   fan and the comb (Ryegrass stands combed upright), droop (Wild and Snowbend lie over), height
-  spread and tufting (Wild's patchiness), taper, root darkening (Ashgrass), sheen (Ryegrass ×1.6)
+  spread and tufting (Wild's patchiness), taper, root darkening (Ashgrass), sheen (Ryegrass ×1.3)
   and how hard gusts move it (Stormgrass ×1.6).
 - **Colour.** Never a species' own: each gets the live ramp (the palette as the time of day has it)
   turned in OKLab, so the day reaches every species. The game's shifts, taken at face value, turned
@@ -397,7 +425,7 @@ settling up or down.
 mountains, a birch wood with a fox, and a pine wood at golden hour. The references aren't in the
 repo. Snow gets its own ramp row, and the Snowfield has its own key at every hour of the time of day:
 - **Midday:** snow from slate-lavender shade up to a cream light (never paper white). The straw is
-  golden tan, from the first reference's tufts.
+  winter grass, olive at its roots and pale straw at its tips.
 - **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
 - **Evening and sunset:** lilac shade and apricot light, from the pine reference.
 - **Night and blue hour:** the same structure, moved toward blue: deep ultramarine shade under moonlit
@@ -415,7 +443,8 @@ which lengthens every shadow.
   snow isn't drawn, so the Snowfield costs less than the Meadow.
 - **Tufts:** single plants and loose clusters in the hollows stand through (*tufts standing
   through*), as straw sprigs dot the snow in the first reference. The heavier the weather, the fewer
-  stand through and the lower they stand; a blizzard buries them all.
+  stand through and the lower they stand; a blizzard buries them all. They are tussocks, long-leaved and
+  dark within (*tussock height*).
 - **Depth shows:** the deeper it lies, the more it smooths the land's own bumps and the more its
   drifts swell. The surface follows the snow's depth, so tufts sit in shallow dips and the drifts
   round over. Where it lies only a few centimetres deep (the tufts' hollows, in clear weather) the
@@ -493,8 +522,9 @@ band. They fade out where a pixel grows too big to hold them, and soften when th
 
 **The dune grass.** Marram (Stormgrass) grows only in the lowest hollows and at the feet of the low
 ridges. It stands in loose patches of bunches with bare sand between, sunk into the sand it grows
-through, and thins to nothing on the crests and slopes. It is a pale dry sage that turns straw in the
-light. There are no flowers in the desert. Sown plants still grow anywhere on the sand. Clover keeps
+through, and thins to nothing on the crests and slopes. The bunches are tussocks a third taller than the
+Meadow's sward (*Dunes → tussock height*), long-leaved, stiff and dark within, olive green drying to straw
+in the light. There are no flowers in the desert. Sown plants still grow anywhere on the sand. Clover keeps
 its meadow height here and on the Snowfield: it spreads over the sand or snow (sunk 2 cm at most)
 rather than standing in it as the straw and dune grass do, so it stays in view. The sand holds
 the grass as snow does (*sand holds the grass*): it bends from the surface and sways less the deeper
@@ -646,8 +676,9 @@ silt. Over a band from 6 cm above that level to 3 cm below it the grass thins cl
 clump's hash), so the shoreline is ragged and a few clumps stand out into the shallows. Above it the grass
 grows as on the Meadow and simply stands in the water when the level rises, so a flooded meadow shows
 water between its blades. The mud along the water's edge and under flooded grass is wet and darker. The
-grass is the Meadow's ramp at every hour, turned 9° toward the water's teal in OKLab and a touch richer
-and lower (`marshGrass`).
+grass is the Meadow's ramp at every hour, a touch cooler, richer and deeper (`marshGrass`: 2.5° in OKLab,
+chroma ×1.04, lightness ×0.97). Along the water's edge it comes down to the bank blade by blade, shorter and
+thinner, instead of ending in a wall, and none of the low broad leaves stand there.
 
 **The water** (`waterFrag`) is drawn over the finished scene, before the blur. Each pixel's view ray
 meets the water plane in closed form; where the scene behind the pixel lies under it, the ray crossed
@@ -661,7 +692,9 @@ water first:
 - *On it:* a planar reflection (`renderReflection` in main.js). Each frame the scene is drawn a second
   time, at half resolution, from the camera's mirror image under the water's surface. That camera's near
   plane is tilted onto the surface (an oblique near plane), so nothing under the water gets in, and what
-  floats in the surface (lily pads, clippings) is left out. The water pass looks it up where its rippled
+  floats in the surface (lily pads, clippings) is left out. The grass in it is half the field's blades,
+  broader and in fewer rows (`buildMirrorBlades`): bent and smeared by the water it looks the same, and
+  costs half as much as drawing the whole field again. The water pass looks it up where its rippled
   reflection carries each ray 1.4 m on (once 2.5 m, which broke thin reeds into wiggling ladders), so the ripples bend it, then smears it down a little. Where it
   meets no land it shows the sky: the haze at the horizon, the sky overhead higher up, soft clouds drifting.
   The land and reeds it mirrors hold stronger than the sky (`uReflK`), and the sun's path shows only
@@ -888,15 +921,17 @@ Ten references set the look: an ink-and-watercolour city, an overgrown station i
 anime stations and train carriages with dappled cream-yellow light and deep teal shade, a golden
 ginkgo glowing against a red wall, a Ghibli gouache study of many greens, a stylised forest in shafts
 of light, and two clear streams (caustics on pebbles over teal depth; emerald water mirroring the
-sky). What they share, and what the code does with it:
-- **Shade carries colour.** No shadow goes grey or black: shade is a deep teal (blue-teal at night,
-  lilac-blue at dawn), and the ramps travel round the hue wheel from shade to light. They are drawn in
-  OKLCh, stop by stop, with their chroma held inside the screen's gamut and the blues held low.
-- **The light is warm and glows.** Sunlit grass is lemon-lime at noon, gold in the golden hours,
-  peach at sunset, with cream kept for the tips; the glow blooms into the shade, backlit grass
+sky). The grass itself then went to a photo (*How the look is made*): its greens are a real wood's, and what
+the references give it is the light, the hours and the finish. What they share, and what the code does with it:
+- **Shade carries colour.** No shadow goes grey or black: in the grass it is a deep forest green (blue-teal
+  at night, teal at dawn), on snow and sand violet and blue, and the ramps travel round the hue wheel from
+  shade to light. They are drawn in OKLCh, stop by stop, with their chroma held inside the screen's gamut
+  and the blues held low.
+- **The light is warm and glows.** Sunlit grass is lime at noon and gold in the golden hours,
+  with cream and peach kept for the tips; the glow blooms into the shade, backlit grass
   rims with light, and the side of the frame toward the sun flares softly.
-- **Painted, not flat.** Each patch of grass drifts a little in hue (the finish's colour drift),
-  blades jitter like strokes, and the highlights roll off like film rather than clipping.
+- **Never flat.** Every blade is part lit, part shaded; each patch of grass drifts a little in hue (the
+  finish's colour drift), and the highlights roll off like film rather than clipping.
 - **Every hour as rich as noon.** First light and blue hour are soft and almost shadowless but
   pastel, never murky; night is a calm teal-blue with fireflies, never electric; the water follows
   each hour's sky (teal by day, gold-green at sunset, dark blue at night).
@@ -969,6 +1004,22 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 Re-run `python3 scripts/match.py --export` if the references or their crop boxes change.
 
 ## Where it stands (M4, Chrome, 1920×1080, MSAA)
+- **The photo's grass** is faster to draw than the grass before it, on every map. Median ms a frame at
+  1920×1080, noon, game camera, on the Iris Xe laptop on battery (so slow all round), the two versions
+  taking turns:
+
+  | | Meadow | Snowfield | Dunes | Marsh | Stream |
+  |---|---|---|---|---|---|
+  | before | 105 | 76 | 146 | 146 | 166 |
+  | now | 86 | 58 | 112 | 99 | 117 |
+
+  What it adds is a few milliseconds of work in the leaves' pixels. What it takes away is a geometry
+  shader nobody asked for. A `flat` value is read from a triangle's last corner in WebGL and from its first
+  in Direct3D, and Chrome on Windows makes up the difference by sending every such triangle through one.
+  Two ramp rows passed `flat` did that to every blade: a third of the frame. So a leaf's shader passes
+  nothing `flat` now, and the page asks for the first corner (`WEBGL_provoking_vertex`, `firstCorner` in
+  `main.js`) for the few things that still do. Keep both in mind before adding a `flat` to anything drawn by
+  the thousand.
 - **The light pass** (shadows in the grass, crowns, the hours' finish, mist glow, fireflies, glints), on
   the Intel Iris Xe laptop in `vsold` (game camera, 1920×1080, five interleaved rounds): 88 ms a frame
   against 84 ms before it, about 5% (single runs swing ±10%).

@@ -38,7 +38,7 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
   const rand = mulberry32(seed)
   const n0 = Math.max(1, Math.round(tile / Math.sqrt(perClump / density)))
   const spacing = tile / n0 // exact divisor of the tile: clumps tile seamlessly across the wrap
-  const roots = [], clumps = [], clumpOf = []
+  const roots = [], clumps = [], clumpOf = [], half = [] // (half: the blades of every other clump)
   for (let j = 0; j < n0; j++) {
     for (let i = 0; i < n0; i++) {
       const cx = (i + 0.5 + (rand() - 0.5) * 0.9) * spacing
@@ -49,6 +49,7 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
       const ch = hash2(i, j, seed)
       clumps.push(cx, cz, ch, 0)
       for (let b = 0; b < n; b++) {
+        if ((i + j) % 2 === 0) half.push(clumpOf.length / 4)
         clumpOf.push(cx, cz, b / n, ch)
         const a = rand() * Math.PI * 2
         const rr = Math.sqrt(rand())
@@ -72,6 +73,19 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
   g.setAttribute('aClump', new THREE.InstancedBufferAttribute(new Float32Array(clumpOf), 4))
   g.instanceCount = count
   g.userData.clumps = clumps
+  g.userData.half = half
+  return g
+}
+
+// Those blades as the water's mirror draws them (main.js renderReflection): every other clump, in fewer rows
+export function buildMirrorBlades(blades, rows) {
+  const g = bladeGeometry(rows), half = blades.userData.half
+  for (const k of ['aRoot', 'aSeed', 'aClump']) {
+    const from = blades.getAttribute(k).array, to = new Float32Array(half.length * 4)
+    half.forEach((b, i) => { for (let c = 0; c < 4; c++) to[i * 4 + c] = from[b * 4 + c] })
+    g.setAttribute(k, new THREE.InstancedBufferAttribute(to, 4))
+  }
+  g.instanceCount = half.length
   return g
 }
 
@@ -81,15 +95,13 @@ function hash2(i, j, seed) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-// One seed-stalk card per clump: rows close together where the head is, so its outline reads.
-// position.z marks every other head row as a spikelet (1) or the gap between two (0), so a panicle's
-// outline steps in and out instead of reading as one solid shape.
+// One seed-stalk card per clump: rows closer together where the head is, so it nods in a curve and its
+// outline swells and tapers smoothly (stalkFrag draws the spikelets inside it).
 // Only clumps whose hash is under `maxShare` can ever carry one, so the rest cost nothing.
 export function buildStalks(clumps, maxShare = 0.5) {
-  // finer rows up the head: its outline steps in and out row by row (spikelets, florets)
-  const ts = [0, 0.3, 0.55, 0.66, 0.7, 0.74, 0.78, 0.82, 0.86, 0.9, 0.93, 0.96]
+  const ts = [0, 0.3, 0.55, 0.66, 0.7, 0.75, 0.81, 0.87, 0.93, 0.97] // (from 0.66 up they are the head's: HEAD0)
   const pos = []
-  ts.forEach((t, i) => { const z = t > 0.6 && i % 2 === 0 ? 1 : 0; pos.push(-1, t, z, 1, t, z) })
+  for (const t of ts) pos.push(-1, t, 0, 1, t, 0)
   pos.push(0, 1, 0)
   const idx = [], rows = ts.length
   for (let i = 0; i < rows - 1; i++) {

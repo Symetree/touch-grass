@@ -38,7 +38,7 @@ export const ACCENTS = {
   foxtail: [-30, 0.3, 1.2],
   ashPlume: [175, 0.35, 1.08],
   redHead: [-80, 0.5, 1.02], // red fescue's heads: a muted purple-straw
-  wither: [-45, 0.5, 1.0], // an old plant giving way to the new: dry straw, not rust
+  wither: [-24, 0.55, 1.1], // an old plant giving way to the new, and a dry blade here and there: pale straw, not rust
   cloverWhite: [-25, 0.38, 1.12], // white clover's head: a soft warm cream in its light (never paper white), a pale olive in its shade
   cloverAged: [-105, 0.38, 1.1], // its spent florets, drooping from the bottom of the head up: dusty rose-tan
   // wildflower petals (ref5's meadow: white daisies, blue forget-me-nots, orange poppies, buttercups,
@@ -63,12 +63,12 @@ export const SPECIES = [
     shift: [-14, 0.78, lift(-0.02)], stalk: { share: 0.5, head: 'panicle', accent: 'paleStraw', h: 1.0, nod: 0.3 } }),
   T({ key: 'fescue', name: 'Fescue', real: 'red fescue', growT: 14,
     stalk: { share: 0, head: 'panicle', accent: 'redHead', h: 1.3, nod: 0.15 } }),
-  T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.6,
-    shift: [-14, 1.14, lift(0.035)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
-  // clover's leaves are the grass's own colours, a touch cooler and greyer (the species plan's shift);
-  // its shape, not a darker colour, sets a patch apart: dark only comes from cloud shadow
+  T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.3,
+    shift: [12, 1.08, lift(-0.02)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
+  // clover's leaves are the grass's own colours, a touch cooler and deeper (the species plan's shift,
+  // less grey: the photo's clover is a fresh green); its shape, not a darker colour, sets a patch apart
   R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 1,
-    shift: [8, 0.86, lift(0.01)], stalk: { share: 0.02, head: 'globe', accent: 'cloverWhite', aged: 'cloverAged', h: 1.35, nod: 0 } }),
+    shift: [9, 1.06, lift(-0.03)], stalk: { share: 0.02, head: 'globe', accent: 'cloverWhite', aged: 'cloverAged', h: 1.35, nod: 0 } }),
   { key: 'sunwheat', name: 'Sunwheat', real: 'bread wheat', form: 'cereal', growT: 23, h: 1.5, shift: [-48, 0.88, lift(0.04)] },
   { key: 'rainreed', name: 'Rainreed', real: 'common reed', form: 'panicle', growT: 36, h: 1.8, shift: [14, 0.66, lift(-0.01)] },
   { key: 'bamboo', name: 'Bamboo', real: 'running bamboo', form: 'culm', growT: 26, h: 2, shift: [2, 0.94, lift(0.02)] },

@@ -30,7 +30,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
-| the first click, tap or key | also starts the music (browsers allow no sound before it) |
+| the first click, tap or key | also starts the music, where the browser has not let it start by itself |
 
 The HUD uses the proto game's dark theme (near-black glass card with a faint border and blur, light
 grey text, muted grey labels, amber and lime accents) and one pixel typeface, Pixelify Sans
@@ -1515,6 +1515,11 @@ round wait a little longer, so that at least half of the others always come in b
 is remembered in the browser (localStorage), so a reload goes on with the round. A song counts from the
 moment it starts, also when it is picked by hand or skipped.
 
+The music starts by itself, a moment after the picture is up, wherever the browser allows sound on a page that
+nobody has touched yet. Most do not: there it starts with the first click, tap or key. To allow it for the game
+in Chrome, open *Site settings* (from the icon left of the address) and set *Sound* to *Allow*; this goes for
+one address, so for the dev server and a published game separately. With `?clean` it always waits for the click.
+
 A song eases in over 3 s and out over 4 s, and between two songs there are 30 to 60 s of quiet, a new random
 length each time. The volume and all of these times are in the panel (*Music
 (dev)*) and in `params.js` (`music`).
@@ -1555,7 +1560,8 @@ into `music/` plays too, but without this):
 
 How it plays (`src/music.js`; the list of songs is `src/songs.js`, the ribbon `src/banner.js`, the player in
 the panel `src/player.js`): an audio element feeds a gain for the fades, then one for the volume. The fades
-run on the sound's own clock, so they stay smooth whatever the frame rate. The next song is loaded as soon as the last one ends, and the
+run on the sound's own clock, so they stay smooth whatever the frame rate. Whether sound is allowed yet is
+asked, ten frames in, by playing a thousandth of a second of silence (`begin`). The next song is loaded as soon as the last one ends, and the
 first with the game, so each starts the moment it is due. In a tab that is not being looked at, the music
 goes on. A file that cannot be played is passed over, with a warning in the console.
 
@@ -1583,7 +1589,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/poptest.mjs <tag> [deg] [steps]` | pops while turning: time frozen, the camera turned in sub-pixel steps; counts pixels that change a lot per step and marks them (`SOW=1`, `DOF=1`, `CROP=x,y` for a zoomed before/after/difference) |
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
-| `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks the first click, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks how it starts (by itself where sound is allowed, else with the first click), the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
 | `node scripts/songtest.mjs` | tests the order of the songs, the pauses and `npm run music`, on songs it makes up (needs ffmpeg, not the dev server) |
 | `node scripts/vsold.mjs` | the game view against the previous version (serve `.shots/oldsite` on :5191) |
 | `CAM='({yaw: s*18, dist: 9})' node scripts/clip.mjs game out.mp4 8` | clip with a scripted camera move |

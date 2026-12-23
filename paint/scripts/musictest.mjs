@@ -1,4 +1,4 @@
-// The music as it is heard, in a real (muted) Chrome, with short steady tones for songs: the first click,
+// The music as it is heard, in a real (muted) Chrome, with short steady tones for songs: how it starts,
 // the fades, the pauses and the title, and the player in the panel. Needs the dev server.
 //   node scripts/musictest.mjs
 import { after, before, describe, test } from 'node:test'
@@ -26,8 +26,8 @@ before(async () => {
 after(() => browser?.close())
 
 // a page in its own window, so that several can run at once; what the browser complains about is in `problems`
-async function blank(viewport = { width: 1280, height: 720 }) {
-  const page = await (await browser.createBrowserContext()).newPage()
+async function blank(viewport = { width: 1280, height: 720 }, from = browser) {
+  const page = await (await from.createBrowserContext()).newPage()
   await page.setViewport(viewport)
   page.problems = []
   page.on('pageerror', (e) => page.problems.push(e.message))
@@ -642,27 +642,114 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
   })
 })
 
-describe('in the game', () => {
-  test('a song starts with the first click, under its title, and takes the title with it', async (t) => {
-    const page = await blank()
-    // keep hold of the last knob before the speakers
-    await page.evaluateOnNewDocument(() => {
-      const connect = AudioNode.prototype.connect
-      AudioNode.prototype.connect = function (to, ...rest) { if (to === this.context.destination) window.knob = this; return connect.call(this, to, ...rest) }
+// A page for the game itself; in it, now() is how the music stands, and `knob` the last one before the speakers
+async function gamePage(from) {
+  const page = await blank(undefined, from)
+  await page.evaluateOnNewDocument(() => {
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (to, ...rest) { if (to === this.context.destination) window.knob = this; return connect.call(this, to, ...rest) }
+    window.now = () => {
+      const { audio } = __paint.music, banner = document.querySelector('#hud .banner')
+      return { playing: !audio.paused, at: audio.currentTime, song: decodeURIComponent(audio.src), title: banner.classList.contains('on') && banner.textContent }
+    }
+    let frames = 0, since
+    requestAnimationFrame(function tick(t) {
+      if (window.__paint) { frames++; since ??= t }
+      if (frames < 60 || t - since < 2500) requestAnimationFrame(tick)
+      else console.debug(`UP ${JSON.stringify(now())}`)
     })
+  })
+  return page
+}
+// open the game, and how the music stands once it has been up for a while, untouched. It says so by itself:
+// to look into a page from here counts as a click on it
+async function untouched(page, view = '') {
+  const said = new Promise((r) => page.on('console', (m) => m.text().startsWith('UP ') && r(JSON.parse(m.text().slice(3)))))
+  await page.goto(SITE + view)
+  return said
+}
+
+describe('where the browser allows sound from the start', { concurrency: 2 }, () => {
+  let free
+  before(async () => { free = await launch({ args: ['--autoplay-policy=no-user-gesture-required'] }) })
+  after(() => free?.close())
+  const visit = async (...titles) => open(titles, M, LENGTH, await blank(undefined, free))
+
+  test('the first song begins by itself, and is all there though the page is still busy loading', async () => {
+    const page = await visit('Clover', 'Rye')
+    await page.evaluate(() => {
+      music.begin()
+      let left = 9
+      requestAnimationFrame(function busy() { const t = performance.now(); while (performance.now() - t < 400); if (--left) requestAnimationFrame(busy) })
+    })
+    await until(page, () => tape.said.length === 2) // come and gone
+    const { songs: [s], at } = await listen(page)
+    near(s.to - s.from, LENGTH, 0.1, 'seconds it is heard')
+    near(at(s.from + M.fadeIn / 2), M.volume / 2, 0.08, 'level halfway in')
+    near(at(s.from + M.fadeIn + 0.05), M.volume, 0.01, 'level once in')
+    assert.deepEqual(page.problems, [])
+    await page.close()
+  })
+
+  test('a click before the browser has answered starts that song only once', async () => {
+    const page = await visit('Clover', 'Rye')
+    await page.evaluate(() => {
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () { return this === music.audio ? play.call(this) : new Promise((r) => { window.answer = r }) }
+      music.begin()
+    })
+    await until(page, () => window.answer)
+    await page.mouse.click(200, 200)
+    await until(page, () => tape.title)
+    await heard(page, 0.3)
+    await page.evaluate(() => answer())
+    await until(page, () => tape.said.length === 2)
+    const { songs, levels } = await listen(page)
+    assert.equal(peaks(levels).length, 1, 'heard once, without a break')
+    near(songs[0].to - songs[0].from, LENGTH, 0.1, 'seconds it is heard')
+    assert.deepEqual(page.problems, [])
+    await page.close()
+  })
+
+  test('sound that is held back all the same is let out by the first click', async () => {
+    const page = await visit('Clover', 'Rye')
+    await page.evaluate(() => {
+      window.AudioContext = class extends AudioContext { constructor(...how) { super(...how); this.suspend() } }
+      music.begin()
+    })
+    await until(page, () => tape.context)
+    await wait(0.5)
+    assert.equal(await page.evaluate(() => tape.context.state), 'suspended')
+    await page.mouse.click(200, 200)
+    await until(page, () => tape.context.currentTime > 1)
+    const { songs } = await listen(page)
+    assert.equal(songs.length, 1)
+    await page.close()
+  })
+
+  test('the game plays by itself once its picture is up, but not in the clean view', async () => {
+    const page = await gamePage(free)
     await page.goto(SITE)
     await page.waitForFunction(() => window.__paint, { timeout: 30000 })
-    const now = () => page.evaluate(() => {
-      const { audio } = __paint.music, banner = document.querySelector('#hud .banner')
-      return { playing: !audio.paused, song: decodeURIComponent(audio.src), title: banner.classList.contains('on') && banner.textContent }
-    })
-    await wait(1)
-    const before = await now()
+    const { title, song, at } = await (await until(page, () => now().title && now())).jsonValue()
+    assert.ok(files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
+    assert.ok(at < 0.5, `heard from ${at} s on`)
+    const clean = await untouched(page, '/?clean')
+    assert.deepEqual([clean.playing, clean.title], [false, false])
+    assert.deepEqual(page.problems, [])
+    await page.close()
+  })
+})
+
+describe('in the game', () => {
+  test('a song starts with the first click, under its title, and takes the title with it', async (t) => {
+    const page = await gamePage()
+    const before = await untouched(page)
     assert.deepEqual([before.playing, before.title], [false, false])
 
     await page.mouse.click(640, 360)
     await page.waitForFunction(() => document.querySelector('#hud .banner.on'), { timeout: 20000 })
-    const { playing, song, title } = await now()
+    const { playing, song, title } = await page.evaluate(() => now())
     assert.ok(playing && files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
 
     await t.test('the panel turns it down', async () => {

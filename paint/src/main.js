@@ -2355,7 +2355,7 @@ function toneStats(arr) {
 // ---- go ----------------------------------------------------------------------------------------
 const music = createMusic(SONGS, P.music, createBanner(hudEl))
 const panel = createPanel(P, onChange, music)
-if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() }
+if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() } else music.begin()
 resize()
 if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
 onChange('all')

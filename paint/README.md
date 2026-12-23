@@ -104,29 +104,34 @@ and a fifth deep shade):
     ([GameDev.net](https://gamedev.net/tutorials/_/technical/game-programming/real-time-heightmap-self-shadowing-using-the-strider-technique-r2125/),
     [Microsoft Research](https://www.microsoft.com/en-us/research/?p=344873)). Painters' guides warn that
     grass without shadows seems to float ([one on watercolour](https://paintingwithwatercolors.com/2023/12/painting-grass-with-watercolors)).
-- **Cloud shadows** (`cloudShade` in shaders.js, *Cloud shadows* in the panel; every map but the Dunes): the shade of
-  fair-weather cumulus, from how thick the cloud is overhead.
-  - *Bodies:* one cloud to each 9 m cell (`size`), of every size, most of them small, running together where they
-    meet. So there are separate clouds with clear sky between, and none repeats.
-  - *Shape:* the plane is bent by two sizes of noise, so no body keeps an even outline. Four finer sizes heap the
-    edge up in uneven billows with creases between, tear it and leave scraps beside it (*ragged outline*). Each
-    is about half the last and 0.64 as strong, the mix whose outlines are as crinkled as real cloud shadows'
-    (perimeter dimension 1.35).
-  - *Edge:* the sun is half a degree wide, so a real cloud's shadow fades over about a hundredth of the
-    cloud's height: a wide penumbra, not a line. `soft 0.8 m` sets it, and detail finer than it is lost in it.
-    `density 0.6` lets 40% of the sun through, and the thin rim lets through more than the thick of it.
-  - They drift gently with the wind, and each slowly swells, thins and changes shape on its way (*how fast they change*).
-  - `cover 0.2` shades about a fifth of the ground (17-22% at any one moment), so the game view holds one to three small
-    clouds, now and then none. (At 0.36 and 13 m, 26-44%, one cloud often filled the view.)
-  - Before, each cloud was an ellipse with eleven circles set evenly round its rim, and five of them repeated every 30 m,
-    so the circles could be picked out. Plain layered noise over a threshold (tried first) has no circles but
-    comes out as stringy scraps, not separate clouds.
-  - *Cost:* 0.24 ms a frame for the whole bake, against 0.30 with the leaf shade.
-  - Sources: [fractal cloud shapes (Stull)](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/06%3A_Clouds/6.07%3A_Fractal_Cloud_Shapes),
-    [procedural clouds](https://gamedev.net/shaderlab/25-procedural-clouds/),
-    [domain warped noise](https://gamedev.net/shaderlab/23-domain-warped-noise/),
-    [Nubis, clouds from eroded noise (Guerrilla)](https://www2.slideshare.net/guerrillagames/nubis-realtime-volumetric-cloudscapes-in-a-nutshell).
-  - Inside a shadow, sheen, tip light, gust glints and most of the slope light fade, so shadows are flat teal masses.
+- **Cloud shadows** (`cloudShade` in shaders.js, *Cloud shadows* in the panel; every map but the Dunes): the light changing as
+  fair-weather clouds pass. The game camera never sees the sky, so this (and their faint mirror in open water) is all of them it shows.
+  - *No outline:* the shade is how thick the cloud overhead is (Beer's law: `1 - exp(-thickness)`). It thins out to nothing at the rim,
+    deepens toward the thick parts, and is as uneven inside as the cloud is.
+  - *Masses:* noise bent by noise, about 8 m across, in groups with clear sky between, drawn out along the wind; four sizes, each
+    about half the last, heap them and tear them (*broken up*).
+  - *Edges, lost and found:* some come on over about 2 m (`soft`), others trail off over twice that, as a painter leaves them. In
+    the half-light the edge also catches on the grass (*edge catches on the tufts*): tufts, which stay where they are, darken and
+    light up one after another as it passes, so it lies in the grass and not over it.
+  - *The lower the sun, the softer:* a shadow's edge is as wide as the sun's disc seen from the cloud, over the squared sine of
+    the sun's height; here eased, and held to 1.6 times noon's.
+  - `density 0.5` lets half the sun through at the thickest, as measured under fair-weather cumulus, so the shade falls to the
+    ramp's middle greens and only touches its deep ones. `cover 0.16` is the share of the ground at least a quarter as dark as
+    it gets (`CLOUD_FIT` in fields.js, measured). Over two and a half hours of drift the middle of the view was in shade (half as
+    dark as it gets, or more) for 6% of its area on average, and all but clear 64% of the time: a cloud comes by every few
+    minutes. (The ones before: 18%, and clear 4% of the time.)
+  - They drift gently with the wind and slowly change shape on the way (*how fast they change*). They start 2150 s in, where a
+    cloud is just drifting into view.
+  - Before, each cloud was a body of its own, 2-4 m across, evenly dark (60% of the sun) to within half a metre of its outline.
+    In a view 10 m wide that read as a dark blot on the grass, and at dusk as a brown stain on the Marsh's water. Before
+    that, each was an ellipse with circles set round its rim. Layered noise cut at a hard threshold comes out as stringy scraps;
+    shaded by its thickness it does not.
+  - *Cost:* 0.18 ms a frame for the whole bake, against 0.24 (RTX 4070 laptop).
+  - Sources: the edge of a cloud's shadow is always soft, and clouds and their shadows match in size and spacing ([James Gurney, *Color and Light*](https://www.scribd.com/document/323567483/Color-and-Light-a-Guide-for-the-Realist-Painter-James-Gurney),
+    from a summary); [lost and found edges (Unison Colour)](https://www.unisoncolour.com/?p=117398); light in cumulus
+    shade and in the sun beside it ([He et al. 2024](https://acp.copernicus.org/articles/24/11391/2024/), [Witthuhn et al. 2026](https://acp.copernicus.org/articles/26/5727/2026/));
+    [Beer's law in real-time clouds](https://arxiv.org/pdf/1609.05344); [domain warped noise](https://gamedev.net/shaderlab/23-domain-warped-noise/).
+  - Inside a shadow, sheen, tip light, gust glints and the slope light fade with the sun, so it is flatter as well as darker.
   - They drift on their own clock: real time plus *drift per hour of day* (20 s) for every hour the day moves, played or dragged. So they move a little faster when the day runs (1.7× at 2 h/min) and move along when the slider is dragged; gusts stay on real time. (At 90 s, 4×, their shadows raced across the land.)
 - **Godrays** are sporadic, subtle beams of hazy light slanting down along the sun onto the light grass.
   - Each of `count` beams runs its own cycle (`period` ±20%). At the start of a cycle it lands on a spot whose
@@ -153,7 +158,8 @@ and a fifth deep shade):
   - On the Snowfield and the Dunes a plant also shades those behind it (*plant on plant*).
   - *With only the sky's light* (the blue hours) they draw in to a soft shade right under each plant, so it still stands on the ground, and the
     change from the sun to the moon can't be seen.
-  - *Checked:* on the Dunes 24% of the shadowed spots changed in 0.1 s of wind, none in still air, and 0.9% when the camera turned 57°.
+  - *Checked:* on the Dunes 24% of the shadowed spots changed in 0.1 s of wind, none in still air, and 17% when the camera turned 57°: all of it from the
+    far blades being thinned out as they come and go in the distance (*thin from*), their shadows with them; with the thinning off, none.
   - *Cost* (as above): Meadow 7.0 → 7.4 ms a frame, Marsh 9.7 → 10.3, Stream 10.8 → 10.8, Snowfield 5.7 → 6.7, Dunes 4.6 → 5.6. The
     drawing itself takes 0.3 to 0.5 ms (blades in 3 rows instead of 5), and is skipped on a Meadow nothing was sown or mown on.
   - Sources: [GodotGrass](https://github.com/2Retr0/GodotGrass) and [foliage in UE4 (80.lv)](https://80.lv/articles/creating-next-gen-grass-in-ue4) on what
@@ -269,20 +275,49 @@ cover them as they do the grass. *Time of day → fireflies* sets how many (0 fo
   cursor is swept along its path since the last frame, so a fast flick parts everything it crossed.
   Each blade gives a little more or less and lags or leads a touch (*per-blade variety*). Past a lean
   of about 0.6 a blade arcs over, keeping its length, instead of stretching sideways.
-- **Clippings** (`clip`, `src/clippings.js`). Each pass of the mower checks a 12.5 cm grid of
-  regrow times kept beside the mow texture, and every cell it cuts throws its clippings from that very
-  cell, in proportion to how much grass stood there, so nothing flies off grass that was already cut.
-  - *Blade tops* are what the cut takes off: each starts where a blade top was, as tall as the part
-    above the cut, with the blade's taper and its tone from the cut to the tip (a little less of the
-    dark lower blade, which reads as dark chunks in the air), standing and facing the camera as blades
-    do. It hangs there for a few hundredths of a second, then is tossed up and back along the stroke,
-    tips over the way it is thrown and falls. So the grass looks sliced rather than vanishing.
-    160 per m² of full-height grass (a quarter of the blades).
-  - *Flecks* are small chopped bits flung higher, tumbling fast, a touch lighter (fresh cut).
-  - All drift with the wind, land on the stubble, turn to lie flat, and shrink away after *lie for (s)*.
-  - One instanced quad each, up to 8000, simulated on the CPU: a normal stroke keeps a few hundred
-    in flight (well under 0.5 ms); the full 8000 in the air at once costs 2.5 ms, lying 0.4 ms. No
-    measurable GPU cost.
+- **Cuttings** (`clip`, *Clippings* in the panel): what comes off the plants as they are cut, till the last of it has gone into
+  the ground. What each kind of piece is, how it falls and which plant sheds it is data (`src/cut.js`); `src/clippings.js` throws,
+  moves and lands them; `clipVert` in shaders.js draws them.
+  - *From where it grew.* Each pass of the mower checks a 12.5 cm grid of regrow times kept beside the mow texture, and every cell
+    it cuts sheds what stood in that very cell, by how much of it there was. So nothing flies off what was already cut, seedlings
+    give a few short bits, and in deep snow or sand only what stood clear of it comes off.
+  - *Each plant its own.* Grass comes off in lengths of blade and a few fine shreds, clover in trefoils, loose leaflets and bits of
+    stem. Seed heads, clover's flowers, the wildflowers' petals and hearts, and the Marsh's reeds and cattails each come off the very
+    plant that carried them. *Species* says how to give one its own.
+  - *Sliced, then thrown.* A length of blade first stands where it grew, as wide, as tall and in the tones it had there, so the grass
+    looks cut and not gone. Within 0.05 s it is thrown up and out to the side of the stroke, and over the next fifth of a second it
+    takes its own shape: it folds along its midrib, curls and twists.
+  - *It falls as such a thing does.* The air stops a light thing almost at once, and it comes down at its own pace. A strip lies level
+    and turns about its own length, sliding off sideways, slower while it is broad side down; leaflets and petals rock from side to
+    side; trefoils spin; stalks and heads go end over end, and hop once. The wind carries them, less so near the ground. Wet ones are
+    heavier, and come down faster.
+  - *It lands on what is there* (`underAt` in main.js): propped on the stubble, along the slope, at the foot of a trench or a groove,
+    on the snow or the sand. On standing grass it catches a moment, then slips down between the blades. On a rock too steep to lie on it
+    slides off. On water it lies flat, goes with the Stream's current round the rocks or, on the Marsh, slowly before the wind, and in
+    the end sinks; where the water rises over one that lies there it lifts off, and where it drains away it is left on the ground.
+    The cursor or another stroke sweeps up what lies about (*swept up by the cursor*).
+  - *Then it goes.* It wilts where it lies: closes, curls, dries toward straw and sinks into the stubble, over 10 to 20 s (*lie for
+    (s)*). Falling snow and blown sand cover it.
+  - *Two clear tones.* A leaf's two halves each take the light their own way, one side of the fold light and the other in its own shade,
+    and they change as it turns. The colours are the ramp's, so they are every hour's. The grass's, the rocks' and the clouds' shade
+    falls on them, and they throw shadows of their own, which show on sand, snow and bare ground (between the stubble there is little to
+    see of them). However many shades come together, none goes far below the grass it came off, nor near white: those are what read as
+    chips.
+  - *There is always room.* There are places for 4096. The oldest go first, and how early depends on how fast new ones come, so none is
+    seen to vanish while you mow without a pause; past about a thousand a second, fewer come off.
+  - *Cost:* what lies still takes no CPU time and is not sent again. Whole frames at 1920×1080, both versions in turn (RTX 4070 laptop):
+    7.4 ms mowing on the Meadow (7.6 before), 11.0 on the Stream (11.3); with everything in view mown without a pause, 7.4–7.7 (8.9)
+    and 12.7–13.4 (12.9–13.3). A 5 m stroke leaves 780 pieces (1100 before). Their shaders are asked for last as a map opens, and with
+    nothing cut they aren't drawn, so the first load is as long as it was on the Meadow, Stream and Marsh, and 0.2–0.3 s longer in the
+    snow and on the Dunes. The first stroke compiles nothing.
+  - Before, each was a flat straight card, or a square chip, tumbling end over end, the same whatever was cut. They settled in an even
+    criss-cross at the height they had started from, threw no shadows, and none came down on the water.
+  - Sources: falling strips turn about their length and slide off sideways, and long ones bend ([Tam et al. 2010](https://thales.mit.edu/bush/wp-content/uploads/2012/10/flexiblewings-TAM.pdf),
+    [*Flutter and tumble in fluids*, Physics World](https://physicsworld.com/a/flutter-and-tumble-in-fluids/),
+    [narrow plates and wide ones](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/influence-of-aspect-ratio-on-tumbling-plates/2E2591EE1BFB00E2591A246FBDE04D6F));
+    [falling leaves in real time](https://www.scitepress.org/Papers/2007/20820/20820.pdf); cuttings sift down into the turf and are soon
+    gone, but lie in clumps when wet ([Mississippi State](https://extension.msstate.edu/newsletters/turf-tips-newsletter/2005/should-lawn-clippings-be-removed-08-15-2005),
+    [Lawn Love](https://lawnlove.com/blog/how-to-prevent-grass-from-clumping-when-mowing/)); [grass painted as a few clear strokes](https://drawpaintacademy.com/grass/).
 - **Depth of field** (`dof`, game camera only unless *blur the low camera too*). Blur follows a lens: `(d − F) / d` against the focus distance F, so the
   foreground blurs fast and the distance approaches a maximum. A band of ±0.2 stays fully sharp
   (about the middle third of the screen at any zoom). A half-resolution scatter-as-gather disc blur
@@ -395,6 +430,18 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
+- **Its cuttings.** A species sheds what its growth form does (`SHEDS` in cut.js, and `HEADS_OFF` for what stands on its stalks), in
+  its own height, width and colours, so a new one needs nothing more. A `cut` in species.js changes what is its own, by kind of piece,
+  and adds more:
+
+  ```js
+  cut: { leaf: { curl: [0.8, 1.5] }, sliver: { n: 0 }, also: [{ part: 'fluff', n: 12, len: [0.1, 0.2], wide: 0.3 }] }
+  ```
+
+  Ryegrass's lengths are broad and shine, Stormgrass's are stiff, Moonfescue's fine and rolled in, Snowbend's limp, Wild's short and mixed
+  with stems, and Ashgrass's plumes lose some of their down. A new *kind* of piece is a line in `PARTS`: its outline, how it folds and
+  curls, and how it falls. The four forms not built yet have theirs (straw and ears; blades and canes; lances; needles), which were looked
+  at by throwing them over the Meadow; they want another look beside the plants themselves.
 - **HUD.** A swatch per species you can sow, in its colour as the light has it now. Picking one turns
   sowing on; **Sow** toggles it, or hold `S`.
 - **Cost.** Nothing measurable for the tufts: 7.2 ms a frame default, 6.5 ms with the near field
@@ -974,6 +1021,24 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
 - *Painted, not photographed:* detail finer than a couple of pixels on the water (fine ripples, far
   rings, the blotches) fades out by each pixel's width there (`fw`), so the far water stays calm instead
   of shimmering into a grid.
+- *The margin* (`uTurf`, `inland` in shaders.js; also the Stream's banks): how the land goes over into the water. Before, the sward stood at
+  full height to its last blade, each blade ending in a dark blue point on pale sand with no shade round it, so the grass looked stuck into the ground.
+  - *The grass steps down* (*grass steps down to the water*): over the last metre or so the blades get shorter and as much
+    narrower (short wide ones were chips), each clump its own way, and lean out over the water. It goes by the distance to the
+    edge, not by the land's height: on the Marsh's flats a few centimetres of height are metres.
+  - *Their feet* turn to the withered ramp's brown instead of the ramp's deep blue, and the reeds' too, which also come out of the bed narrower.
+  - *Shade* (*shade under the grass's edge*): the ground darkens under the grass's lip and out over about 40 cm of bed, and round single tufts and
+    reeds (a very soft look at the plants' own shadow map, one texture read).
+  - *The ground* goes from the grass through soft patches of moss (*moss on the bank*) and dark silt to the pale bed.
+  - *Where it is mown* the shade eases and the moss closes up: bright stubble on nearly black soil read as confetti.
+  - *Clover* sown across the edge no longer grows out in the water (its leaves never asked whether there was a pool).
+  - *Slack water:* the ripples die down over the last 80 cm, so the bank's dark image breaks up less into loose dark lashes (a few are left, fainter).
+  - Cost against the version before (RTX 4070 laptop, 1920×1080, 6 m): Marsh 9.8 → 10.2 ms a frame, Stream 11.3 → 11.8.
+  - Sources: painters darken the bank's lip and let the grass's strokes hang over the water ([Clip Studio](https://tips.clip-studio.com/en-us/articles/1310),
+    [Skillshare](https://www.skillshare.com/en/classes/paint-an-expressive-river-landscape-in-watercolor/216425854)); games give a blade's foot the ground's
+    colour and darken the ground under it ([hexaquo](https://hexaquo.at/pages/grass-rendering-series-part-2-full-geometry-grass-in-godot/),
+    [Apart](https://sites.google.com/view/benjaminbillard-portfolio/visual-effects/grass-shader)); small plants grow on the zone the water rises over,
+    the tall ones just beyond ([Shropshire Wildlife Trust](https://www.shropshirewildlifetrust.org.uk/node/2725)).
 - *Rocks along the shores* (`rocks.js`; *stones on the banks*, how many): families of worn boulders, the
   same as the Stream's; see [The rocks](#the-rocks). (They were single stones, one every 55 cm or so: a
   sphere pushed out of round and flattened, smooth all over, with the grass standing through them.)
@@ -1077,9 +1142,9 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   pale colour, so a stroke threw angular shards over the water; and on the Dunes a stroke through the rain's
   pools threw up dry sand. Now none comes off the water or the wet sand by it, and less anywhere while it
   rains.) Mowing over the pools' bare beds no longer throws
-  up grass clippings, and what is cut on the banks floats on the water where it lands.
-- *Cutting the reeds:* the mower cuts a clump down to a stubble of leaves and takes its stems and heads;
-  it grows back over 20 s.
+  up grass clippings, and what is cut on the banks and comes down on the water floats off on it (see *Cuttings*).
+- *Cutting the reeds:* the mower cuts a clump down to a stubble of leaves and takes its stems and heads, which fly
+  as lengths of its long leaves, bits of stem and whole cattails; it grows back over 20 s.
 - A map change or *clear* calms the water.
 
 **Colour.** The water has its own ramp row (`ROW.water`), and the Marsh has its own key at every hour
@@ -1111,8 +1176,8 @@ thousand pixels, from its falling flakes). (`scripts/ident.mjs` timed out on thi
 go quiet, before and after the change alike, so the same capture was run in the browser.) Stage 3 adds only
 new meshes, hidden off the Marsh (checked on the Meadow), and changes the shared shaders only inside the
 water pass, which runs only on the Marsh; no pixel comparison was run for it. Stage 4 steps the water
-only on the Marsh; off it, the one shared change is a branch in the clippings' shader taken only where
-the Marsh's uniform is on, and the clippings now land on `groundY`, which is the land's height there.
+only on the Marsh; off it, it changed only the clippings' shader and what they land on (both rewritten since: see
+*Cuttings*).
 The four maps load and switch without errors; no pixel comparison was run for it either. The water's
 depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
 
@@ -1191,7 +1256,8 @@ in the narrows, slowing toward the banks, and a third faster again in a downpour
   front.
 - *Leaves* (*leaves floating down*) drift down on the same current and round the rocks. They turn as the
   water turns (at half its spin), sometimes held a while against a rock or circling in an eddy, and
-  catch at the banks. As many come down from upstream as the current brings past.
+  catch at the banks. As many come down from upstream as the current brings past. (What is mown and falls in goes the same
+  way: see *Cuttings*.)
 - *Kept round the focus*, 20 m upstream and downstream. As the view moves, leaves are strewn over the
   stretch it takes in. A jump (a new map, a move of more than 12 m, or the clock going back) starts the
   stretch afresh, as if it had already run for 18 s; that takes about 0.1 s, once. *Show the current
@@ -1537,7 +1603,7 @@ What keeps it short, for new shader code too:
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
   ground) and `FLOWING` (the water), so a map compiles only what it draws.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
-  compiles it in parallel. It covers what shows only later too: a path's trench, the Dunes' rain. What is drawn
+  compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
 
 The water shader is what is left (about 7 s, the Stream's 9 s): it is long all through, and no one part of it is slow.

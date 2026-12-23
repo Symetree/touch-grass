@@ -58,12 +58,13 @@ export const DEFAULTS = {
   grassShade: { amount: 0.5, depth: 0.14, tufts: 0.28, cast: 0.8, over: 0.4, blur: 0.05 },
   // what casts the Meadow's shade: 'clouds' (drifting cumulus, as on the other maps) or 'leaves' (a canopy
   // overhead, see `canopy`)
-  // the clouds' shadows, drifting with the wind. cover: share of the ground in shade; size: the room each
-  // cloud has (m; the biggest fill it, most are smaller); soft: how far the edge fades (m); ragged: how
-  // heaped and torn the outline is; change: how fast they change shape; density: how much sun they stop
+  // the clouds' shadows, drifting with the wind. cover: share of the ground in shade; size: how big their masses are (m);
+  // soft: how far in from an edge the shade deepens to two thirds (m; twice that where the edge trails off); ragged:
+  // how broken up they are; tufts: how much the edge catches on the grass's tufts; change: how fast they change
+  // shape; density: how much of the sun their thickest parts stop
   // perHour: seconds of drift each hour of the day adds, so the clouds move along as the day runs or the
   // hour is dragged: a day at 2 h/min drifts them 1.7x as fast (at 90 s it was 4x, and their shadows raced)
-  clouds: { mode: 'clouds', cover: 0.2, size: 9, stretch: 1.35, speed: 0.22, density: 0.6, soft: 0.8, ragged: 0.6, change: 1, perHour: 20 },
+  clouds: { mode: 'clouds', cover: 0.16, size: 8, stretch: 1.6, speed: 0.22, density: 0.5, soft: 2.2, ragged: 0.6, tufts: 0.6, change: 1, perHour: 20 },
   // leaf shade: the canopy overhead throws big shade masses with leafy outlines, and sunflecks (the sun's
   // pinhole images through gaps in the leaves, ellipses stretched along its azimuth) inside them. The
   // canopy stands `height` m up and is `deep` m thick, so its shadow lies away from the sun, swings round
@@ -161,7 +162,8 @@ export const DEFAULTS = {
   // (each face a clean tone, warm with blue-lilac shade; a few large soft stones on smooth sand)
   marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 4800, splashes: 1800, rings: 1, veils: 1, mist: 1, wet: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
-    stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1 },
+    stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1,
+    margin: 1, under: 0.8, moss: 1 }, // where the grass meets the water: how far it steps down to it, the shade under its edge, moss on the bank
   // the Stream map (Map list, M): a winding creek through meadow, in the Marsh's weather and with its
   // water (P.marsh). flow, how fast it runs (× its current: ~0.75 m/s in its middle, faster in the
   // narrows); riffles, white water where it meets its rocks; foam, how much its rocks churn up for the
@@ -173,10 +175,10 @@ export const DEFAULTS = {
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)
   push: { strength: 1, radius: 0.7, sweep: 0.6, spring: 4.5, damping: 0.62, grab: 16, variety: 0.4 },
-  // clippings: what the mower cuts off, tossed back behind the stroke; they fall, lie on the cut
-  // grass and fade. tops = cut blade tops per m² of full-height grass cut (of 650 blades), flecks =
-  // small chopped bits per m²
-  clip: { tops: 160, flecks: 30, fling: 1, size: 1, settle: 15 },
+  // the cuttings (clippings.js), each species' and each part's its own (cut.js). amount: how many come off (x); fling:
+  // how hard they are thrown (x); size (x): how broad, and how large the loose parts; settle: how long they lie (s) before
+  // they have wilted into the ground; stir: how readily the cursor sweeps up what lies about (0 not at all)
+  clip: { amount: 1, fling: 1, size: 1, settle: 15, stir: 1 },
   // the sky (daylight.js SKY; shaders: SKY). The game camera never looks up at it: it shows in the water's
   // mirror and in the light. glow: how strongly it gathers toward the sun; wisps: its few thin clouds; haze: how
   // far the distance takes the sky's colour on the side the view faces (warm toward a low sun, dusky

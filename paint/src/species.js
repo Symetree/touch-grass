@@ -16,6 +16,8 @@
 //   sheen     sun sheen x; wind: how hard gusts move it
 //   stalk     seed stalks: share of clumps that send one up, head shape, head colour, height x the
 //             plant, how far the ripe head nods
+//   cut       what is its own about what it sheds when it is mown, by kind of piece (cut.js, PARTS and SHEDS); all
+//             the rest is its form's. A species without one sheds what its form does, in its own size and colours
 //
 // A runner (clover) grows no blades: each plant is a few trefoil leaves on creeping runners (stolons).
 // For it, w is the leaf's size, posture how far its leaves turn toward the sun (they lie nearly flat,
@@ -60,11 +62,13 @@ const lift = (x) => 1 + x * 2
 
 export const SPECIES = [
   T({ key: 'wild', name: 'Wild', real: 'annual meadow grass', growT: 10, h: 0.7, w: 1.2, posture: 1.3, droop: 0.5, hVar: 1.6, clump: 0.35,
-    shift: [-14, 0.78, lift(-0.02)], stalk: { share: 0.5, head: 'panicle', accent: 'paleStraw', h: 1.0, nod: 0.3 } }),
+    shift: [-14, 0.78, lift(-0.02)], stalk: { share: 0.5, head: 'panicle', accent: 'paleStraw', h: 1.0, nod: 0.3 },
+    cut: { leaf: { n: 84, len: [0.12, 0.3], curl: [0.6, 1.7] }, also: [{ part: 'stem', n: 10, len: [0.1, 0.22], wide: 0.12 }] } }), // (short, soft and mixed)
   T({ key: 'fescue', name: 'Fescue', real: 'red fescue', growT: 14,
     stalk: { share: 0, head: 'panicle', accent: 'redHead', h: 1.3, nod: 0.15 } }),
   T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.6,
-    shift: [-14, 1.14, lift(0.035)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
+    shift: [-14, 1.14, lift(0.035)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 },
+    cut: { leaf: { gloss: 0.9, fold: [0.45, 0.85], curl: [0.4, 1.1], len: [0.18, 0.46] }, sliver: { n: 6 } } }), // (broad, and it shines)
   // clover's leaves are the grass's own colours, a touch cooler and greyer (the species plan's shift);
   // its shape, not a darker colour, sets a patch apart: dark only comes from cloud shadow
   R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 1,
@@ -73,20 +77,24 @@ export const SPECIES = [
   { key: 'rainreed', name: 'Rainreed', real: 'common reed', form: 'panicle', growT: 36, h: 1.8, shift: [14, 0.66, lift(-0.01)] },
   { key: 'bamboo', name: 'Bamboo', real: 'running bamboo', form: 'culm', growT: 26, h: 2, shift: [2, 0.94, lift(0.02)] },
   T({ key: 'moonfescue', name: 'Moonfescue', real: 'blue fescue', growT: 23, h: 1.4, w: 0.9, posture: 1.4, droop: 0.35,
-    shift: [104, 0.45, lift(0.03)], stalk: { share: 0.35, head: 'panicle', accent: 'straw', h: 1.1, nod: 0.15 } }),
+    shift: [104, 0.45, lift(0.03)], stalk: { share: 0.35, head: 'panicle', accent: 'straw', h: 1.1, nod: 0.15 },
+    cut: { leaf: { n: 104, fold: [1, 1.3], curl: [0.5, 1.5] }, sliver: { n: 20 } } }), // (fine: its leaves are rolled in on themselves)
   T({ key: 'stormgrass', name: 'Stormgrass', real: 'marram', growT: 37, h: 1.9, w: 1.2, posture: 1.3, droop: 0.4, wind: 1.6,
-    shift: [30, 0.72, lift(-0.05)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.15, nod: 0.1 } }),
+    shift: [30, 0.72, lift(-0.05)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.15, nod: 0.1 },
+    cut: { leaf: { fold: [0.95, 1.25], curl: [0.1, 0.55], twist: 0.3, len: [0.2, 0.5], fall: 1.2, stiff: 0.75 } } }), // (stiff as wire: it hardly bends, and falls hard)
   { key: 'duskbloom', name: 'Duskbloom', real: 'spinifex', form: 'spine', growT: 25, h: 1.2, shift: [-26, 0.52, lift(-0.01)] },
   { key: 'barley', name: 'Barley', real: 'six-row barley', form: 'cereal', growT: 25, h: 1.4, shift: [-38, 0.98, lift(0.04)] },
   { key: 'sandthorn', name: 'Sandthorn', real: 'Ephedra', form: 'spine', growT: 31, h: 1.1, shift: [-30, 0.6, 1] },
   { key: 'caesia', name: 'Caesia', real: 'pale grass-lily', form: 'panicle', growT: 30, h: 1.2, shift: [58, 0.32, lift(0.02)] },
   T({ key: 'ashgrass', name: 'Ashgrass', real: 'reed-grass', growT: 40, h: 2.0, w: 1.35, posture: 1.1, droop: 0.3, root: 1.8, trick: true,
-    shift: [168, 0.32, lift(-0.1)], stalk: { share: 0.4, head: 'plume', accent: 'ashPlume', h: 1.2, nod: 0.1 } }),
+    shift: [168, 0.32, lift(-0.1)], stalk: { share: 0.4, head: 'plume', accent: 'ashPlume', h: 1.2, nod: 0.1 },
+    cut: { leaf: { len: [0.18, 0.46], curl: [0.3, 1.1], fall: 0.85 } } }), // (and its plumes come to down)
   { key: 'stalwart', name: 'Stalwart', real: 'dwarf wheat', form: 'cereal', growT: 27, h: 0.6, shift: [-40, 1, lift(0.05)] },
   { key: 'halflight', name: 'Halflight', real: 'orbit-grown', form: 'panicle', growT: 37, h: 2.0, trick: true, shift: [148, 0.54, lift(-0.04)] },
   { key: 'dawnbrome', name: 'Dawnbrome', real: 'nodding brome', form: 'panicle', growT: 25, h: 1.4, shift: [-20, 0.52, lift(-0.01)] },
   T({ key: 'snowbend', name: 'Snowbend', real: 'arctic foxtail', growT: 26, h: 1.25, w: 1.2, posture: 2.0, droop: 0.9,
-    shift: [42, 0.28, lift(0.06)], stalk: { share: 0.3, head: 'foxtail', accent: 'foxtail', h: 1.15, nod: 0.2 } }),
+    shift: [42, 0.28, lift(0.06)], stalk: { share: 0.3, head: 'foxtail', accent: 'foxtail', h: 1.15, nod: 0.2 },
+    cut: { leaf: { curl: [0.9, 2], twist: 1, fall: 0.8, stiff: 0.1 }, sliver: { curl: [0.8, 1.6] } } }), // (limp: it curls up)
 ]
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
 export const FESCUE = SP.fescue

@@ -14,7 +14,7 @@ function tnoise(x, y) {
   const a = ihash(ix, iy), b = ihash(ix + 1, iy), c = ihash(ix, iy + 1), d = ihash(ix + 1, iy + 1)
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
-const tfbm = (x, y) => tnoise(x, y) * 0.55 + tnoise(x * 2.03 + 13.1, y * 2.03 + 5.2) * 0.28 + tnoise(x * 4.1 + 7.7, y * 4.1 + 1.3) * 0.17
+export const tfbm = (x, y) => tnoise(x, y) * 0.55 + tnoise(x * 2.03 + 13.1, y * 2.03 + 5.2) * 0.28 + tnoise(x * 4.1 + 7.7, y * 4.1 + 1.3) * 0.17
 // the Dunes: as duneAt() in shaders.js (the same integer-hash noise; the rest in doubles, so within a
 // hair of the GPU's). [height, share of the dune's height, the dune's height]
 const DW = [0.9063078, 0.4226183], REPOSE = 0.63
@@ -215,9 +215,10 @@ function forest() {
 // how much contrast the canopy's depth takes from its masses, by how far it smears them (a share of
 // their size): fitted so the share in shade stays the same through the day (shadowCover)
 const CAN_GAIN = 2.5
-// how big the clouds are in their cells (cloudShade's uCloud2.w) for a share in shade: [share, size], measured
-const CLOUD_FIT = [[0.04, 0.15], [0.083, 0.25], [0.145, 0.35], [0.23, 0.45], [0.332, 0.55], [0.45, 0.65], [0.572, 0.75], [0.713, 0.9], [0.825, 1.1], [0.902, 1.4], [0.945, 2]]
-const cloudSize = (cover) => {
+// how thick the noise has to be to make a cloud (cloudShade's uCloud2.w) for a share in shade (at least a quarter as dark
+// as it gets): [share, threshold], measured
+const CLOUD_FIT = [[0, 0.35], [0.023, 0.22], [0.044, 0.17], [0.077, 0.12], [0.127, 0.07], [0.192, 0.02], [0.313, -0.05], [0.481, -0.13], [0.676, -0.22], [0.876, -0.34], [0.984, -0.5]]
+const cloudFrom = (cover) => {
   let i = 1
   while (i < CLOUD_FIT.length - 1 && CLOUD_FIT[i][0] < cover) i++
   const [a, x] = CLOUD_FIT[i - 1], [b, y] = CLOUD_FIT[i]
@@ -293,6 +294,7 @@ export function createFields(renderer, rock) {
     uCloud2: { value: new THREE.Vector4() },
     uCloudDensity: { value: 1 },
     uCloudT: { value: 0 },
+    uCloudTuft: { value: 0 },
     uCan: { value: new THREE.Vector4() },
     uCan2: { value: new THREE.Vector4() },
     uCanSun: { value: new THREE.Vector4(1, 0, 1, 1) },
@@ -481,10 +483,13 @@ export function createFields(renderer, rock) {
     u.uWindDir.value.copy(windDir)
     u.uGust.value.set(P.wind.gustScale, P.wind.gustSpeed, 0, 0)
     const c = P.clouds
-    u.uCloud.value.set(1 / Math.max(c.size, 0.5), c.stretch, c.speed, c.soft / Math.max(c.size, 0.5))
-    // (how big the clouds are in their cells for the wanted share in shade: fitted to what the bake measures)
-    u.uCloud2.value.set(P.light.cloudShadow > 0 && c.cover > 0 && woods?.clouds !== false ? 1 : 0, c.ragged, c.change * 0.01, cloudSize(c.cover))
+    // (the noise climbs by about 0.85 over a cloud's size. A shadow's edge is as wide as the sun's disc seen from the
+    // cloud, and wider the lower the sun: w = height x disc / sin² of its elevation, eased here and held to 1.6 x noon's)
+    const low = Math.min(1.6, Math.max(1, 0.643 / Math.max(sun ? sun.y : 0.643, 0.05)))
+    u.uCloud.value.set(1 / Math.max(c.size, 0.5), c.stretch, c.speed, Math.max(c.size, 0.5) / (0.85 * Math.max(c.soft, 0.05) * low))
+    u.uCloud2.value.set(P.light.cloudShadow > 0 && c.cover > 0 && woods?.clouds !== false ? 1 : 0, c.ragged, c.change * 0.01, cloudFrom(c.cover))
     u.uCloudDensity.value = c.density
+    u.uCloudTuft.value = c.tufts
     // leaf shade: the canopy's noise threshold for the wanted cover (fbm plus the leafy outline is ~normal around 0.5, sd ~0.16; measured with shadowCover)
     const k = P.canopy, leaves = canopy && c.mode !== 'clouds'
     const cover = Math.min(0.98, Math.max(0.02, k.cover))

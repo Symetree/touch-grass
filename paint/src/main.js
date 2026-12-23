@@ -17,6 +17,9 @@ import '@fontsource/pixelify-sans/500.css'
 import '@fontsource/pixelify-sans/600.css'
 import { createPanel } from './panel.js'
 import { icon, cursor, DAY_BAND } from './ui.js'
+import { createMusic } from './music.js'
+import { createBanner } from './banner.js'
+import { SONGS } from './songs.js'
 
 THREE.ColorManagement.enabled = false
 
@@ -1290,6 +1293,7 @@ function onChange(kind) {
   if (kind === 'blades' || kind === 'all') rebuildBlades()
   if (kind === 'size' || kind === 'all') { resize(); paceReset() }
   if (kind === 'ref' || kind === 'all') showRef()
+  if (kind === 'music' || kind === 'all') music.sync()
   controls.enabled = P.view.camera === 'low'
   syncUniforms()
   hud.stats()
@@ -2349,8 +2353,9 @@ function toneStats(arr) {
 }
 
 // ---- go ----------------------------------------------------------------------------------------
-const panel = createPanel(P, onChange)
-if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() }
+const music = createMusic(SONGS, P.music, createBanner(hudEl))
+const panel = createPanel(P, onChange, music)
+if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() } else music.begin()
 resize()
 if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
 onChange('all')
@@ -2364,7 +2369,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent,
+  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

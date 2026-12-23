@@ -20,6 +20,10 @@ const PAL = {
   p: '#eea49c', // pink: nose, inner ear
   e: '#4c8a5c', // its eyes: green, like the light through the leaves
   b: '#8cc4e0', // rain
+  r: '#b78a3a', // the ribbon's gold
+  R: '#dcb362', // its upper edge, in the light
+  q: '#936a28', // its lower edge
+  Q: '#523612', // and where it folds behind
 }
 
 export const ICONS = {
@@ -157,6 +161,59 @@ export const ICONS = {
     '...owwwwwwo.',
     '...owwwwwo..',
     '....ooooo...',
+  ],
+  // on to the next song (and, turned round, back)
+  next: [
+    '............',
+    '..o.....oo..',
+    '..oo....oo..',
+    '..ooo...oo..',
+    '..oooo..oo..',
+    '..ooooo.oo..',
+    '..ooooo.oo..',
+    '..oooo..oo..',
+    '..ooo...oo..',
+    '..oo....oo..',
+    '..o.....oo..',
+    '............',
+  ],
+  // a note with a leaf for its flag: the song that is playing
+  note: [
+    '.....o......',
+    '.....olll...',
+    '.....olLLl..',
+    '.....o.lLLl.',
+    '.....o..lLl.',
+    '.....o...ll.',
+    '.....o....l.',
+    '..oooo......',
+    '.ooooo......',
+    '.ooooo......',
+    '..ooo.......',
+    '............',
+  ],
+  // the left end of the banner's ribbon: it hangs a little lower than the face, and folds behind it
+  ribbon: [
+    '.............',
+    '.............',
+    '.............',
+    'RRRRRRRRR....',
+    '.rrrrrrrq....',
+    '.rrrrrrrq....',
+    '..rrrrrrq....',
+    '..rrrrrrq....',
+    '...rrrrrq....',
+    '...rrrrrq....',
+    '....rrrrq....',
+    '....rrrrq....',
+    '....rrrrq....',
+    '...rrrrrq....',
+    '...rrrrrq....',
+    '..rrrrrrq....',
+    '..rrrrrrq....',
+    '.rrrrrrrqQQQQ',
+    '.rrrrrrrrrQQQ',
+    'qqqqqqqqqqqQQ',
   ],
   // hold the day
   pause: [

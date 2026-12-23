@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 5190",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "music": "node scripts/music.mjs"
   },
   "dependencies": {
     "@fontsource/pixelify-sans": "^5.3.1",

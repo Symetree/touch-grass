@@ -1,3 +1,6 @@
 node_modules/
 .shots/
 dist/
+# songs' originals (large): the game plays the mp3 that `npm run music` makes of each
+music/*
+!music/*.mp3

@@ -115,7 +115,7 @@ and a fifth deep shade):
   - Each of `count` beams runs its own cycle (`period` ±20%). At the start of a cycle it lands on a spot whose
     lasting tone (paint, land and sun, without passing gusts or clouds) reaches ramp step `step` (default 6,
     i.e. the two lightest colours), in sun, within `spread` of the focus, away from the other beams and from
-    the camera. The spots come from a 64² probe of the canopy tone, read back only when a beam lands.
+    the camera. The spots come from a 64² probe of the canopy tone, read back between frames half a second before a beam lands.
   - It eases in, holds with a slow flicker (thin cloud passing) and eases out over the first `life` of
     the cycle; the defaults keep 0–2 in view. A cloud drifting over its spot fades it.
   - A beam is a bundle of finer shafts: brightness varies across it, never along it (`streaks`).
@@ -215,6 +215,11 @@ and a fifth deep shade):
   sunlit tips; motion is continuous.
 - **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
+
+**Fireflies** (Meadow, dusk to dawn): 190 sparks wander over the grass, each about a spot of its own that stays
+where it is in the field as you move, and blink on their own clocks, so a few dozen show at a time. They come out
+from about 18:50, are all out by 20:40 and gone soon after 6 (`firefliesAt` in daylight.js). Blades and the blur
+cover them as they do the grass. *Time of day → fireflies* sets how many (0 for none).
 
 ## The game camera, the endless field and the blur
 - **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
@@ -459,18 +464,31 @@ even when it's clear; a blizzard drives far more of both, faster. They are lit n
 snow's ramp and fogged to the sky. Those near the lens thin out, so the blur doesn't blow them up
 into discs.
 
-**Mowing in snow.** A stroke clears a path: thin snow over straw stubble, with a spray of snow
-thrown up alongside the clippings (fewer grass tops fly, since only the tufts stand above the snow).
-The spray flies as small lumps that sink into the snow as they land.
+**Mowing in snow.** A stroke clears a path: thin snow over straw stubble, and the snow splashes
+(*snow thrown up*) alongside the clippings (fewer and shorter grass tops fly, since only the tufts stand above the
+snow). Snow doesn't splash as sand does (*The sand splash*): most of it packs down where it is, and what flies
+(`emitSnow`) is powder, which billows out low, hangs a second or two and drifts off on the wind; loose crystals, which
+the air stops at once and which sink slowly; and a few lumps broken off the rim, which lie on the snow a while. All of it
+lands on the hollow's floor as it is now (`floorAt`), so what lies where the next stroke cuts goes down with the snow; loose
+straw slides off the steep sides to their foot. The Dunes' grains land the same way.
 
-The path is a real trench, 40% as deep as the snow lying there (*mown trench*): about 20 cm in a
+The path is a real hollow, 40% as deep as the snow lying there (*mown trench*): about 20 cm in a
 drift on a clear day, 24 cm in steady snowfall and 28 cm in a blizzard, shallower in the hollows. The ground is
 drawn at the snow's surface, so where a path is open each of its pixels follows the view ray down to
 the trench's floor or far wall, draws that point, and writes its depth. The stubble stands on the
 floor, the far wall hides what is behind it, and the clippings come to rest on the floor or on the
 snow. The wall facing the sun catches the light and the other falls into shade. The edge is read
 through a soft filter over the mow field, so it curves smoothly instead of following its 4.7 cm
-texels.
+texels. Snow under a load isn't pushed aside, it
+[packs down](https://pmc.ncbi.nlm.nih.gov/articles/PMC11368921), and it holds together, so its hollow is not the Dunes'
+bowl (*The rake*): a flat packed floor, steep sides under a rounded shoulder, a rim that has broken a little unevenly,
+hardly any lip, and nothing running down a slope into it. A wall too thin to stand between two strokes breaks down at
+once. Only the brush cuts the grass, though (the mow field's r): what stood in such a wall, or on the hollow's sides, stays
+as it was while the snow sinks round it, and more of it shows. The floor is bluer: ice [takes the red](https://www.gi.alaska.edu/alaska-science-forum/blue-snow-and-ice) out of
+light that has come far through it. The straw shows through it in soft patches; the sides are clean snow.
+
+**Sparkle.** The flat faces of the snow's crystals flash the sun or the moon at the eye, as the Dunes' grains do (`glint`,
+*sparkle*): more of them, since the snow is nearly white already, faintly in the shade too, and few by night.
 
 The snow is cleared exactly where the grass is cut, blade by blade, so no uncut grass stands bare
 along a stroke's edge. What was cut regrows only as the snow fills back over it, so an open path
@@ -493,37 +511,83 @@ into them. Like the Snowfield, they are their own stretch of country and start a
 The Meadow and the Snowfield are unchanged: every sand path is gated on a uniform that is 0 there, and
 the identity check shows 0 pixels changed on both.
 
-**The land.** Low dunes in ridges across the wind (the same 25° as the wind), about 9 m apart and
-0.4–1.6 m tall. Each rises on a long gentle slope to a sharp brink and drops down a steep slip face.
-Their crests snake in two meanders and break into crescents where a ridge runs low, all on a slow
-swell. The camera rides over them: it lifts softly to keep 1.2 m above the sand under it. The scale is
-set by the close game camera, so a few crest lines cross every view.
+**The land.** Soft ridges of sand up to 1.2 m tall, about 7.6 m apart, lying across the wind (the same 25° as the wind),
+bending, forking and running together (`duneAt` in shaders.js, mirrored as `duneH` in fields.js; both read `DUNE`:
+keep the two in step). They are small for dunes on purpose: the game's camera sees some 8–10 m of ground, and dunes
+18 m apart, as they were, showed in it only as flat bands of light and shade.
+
+- *Where they lie.* One ridge after another downwind (`duneRidge`). Each has its own crest line, which sweeps slowly from
+  side to side, and its own height, which comes and goes along it. Every other one swings over to join its neighbour now
+  and then and parts from it again farther on, so ridges fork and the ground between them widens and closes.
+- *Across a dune* the sand climbs from the flat on one smooth curve to the crest, and falls on a softer one, steepest
+  just under the crest (the brow), with a third of the steep fall dry sand rests at (32°) mixed in.
+- *Where two meet* they melt into one smooth valley. (Filled in only near the crease, it had a small flat ledge there,
+  which caught the light as a thin double line along the crests.)
+- *The hollows between* sink a little toward the dunes' feet and are gently uneven (`DIP`, `BAYS`): rain gathers there.
+- *Their shade* comes on little by little as a slope turns from a low sun, and is lighter than a cast shadow (`DUSK`,
+  `SHADE`): in one flat dark tone a rounded side looked like a pit.
+
+The camera rides over the dunes: it lifts softly to keep 1.2 m above the sand under it. The land is baked twice as fine
+here as on the other maps (12.5 cm), or a brink that crosses the texels at a slant beads and its shadow scallops.
 
 **The sand.** The sand has its own ramp row, and its tone comes from the slope to the sun. Lit faces
-go warm, lee faces and hollows slide down the ramp toward lavender and violet, never toward black.
-Broad soft masses and faint streaks along the wind sit over that. **Wind ripples** are painted
-across the wind about 24 cm apart, in patches on the flatter sand. Each ripple's lee is a thin cool
-band. They fade out where a pixel grows too big to hold them, and soften when the sun is low.
+go gold, lee faces and low ground slides down the ramp into a warm umber, never toward black, white or purple:
+snow is the map that is white in the light and blue in the shade. Its surface comes from two tiles drawn
+when the map is first opened (`grain.js`): fine grain with slow blotches, and faint **wind ripples** (*Dunes → wind ripples*) across the
+wind, crisp and forked, which run up the windward side and stop at the brink, and catch the light by their own
+slope. The steep faces are smooth, but for a few broad, soft tongues where sand has slid (`slideAt`); the fine
+streaks that used to run down them read as fur. A few facets glint in the light's colour (`sparkle`). They all
+fade out where a pixel grows too big to hold them. A slope that turns away from a low sun goes over into its own
+shade softly, by how squarely it faces the light (the end of `sandTone`), and the shade on a steep side is lifted a
+little by the light off the sand across from it.
 
-**The dune grass.** Marram (Stormgrass) grows only in the lowest hollows and at the feet of the low
-ridges. It stands in loose patches of bunches with bare sand between, sunk into the sand it grows
-through, and thins to nothing on the crests and slopes. It is a pale dry sage that turns straw in the
-light. There are no flowers in the desert. Sown plants still grow anywhere on the sand. Clover keeps
+What the shape goes by: across the wind, dunes run in long joined ridges, with lakes between
+them in the rainy season; the windward side is
+about 6° on average and the slip face 34° ([Lençóis dunes, measured](https://arxiv.org/pdf/cond-mat/0410178); ours climb
+more steeply, 11°, to keep their form at this size); the
+windward side is one smooth curve ([Kroy et al.](https://arxiv.org/abs/cond-mat/0501152)), and only a heap over a
+certain size has a slip face at all ([Kroy et al.](https://arxiv.org/pdf/cond-mat/0101380)); crest lines end, join and
+fork ([Ewing](https://repositories.lib.utexas.edu/items/1398fab1-adab-47eb-bb61-2afe70ee7412)); a slip face is smooth,
+with a few slide tongues
+([a Namib dune, NASA](https://science.nasa.gov/photojournal/slip-face-on-downwind-side-of-namib-sand-dune-on-mars),
+[Pelletier 2015](https://openaccess.city.ac.uk/id/eprint/12538/)); ripples are the windward side's
+([Scientific American](https://www.scientificamerican.com/article/why-do-regular-wavelike-s/)).
+
+**The dune grass.** Marram (Stormgrass) grows only on the low ground between the dunes and at the
+feet of the low ones. It stands in round tussocks with bare sand between, sunk into the sand it grows
+through, and thins to nothing on the crests and slopes. The blades are the Meadow's; what is baked is where
+they stand (`coverBakeFrag`, a window of 56 m at 5.5 cm): how high each tussock is, the low mound of sand it
+holds, the hollow round its foot and the tail of sand in its lee. It is olive green, drying to straw in the
+light, with pale straw heads. There are no flowers in the desert. Sown plants still grow anywhere on the sand. Clover keeps
 its meadow height here and on the Snowfield: it spreads over the sand or snow (sunk 2 cm at most)
 rather than standing in it as the straw and dune grass do, so it stays in view. The sand holds
 the grass as snow does (*sand holds the grass*): it bends from the surface and sways less the deeper
 it stands, so in a sandstorm the deep-buried bunches stir far less than the wind alone would drive them.
 
-**The rake.** A left-drag cuts any grass it crosses (clippings fly, with a puff of sand) and presses a
-real groove 12 cm deep (*Dunes → raked groove*; 9 cm in calm, settled sand, 15 cm in a sandstorm's
+**The rake.** A left-drag cuts any grass it crosses (clippings fly, and the sand splashes) and scoops out a
+real groove 17 cm deep (*Dunes → raked groove*; 13 cm in calm, settled sand, 21 cm in a sandstorm's
 loose drifts), traced into the ground the same way as a mown path
 through snow (see *Mowing in snow*). The cut grass stands on the groove's floor, the clippings come to
-rest in it, and the puff of sand flies as small lumps that sink into the sand as they land. Its edge
+rest in it. Its section is a bowl, not a trench: dry sand slumps to about 34° whatever is dug in it, so the sides
+slope in from a fifth past the brush to a rounded floor (about 25° at their steepest at 17 cm), with a low lip round
+the rim that only the light sees. The mow field holds no depth, only when a spot was cut, so each stamp is dated
+further back toward its rim (`rakeStampFrag`), and the groove fills in from its edges. Where strokes run side by side,
+the ridge between them slumps for a moment after (`slumpFrag`): a spot with lower ground on two opposite sides sinks
+to it, so a patch raked over and over ends as one smooth hollow. Untouched sand wider than about half a metre stays. On a slope the hole follows the slope (`dipHit` traces it against
+the land's own lie, not the level): its upper side reaches further up, since the sand above runs down into it, most of
+the lip lies below, and the splash leans out from the face. Its edge
 is read through the same soft filter, and the mow field is stamped every 4 cm along a stroke, so the
 rim runs smoothly rather than in steps or scallops. Where the wind ripples run up to the rim, its top
 edge waves with them. One wall is in light and the other in a softened lavender shade. The wind fills it
 back in on the weather's clock: over about 40 s when breezy, about 13 s in a sandstorm, a minute and
 a half in a dust haze, and over ten minutes when calm.
+
+**The sand splash** (`sandsplash.js`, `sandVert`; *Dunes → sand thrown up*). Struck sand throws up a thin curtain of
+grains that opens outward like the crown of a splash in water, breaks into streams, and falls as loose grains, each on
+its own arc ([1](https://arxiv.org/html/2507.11691v1), [2](https://pubs.rsc.org/en/content/articlehtml/2024/sm/d4sm00386a)).
+A tap throws it all round from the hole's rim; a stroke, off its front and sides. It is three things: streams (soft
+ribbons that fray into threads), some 2,600 grains a tap a few mm across, and a little dust that drifts off on the
+wind. Wet sand comes up lower, in fewer, coarser crumbs with no dust. Under a puddle the water splashes instead.
 
 **Weather.** The **Weather** list (or `W`) picks one of four conditions. The wind and the flying
 sand follow within about a second (faster still as a storm dies down), the light within about two:
@@ -545,7 +609,7 @@ rose at sunset, dusky blue at night.
 **Shadows of what's off the field.** The desert sky is clear, so there are no cloud shadows, tree
 shadows or godrays. The shadow bake casts three things instead:
 - **The dunes' own shadows:** a short march over the height field toward the sun, so slip faces and
-  hollows fill with violet as the sun drops.
+  hollows fill with umber as the sun drops, and soften with the distance they fall.
 - **A mesa:** a long flat-topped cliff 26 m tall, 42 m off toward the noon sun's side, its ends
   falling away in talus. Its hard-edged shadow covers the field at sunrise and sweeps off it by about
   9 am.
@@ -554,25 +618,43 @@ shadows or godrays. The shadow bake casts three things instead:
 
 *Dunes → dune / mesa / range shadows* sets each one's depth.
 
+**The tussocks' shadows.** Each tussock throws its shadow on the sand: long fingers of single leaves in a
+low sun, closing to one mass at its foot, and the same by moonlight. For every texel of the light field
+within 24 m of the focus `tuftsOver` walks toward the sun over the tussocks and keeps how far that point
+lies under their tops; the ground draws the leaves from it (`tuftShade`). What the mower has cut throws none,
+and what you sow throws its own, as tall as it has grown; those two are only read while something is cut or sown.
+
+**Light in the air** (`airFrag`, *The Dunes' light in the air*). A thin haze lies low over the sand and glows
+where the sun or the moon reaches it, more looking toward the light, so the pools of light rise off the
+ground. It is walked at a quarter of the resolution, in the same light field as the ground, so the dunes'
+shadows cut it, and smoothed. It lies over the picture and takes nothing from it: the sun, its direction and
+the shadows it throws are the other maps'. Dust and cloud leave it less direct light, and before the sun
+is up it is only the sky's.
+
+**The film finish** (`film`, *The Dunes' film finish*). Here the picture is graded as film is: the darks lean
+toward the hour's shade colour and the lights toward its light (*split tone*), a gentle contrast, lights
+that roll off into cream rather than white, a slow drift of hue over the land, and a glow on the side of the
+frame toward the sun. Each hour brings its own colours and amounts. The other maps keep the plain finish,
+which the switch *film finish* gives the Dunes too.
+
 **Grains.** Wind-blown sand uses the snowflakes' instancing. Most grains hop in short arcs
 (saltation, 0.5–1.7 m long) close over the sand's surface. A share fly high as dust in a haze or
-storm. They are drawn in the sand's tones, as short streaks along their path.
+storm. They are drawn in the sand's tones, as short streaks along their path. The hopping ones go no further than a
+brink, and hardly show in the shade. Wet sand doesn't blow.
 
-**Colour.** I researched the palette from how painters and desert photographers describe dune light:
-- Sunlit sand is warm, and the shade is lit by the blue sky, so it turns cool. Painters push dune
-  shadows toward lavender, violet and blue rather than darkening the sand's own colour.
-- Midday bleaches the desert: pale and low in contrast. So the midday key is a cream light over
-  lavender-grey shade.
+**Colour.** The first palette was a painter's: cream sand with lavender and violet shade, from how painters
+and desert photographers describe dune light (the sources below). In the game it read as snow. So the sand
+keeps its own colour in the shade, as light bounced off the sand all round leaves it (the sky's own light
+on this map is turned down to 0.4 for the same reason):
+- Midday is pale gold over a brown shade, low in contrast.
 - The low sun of the golden hours carves the dunes with long shadows and carries the most colour and
-  contrast: apricot and amber lights against ultramarine-violet shade. The evening runs redder than
-  the morning.
-- Between golden hour and blue hour a rosy sunset key sits, as on the Meadow. After sunset the sky's
-  blue takes everything over.
+  contrast: honey and amber lights against a rust-brown shade, the evening redder than the morning.
+- After sunset a dusky teal takes everything over, with pale moonlit sand.
 - Stylised desert scenes keep to a few warm sand tones with cool shadows and soft gradients, which is
   this style's narrow brightness band already.
 
-The keys are `DESERT` in daylight.js, one at every hour of the Meadow's clock. The sand ramp never
-reaches paper white.
+The keys are `DESERT` in daylight.js, at hours of their own: more of them round sunset, where the light turns
+fastest. The sand ramp never reaches paper white.
 
 Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/a-lesson-on-color-temperature/),
 [painting sand dunes (CY Paint)](https://cypaint.com/article/how-to-paint-sand-dunes-and-sea-oats),
@@ -581,46 +663,71 @@ Sources: [colour temperature (Draw Paint Academy)](https://drawpaintacademy.com/
 [desert photography tips (Adorama)](https://www.adorama.com/alc/desert-photography-tips-to-capture-the-magic/),
 [a stylised desert scene (80.lv)](https://80.lv/articles/working-on-a-stylized-desert-scene-in-unity/).
 
+**Digging by a puddle.** To the water a raked groove is lower ground (`DUG` in shaders.js, the same field and soft
+filter as the groove itself): raked beside a puddle, it fills over about a second, as far up as its floor lies below the
+water's level; the shoreline, the wet sand, the rain's rings and splashes and the cursor's wake all go by it. As the
+puddles dry the grooves empty last, and dug sand holds no water while there are none. The last of a puddle sinks away through the lowest ground
+(`poolLevel`) and the damp follows it down, so the dry sand keeps no mark of it.
+
 **Rain and its puddles.** The Dunes open dry, and stay dry in calm, breezy, dust haze and sandstorm
 weather. Three rains follow them in the Weather list: *drizzle*, *rain* and *downpour*. Each brings grey
-cloud, drops the wind, greys the distance toward the hour's rain mist, darkens all the sand while it is
-wet, and draws streaks (a cool grey a little darker than the sand they fall over), splashes and rings on
-the water, as on the Marsh, lighter or heavier. Rain fills the low ground with puddles:
+cloud, drops the wind, greys the distance toward the hour's rain mist, wets the sand drop by drop, and draws
+streaks (a cool grey a little darker than the sand they fall over), splashes and rings on
+the water, as on the Marsh, lighter or heavier.
 
-- *Where they gather.* Nothing is dug for them (`panH` in shaders.js, mirrored in fields.js). Near the
-  middle, at the lowest ground within 9 m (`placeOasis` in main.js), the land sags in a broad, shallow
-  dip 35 cm deep and about 13 m across (*Dunes → dip in the middle across*; 0 for none), its outline
-  irregular (`oasisR`). The low ground between the dunes is left a little uneven (±12 cm over a few
-  metres). So the first and largest puddle gathers in the dip, and smaller ones stand in the pockets
-  elsewhere, growing and running together as the rain gets heavier.
-- *How much.* As the Marsh's level does, theirs goes by the share of the land in view they cover:
-  2.5% in a drizzle, 7% in rain, 14% in a downpour (`pool` in `DUST`; the levels are measured on
-  arrival). They fill as fast as the rain falls (a downpour's from dry in about *puddles fill in a
-  downpour*, 30 s) and dry once it stops (from a downpour's in about *puddles dry after*, 60 s of clear
-  sun; slower under cloud or dust), easing softly in and out (`stepOasis`).
+*What rain does to the sand* (`rainedOn`, `dropsLanding` in shaders.js; `stepDamp` in main.js):
+
+- *A drop lands:* a small dab of wet opens out where it struck, inside a pale ring that is gone in a moment, and a few
+  grains of sand jump. It fades into the marks around it in a second or two.
+- *The sand darkens dab by dab.* Each is a small, soft, flat dab in one of a few tones, as a brush would leave it, with
+  no rim or relief (pits lit from the side looked too real for this picture). They come up one by one and crowd together
+  till all the sand is dark: in about 6 s in a downpour, 11 s in rain, 45 s in a drizzle. Their order, tone and shape
+  are one tile (`createPits` in grain.js, 2 m, laid twice at different angles so no pattern repeats). Soaked sand is
+  darker and greyer, with the ripples half beaten flat, and has a dull gleam of the sky low down.
+- *It dries from the crests down,* in soft patches, the low ground and the water's edge last (a little slower than the
+  puddles: 1.2 × *puddles dry after*). The wind draws the ripples again in about 50 s of breeze,
+  more slowly in calm.
+
+Why wet sand is darker: [Twomey et al.](https://opg.optica.org/abstract.cfm?URI=ao-25-3-431),
+[Lekner and Dorf](https://www.wgtn.ac.nz/scps/staff/pdf/darkerwhenwet.pdf).
+
+Once the sand is soaked, rain fills the lowest ground with puddles, as it does between real dunes
+([Lençóis Maranhenses, NASA](https://science.nasa.gov/earth/earth-observatory/the-paradox-of-lencois-maranhenses-national-park/)):
+
+- *When.* Not at once: rain sinks into dry sand first, and stands only when the ground can take no more
+  ([Kyoto University](https://repository.kulib.kyoto-u.ac.jp/dspace/bitstream/2433/124924/1/b34p2n305p03.pdf)). So all
+  the sand darkens, soaks a while longer (*sand soaks before puddles*, 20 s of downpour), and then the water rises: from
+  about 25 s into a downpour and 50 s into steady rain. A drizzle only wets the sand.
+- *Where.* Wherever the land is lowest: the long hollows between the ridges, so the pools lie along the dunes' feet, with small
+  bays in their shores. The map opens beside one such place.
+- *How much.* 20% of the land in rain and 30% in a downpour (`pool` in `DUST`), measured on arrival over 96 m of it
+  rather than over what is in view. In a downpour they fill the hollows from one dune's foot to the
+  next, the larger ones over 200 m² and about 14 cm deep. They fill in about *puddles fill in a
+  downpour* (45 s) and dry once it stops (from a downpour's in about *puddles dry after*, 60 s of clear sun; slower
+  under cloud or dust), easing softly in and out (`stepOasis`).
 - *The water* is the Marsh's (the same pass): clear turquoise over a pale sandy bed, its own ramp row
   taking the Marsh's at that hour. The wind roughens it, dust and cloud dull it, flying sand dimples it.
   Its edge is the Marsh's too (*The water's edge*, under the Marsh): clear over the wet sand, with a
-  faint glint along it that barely shimmers, and the wet sand's band over it ragged at its top.
+  faint glint along it that barely shimmers, and the wet sand's band over it ragged at its top. A puddle here is only
+  centimetres deep, so its colour and its mirror thin out to plain wet sand at the edge, and the light patterns, the
+  sun's image, its stars and the clouds' are turned well down: on so little water each was one pale blot.
 - *The grass* stays the dry dune grass. It grows in broad, ragged patches on the low ground, thinning
   out up the slopes, and within them in tussocks, close-set where it grows best and scattered where it
-  barely does (`duneVeg`). The pans' floors are bare (`panBare`): the heart of the dip and the bottoms
-  of the pockets. The grass round them stands on in their water when heavier rain spreads them, and
-  only what stands in it or within about 12 cm over the line it reached (a metre or so out) greens,
-  within about 15 s, turning back to straw some half a minute after it has gone. Reeds stand only
-  round the big puddle, at a steady rain's level, and die back as it dries.
+  barely does (`duneVeg`). The lowest ground, where the water stands, is bare (`setBare` in fields.js), but for some at the pools' rims. The grass within
+  a few centimetres over the line the water reached turns a little greener while it stands, and back some while after it
+  has gone. No reeds grow here.
 - *Drying*, the sand stays damp and dark below the line the water stood at, drying a minute or two
   behind it. While no puddle stands and it isn't raining, the water pass and its reflection are skipped.
 
 `node scripts/oasisclip.mjs` records the cycle (dry dunes, drizzle, rain, downpour, drying) to
-`.shots/oasis-rain.mp4`, with shorter fill and dry times (14 s and 18 s). It sets `state.held`, which
+`.shots/oasis-rain.mp4`, with shorter soak, fill and dry times (2 s, 14 s and 18 s). It sets `state.held`, which
 keeps the page's own loop off the weather so only `__paint.step()` moves it. It takes about 10 minutes
 here (about 2.5 frames a second), and its first second is the camera settling, which can be trimmed.
 Seed stalks, trefoils and flowers are no longer drawn under water on the Marsh and the Stream.
 
-**Cost.** Game camera, same session: Dunes 7.3 ms against the Meadow's 7.8 ms. Most of the sand
-buries its blades, which are skipped. Another tab was rendering on the same GPU during the bench, so
-both figures run high.
+**Cost.** See *Frame time* below: with the shadows, the air and the finish it draws in 4.6 ms a frame, less than it
+did without them, for the geometry shader that is gone. The dunes' shape costs nothing measurable dry, and the rain's
+marks and puddles about 0.9 ms in a downpour with a puddle in view. Most of the sand buries its blades, which are skipped.
 
 The *Dunes* folder in the panel holds every setting. For stills: `__paint.setMap('desert')`,
 `__paint.weather(key, settle)` and `__paint.sand` (the weather's eased state and the groove clock).
@@ -757,7 +864,7 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
     reading the ripples again at every pixel near a spot cost up to 1 ms a frame facing the sun on the
     Stream; marking the highlights in the water pass and drawing the stars in the final pass costs about
     0.03 ms.
-- *Foam blown onto the banks* (*foam blown to the banks*; the Marsh, and faintly the Dunes' puddles): a
+- *Foam blown onto the banks* (*foam blown to the banks*; the Marsh): a
   pond's foam and scum drift downwind and gather against the bank the wind blows onto, so foam lies only
   there, in patches (out to about 25 cm where most has piled up, more in a stronger wind, none between
   them, so never a line along the bank) that drift along with the wind. Each is packed bubbles
@@ -1105,7 +1212,7 @@ Dunes in a downpour only for errors.
 
 For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__paint.current` is the
 Stream's current (`K`, its tuning; `flowAt(x, z, t, out)`; `foam`, `leaves`, how many float); `__paint.rocks` is the
-rocks (`list`, where each lies; `rt`, their field), `__paint.world.oasis` the Dunes' dip and `__paint.sand` their puddles (`share`, `damp`, `green`).
+rocks (`list`, where each lies; `rt`, their field), `__paint.world.oasis` the lowest ground by the middle of the Dunes and `__paint.sand` their puddles (`share`, `damp`, `green`).
 
 ## The rocks
 On the Marsh's shores and the Stream's banks (`rocks.js`; `rockVert`, `rockFrag` in shaders.js). The first ones were
@@ -1177,8 +1284,7 @@ brown trough with evenly strewn, brightly coloured round pebbles, none touching,
   away from the sun, and darken in the gaps, by how far a spot lies under the mean height round it.
 - *Algae* (*algae on the bed*; 0 none): a soft olive film on their tops, in patches, thicker in slack water, with a
   little silt settled on them there.
-- *The Dunes' puddles* have no stones: the wavelets work their sand into ripples of its own, a hand's breadth
-  apart, with darker silt in the troughs.
+- *The Dunes' puddles* have no stones: their sand lies smooth, with darker silt in soft patches over the deeper middle.
 - *Grass at the water* narrows to its foot, where it can be seen. (It stood on square-cut ends, like a step along the bank.)
 - *Rocks standing in it* are seen going down for a couple of hands, then take the bed's tone and are lost in the water.
 - *Cost* (RTX 4070 laptop, 1920×1080, game camera; measured while a game was using the GPU, so only the difference
@@ -1344,6 +1450,28 @@ The sun's and moon's paths, the sky and the light on the water:
 [glittering light on water (NOAA)](https://psl.noaa.gov/outreach/education/science/glitter),
 [stylised sky with sun and moon (Godot Shaders)](https://godotshaders.com/shader/stylized-sky-with-procedural-sun-and-moon/),
 [painting in Ghibli style (Gurney)](https://gurneyjourney.blogspot.com/2018/05/painting-in-ghibli-style.html).
+
+## Frame time
+
+Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two versions drawn in turn:
+
+| | Meadow | Snowfield | Dunes | Marsh | Stream |
+|---|---|---|---|---|---|
+| before | 7.9 | 7.3 | 6.8 | 16.7 | 16.6 |
+| now | 5.8 | 4.9 | 4.6 | 8.6 | 11.8 |
+
+- **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
+  and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
+  asks for the first corner (`firstCorner` in main.js). So a `flat` value must be the same at all three corners,
+  as every one here is.
+- **The water mirrors half the blades,** broader and in fewer rows (`buildMirrorBlades`). Bent and smeared by the
+  water it looks the same.
+- **Nothing waits on the graphics card in mid-frame.** The godrays' probe is read back behind a fence
+  (`probeStart`, `probeTake`), and what three.js asks about a shader at its first draw is asked beforehand,
+  between frames (`readyAsked`). `compileAhead` covers the first mow, sowing and hand stroke too.
+
+The Meadow and the Snowfield come out the same as before to the pixel, the Meadow's godrays included; on the
+Marsh and the Stream only the reflections differ, by a blade here and there.
 
 ## Compile time (the first load)
 

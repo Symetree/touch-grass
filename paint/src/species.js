@@ -2,9 +2,9 @@
 //
 // Every species is defined against Fescue, which is today's grass and stays exactly as tuned. Shapes
 // come from proto/blade-shapes.html (heights, posture, colour shift); grow times map the game's
-// 25-380 s onto 10-40 s on a log scale, keeping the order. A species' colours are never its own: its
-// ramp is the live ramp (the palette as the time of day has it) turned in OKLab by `shift`
-// [hue degrees, chroma x, lightness x], so the day reaches every species.
+// 25-380 s onto 10-40 s on a log scale, keeping the order. A species' own colours, from root to tip (its ramp), are
+// the grass's (P.palette) turned in OKLab by `shift` [hue degrees, chroma x, lightness x]; the light of the hour
+// falls on them as on everything else (shaders: albOf, leafLit).
 //
 //   form      tuft | cereal | panicle | runner | culm | spine (tuft and runner are built so far)
 //   growT     seconds from seed to fully grown; mown plants regrow over growT x (1 - regrow)
@@ -31,7 +31,7 @@ export const BUILT = new Set(['tuft', 'runner'])
 // head shapes, as the stalk shader knows them
 export const HEADS = { none: 0, spike: 1, panicle: 2, foxtail: 3, plume: 4, globe: 5 } // globe: clover's head
 
-// accent ramps: the live ramp turned further, for heads, flowers and withering
+// accent ramps: the grass's turned further, for heads, flowers and withering
 export const ACCENTS = {
   straw: [-40, 0.5, 1.06],
   paleStraw: [-35, 0.45, 1.12],
@@ -66,7 +66,7 @@ export const SPECIES = [
   T({ key: 'rye', name: 'Ryegrass', real: 'perennial ryegrass', growT: 22, h: 1.5, w: 1.35, posture: 0.4, hVar: 0.8, taper: 0.6, sheen: 1.3,
     shift: [12, 1.08, lift(-0.02)], stalk: { share: 0.25, head: 'spike', accent: 'straw', h: 1.25, nod: 0.05 } }),
   // clover's leaves are the grass's own colours, a touch cooler and deeper (the species plan's shift,
-  // less grey: the photo's clover is a fresh green); its shape, not a darker colour, sets a patch apart
+  // less grey: a fresh green); its shape, not a darker colour, sets a patch apart
   R({ key: 'clover', name: 'Clover', real: 'white clover', growT: 16, h: 0.4, w: 1, posture: 1, wind: 0.6, sheen: 1,
     shift: [9, 1.06, lift(-0.03)], stalk: { share: 0.02, head: 'globe', accent: 'cloverWhite', aged: 'cloverAged', h: 1.35, nod: 0 } }),
   { key: 'sunwheat', name: 'Sunwheat', real: 'bread wheat', form: 'cereal', growT: 23, h: 1.5, shift: [-48, 0.88, lift(0.04)] },
@@ -93,9 +93,10 @@ export const FESCUE = SP.fescue
 export const built = (s) => BUILT.has(s.form)
 
 // ---- colour rows -------------------------------------------------------------------------------
-// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..18 are the
-// species, then one row per accent, then the snow's own ramp (not turned from the grass's: it comes
-// from the snow keys in daylight.js). Fescue's row is row 0 exactly: an identity shift is copied,
+// Two textures hold these rows: things' own colours, root to tip (shaders: uAlb), and what they look like from the
+// deepest shade to the full sun at this hour (uLut: daylight.js, litRamp), for what reads a single number for its
+// light. Row 0 is the grass's (the ground and anything species-less read it). Rows 1..18 are the species, then one
+// row per accent, then the snow's or the sand's own ramp (not turned from the grass's). Fescue's row is row 0 exactly: an identity shift is copied,
 // never sent through OKLab, so today's grass keeps every bit of its colour.
 export const ROW = { base: 0 }
 SPECIES.forEach((s, i) => (ROW[s.key] = 1 + i))

@@ -6,11 +6,11 @@ import * as THREE from 'three'
 //    vanishing. It hangs there an instant, then is tossed up and back, tips over and falls.
 //  - flecks: small chopped bits flung higher, tumbling fast.
 // Both drift with the wind, land on the stubble, turn to lie flat, stay a while, then shrink away.
-// Simulated on the CPU, drawn as one instanced quad each.
+// Simulated on the CPU, drawn as one instanced leaf shape each: broadest a third of the way up, ending in a point.
 export function createClippings(material, terrainHeight, max = 8000) {
   const geo = new THREE.InstancedBufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3))
-  geo.setIndex([0, 1, 2, 2, 1, 3])
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 0.36, 0, 1, 0.36, 0, 0, 1, 0], 3))
+  geo.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4])
   const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage)
   const iPos = attr(3), iQuat = attr(4), iShape = attr(4), iExtra = attr(3)
   geo.setAttribute('iPos', iPos)
@@ -57,8 +57,8 @@ export function createClippings(material, terrainHeight, max = 8000) {
       b.x = cx + (rnd() - 0.5) * cell
       b.z = cz + (rnd() - 0.5) * cell
       const ground = terrainHeight(b.x, b.z)
-      // this blade's full height, as bladeVert's: most short, a few long (in snow or sand, tussocks: all long)
-      const h = o.H * (o.snow ? 1.1 + (rnd() - 0.5) * 1.2 * o.heightVar : Math.max(1 + (rnd() ** 1.6 - 0.36) * 2 * o.heightVar, 0.25))
+      // this blade's full height, as bladeVert's (in snow or sand, tussocks, a little taller)
+      const h = o.H * ((o.snow ? 1.1 : 1) + (rnd() - 0.5) * 1.2 * o.heightVar)
       const stub = h * o.now
       b.rest = o.snow ? ground + 0.005 + 0.01 * rnd() : ground + stub * (0.6 + 0.3 * rnd())
       common(b, p)
@@ -71,7 +71,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
         b.top = 1
         b.t0 = o.now / Math.max(o.was, 1e-3) // where along the blade the cut is
         b.len = h * Math.max(0.02, o.was - o.now)
-        b.wid = o.width * 0.8 * (0.7 + 0.6 * rnd()) * p.size
+        b.wid = o.width * (o.snow ? 0.6 : 0.8) * (0.7 + 0.6 * rnd()) * p.size // (a tussock's leaves are finer)
         b.tone = (rnd() - 0.5) * 0.06
         // standing as the blade stood, facing the camera, a little tilted
         const yaw = Math.atan2(o.camX - b.x, o.camZ - b.z)
@@ -92,7 +92,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
       } else {
         b.top = 0
         b.t0 = 0.6
-        b.wid = (o.melt ? 0.03 + 0.02 * rnd() : 0.012 + 0.012 * rnd()) * p.size // (bits as fine as the blades they come from)
+        b.wid = (o.melt ? 0.03 + 0.02 * rnd() : 0.018 + 0.018 * rnd()) * p.size
         b.len = o.melt ? b.wid * (1 + 0.3 * rnd()) : (0.06 + 0.07 * rnd()) * p.size // snow flies as lumps
         b.tone = 0.03 + (rnd() - 0.5) * 0.08
         b.y = ground + stub + h * (o.was - o.now) * rnd()

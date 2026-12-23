@@ -6,6 +6,7 @@
 // Run `python3 scripts/match.py --export` first if the references or their crop boxes change.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { launch } from './chrome.mjs'
+import { merged } from '../src/params.js'
 
 const args = process.argv.slice(2)
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d)
@@ -14,18 +15,24 @@ const VIEWS = opt('--views', 'ref1,ref2,ref4').split(',')
 const PASSES = Number(opt('--passes', 4))
 const REF = JSON.parse(readFileSync(new URL('./refstats.json', import.meta.url)))
 
-// [path, min, max, initial step]. Per-blade jitter, deep blades and dark grass clusters are left
-// out on purpose: calm shading and shadow-only darks are art direction, not something to fit.
+// [path, min, max, initial step]. Per-blade jitter and dark grass clusters are left out on purpose: calm
+// shading and shadow-only darks are art direction, not something to fit.
 const KNOBS = [
   ['paint.largeLo', 0.1, 0.8, 0.06],
   ['paint.largeHi', 0.2, 0.95, 0.06],
   ['paint.medAmt', 0, 0.4, 0.05],
   ['paint.streakAmt', 0, 0.18, 0.04],
-  ['light.slopeK', 0, 0.8, 0.08],
-  ['light.tipLift', 0, 0.08, 0.02],
-  ['light.rootDark', 0, 0.12, 0.03],
-  ['light.sheen', 0.1, 0.5, 0.05],
-  ['light.cloudShadow', 0.2, 0.5, 0.05],
+  // the two lights at midday (red, green, blue), and what the leaves make of the sun
+  ['light.sun.0', 4, 12, 0.6],
+  ['light.sun.1', 3, 9, 0.4],
+  ['light.sun.2', 1.5, 6, 0.3],
+  ['light.sky.0', 0.05, 0.4, 0.03],
+  ['light.sky.1', 0.2, 0.8, 0.05],
+  ['light.sky.2', 0.3, 1.2, 0.08],
+  ['light.wrap', 0, 0.8, 0.08],
+  ['light.skim', 0, 1, 0.1],
+  ['light.pass', 0, 2, 0.2],
+  ['light.through', 0, 1.5, 0.15],
   ['light.nearShade', 0, 0.3, 0.04],
   // whole-palette adjustments, applied to the starting palette in HSV
   ['pal.hue', -25, 25, 5],
@@ -68,10 +75,7 @@ page.on('pageerror', (e) => console.log('pageerror:', e.message))
 await page.goto('http://localhost:5190/?clean', { waitUntil: 'networkidle0' })
 
 let P = await page.evaluate(() => JSON.parse(JSON.stringify(window.__paint.P)))
-if (startFile) {
-  const s = JSON.parse(readFileSync(startFile, 'utf8'))
-  for (const [k, v] of Object.entries(s)) typeof v === 'object' && !Array.isArray(v) ? Object.assign(P[k], v) : (P[k] = v)
-}
+if (startFile) P = merged(JSON.parse(readFileSync(startFile, 'utf8')))
 
 let BASE
 async function score(params) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, swardBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
+import { createDapple } from './grain.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
 function ihash(x, y) {
@@ -99,7 +100,7 @@ function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
-// One row per ramp: row 0 the live ramp, then each species' turn of it and the accents (species.js).
+// One row per ramp: row 0 the grass's, then each species' turn of it and the accents (species.js).
 // Shaders sample a row at its texel centre, so rows never bleed into each other.
 export function createLut() {
   const data = new Uint8Array(256 * 4 * LUT_ROWS)
@@ -269,6 +270,7 @@ export function createFields(renderer) {
     uCoverKind: { value: 0 },
     uWindDir: { value: new THREE.Vector2(1, 0) },
   })
+  const swardMat = mat(swardBakeFrag, { uLand, uOne: { value: 1 }, uRect: { value: W.cover.rect }, uMounds: { value: new THREE.Vector4(1.2, 0, 0, 0) } })
   const woods = forest()
   const dynMat = mat(dynBakeFrag, {
     uRect: { value: W.dyn.rect },
@@ -281,6 +283,7 @@ export function createFields(renderer) {
     uCloudT: { value: 0 },
     uCan: { value: new THREE.Vector4() },
     uCan2: { value: new THREE.Vector4() },
+    uDapple: { value: createDapple() },
     uCanSun: { value: new THREE.Vector4(1, 0, 1, 1) },
     uCanShift: { value: new THREE.Vector2() },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -357,9 +360,13 @@ export function createFields(renderer) {
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMat, terrainRT)
-  // the ground cover (cover: 0 none, 1 sand, 2 snow): once for a map, and as its window follows the focus
+  // the ground cover (cover: 1 sand, 2 snow; 0 none: the sward's mounds): once for a map, and as its window
+  // follows the focus
   function bakeCover() {
-    if (!coverMat.uniforms.uCoverKind.value) return
+    if (!coverMat.uniforms.uCoverKind.value) {
+      swardMat.uniforms.uMounds.value.x = lastP ? lastP.sward.size : 1.2
+      return bake(swardMat, coverRT)
+    }
     const a = ((lastP ? lastP.wind.dirDeg : 25) * Math.PI) / 180
     coverMat.uniforms.uWindDir.value.set(Math.cos(a), Math.sin(a))
     bake(coverMat, coverRT)
@@ -442,15 +449,16 @@ export function createFields(renderer) {
     const c = P.clouds
     const thin = !!woods?.soft
     u.uCloud.value.set(c.size, c.stretch, c.speed, thin ? c.size * 0.6 : c.soft)
-    u.uCloud2.value.set(P.light.cloudShadow > 0 && woods?.clouds !== false ? (thin ? Math.ceil(c.count * 0.5) : c.count) : 0, c.puff, c.sway, c.domain)
+    u.uCloud2.value.set(woods?.clouds !== false ? (thin ? Math.ceil(c.count * 0.5) : c.count) : 0, c.puff, c.sway, c.domain)
     u.uCloudDensity.value = thin ? c.density * 0.6 : c.density
-    // leaf shade: the canopy's noise threshold for the wanted cover (fbm plus the leafy outline is ~normal around 0.5, sd ~0.16; measured with shadowCover)
+    // leaf shade: the canopy's noise threshold for the wanted cover (its fbm is ~normal around 0.5, sd ~0.16;
+    // the flecks let a little more light in: measured)
     const k = P.canopy, leaves = canopy && c.mode !== 'clouds'
     const cover = Math.min(0.98, Math.max(0.02, k.cover))
     u.uCan.value.set(1 / Math.max(k.size, 0.5), 0.5 + 0.16 * invNorm(1 - cover), k.soft, k.leaf)
     u.uCan2.value.set(k.flecks, k.fleck, k.flutter, leaves ? 1 : 0)
     if (leaves) {
-      u.uCloud2.value.x = P.light.cloudShadow > 0 && k.density > 0 ? 1 : 0
+      u.uCloud2.value.x = k.density > 0 ? 1 : 0
       const sx = sun ? sun.x : 0.6, sy = sun ? Math.max(sun.y, 0.06) : 0.64, sz = sun ? sun.z : -0.4
       const h = Math.hypot(sx, sz) || 1
       // a low sun stretches the shade away from it, by 1 / sin(elevation) (capped, so dawn stays legible)
@@ -596,6 +604,6 @@ export function createFields(renderer) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    bakePaint, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
+    bakePaint, bakeCover, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
   }
 }

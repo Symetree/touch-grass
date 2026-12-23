@@ -1,11 +1,10 @@
 import * as THREE from 'three'
 
 // The small tile of detail the grass reads per pixel, drawn once at load and repeated over the land:
-//   r  the shadows blades throw on each other: noise spread evenly over 0..1, so a threshold of x lets
-//      through just x of the light (toneFrag)
+//   r  noise spread evenly over 0..1 (the ragged ends of the tussocks' shadows: tuftShade)
 //   g  turf seen from above: blades and small leaves lying over each other, the top ones light, the gaps
 //      between them dark (groundFrag: what shows between the blades, and in their place far off)
-//   b  which of that is leaf (1) and which is blade (0)
+//   b  which of that is leaf (1) and which is blade (0) (nothing reads it at present)
 //   a  a slower noise, for tufts and clumps
 export const GRAIN = 512
 
@@ -127,6 +126,40 @@ export function createRipple() {
     data[i * 4 + 3] = byte(0.5 + 0.3 * (rand() + rand() + rand() - 1.5))
   }
   return tile(data, 8)
+}
+
+// The light that gets through a canopy, a tile that repeats (DAPPLE m of it): wherever leaves leave a gap the
+// sun throws its own round image on the ground, a soft disc, and discs that overlap add up, as light does.
+//   r  the small ones, from single gaps
+//   g  the large ones, from gaps between branches
+//   b  the leaves themselves: an even noise in their sizes, which frays the edges
+export const DAPPLE = 8
+export function createDapple() {
+  const N = GRAIN, rand = rng(20261224), px = N / DAPPLE
+  const layer = (perM2, r0, r1, dim) => {
+    const f = new Float32Array(N * N).fill(1) // (the dark left over)
+    for (let i = 0; i < perM2 * DAPPLE * DAPPLE; i++) {
+      const u = rand(), r = (r0 + (r1 - r0) * u * u) * px, x = rand() * N, y = rand() * N, b = dim + (1 - dim) * rand()
+      const e = 0.8 + 0.4 * rand(), a = rand() * Math.PI, ca = Math.cos(a), sa = Math.sin(a), R = Math.ceil(r * 1.25)
+      for (let j = -R; j <= R; j++) for (let k = -R; k <= R; k++) {
+        const p = (k * ca + j * sa) / e, q = (j * ca - k * sa) * e, d = (p * p + q * q) / (r * r)
+        if (d >= 1) continue
+        const l = b * (1 - d) * (1 - d) * (1 + 2 * d) // (nearly flat in its middle, then a soft rim)
+        f[(((Math.round(y) + j) % N) + N) % N * N + (((Math.round(x) + k) % N) + N) % N] *= 1 - l
+      }
+    }
+    return f
+  }
+  const small = layer(7, 0.09, 0.3, 0.35), large = layer(1.5, 0.28, 0.8, 0.5)
+  const leaves = evenNoise([[22, 0.45], [47, 0.35], [97, 0.2]], rand)
+  const data = new Uint8Array(N * N * 4)
+  for (let i = 0; i < N * N; i++) {
+    data[i * 4] = Math.round((1 - small[i]) * 255)
+    data[i * 4 + 1] = Math.round((1 - large[i]) * 255)
+    data[i * 4 + 2] = Math.round(leaves[i] * 255)
+    data[i * 4 + 3] = 255
+  }
+  return tile(data, 1)
 }
 
 function tile(data, anisotropy) {

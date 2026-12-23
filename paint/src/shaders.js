@@ -15,6 +15,18 @@
 // Blades live on two repeating tiles that wrap around the focus: dense near blades inside an
 // ellipse around the focus, sparse wide far blades in a ring beyond, plain ground past that.
 // The DOF pass blurs everything outside the focus band, so the far LOD is never seen sharp.
+//
+// Compile time. On Windows the browser hands these to Direct3D's compiler, which pastes in every call and
+// unrolls every loop it can count, and slows down far faster than the code grows: the first load once took a
+// minute and a half. So (see "Compile time" in README.md):
+//   - what is worked out several times over is a loop whose length the compiler can't know (LOOPS), not
+//     several calls;
+//   - the land's noise hashes its cell's four corners at once, as vectors;
+//   - a shader holds only its own map's code (LAND, COVER and FLOWING, set by its material).
+// A loop's length, written so the compiler can't know it and unroll the loop (tex: any texture bound there)
+const LOOPS = /* glsl */ `
+#define LOOP_N(tex, n) (textureSize(tex, 0).x > 0 ? (n) : 0)
+`
 
 export const NOISE = /* glsl */ `
 float hash12(vec2 p) {
@@ -42,6 +54,57 @@ float fbm(vec2 p) {
 
 // terrain height: bit-identical to terrainHeight() in fields.js (integer hash), so picking on the
 // CPU lands exactly where the GPU draws the ground
+const COURSE = /* glsl */ `
+// The Stream (also in fields.js): a winding creek through meadow. Its course is in world xz (the map's
+// stretch of noise, STREAM_LAND, is taken off first): the centre line z = streamC(x), flowing toward +x,
+// meandering up to ~50° off it; its half-width wanders 0.75..1.65 m (a 1.5-3.3 m creek)
+const vec2 STREAM_LAND = vec2(517.3, -233.9);
+float streamC(float x) { return 2.6 * sin(x * 0.16 + 0.7) + 1.4 * sin(x * 0.37 + 2.1) + 0.6 * sin(x * 0.71) - 2.0; }
+float streamDC(float x) { return 0.416 * cos(x * 0.16 + 0.7) + 0.518 * cos(x * 0.37 + 2.1) + 0.426 * cos(x * 0.71); }
+float streamHW(float x) { return 1.2 + 0.3 * sin(x * 0.23 + 1.3) + 0.15 * sin(x * 0.61); }
+// across it at world w: x the signed distance from the centre line (m, + on the flow's left), y the
+// half-width there, z the centre line's slope dz/dx
+vec3 streamAt(vec2 w) { float dc = streamDC(w.x); return vec3((w.y - streamC(w.x)) * inversesqrt(1.0 + dc * dc), streamHW(w.x), dc); }
+// how far along its course the centre line has run by x (m): the integral of sqrt(1 + dc^2), taken as
+// 1 + 0.435 dc^2 (within 1% on average, 7% at worst), which integrates in closed form
+float streamS(float x) {
+  const vec3 A = vec3(0.416, 0.518, 0.426), K = vec3(0.16, 0.37, 0.71), P = vec3(0.7, 2.1, 0.0);
+  vec3 th = K * x + P;
+  float i2 = dot(A * A, vec3(0.5)) * x + dot(A * A, sin(2.0 * th) / (4.0 * K))
+    + A.x * A.y * (sin(th.x - th.y) / (K.x - K.y) + sin(th.x + th.y) / (K.x + K.y))
+    + A.x * A.z * (sin(th.x - th.z) / (K.x - K.z) + sin(th.x + th.z) / (K.x + K.z))
+    + A.y * A.z * (sin(th.y - th.z) / (K.y - K.z) + sin(th.y + th.z) / (K.y + K.z));
+  return x + 0.435 * i2;
+}
+// the centre line's run weighted by the half-width as it goes, the integral of hw ds (m^2): 1.2 times
+// its run (streamS) plus the integral of hw's waves (leaving out their small product with the bends).
+// The current runs at k / hw along a streamline (streamFlow), so the time it takes to carry the
+// surface anywhere grows as this does (streamDrift)
+float streamHS(float x) { return 1.2 * streamS(x) - 1.3043478 * cos(0.23 * x + 1.3) - 0.2459016 * cos(0.61 * x); }
+// the stream's own frame at world w, in metres: x along its course, y across it (s from streamAt).
+// Along is the centre line's run (streamS) plus the slope times the distance across, so the two axes
+// stand square to each other and to the course, and a metre is a metre both ways, at every bend
+vec2 streamFrame(vec2 w, vec3 s) { return vec2(streamS(w.x) + s.z * s.x, s.x); }
+// its current at world w (m/s, along its course): fastest in the middle and in the narrows, slowing
+// toward the banks
+vec2 streamFlow(vec2 w) {
+  vec3 s = streamAt(w);
+  float q = min(abs(s.x) / s.y, 1.0);
+  return normalize(vec2(1.0, s.z)) * 0.75 * (1.25 / s.y) * (1.0 - 0.75 * q * q);
+}
+// how hard it bends at x (dc its slope there), -1..1: over 0 where its outer bank is on the left
+float streamBend(float x, float dc) {
+  float q = 2.4 * (0.06656 * sin(x * 0.16 + 0.7) + 0.19166 * sin(x * 0.37 + 2.1) + 0.30246 * sin(x * 0.71)) * pow(1.0 + dc * dc, -1.5);
+  return q / sqrt(1.0 + q * q);
+}
+// across its bed (s from streamAt, bend from streamBend): x how far from its deepest line (0) toward the bank (1),
+// y how much of a bar it is there (0..1). The current swings wide in a bend: it cuts the bed deep close under
+// the outer bank, and drops what it carries on the inside, where the bed shelves up gently as a bar
+vec2 streamAcross(vec3 s, float bend) {
+  float q = clamp(s.x / s.y, -1.0, 1.0), t = 0.4 * bend;
+  return vec2(q > t ? (q - t) / (1.0 - t) : (t - q) / (1.0 + t), abs(bend) * smoothstep(0.0, 0.35, (t - q) * sign(bend)));
+}
+`
 export const TERRAIN = /* glsl */ `
 float ihash(ivec2 c) {
   uvec2 u = uvec2(c + 32768);
@@ -49,13 +112,16 @@ float ihash(ivec2 c) {
   h = (h ^ (h >> 13u)) * 1274126177u;
   return float(h ^ (h >> 16u)) * (1.0 / 4294967296.0);
 }
+// (its cell's four corners hashed at once, each as ihash)
 float tnoise(vec2 p) {
   vec2 fl = floor(p);
-  ivec2 i = ivec2(fl);
+  uvec2 i = uvec2(ivec2(fl) + 32768);
   vec2 f = p - fl;
   vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = ihash(i), b = ihash(i + ivec2(1, 0)), c = ihash(i + ivec2(0, 1)), d = ihash(i + ivec2(1, 1));
-  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+  uvec4 h = uvec4(i.x, i.x + 1u, i.x, i.x + 1u) * 374761393u + uvec4(i.y, i.y, i.y + 1u, i.y + 1u) * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  vec4 v = vec4(h ^ (h >> 16u)) * (1.0 / 4294967296.0);
+  return v.x + (v.y - v.x) * u.x + (v.z - v.x) * u.y + (v.x - v.y - v.z + v.w) * u.x * u.y;
 }
 float tfbm(vec2 p) {
   return tnoise(p) * 0.55 + tnoise(p * 2.03 + vec2(13.1, 5.2)) * 0.28 + tnoise(p * 4.1 + vec2(7.7, 1.3)) * 0.17;
@@ -83,50 +149,36 @@ float duneH(vec2 p, out float hn, out float amp) {
 }
 // where dune grass can grow (0..1): the hollows (troughs and the feet of the slip faces), more of them
 // where the dunes run low, in loose patches
+// Where dune grass grows (also in fields.js): the low ground between the dunes, thinning out up their
+// slopes (and on low, flat dunes), in broad ragged patches; within them in tussocks, close-set where it
+// grows best and scattered, one here and one there, where it barely does
 float duneVeg(vec2 p) {
   float hn, amp;
   duneH(p, hn, amp);
-  float v = max(1.0 - smoothstep(0.04, 0.26, hn), 0.7 * (1.0 - smoothstep(0.5, 0.95, amp)) * (1.0 - smoothstep(0.2, 0.5, hn)));
-  return v * smoothstep(0.4, 0.62, tfbm(p * 0.3 + vec2(17.0, 3.0)));
+  float low = max(1.0 - smoothstep(0.02, 0.45, hn), 0.6 * (1.0 - smoothstep(0.5, 0.95, amp)) * (1.0 - smoothstep(0.15, 0.55, hn)));
+  float dens = low * smoothstep(0.3, 0.62, tfbm(p * 0.22 + vec2(17.0, 3.0)));
+  float t0 = 0.73 - 0.36 * dens;
+  return smoothstep(t0, t0 + 0.07, tfbm(p * 1.25 + vec2(5.0, 11.0))) * smoothstep(0.04, 0.2, dens);
 }
 // The Marsh (also marshH() in fields.js): low, nearly flat land with broad hollows (pools ~10-15 m
-// across) that run into each other, gentler rises between, and a little hummocky detail on the banks
+// across) that run into each other, gentler rises between, and a little hummocky detail on the banks.
+// Under the pools' lowest line (-0.18 m, under the water at its lowest) their beds fall away, softly
+// at first, so they shelve from the shallows to a deep middle (about a metre at the deepest; the
+// water's levels, which go by the share of the land each leaves under water, are not changed by it)
 float marshH(vec2 p) {
-  return (tfbm(p * 0.062 + vec2(3.0, 8.0)) - 0.5) * 1.6 + (tfbm(p * 0.17 + vec2(11.0, 2.0)) - 0.5) * 0.5 + (tfbm(p * 0.47 + vec2(5.0, 1.0)) - 0.5) * 0.1;
+  float h = (tfbm(p * 0.062 + vec2(3.0, 8.0)) - 0.5) * 1.6 + (tfbm(p * 0.17 + vec2(11.0, 2.0)) - 0.5) * 0.5 + (tfbm(p * 0.47 + vec2(5.0, 1.0)) - 0.5) * 0.1;
+  float x = max(-0.18 - h, 0.0);
+  return h - 2.4 * x * x / (x + 0.04);
 }
-// The Stream (also in fields.js): a winding creek through meadow. Its course is in world xz (the map's
-// stretch of noise, STREAM_LAND, is taken off first): the centre line z = streamC(x), flowing toward +x,
-// meandering up to ~50° off it; its half-width wanders 0.75..1.65 m (a 1.5-3.3 m creek)
-const vec2 STREAM_LAND = vec2(517.3, -233.9);
-float streamC(float x) { return 2.6 * sin(x * 0.16 + 0.7) + 1.4 * sin(x * 0.37 + 2.1) + 0.6 * sin(x * 0.71) - 2.0; }
-float streamDC(float x) { return 0.416 * cos(x * 0.16 + 0.7) + 0.518 * cos(x * 0.37 + 2.1) + 0.426 * cos(x * 0.71); }
-float streamHW(float x) { return 1.2 + 0.3 * sin(x * 0.23 + 1.3) + 0.15 * sin(x * 0.61); }
-// across it at world w: x the signed distance from the centre line (m, + on the flow's left), y the
-// half-width there, z the centre line's slope dz/dx
-vec3 streamAt(vec2 w) { float dc = streamDC(w.x); return vec3((w.y - streamC(w.x)) * inversesqrt(1.0 + dc * dc), streamHW(w.x), dc); }
-// its current at world w (m/s, along its course): fastest in the middle and in the narrows, slowing
-// toward the banks
-vec2 streamFlow(vec2 w) {
-  vec3 s = streamAt(w);
-  float q = min(abs(s.x) / s.y, 1.0);
-  return normalize(vec2(1.0, s.z)) * 0.75 * (1.25 / s.y) * (1.0 - 0.75 * q * q);
-}
-// its rocks: one in some of the 1.7 m steps along x, off the middle. xy where, z its radius (m), w 1 if
-// there is one (the rock mesh and the water's white water both read them here)
-vec4 streamRock(int i) {
-  float h0 = ihash(ivec2(i, 91)), h1 = ihash(ivec2(i, 92)), h2 = ihash(ivec2(i, 93));
-  float x = (float(i) + 0.2 + 0.6 * h1) * 1.7;
-  float dc = streamDC(x);
-  vec2 c = vec2(x, streamC(x)) + vec2(-dc, 1.0) * inversesqrt(1.0 + dc * dc) * (h2 - 0.5) * 1.3 * streamHW(x);
-  return vec4(c, 0.13 + 0.17 * fract(h0 * 7.1), step(h0, 0.5));
-}
-// the land: the channel (a rounded bed 0.42 m under the water's line in its middle), a bank rising
+${COURSE}// the land: the channel (45 to 65 cm deep: shallower between the bends, a pool in each, with its deepest line
+// toward the outer bank and a bar shelving up to the inner one: streamAcross), a bank rising
 // 28 cm over its first 90 cm, then meadow, rising farther off into low hills (never under the bank, so
 // the water stands only in the channel). w world xz, p the same in the map's noise
 float streamH(vec2 w, vec2 p) {
   vec3 s = streamAt(w);
-  float d = abs(s.x), e = d - s.y, k = d / s.y;
-  float bed = -0.42 * pow(max(1.0 - k * k, 0.0), 0.7) + (tfbm(p * 0.9 + vec2(3.0, 1.0)) - 0.5) * 0.06 * (1.0 - smoothstep(0.6, 1.0, k));
+  float d = abs(s.x), e = d - s.y, bend = streamBend(w.x, s.z);
+  vec2 k = streamAcross(s, bend);
+  float bed = -0.62 * (0.74 + 0.34 * abs(bend)) * pow(max(1.0 - k.x * k.x, 0.0), 0.9 + 0.9 * k.y) + (tfbm(p * 0.9 + vec2(3.0, 1.0)) - 0.5) * 0.06 * (1.0 - smoothstep(0.6, 1.0, k.x));
   float bank = 0.28 * smoothstep(0.0, 0.9, e) + (tfbm(p * 0.5 + vec2(9.0, 4.0)) - 0.5) * 0.04 * smoothstep(0.2, 0.9, e);
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 2.2 * smoothstep(1.5, 7.0, e);
   return (e < 0.0 ? bed : bank) + hills;
@@ -143,27 +195,37 @@ float oasisR(vec2 p, vec4 o) {
   float edge = 1.0 + 1.2 * (tfbm(dir * 0.95 + vec2(31.0, 7.0)) - 0.5) + 0.3 * (tfbm(p * 0.7 + vec2(13.0, 29.0)) - 0.5);
   return l / (0.5 * o.z * edge);
 }
-// a bowl 0.55 m deep, its banks rising gently (0.35 m a metre) out to meet the dunes (a smooth minimum,
-// so the two run into each other)
-float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
-float oasisH(vec2 p, float h, vec4 o) {
-  float r = oasisR(p, o);
-  float bowl = r < 1.0 ? o.w - 0.55 * (1.0 - r * r) : o.w + 0.35 * (r - 1.0) * 0.5 * o.z;
-  return smin(h, bowl, 0.5);
+// The Dunes' rain pans (also in fields.js): nothing is dug for them. Near the middle, at o.xy, the land
+// sags in a broad shallow dip (o.w m at most, about o.z m across, its outline irregular: oasisR), so the
+// first and largest puddle gathers there; and the low ground between the dunes is a little uneven
+// (±12 cm over a few metres), so smaller ones stand in its pockets as the rain gets heavier
+float panH(vec2 p, float h, float hn, vec4 o) {
+  float k = max(1.0 - pow(oasisR(p, o), 2.0), 0.0);
+  float low = 1.0 - smoothstep(0.05, 0.35, hn);
+  return h - o.w * k * k + low * 0.24 * (tfbm(p * 0.33 + vec2(41.0, 9.0)) - 0.5);
 }
-// and grass all round it, in a ring from its waterline out to about twice its radius
-float oasisVeg(vec2 p, float v, vec4 o) {
-  float r = oasisR(p, o);
-  return max(v, smoothstep(0.92, 1.05, r) * (1.0 - smoothstep(1.35, 2.1, r + 0.4 * (tfbm(p * 0.4 + vec2(6.0, 2.0)) - 0.5))));
+// and their floors are bare (the grass rings them, and stands in their water when heavier rain spreads
+// them): the heart of the dip, and the bottoms of the low ground's pockets
+float panBare(vec2 p, vec4 o) {
+  return smoothstep(0.3, 0.7, oasisR(p, o)) * smoothstep(0.3, 0.44, tfbm(p * 0.33 + vec2(41.0, 9.0)));
 }
 // the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,
 // 3 the Stream
-float landHeight(vec2 p, float kind) {
-  if (kind > 2.5) return streamH(p - STREAM_LAND, p);
-  if (kind > 1.5) return marshH(p);
-  if (kind > 0.5) { float hn, amp; return duneH(p, hn, amp); }
+// (LAND: set by the material, so a shader holds only its own map's land)
+#ifdef LAND
+float landHeight(vec2 p) {
+#if LAND == 3
+  return streamH(p - STREAM_LAND, p);
+#elif LAND == 2
+  return marshH(p);
+#elif LAND == 1
+  float hn, amp;
+  return duneH(p, hn, amp);
+#else
   return theight(p);
+#endif
 }
+#endif
 `
 
 // ---- bakes: fullscreen passes over a field window -------------------------------------------
@@ -176,17 +238,30 @@ export const terrainBakeFrag = TERRAIN + /* glsl */ `
 uniform vec4 uRect;
 uniform float uTexel;
 uniform vec2 uLand; // where in the noise this map's country lies
-uniform float uKind; // its land: 0 rolling hills, 1 dunes, 2 marsh, 3 stream
-uniform vec4 uOasis; // the Dunes' oasis (oasisH), or z 0 for none
+uniform vec4 uOasis; // the Dunes' pans (panH), or z 0 for none
 in vec2 vUv;
 out vec4 o;
-float lh(vec2 p) { float h = landHeight(p, uKind); return uOasis.z > 0.0 ? oasisH(p, h, uOasis) : h; }
+float lh(vec2 p) {
+#if LAND == 1
+  float hn, amp, h = duneH(p, hn, amp);
+  return uOasis.z > 0.0 ? panH(p, h, hn, uOasis) : h;
+#else
+  return landHeight(p);
+#endif
+}
 void main() {
   vec2 p = uRect.xy + vUv * uRect.zw + uLand;
   float e = uTexel;
-  float hx = lh(p + vec2(e, 0.0)) - lh(p - vec2(e, 0.0));
-  float hz = lh(p + vec2(0.0, e)) - lh(p - vec2(0.0, e));
-  o = vec4(lh(p), normalize(vec3(-hx, 2.0 * e, -hz)));
+  // the height here (i 4), and a texel to either side along x (0, 1) and z (2, 3) for the slope
+  float h = 0.0;
+  vec2 g = vec2(0.0);
+  int n = e > 0.0 ? 5 : 0; // (always 5: see LOOPS)
+  for (int i = 0; i < n; i++) {
+    vec2 a = i > 3 ? vec2(0.0) : (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+    float y = lh(p + a * e);
+    if (i > 3) h = y; else g += a * y;
+  }
+  o = vec4(h, normalize(vec3(-g.x, 2.0 * e, -g.y)));
 }
 `
 
@@ -203,8 +278,7 @@ uniform vec4 uStreak; // scale, amount, stretch, -
 uniform vec4 uComb;   // base dir (rad), turn (rad), flow scale, -
 uniform sampler2D uHand;
 uniform vec2 uLand; // where in the noise this map's country lies
-uniform float uKind; // its land: 0 rolling hills, 1 dunes, 2 marsh, 3 stream
-uniform vec4 uOasis; // the Dunes' oasis (oasisVeg), or z 0 for none
+uniform vec4 uOasis; // the Dunes' pans (panBare), or z 0 for none
 in vec2 vUv;
 out vec4 o;
 void main() {
@@ -224,30 +298,34 @@ void main() {
   vec2 hu = (w - uEditRect.xy) / uEditRect.zw;
   if (all(greaterThan(hu, vec2(0.0))) && all(lessThan(hu, vec2(1.0)))) t += clamp(texture(uHand, hu).r, -0.6, 0.6);
   // the lie of the snow (only snow reads it): soft drifts over metres, high where it piles up
-  float lie = uKind > 0.5 && uKind < 1.5 ? (uOasis.z > 0.0 ? oasisVeg(p, duneVeg(p), uOasis) : duneVeg(p)) : fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
+#if LAND == 1
+  float lie = duneVeg(p) * (uOasis.z > 0.0 ? panBare(p, uOasis) : 1.0);
+#else
+  float lie = fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
+#endif
   o = vec4(t, cd, lie);
 }
 `
 
 // per frame: wind gusts (r) and cloud light (g, 1 = sunlit). With snow, the light also falls through a
 // forest and past mountains out of view (treeShade, mountainShade)
-// Cloud shadows are cumulus footprints: each cloud is a core plus a ring of round lobes, stretched
-// along the drift, wrapped over a domain. Lobes breathe slowly (sway); a little noise puckers the
-// outline. High clouds: the edge is a wide penumbra and density lets some sun through.
+// Cloud shadows (cloudShade): uneven heaped masses with torn edges and stray scraps, drifting and slowly changing.
 export const dynBakeFrag = NOISE + /* glsl */ `
 uniform vec4 uRect;
 uniform float uTime;
 uniform vec2 uWindDir;
 uniform vec4 uGust;   // scale, speed, -, -
-uniform vec4 uCloud;  // size (m), stretch, drift (m/s), edge softness (m)
-uniform vec4 uCloud2; // count, puff, sway, domain (m)
+uniform vec4 uCloud;  // 1 / size (1/m), stretch, drift (m/s), edge softness (share of the size)
+uniform vec4 uCloud2; // on, how ragged, how fast they change, how big they are in their cells
 uniform float uCloudDensity;
 uniform float uCloudT; // the clouds' own clock: real time plus the time of day's passing
 // leaf shade (mode 1): a canopy overhead
 uniform vec4 uCan;      // 1 / mass size (1/m), noise threshold, edge softness, leafy fringe
 uniform vec4 uCan2;     // fleck density 0..1, fleck size (m), flutter, mode (1 leaves, 0 clouds)
 uniform vec4 uCanSun;   // sun azimuth xz (unit), stretch along it (1 / sin elevation), leaf density
-uniform vec2 uCanShift; // where the canopy casts onto the ground: sun xz / sun y x canopy height
+uniform vec4 uCanShift; // where the canopy casts onto the ground: from its middle, and half its depth more
+uniform float uCanGain;  // the contrast its depth smears away, brought back
+uniform float uDirect;   // how strong the sun's (the moon's) own light is: 0 in the blue hours, and no shadows
 uniform vec3 uSunDir;
 uniform vec4 uWoods;  // how dark the trees' shadows fall, the mountains', -, - (0 = none: no snow)
 uniform vec4 uDesert; // the Dunes: how dark the dunes' shadows on each other fall, the mesa's, the tall dunes' out of view (0 = none)
@@ -371,9 +449,10 @@ float duneRangeShade(vec2 p) {
   return 1.0 - smoothstep(-0.25, 0.25, el - e);
 }
 // Sunflecks: where the leaves leave a gap, the sun throws its own round image (a pinhole camera), so
-// flecks are ellipses stretched along the sun's azimuth by 1 / sin(elevation). They open and close as
-// the leaves stir. l: ground position squashed along the azimuth (circles there are those ellipses).
+// flecks are ellipses stretched along the sun's azimuth by 1 / sin(elevation), each about its own middle.
+// They open and close as the leaves stir. l: the point of the canopy whose shadow falls here.
 float flecks(vec2 l, float t) {
+  vec2 s = uCanSun.xy, sp = vec2(-s.y, s.x);
   float sz = uCan2.y, cell = sz * 3.2, best = 0.0;
   vec2 g = floor(l / cell);
   for (int j = -1; j <= 1; j++) {
@@ -384,7 +463,8 @@ float flecks(vec2 l, float t) {
       vec2 ctr = (c + 0.2 + 0.6 * vec2(hash12(c + 3.1), hash12(c + 7.7))) * cell;
       float r = sz * (0.45 + 0.75 * hash12(c + 9.3));
       float open = smoothstep(0.15, 0.55, 0.5 + 0.5 * sin(t * (0.5 + 1.3 * h) * uCan2.z + h * 40.0));
-      float d = length(l - ctr) / r;
+      vec2 v = l - ctr;
+      float d = length(vec2(dot(v, s) / uCanSun.z, dot(v, sp))) / r;
       best = max(best, (1.0 - smoothstep(0.62, 1.0, d)) * mix(0.35, 1.0, open));
     }
   }
@@ -392,56 +472,71 @@ float flecks(vec2 l, float t) {
 }
 // the canopy's shade at ground point p (1 = full shade)
 float leafShade(vec2 p, float t) {
-  vec2 s = uCanSun.xy, sp = vec2(-s.y, s.x);
-  // the canopy point whose shadow falls here: up along the sun, squashed along its azimuth (a low
-  // sun stretches shadows away from it)
-  vec2 q = p + uCanShift;
-  q = s * dot(q, s) / uCanSun.z + sp * dot(q, sp);
+  // the canopy point whose shadow falls here: up along the sun (+ which stretch of canopy stands over the
+  // focus: one that leaves it about half in sun at every hour)
+  vec2 q = p + uCanShift.xy + vec2(16.0, 12.0);
+  vec2 l = q;
   // the leaves stir: the canopy sways a few centimetres
   q += (vec2(vnoise(q * 0.8 + t * 0.4), vnoise(q * 0.8 - t * 0.33 + 17.0)) - 0.5) * 0.14 * uCan2.z;
-  float m = fbm(q * uCan.x + 41.0);
+  // The canopy has some depth, and the light comes down through all of it: its underside, its middle and
+  // its top cast side by side along the sun, which runs the masses together that way, longer the lower the
+  // sun. (They were stretched along the sun about the map's middle instead. As the sun went round, that
+  // stretch turned with it and swirled the whole pattern round, twice as fast as the sun.)
+  float m = (fbm((q - uCanShift.zw) * uCan.x + 41.0) + fbm(q * uCan.x + 41.0) + fbm((q + uCanShift.zw) * uCan.x + 41.0)) / 3.0;
+  m = 0.5 + (m - 0.5) * uCanGain;
   // leafy outline: finer noise breaks the edge into clusters of leaves, finer still into single leaves
   float leaf = (vnoise(q * uCan.x * 6.0 + 3.0) - 0.5) * 0.65 + (vnoise(q * uCan.x * 17.0 + 9.0 + t * 0.15 * uCan2.z) - 0.5) * 0.35;
   m += leaf * uCan.w * 0.12;
   float shade = smoothstep(uCan.y - uCan.z, uCan.y + uCan.z, m);
   // gaps open up toward the thin edge of the canopy more than in its thick middle
   float thick = smoothstep(uCan.y, uCan.y + 0.12, m);
-  vec2 l = vec2(dot(p, s) / uCanSun.z, dot(p, sp));
   shade *= 1.0 - flecks(l, t) * mix(1.0, 0.55, thick);
   return shade * uCanSun.w;
 }
-float smin(float a, float b, float k) {
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
+// gradient noise, about -0.7..0.7 (the value noise's masses sit square on their grid, which shows in big shapes)
+float gnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a0 = hash12(i) * 6.2831853, a1 = hash12(i + vec2(1, 0)) * 6.2831853;
+  float a2 = hash12(i + vec2(0, 1)) * 6.2831853, a3 = hash12(i + vec2(1, 1)) * 6.2831853;
+  return mix(mix(dot(vec2(cos(a0), sin(a0)), f), dot(vec2(cos(a1), sin(a1)), f - vec2(1, 0)), u.x),
+             mix(dot(vec2(cos(a2), sin(a2)), f - vec2(0, 1)), dot(vec2(cos(a3), sin(a3)), f - vec2(1, 1)), u.x), u.y);
 }
-float cloudSdf(vec2 p, vec2 d) {
-  vec2 pd = vec2(-d.y, d.x);
-  float D = uCloud2.w, s = 1e3;
-  for (int i = 0; i < 8; i++) {
-    if (float(i) >= uCloud2.x) break;
-    float fi = float(i);
-    vec2 c = (vec2(hash12(vec2(fi, 3.7)), hash12(vec2(fi, 9.1))) - 0.5) * D + d * uCloudT * uCloud.z;
-    vec2 q = p - c;
-    q -= D * floor(q / D + 0.5);
-    vec2 l = vec2(dot(q, d), dot(q, pd));
-    float R = uCloud.x * (0.75 + 0.5 * hash12(vec2(fi, 1.3)));
-    vec2 E = vec2(uCloud.y, 0.75) * R;
-    // far from this cloud: a lower bound on its distance is all the shade needs
-    float bound = 0.8 * max(E.x, E.y) + 0.47 * R;
-    float far = length(l) - bound;
-    if (far > uCloud.w + uCloud2.y + 0.5) { s = min(s, far); continue; }
-    float cs = (length(l / E) - 0.62) * min(E.x, E.y);
-    for (int j = 0; j < 11; j++) {
-      float k = fi * 11.0 + float(j);
-      float a = (float(j) + 0.6 * hash12(vec2(k, 5.1))) / 11.0 * 6.2831853;
-      vec2 on = vec2(cos(a), sin(a)) * E * (0.62 + 0.18 * hash12(vec2(k, 8.3)));
-      float r = R * (0.2 + 0.22 * hash12(vec2(k, 2.9)));
-      r *= 1.0 + uCloud2.z * sin(uCloudT * 0.35 + float(j) * 1.7 + fi * 2.3);
-      cs = smin(cs, length(l - on) - r, R * 0.08);
-    }
-    s = min(s, cs);
+// The clouds' shade at p, from how thick the cloud is overhead. Clouds of every size stand scattered, one to
+// a cell and many of them small, and run together where they meet. What gives them their shape is the noise: the
+// plane is bent by two sizes of it, so no body keeps a round or even outline, and four finer sizes heap the
+// edge up in uneven billows with creases between (|n|), tear it, and leave scraps beside it, each half
+// the last and 0.64 as strong, the mix whose outlines are as crinkled as real cloud shadows' (perimeter dimension 1.35).
+// Each cloud swells and thins on its own time and the noise drifts through it, so it changes as it goes.
+float cloudShade(vec2 p, vec2 d) {
+  float tm = uCloudT * uCloud2.z;
+  vec2 q = vec2((dot(p, d) - uCloudT * uCloud.z) / uCloud.y, dot(p, vec2(-d.y, d.x))) * uCloud.x;
+  vec2 b = q + 0.4 * vec2(gnoise(q * 0.8 + 11.3 + tm * 0.3), gnoise(q * 0.8 + 47.9 - tm * 0.3));
+  b += 0.24 * vec2(gnoise(q * 1.9 + 5.7 - tm * 0.5), gnoise(q * 1.9 + 31.1 + tm * 0.5));
+  float m = 0.0;
+  vec2 g = floor(b);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = g + vec2(float(i), float(j));
+    float h = hash12(c + 0.7), h2 = hash12(c + 23.9), an = hash12(c + 51.3) * 6.2831853;
+    vec2 v = b - c - 0.15 - 0.7 * vec2(h2, hash12(c + 77.1));
+    v = vec2(dot(v, vec2(cos(an), sin(an))), dot(v, vec2(-sin(an), cos(an))) * (1.05 + 0.5 * h2));
+    float r = uCloud2.w * (0.35 + 0.65 * h) * (1.0 + 0.16 * sin(tm * 1.3 + h2 * 40.0));
+    float k = max(1.0 - dot(v, v) / min(r * r * 2.2, 1.32), 0.0); // (it ends within the cells looked at)
+    m += k * k * (0.55 + 0.45 * h);
   }
-  return s + (fbm(p * 0.9 - d * uCloudT * uCloud.z) - 0.5) * uCloud2.y;
+  float amp = 1.25 * uCloud2.y, f = 2.1;
+  vec2 e = q + (b - q) * 0.5;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i), n = gnoise(e * f + vec2(sin(fi * 2.4), cos(fi * 2.4)) * tm * (1.0 + fi) + fi * 19.7);
+    if (i < 2) n = mix(n, abs(n) * 1.8 - 0.38, 0.6);
+    // (the sun is no point: what is finer than its penumbra is lost in it)
+    m += n * amp / (1.0 + sq(f * uCloud.w * 1.3));
+    e = ROT * e;
+    amp *= 0.64;
+    f *= 2.1;
+  }
+  float x = (m - 0.3) / (0.06 + 1.6 * uCloud.w);
+  // the thin rim lets more of the sun through than the thick of it
+  return smoothstep(-0.5, 0.5, x) * mix(0.72, 1.0, smoothstep(0.0, 2.2, x));
 }
 void main() {
   vec2 p = uRect.xy + vUv * uRect.zw;
@@ -451,7 +546,7 @@ void main() {
   g = smoothstep(0.32, 0.78, g);
   float shade;
   if (uCan2.w > 0.5) shade = uCloud2.x > 0.5 ? leafShade(p, uTime) : 0.0;
-  else shade = uCloud2.x > 0.5 ? (1.0 - smoothstep(-uCloud.w, uCloud.w, cloudSdf(p, d))) * uCloudDensity : 0.0;
+  else shade = uCloud2.x > 0.5 ? cloudShade(p, d) * uCloudDensity : 0.0;
   float light = 1.0 - shade;
   if (uWoods.x > 0.0) light *= 1.0 - treeShade(p) * uWoods.x;
   if (uWoods.y > 0.0) light *= 1.0 - mountainShade(p) * uWoods.y;
@@ -462,7 +557,7 @@ void main() {
     if (uDesert.z > 0.0) sh = max(sh, duneRangeShade(p) * uDesert.z);
     light *= 1.0 - sh;
   }
-  o = vec4(g, light, 0.0, 1.0);
+  o = vec4(g, 1.0 - (1.0 - light) * uDirect, 0.0, 1.0);
 }
 `
 
@@ -529,6 +624,8 @@ uniform vec4 uWaveC;  // footprint radius (m), push (m/s down), -, dt
 uniform vec4 uWaveK;  // wave speed (m/s), damping (1/s), the water's level (m), pull back (1/s^2)
 uniform sampler2D uTerrain;
 uniform vec4 uTerrRect;
+uniform sampler2D uRock;    // (rocks.js)
+uniform vec4 uRockRect;
 in vec2 vUv;
 out vec4 o;
 vec2 at(vec2 xz) {
@@ -552,6 +649,7 @@ void main() {
   hn -= uWaveC.y * dt * exp(-q * q * 2.5);
   float ground = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r;
   hn *= smoothstep(uWaveK.z + 0.002, uWaveK.z - 0.012, ground);
+  if (uRockRect.z > 0.0) hn *= 1.0 - smoothstep(0.58, 0.62, textureLod(uRock, (xz - uRockRect.xy) / uRockRect.zw, 0.0).r); // (its rings turn back off the rocks too)
   vec2 e = abs(vUv - 0.5);
   hn *= 1.0 - smoothstep(0.4, 0.5, max(e.x, e.y));
   o = vec4(clamp(hn, -0.2, 0.2), h, 0.0, 1.0);
@@ -656,7 +754,7 @@ float rayAcross(vec3 p, int i) {
 `
 
 // ---- shared by blades and ground -----------------------------------------------------------------
-const FIELDS = /* glsl */ `
+const FIELDS = LOOPS + /* glsl */ `
 uniform sampler2D uPaint;
 uniform sampler2D uDyn;
 uniform sampler2D uTerrain; // rgba: height, normal xyz
@@ -664,7 +762,8 @@ uniform sampler2D uMow;     // rg lean, a regrown-at time
 uniform sampler2D uPush;    // the cursor's push: rg bend, ba its rate of change
 uniform vec4 uPaintRect, uDynRect, uTerrRect, uEditRect, uPushRect;
 uniform vec4 uPaintMean;    // mean tone, base comb dir xy: used past the paint window's edge
-uniform vec3 uSunDir;
+uniform vec3 uSunDir;  // the way to what lights the land: the sun by day, the moon by night
+uniform vec4 uKey;     // how strong that light is (0 in the blue hours: only the sky's), the sine of its height, -, -
 uniform vec4 uLight;  // slopeK, cloudShadow, tipLift, rootDark
 uniform vec4 uLight2; // gustLift, jitter, fog density, fog start
 uniform vec4 uMowP;   // height, regrow s, lift, stripe
@@ -690,7 +789,7 @@ float inside(vec2 uv, float m) { vec2 a = abs(uv - 0.5); return 1.0 - smoothstep
 vec4 terrainAt(vec2 xz) { return texture(uTerrain, rectUv(xz, uTerrRect)); }
 vec4 paintAt(vec2 xz) {
   vec2 uv = rectUv(xz, uPaintRect);
-  return mix(vec4(uPaintMean.x, uPaintMean.yz, 0.5), texture(uPaint, uv), inside(uv, 0.06));
+  return mix(vec4(uPaintMean.x, uPaintMean.yz, 0.5), textureLod(uPaint, uv, 0.0), inside(uv, 0.06)); // (Lod: it is read inside loops, where the compiler can't take a slope; the texture has one size)
 }
 vec4 dynAt(vec2 xz) {
   vec2 uv = rectUv(xz, uDynRect);
@@ -699,9 +798,33 @@ vec4 dynAt(vec2 xz) {
 float baseTone(float paint, vec3 n, vec4 dyn) {
   float t = paint;
   // in cloud shadow only sky light remains: the sun-facing slope term mostly fades
-  t += (dot(normalize(n), uSunDir) - 0.55) * uLight.x * mix(0.3, 1.0, dyn.g);
+  t += ((dot(normalize(n), uSunDir) - uSunDir.y) * uKey.x + uKey.y - 0.55) * uLight.x * mix(0.3, 1.0, dyn.g);
   t -= (1.0 - dyn.g) * uLight.y;
   return t;
+}
+// What the light from the sky does to a surface's colour, over the hour's own ramp: the sky's light falling on
+// it, facing n (uSkyL: skyLight in daylight.js), and the sun's where it reaches (lit 0..1), beside the light
+// the ramps were tuned in, midday's in full sun (uSkyR), which it leaves alone. So a shade fills with the colour of
+// the sky over it, and a side turned to the sunset takes its orange. The ramps hold the hour's general colour
+// already, so what the light is on level ground shows only in part, and what a surface's own facing adds
+// to that in full, most with the sun low (uKey.z). It turns the hue; how light a surface is
+// stays its tone's, but for a little: the side the sky's brighter part lights is lighter.
+uniform vec3 uSkyL[4];
+uniform vec3 uSkyR[2];
+uniform vec4 uSkyS; // the sun's (or the moon's) light beside the sky's, and how strongly all this shows
+vec3 skyLit(vec3 n, float lit) {
+  if (uSkyS.w <= 0.0) return vec3(1.0);
+  const vec3 Y = vec3(0.3, 0.55, 0.15);
+  vec3 e0 = uSkyL[0] + uSkyL[2] * n.y, e = e0 + uSkyL[1] * n.x + uSkyL[3] * n.z;
+  float s = clamp(1.0 + 0.8 * (dot(n, uSunDir) - uSunDir.y), 0.2, 1.6);
+  vec3 r = 1.0 / (uSkyR[0] + uSkyR[1] * n.y);
+  vec3 t0 = (e0 + uSkyS.rgb * lit) * r, t = (e + uSkyS.rgb * s * lit) * r;
+  t0 /= max(dot(t0, Y), 1e-3);
+  t /= max(dot(t, Y), 1e-3);
+  t = ((t - t0) * 1.1 + (dot(e, Y) / max(dot(e0, Y), 1e-3) - 1.0) * 0.8) * uKey.z;
+  t0 -= 1.0;
+  t0 /= 1.0 + 1.2 * max(max(abs(t0.r), abs(t0.g)), abs(t0.b)); // (a night's deep blue held back)
+  return max(1.0 + (t0 * 0.36 + t) * uSkyS.w, 0.0);
 }
 // grow: 0 just cut .. 1 fully regrown; yz: the lean the mower left
 // R: how long this plant takes to regrow (its species')
@@ -853,10 +976,12 @@ float sandRaked(vec2 xz) {
 // the same, softer still (a 3x3 tent of smooth reads 4 cm apart, about a texel): the edge of a mown
 // path rounds off over about 15 cm instead of following the texels' stair-steps
 float clearedSoft(vec2 xz) {
-  const float o = 0.04;
-  float c = 4.0 * sandRaked(xz);
-  c += 2.0 * (sandRaked(xz + vec2(o, 0.0)) + sandRaked(xz - vec2(o, 0.0)) + sandRaked(xz + vec2(0.0, o)) + sandRaked(xz - vec2(0.0, o)));
-  c += sandRaked(xz + vec2(o, o)) + sandRaked(xz + vec2(-o, o)) + sandRaked(xz + vec2(o, -o)) + sandRaked(xz + vec2(-o, -o));
+  float c = 0.0;
+  int n = LOOP_N(uMow, 9);
+  for (int i = 0; i < n; i++) {
+    vec2 d = vec2(float(i % 3 - 1), float(i / 3 - 1));
+    c += (2.0 - abs(d.x)) * (2.0 - abs(d.y)) * sandRaked(xz + d * 0.04);
+  }
   return c / 16.0;
 }
 // whether a mown path is within reach of xz (10 cm, past the soft edge): five cheap reads, so the
@@ -913,7 +1038,7 @@ float snowTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf, bool frag) {
   }
   // under cloud the sun's modelling fades and the snow sits lower and even, a soft lavender-grey (so the
   // flakes, at the ramp's light, read against it)
-  float t = 0.85 - 0.2 * (1.0 - uSnowW.x) + (dot(ns, uSunDir) - uSunDir.y) * 0.7 * mix(0.3, 1.0, dyn.g) * uSnowW.x;
+  float t = 0.85 - 0.2 * (1.0 - uSnowW.x) + (dot(ns, uSunDir) - uSunDir.y) * 0.7 * mix(0.3, 1.0, dyn.g) * uSnowW.x * uKey.x;
   return t - (1.0 - dyn.g) * uSnowK.w;
 }
 // ---- sand (P.sand: the Dunes) ----
@@ -930,6 +1055,18 @@ float snowDip(vec2 xz) {
   float c = smoothstep(0.0, 1.0, clearedSoft(xz));
   return uSand.x > 0.0 ? uSnowC.w * c : uSnowC.w * c * snowBlanket(xz, paintAt(xz).a, 0.5);
 }
+// the trench at xz: which way its floor falls away (xy, for its walls' tilt), and how much of the cover is
+// cleared there (z). Read softly, so its edge curves rather than steps
+vec3 trenchAt(vec2 xz) {
+  const float E = 0.06;
+  vec2 g = vec2(0.0);
+  int n = LOOP_N(uMow, 4);
+  for (int i = 0; i < n; i++) {
+    vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+    g += a * snowDip(xz + a * E);
+  }
+  return vec3(g / (2.0 * E), clearedSoft(xz));
+}
 // how deep the sand lies over a plant at xz (m). veg (paint alpha): where grass can grow; there it
 // stands in loose patches (a coarser noise) of bunches, sunk uSandK.y deep (marram grows up through the
 // sand that buries it: deeper as the wind heaps it over them); everywhere else the sand buries it
@@ -945,24 +1082,20 @@ float sandDepth(vec2 xz, vec2 at, float veg, float h) {
 }
 // The sand's tone on its own ramp: lit by the land's slope, so a slip face turned from the sun sits low
 // in the lavender, and down the ramp in shadow. Soft painted masses and faint streaks laid along the
-// wind. frag (the ground, per pixel) adds what a blade's root doesn't need: a raked groove, whose walls
-// tip the light, and wind ripples (rip: how much of them can show, 0 where they'd be finer than a
+// wind. frag (the ground, per pixel) adds what a blade's root doesn't need: a raked groove (tr: trenchAt), whose
+// walls tip the light, and wind ripples (rip: how much of them can show, 0 where they'd be finer than a
 // pixel), whose steep sides catch or lose the light by where the sun stands, most with the sun low.
 // Streams of sand on the move lighten the windward slopes and the crests.
-float sandTone(vec2 xz, vec3 n, vec4 dyn, float rip, bool frag) {
+float sandTone(vec2 xz, vec3 n, vec4 dyn, float rip, bool frag, vec3 tr) {
   vec2 wd = uWindDir, wp = vec2(-wd.y, wd.x);
   float a = dot(xz, wd), b = dot(xz, wp);
   vec3 ns = normalize(n);
-  float c = 0.0;
-  if (frag && uSnowC.w > 0.0 && nearCleared(xz)) {
-    // the groove: the sand lies uSnowC.w m lower where the rake has just been (snowDip, the ground traces
-    // into it), its walls tipping the light; read smoothly, so its edge curves rather than steps
-    const float E = 0.06;
-    c = clearedSoft(xz);
-    vec2 g = vec2(snowDip(xz + vec2(E, 0.0)) - snowDip(xz - vec2(E, 0.0)), snowDip(xz + vec2(0.0, E)) - snowDip(xz - vec2(0.0, E))) / (2.0 * E);
-    ns = normalize(ns + vec3(g.x, 0.0, g.y) * 0.45); // half the wall's tilt: the sand's slope light is strong, and a full turn reads as a hard violet band
-  }
-  float sun = uSandW.x;
+  // the groove: the sand lies uSnowC.w m lower where the rake has just been (snowDip, the ground traces into
+  // it), its walls tipping the light by half their tilt: the sand's slope light is strong, and a full turn
+  // reads as a hard violet band
+  float c = tr.z;
+  if (c > 0.0 || tr.xy != vec2(0.0)) ns = normalize(ns + vec3(tr.x, 0.0, tr.y) * 0.45);
+  float sun = uSandW.x * uKey.x;
   float t = uSandW.y + (dot(ns, uSunDir) - uSunDir.y) * uSandK.z * mix(0.3, 1.0, dyn.g) * sun;
   t += (sfbm(xz * 0.05 + 4.0) - 0.5) * 0.14 + (sfbm(vec2(a * 0.06, b * 0.9) + 31.0) - 0.5) * 0.05;
   t -= 0.04 * c; // freshly raked sand is a touch darker
@@ -986,18 +1119,38 @@ float sandTone(vec2 xz, vec3 n, vec4 dyn, float rip, bool frag) {
 // holds its lower part, so it sways less the deeper it stands (1 in the open; hold: uPushK.z)
 float swayKept(float sd, float H, float hold) { return 1.0 - hold * clamp(sd / H, 0.0, 1.0); }
 float coverDepth(vec2 xz, vec2 at, float lie, float h) { return uSand.x > 0.0 ? sandDepth(xz, at, lie, h) : snowDepth(xz, at, lie, h); }
-float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? sandTone(xz, n, dyn, 0.0, false) : snowTone(xz, n, dyn, pf, false); }
+float coverTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf) { return uSand.x > 0.0 ? sandTone(xz, n, dyn, 0.0, false, vec3(0.0)) : snowTone(xz, n, dyn, pf, false); }
 // ---- the Marsh's water (P.marsh) ----
 // The water itself is drawn after the scene (waterFrag); here the land knows where it stands.
 uniform vec4 uMarsh; // on, the water's level (m), the pools' lowest level (after rain), -
 uniform vec4 uOasisK; // the Dunes' oasis: how much the grass by its water turns lush, the lush row, the damp line (m: the sand under it is still wet from the water that stood there), how wet the rain has left the sand
-uniform vec4 uRain;  // the Marsh's rain: how wet everything is, drops glinting on the grass, rain (drops on the water), mist
+uniform vec4 uEdgeK;  // the waterline's glint (1 faint), how wet the ground at the water is (1), 1 on the Dunes, -
+uniform vec4 uRain;  // the Marsh's rain: how wet everything is, -, rain (drops on the water), mist
 uniform vec3 uBed;   // the silt under the water, at this hour
+// ---- the rocks (rocks.js) ----
+uniform sampler2D uRock;  // r: 0.6 m less how far off the nearest rock's edge is (more inside it), g the shadow it casts, ba the Stream's white water at it
+uniform vec4 uRockRect;   // its window (z 0: no rocks on this map)
+vec4 rockField(vec2 xz) { return uRockRect.z > 0.0 ? textureLod(uRock, rectUv(xz, uRockRect), 0.0) : vec4(0.0); }
+// A plant H m tall growing d m from a rock, leaning by lean: turned a little away from the stone, as what grows at
+// its foot reaches out for light, and never let into it (the wind, the comb or the cursor may press it that way):
+// its tip stops at the rock's edge
+vec2 rockLean(vec2 lean, vec2 xz, float d, float H) {
+  vec2 g = vec2(0.0);
+  int n = LOOP_N(uTerrain, 4);
+  for (int i = 0; i < n; i++) {
+    vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+    g -= a * rockField(xz + a * 0.04).r;
+  }
+  vec2 away = g / max(length(g), 1e-5);
+  float k = 1.0 - smoothstep(0.0, 0.35, d);
+  lean += away * 0.34 * k * k;
+  return lean + away * max(-(d - 0.01) / max(H, 0.05) - dot(lean, away), 0.0);
+}
 // whether a clump standing at land height h is inside the pools that never dry (below their lowest
 // level): bare silt there. The land is flat, so a few centimetres are metres of shore: the grass thins
 // out over a band from 6 cm above that level to 3 cm below it (each clump by its hash), so the
 // shoreline is ragged rather than a contour line, and a few clumps stand out into the shallows.
-bool inPool(float h, float hash) { return uMarsh.x > 0.0 && h < uMarsh.z - 0.03 + 0.09 * hash; }
+bool inPool(float h, float hash) { return uMarsh.x > 0.0 && uSand.x <= 0.0 && h < uMarsh.z - 0.03 + 0.09 * hash; } // (the Dunes' grass stands on in their puddles)
 // the mower's grow (mowAt) for a plant: in snow, what a stroke cut regrows only as the snow fills back
 // over it, so the path holds its stubble and nothing comes back tall and bare while it lies open
 vec3 mowHeld(vec2 xz, float R) {
@@ -1022,6 +1175,7 @@ uniform vec4 uTile;   // wrap centre xz, tile size, LOD mode (0 near, 1 far)
 uniform vec2 uBladeK; // width, height multipliers (the far blades are wider)
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows; // ramp rows: the species', and the one it mixes toward (withering)
 out float vMix;
 out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
@@ -1065,13 +1219,19 @@ void main() {
   vec4 ter = terrainAt(r);
   // on the Marsh nothing grows in the pools that never dry (the clump goes as one)
   if (uMarsh.x > 0.0 && inPool(terrainAt(cpos).x, aClump.w)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
+  // nothing grows under a rock; at its foot, in its shade and on its stony soil, the grass is shorter
+  vec4 rk = rockField(r);
+  float rd = 0.6 - rk.r;
+  if (rd < 0.015 + 0.035 * r2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
   vec4 dyn = dynAt(r);
+  dyn.g *= 1.0 - 0.62 * rk.g;
   vec3 mw = mowHeld(r, s1.x * (1.0 - s1.y));
   float grow = mw.x * (1.0 - pl.cut); // sowing cuts the old plant to stubble first
 
   // the mower cuts at one height whatever grows there
   float hf = mix(uMowP.x / s0.x, 1.0, grow);
   float H = uBlade.x * s0.x * (1.0 + (aSeed.x - 0.5) * 2.0 * uBlade2.y * s3.x) * hf * vis * uBladeK.y * lf * sink * tuft;
+  H *= 1.0 - 0.42 * (1.0 - smoothstep(0.03, 0.42, rd));
   // snow lies sd m deep over this clump: the blade stands in it (its surface hides what is under it),
   // and a blade wholly under it is not drawn
   vec4 pf = paintAt(r);
@@ -1098,6 +1258,20 @@ void main() {
   float kept = sd > 0.0 ? swayKept(sd, H, uPushK.z) : 1.0; // held by the snow or sand it stands in
   lean += uWindDir * uWind.x * s1.w * (0.2 + 0.9 * dyn.r + uWind.y * flutter) * kept;
   lean += mw.yz * (1.0 - grow);
+  // heavy rain weighs the grass down and knocks it about: its blades splay and droop a little under the
+  // water on them, and each, struck now and then by a drop (more often the harder it rains; hardly ever
+  // in drizzle), is knocked down and springs back, ringing a moment, so the sward shivers under it
+  float hr = smoothstep(0.25, 1.1, uRain.z);
+  if (hr > 0.0) {
+    lean += aRoot.zw * 0.16 * hr * kept;
+    float hh = fract(aSeed.w * 17.31 + aSeed.x * 7.77 + aSeed.z * 3.13);
+    float per = 0.8 + 1.2 * hh;
+    float tq = uTime / per + hh * 5.0, cyc = floor(tq), as = fract(tq) * per; // (s since it was struck)
+    float hit = step(fract(sin(cyc * 12.9898 + hh * 78.233) * 43758.5453), 0.55 * hr);
+    float knock = hit * smoothstep(0.0, 0.03, as) * exp(-as * 6.5) * cos(as * 19.0 - 0.35);
+    float ka = fract(hh * 7.3 + cyc * 0.37) * 6.2831853;
+    lean += (aRoot.zw + 0.6 * vec2(cos(ka), sin(ka))) * knock * 0.42 * (0.6 + 0.4 * hh) * kept;
+  }
   // each blade gives a little more or less and lags or leads a touch (from the push's rate of
   // change), so the parting isn't a perfect ring and the spring-back ripples rather than moves as one
   vec4 ps = pushAt(r);
@@ -1107,6 +1281,7 @@ void main() {
   float ll = length(lead);
   if (ll > 0.25) lead *= 0.25 / ll;
   lean += (ps.xy - lead) * give * uPushK.x * kept;
+  if (rk.r > 0.1) lean = rockLean(lean, r, rd, H);
   float l = length(lean);
   if (l > 1.25) lean *= 1.25 / l;
 
@@ -1127,6 +1302,8 @@ void main() {
   float above = rise - sd; // how far this point of the blade stands above the snow
   p.y -= sd + coverDip; // (in a mown path, on its floor)
   float w = uBlade.y * uBladeK.x * s0.y * (0.7 + 0.6 * aSeed.y) * pow(1.0 - t, uBlade.w * s3.y) * mix(0.6, 1.0, hf) * mix(0.4, 1.0, vis) * inversesqrt(keep) * mix(0.45, 1.0, lf);
+  // (at the water the grass's feet are seen, not hidden in the sward: a blade comes out of the ground narrow)
+  if (uMarsh.x > 0.0 && uSand.x <= 0.0) w *= mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 0.45, t)), 1.0 - smoothstep(0.05, 0.22, ter.x - uMarsh.y));
   p.xz += side * position.x * w * 0.5;
 
   // tone: one value per blade from its root, then a base-to-tip gradient
@@ -1141,17 +1318,22 @@ void main() {
   float rl = rayLift(vec3(r.x, ter.x, r.y), dyn);
   tone += brushRing(r) * 0.22 + rl;
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
+  vTone -= 0.13 * (1.0 - smoothstep(0.0, 0.2, rd)) * (1.0 - t); // (its foot in the rock's shade)
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
-  // by the oasis's water the dune grass turns lush (toward the summer meadow's own green)
+  // by the Dunes' puddles the dune grass turns lush (toward the summer meadow's own green): in them and
+  // on the ground up to about 12 cm over the line they stood at not long ago (a metre or so out, on the
+  // low ground's gentle slopes)
   if (uOasisK.x > 0.0 && vMix < 0.01) {
     vRows.y = uOasisK.y;
-    vMix = uOasisK.x * (1.0 - smoothstep(0.35, 1.6, ter.x - uMarsh.y));
+    vMix = uOasisK.x * (1.0 - smoothstep(0.03, 0.12, ter.x - uOasisK.z));
   }
   if (uMarsh.x > 0.0) {
     // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
-    // gathers). (Drops glinting on it are drawn over the scene: waterFrag's dropGlints.)
+    // gathers)
     vTone -= uRain.x * (0.08 + 0.1 * (1.0 - t));
+    // and where it stands at the water's edge its feet are wet: a touch darker low down
+    vTone -= 0.08 * uEdgeK.y * (1.0 - smoothstep(0.0, 0.08, ter.x - uMarsh.y)) * (1.0 - t) * (1.0 - t);
   }
   if (uSnow.x > 0.0) {
     // the blade melts into the snow where it stands in it, and holds a little on its upper part
@@ -1162,6 +1344,8 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  // (a blade faces the way it is turned, over the lie of the land; the light comes through its thin tip)
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t));
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
 }
@@ -1179,6 +1363,7 @@ uniform float uTime;
 uniform vec4 uBlade, uBlade2, uPushK, uShade, uTile;
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows;
 out float vMix;
 out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
@@ -1212,8 +1397,10 @@ void main() {
   float h2 = fract(aClump.z * 17.31 + 0.7);
 
   vec4 ter = terrainAt(r);
-  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
+  vec4 rk = rockField(r);
+  if (inPool(ter.x, 0.5) || rk.r > 0.57) { none(); return; } // (none in the water, nor under a rock)
   vec4 dyn = dynAt(r);
+  dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
   float sd = uSnow.x > 0.0 ? coverDepth(r, r, pf.a, aClump.z) : 0.0;
@@ -1232,6 +1419,7 @@ void main() {
   float kept = sd > 0.0 ? swayKept(sd, H, uPushK.z) : 1.0;
   lean += uWindDir * uWind.x * s1.w * (0.25 + 1.1 * dyn.r + 1.4 * uWind.y * flutter) * kept;
   lean += pushAt(r).xy * uPushK.x * 0.8 * kept;
+  if (rk.r > 0.1) lean = rockLean(lean, r, 0.6 - rk.r, H);
   float l = length(lean);
   if (l > 1.1) lean *= 1.1 / l;
 
@@ -1276,6 +1464,7 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -1304,6 +1493,7 @@ uniform float uTime;
 uniform vec4 uBlade, uBlade2, uPushK, uShade, uTile;
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows;
 out float vMix;
 out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
@@ -1327,7 +1517,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   float h2 = fract(aClump.w * 17.31 + 0.7);
   int part = position.z < 4.5 ? -1 : int(position.z - 4.5); // -1 stem, 0 the head, 1 its light
   vec4 ter = terrainAt(c), dyn = dynAt(c), pf = paintAt(c);
-  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
+  if (inPool(ter.x, 0.5) || rockField(c).r > 0.57) { none(); return; } // (none in the water, nor under a rock)
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
   float along = dot(c, uWindDir);
   float flutter = sin(uTime * 3.1 + along * 1.6 + h2 * 6.2831853);
@@ -1358,7 +1548,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
     float R = 0.115 * H * grow * mix(0.4, 1.0, open);
     // the light falls on the head from the sun's side (as it crosses the screen) and from the sky above
     vec2 ls = vec2(dot(uSunDir, camR), dot(uSunDir, camU));
-    vec2 toLight = normalize(ls + vec2(0.0, 0.45));
+    vec2 toLight = normalize(ls * uKey.x + vec2(0.0, 0.45));
     // in a cloud's shadow the sun-side steps sink and the head goes flat
     float lit = smoothstep(0.35, 1.0, dyn.g);
     float flush = (baseTone(pf.r, ter.yzw, dyn) - uPaintMean.x) * 0.4 + (h2 - 0.5) * 0.04;
@@ -1411,7 +1601,8 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
     p.y -= sd;
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
-  vFog = fogAt(wp.xyz);
+  vFog = fogAt(wp.xyz); // (the flower)
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 void main() {
@@ -1441,8 +1632,11 @@ void main() {
   vec2 rd = vec2(cos(aLeaf.x), sin(aLeaf.x));
   vec2 r = c + rd * aLeaf.y * reach * (0.85 + 0.3 * s0.y);
 
+  vec4 rk = rockField(r);
+  if (rk.r > 0.56) { none(); return; } // (nor under a rock)
   vec4 ter = terrainAt(r);
   vec4 dyn = dynAt(r);
+  dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
   vec3 mw = mowHeld(r, s1.x * (1.0 - s1.y));
   float sink = 1.0 - mix(0.55, 1.0, pl.cut) * pl.wither;
@@ -1471,7 +1665,7 @@ void main() {
   // posture (about 10 degrees), settling in as it opens; the wind rocks it a little
   float ta = fract(aLeaf.w * 3.71 + aClump.w * 1.93) * 6.2831853;
   vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-4));
-  vec2 face = vec2(cos(ta), sin(ta)) * (0.18 + 0.28 * fract(aLeaf.w * 9.17)) + sunXZ * 0.18 * s0.z;
+  vec2 face = vec2(cos(ta), sin(ta)) * (0.18 + 0.28 * fract(aLeaf.w * 9.17)) + sunXZ * 0.18 * s0.z * uKey.x;
   face = face * u + lean * 0.3;
 
   vec2 cd = camDirXZ(r);
@@ -1504,7 +1698,7 @@ void main() {
   float t = mix(0.5, 1.0, aLeaf.w) * mix(0.6, 1.0, u);
   if (position.z > 2.5) t *= mix(0.55, 1.0, position.y);
   float tone = baseTone(pf.r, ter.yzw, dyn) + (fract(aLeaf.w * 5.31) - 0.5) * uLight2.y;
-  tone += (dot(n, uSunDir) - uSunDir.y) * 0.3 * sun;
+  tone += (dot(n, uSunDir) - uSunDir.y) * 0.3 * sun * uKey.x;
   // the sheen the whole mass shares, as the grass around it has (its sun side only: nothing that
   // changes as the camera turns)
   vec2 shared = pf.gb * uCombAmt + uWindDir * uWind.x * (0.2 + 0.9 * dyn.r);
@@ -1531,6 +1725,7 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -1552,8 +1747,10 @@ uniform vec4 uPushK;
 uniform vec4 uReedTile; // wrap centre xz, tile size, fade start (share of half the tile)
 uniform vec4 uReed;     // height (m), leaf width (m), beds (0 none .. 1 the whole margin), heads (share of stems out)
 uniform vec4 uReedRows; // the leaves' ramp row, the heads' (rust), the heads' (straw), -
+uniform vec4 uReedSpot; // the Dunes: only within z m of xy (the big puddle), or z 0 anywhere
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows;
 out float vMix;
 out float vSnow;
@@ -1564,12 +1761,15 @@ float rh(float x) { return fract(sin(x * 91.345 + 3.1) * 43758.5453); }
 void main() {
   if (uMarsh.x <= 0.0) { none(); return; }
   vec2 r = uReedTile.xy + mod(aClump.xy - uReedTile.xy + 0.5 * uReedTile.z, uReedTile.z) - 0.5 * uReedTile.z;
+  if (uReedSpot.z > 0.0 && length(r - uReedSpot.xy) > uReedSpot.z) { none(); return; }
   float hc = aClump.z;
   vec4 ter = terrainAt(r);
   // from 17 cm under the pools' lowest level (standing in the water) to 5 cm over it, in beds
   float band = smoothstep(uMarsh.z - 0.17, uMarsh.z - 0.11, ter.x) * (1.0 - smoothstep(uMarsh.z + 0.0, uMarsh.z + 0.05, ter.x));
   float cut = fract(hc * 7.31) * 0.7 + 0.1;
   if (band <= cut) { none(); return; } // most clumps: off the margin (one texel, before the noise)
+  vec4 rk = rockField(r);
+  if (rk.r > 0.54) { none(); return; } // (nor under a rock)
   float bedN = vnoise(r * 0.08 + 3.7) * 0.7 + vnoise(r * 0.29 + 1.1) * 0.3;
   float bed = smoothstep(1.0 - uReed.z, 1.15 - uReed.z, bedN);
   float far = 1.0 - smoothstep(uReedTile.w, 1.0, length(r - uReedTile.xy) / (0.5 * uReedTile.z));
@@ -1593,10 +1793,12 @@ void main() {
   vec2 outD = vec2(cos(yaw), sin(yaw));
   float arch = leaf ? 0.12 + 0.4 * rh(ph + 7.0) * rh(ph + 7.0) : 0.04;
   vec4 dyn = dynAt(r);
+  dyn.g *= 1.0 - 0.62 * rk.g;
   float along = dot(r, uWindDir);
   float flutter = sin(uTime * (leaf ? 2.3 : 1.6) + along * 0.9 + rh(ph + 8.0) * 6.2831853);
   vec2 lean = outD * arch + uWindDir * uWind.x * (leaf ? 0.2 : 0.13) * (0.35 + 0.9 * dyn.r + 0.8 * uWind.y * flutter);
   lean += pushAt(r).xy * uPushK.x * 0.45;
+  if (rk.r > 0.1) lean = rockLean(lean, r, 0.6 - rk.r, H);
   float l = length(lean);
   if (l > 1.0) lean /= l;
   float bt = u * u;
@@ -1613,7 +1815,7 @@ void main() {
   p.xz += side * position.x * w * 0.5;
   // tone: darker low down, lighter up the leaf; cloud shade, gust glints, the godrays, the rain's wet
   float sun = mix(0.2, 1.0, dyn.g);
-  float tone = 0.3 + 0.42 * u + 0.14 * sun + (rh(ph + 10.0) - 0.5) * 0.14 + (dot(normalize(vec3(outD.x, 1.5, outD.y)), uSunDir) - 0.6) * 0.25 * sun;
+  float tone = 0.3 + 0.42 * u + 0.14 * sun + (rh(ph + 10.0) - 0.5) * 0.14 + ((dot(normalize(vec3(outD.x, 1.5, outD.y)), uSunDir) - 0.83 * uSunDir.y) * uKey.x + 0.83 * uKey.y - 0.6) * 0.25 * sun;
   tone -= (1.0 - dyn.g) * uLight.y;
   tone += u * dyn.r * uLight2.x * sun;
   tone += rayLift(vec3(base.x, ter.x, base.y), dyn);
@@ -1631,123 +1833,352 @@ void main() {
   vSnowTone = 0.0;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(camDirXZ(base), 0.0).xzy), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
 
-// ---- the Marsh's stones: real ones along the banks and in the shallows ---------------------------------
-// One instance per candidate spot on a grid that wraps around the focus (uStoneTile): out where the land
-// lies from 18 cm under the pools' lowest level to 14 cm over it, in clusters (a slow noise; more of
-// them with uStone.x). A stone is a sphere pushed out of round by noise, flattened underneath, wide and
-// low, turned its own way, sunk a third into the ground; most are small, a few boulders. Painted as
-// the references paint them: a warm lit face with a soft terminator, a cool shade side lit by the sky,
-// darker where wet at the waterline and under it.
-export const stoneVert = NOISE + TERRAIN + FIELDS + /* glsl */ `
-in vec4 aStone; // place on the tile (xz), hash, threshold
-uniform vec4 uStoneTile; // wrap centre xz, tile size, fade start (share of half the tile)
-uniform vec4 uStone;     // how many (0 none .. 1 many), the sun (1 clear .. low under rain cloud), 1 the Stream's rocks, -
-out vec3 vN;
-out vec3 vWP;
-out float vFog;
-out float vShade;
-flat out float vH;
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0, 1.0, 0.0); vWP = vec3(0.0); vFog = 0.0; vShade = 1.0; vH = 0.0; }
-void main() {
-  if (uMarsh.x <= 0.0 || uStone.x <= 0.0) { none(); return; }
-  if (uStone.z > 0.5) {
-    // the Stream's rocks (streamRock): a run of 48 steps along it around the focus, each standing on the
-    // bed and breaking the surface by 6-20 cm (at the water's after-rain level: a downpour, 12 cm up,
-    // covers the lowest)
-    vec4 rk = streamRock(int(floor(uStoneTile.x / 1.7)) - 24 + int(aStone.x));
-    if (rk.w < 0.5) { none(); return; }
-    vec4 tr = terrainAt(rk.xy);
-    float hh = fract(rk.z * 41.7 + rk.x * 0.137);
-    // a low, broad dome over the water; under it the rock runs down into the bed
-    float top = uMarsh.z + 0.06 + 0.14 * hh;
-    float up = rk.z * (0.55 + 0.25 * fract(hh * 3.1)), cy = top - up;
-    float down = max(cy - tr.x + 0.06, 0.05);
-    vec3 rd = normalize(position);
-    float rb = 1.0 + 0.3 * (vnoise(rd.xz * 1.6 + rd.y * 1.3 + hh * 40.0) - 0.5) + 0.16 * (vnoise(rd.xy * 3.4 + rd.z * 2.0 + hh * 17.0) - 0.5);
-    vec3 rp = rd * rb;
-    // facets: flatten its top a little, as a worn stone's
-    rp.y = min(rp.y, 0.9 + 0.1 * vnoise(rd.xz * 2.0 + hh * 9.0));
-    vec3 rs = vec3(rk.z * 1.2, rp.y > 0.0 ? up : down, rk.z * (0.8 + 0.35 * fract(hh * 5.3)));
-    float ry = hh * 18.85;
-    mat2 RR = mat2(cos(ry), -sin(ry), sin(ry), cos(ry));
-    vec3 rn = rd / rs;
-    rp *= rs;
-    rp.xz = RR * rp.xz;
-    rn.xz = RR * rn.xz;
-    vN = normalize(rn);
-    vec3 rw = vec3(rk.x, cy, rk.y) + rp;
-    vWP = rw;
-    vFog = fogAt(rw);
-    vShade = dynAt(rk.xy).g;
-    vH = hh;
-    gl_Position = projectionMatrix * viewMatrix * vec4(rw, 1.0);
-    return;
+// ---- rocks (rocks.js) ----------------------------------------------------------------------------------
+// A rock's shape: rockF in rocks.js, which see. p in its own unit frame, v which shape, k how sharp its edges
+// are. Returns the slope of how far p lies outside it (xyz) and that distance (w); edge: how near an edge
+// between two faces p is (0 in the middle of a face .. 0.5 on an edge .. more at a corner); tint: a number of
+// the face's own (0..1), blended over the edges
+const ROCKF = /* glsl */ `
+uniform sampler2D uRockP; // a row to a shape: its 16 faces' planes, the sway's phases and its top, two cracks, its beds
+#ifndef LOOP_N
+#define LOOP_N(tex, n) (textureSize(tex, 0).x > 0 ? (n) : 0)
+#endif
+float rockUneven = 1.0; // (how uneven its faces are lit: the painted look keeps them plain)
+vec4 rockF(vec3 p, int v, float k, out float edge, out float tint) {
+  vec3 ph = texelFetch(uRockP, ivec2(16, v), 0).xyz;
+  vec3 a1 = 2.9 * p.yzx + ph, a2 = 6.7 * p.zxy + 1.7 * ph.yzx;
+  vec3 q = p + 0.055 * sin(a1) + 0.022 * sin(a2);
+  float m = -1e3, s = 0.0, t = 0.0;
+  vec3 g = vec3(0.0);
+  int n = LOOP_N(uRockP, 16);
+  for (int i = 0; i < n; i++) {
+    vec4 pl = texelFetch(uRockP, ivec2(i, v), 0);
+    float x = dot(pl.xyz, q) - pl.w, e = exp(-k * abs(x - m)), h = fract(float(i) * 0.618 + float(v) * 0.37);
+    if (x > m) { s = s * e + 1.0; g = g * e + pl.xyz; t = t * e + h; m = x; }
+    else { s += e; g += pl.xyz * e; t += h * e; }
   }
-  vec2 r = uStoneTile.xy + mod(aStone.xy - uStoneTile.xy + 0.5 * uStoneTile.z, uStoneTile.z) - 0.5 * uStoneTile.z;
-  vec4 ter = terrainAt(r);
-  float band = smoothstep(uMarsh.z - 0.2, uMarsh.z - 0.12, ter.x) * (1.0 - smoothstep(uMarsh.z + 0.07, uMarsh.z + 0.15, ter.x));
-  if (band <= aStone.w) { none(); return; }
-  float cl = vnoise(r * 0.16 + 5.0) * 0.65 + vnoise(r * 0.55 + 1.3) * 0.35;
-  float far = 1.0 - smoothstep(uStoneTile.w, 1.0, length(r - uStoneTile.xy) / (0.5 * uStoneTile.z));
-  float vis = band * smoothstep(1.0 - 0.9 * uStone.x, 1.15 - 0.9 * uStone.x, cl) * far;
-  if (vis <= aStone.w) { none(); return; }
-  float h = aStone.z;
-  float s = (0.08 + 0.34 * pow(fract(h * 7.31), 3.0)) * mix(0.6, 1.0, smoothstep(aStone.w, aStone.w + 0.3, vis));
-  vec3 sc = vec3(1.0 + 0.45 * fract(h * 3.7), 0.62 + 0.3 * fract(h * 5.9), 0.75 + 0.3 * fract(h * 11.3)) * s;
-  vec3 dir = normalize(position);
-  float bump = 1.0 + 0.24 * (vnoise(dir.xz * 1.8 + dir.y * 1.3 + h * 40.0) - 0.5) + 0.1 * (vnoise(dir.xy * 3.4 + dir.z + h * 17.0) - 0.5);
-  vec3 pos = dir * bump;
-  pos.y = max(pos.y, -0.45);
-  float yaw = h * 18.85;
-  mat2 R = mat2(cos(yaw), -sin(yaw), sin(yaw), cos(yaw));
-  vec3 p = pos * sc;
-  p.xz = R * p.xz;
-  vec3 nn = dir / sc;
-  nn.xz = R * nn.xz;
-  vN = normalize(nn);
-  vec3 wp = vec3(r.x, ter.x - 0.22 * sc.y, r.y) + p;
-  vWP = wp;
-  vFog = fogAt(wp);
-  vShade = dynAt(r).g;
-  vH = h;
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  g /= s;
+  edge = 1.0 - 1.0 / s;
+  tint = t / s;
+  // (through the sway, so the faces are lit as gently uneven as they are)
+  g += ((g * 0.1595 * cos(a1)).zxy + (g * 0.1474 * cos(a2)).yzx) * rockUneven;
+  return vec4(g, m + log(s) / k);
 }
 `
-export const stoneFrag = /* glsl */ `
-uniform vec3 uBed;
+
+// One instance per rock (rocks.js): iA where its middle is (xyz) and its turn; iB its half-sizes and which
+// shape; iC its hash, how mossy, its kind of stone, how sharp its edges. The mesh's points come from a
+// texture, a row to a shape
+export const rockVert = FIELDS + /* glsl */ `
+in vec4 iA, iB, iC;
+uniform sampler2D uRockV;
+uniform vec4 uRockK; // the focus (xz), how clear the weather's sun is, 1 where a current breaks on them
+out vec3 vP;
+out vec3 vWP;
+out vec3 vF;      // its fog; the land's height here; the sun on the land about it
+flat out vec4 vB, vC;
+flat out vec2 vR; // its turn
+void main() {
+  vec3 p = texelFetch(uRockV, ivec2(gl_VertexID, int(iB.w + 0.5)), 0).xyz;
+  // (the farthest dwindle away before the last of them end: far out in the blur)
+  float far = 1.0 - smoothstep(16.0, 18.0, length(iA.xz - uRockK.xy));
+  if (uMarsh.x <= 0.0 || far <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vR = vec2(cos(iA.w), sin(iA.w));
+  vec3 w = p * iB.xyz * far;
+  w.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * w.xz;
+  w += iA.xyz;
+  vP = p;
+  vWP = w;
+  vB = iB;
+  vC = iC;
+  // (its light: the land's round it on the side it faces the sun, clear of its own shadow)
+  vF = vec3(fogAt(w), terrainAt(w.xz).x, dynAt(iA.xz + normalize(uSunDir.xz + vec2(1e-4)) * iB.x).g);
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}
+`
+// Painted as the references paint a boulder: a few clear planes, each nearly one tone (a light top, a
+// half-tone flank, a cool shade side lit by the sky), their edges worn pale; the stone's own colour in broad quiet
+// blotches; a crack or two; lichen on the dry upper faces and moss where it is damp and shaded, in the
+// grass's own colours. And where it meets the world it takes on what is there: the grass's green light and its shade
+// round its foot, the water's light under its lower faces, and at the water a dark, rich, wet band, ragged at the
+// top, with a thin broken highlight along the very edge
+export const rockFrag = FIELDS + ROCKF + /* glsl */ `
+uniform sampler2D uLut;
 uniform vec3 uBg;
-uniform vec3 uSunDir;
-uniform vec4 uStone;
-uniform vec4 uMarsh;
-uniform vec4 uRain;
-in vec3 vN;
+uniform vec4 uRockK;
+uniform vec4 uShade;
+uniform float uMossRow;
+uniform float uTime;
+uniform float uLook; // 1: the painted look (rockPaint), 0 the natural
+in vec3 vP;
 in vec3 vWP;
-in float vFog;
-in float vShade;
-flat in float vH;
+in vec3 vF;
+flat in vec4 vB, vC;
+flat in vec2 vR;
+out vec4 o;
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
+  vec4 lo = vec4(spHash(a), spHash(a + vec2(1, 0)), spHash(a + vec2(0, 1)), spHash(a + vec2(1, 1)));
+  vec4 hi = vec4(spHash(b), spHash(b + vec2(1, 0)), spHash(b + vec2(0, 1)), spHash(b + vec2(1, 1)));
+  vec4 v = mix(lo, hi, u.z);
+  return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y);
+}
+// The painted look (P.marsh.look): the same rock as a painter would block it in. Each face is one clean tone out of
+// three: creamy where it faces the light, a cool pale grey where it turns off, blue-lilac in the shade, met in a soft
+// edge that wavers a little, like a brush's. No grain, pits, cracks or lichen; the moss is one soft shape on top in the
+// grass's own two tones, and the water leaves one plain darker band. n: how it faces; b: a slow noise over it
+vec3 rockPaint(vec3 n, float b, float edge, float tint) {
+  float h = vC.x, lit = vF.z, over = vWP.y - uMarsh.y, up = vWP.y - vF.y;
+  float bedL = dot(uBed, vec3(0.3333)) / 0.257, dayK = smoothstep(0.45, 0.9, bedL);
+  float sun = uRockK.z * mix(0.25, 1.0, lit) * uKey.x;
+  // how much light the face gets, all told: the sun's on it, and the sky's on what faces up; each face a little its own
+  float t = 0.62 * max(dot(n, uSunDir), 0.0) * mix(0.35, 1.0, sun) + 0.3 * n.y + 0.3 * (tint - 0.5) + 0.05 * (b - 0.5);
+  float hi = smoothstep(0.52, 0.72, t), mid = smoothstep(0.16, 0.32, t);
+  // (each rock's own colour: honey, or toward a rosy sand)
+  float own = fract(h * 23.0);
+  vec3 warm = mix(vec3(0.97, 0.89, 0.7), vec3(0.96, 0.85, 0.74), own), turned = mix(vec3(0.81, 0.715, 0.61), vec3(0.8, 0.685, 0.66), own);
+  // (a low sun leaves the shade to the sky, which is blue enough by itself: skyLit; and so does the moon)
+  float cool = smoothstep(0.1, 0.5, uSunDir.y) * dayK;
+  vec3 c = mix(mix(mix(vec3(0.6, 0.55, 0.53), vec3(0.52, 0.52, 0.67), cool), turned, mid), warm, hi * mix(0.6, 1.0, sun));
+  c = mix(mix(vec3(dot(c, vec3(0.3333))), c, 0.3), c, dayK);   // (by moonlight there is little colour to see)
+  // (a touch lighter along the edges of the upper faces, and the grass's green, or the water's blue, thrown up under it)
+  c *= 1.0 + 0.07 * smoothstep(0.25, 0.5, edge) * smoothstep(0.0, 0.5, n.y);
+  float onLand = smoothstep(-0.01, 0.05, vF.y - uMarsh.y), low = 1.0 - smoothstep(0.0, 0.32, mix(over, up, onLand));
+  c = mix(c, c * mix(mix(vec3(0.85, 0.9, 0.9), vec3(0.72, 0.95, 1.02), cool), vec3(0.8, 0.94, 0.66), onLand), 0.75 * low * (1.0 - 0.5 * hi));
+  vec3 hour = uBed / max(bedL * 0.257, 1e-3);
+  c *= mix(vec3(1.0), hour, 0.3) * mix(vec3(0.62, 1.0, 1.16), vec3(1.0), dayK) * bedL * mix(0.86, 1.0, lit);
+  // wet at the water
+  float wTop = 0.045 + 0.05 * (b - 0.5), wet = smoothstep(wTop + 0.01, wTop - 0.01, over) * step(0.001, uMarsh.x);
+  c *= mix(vec3(1.0), mix(vec3(0.68), vec3(0.58, 0.68, 0.76), cool), max(wet, 0.3 * uRain.x));
+  // moss
+  // (a cap on its top, creeping a little further down the side away from the sun)
+  float mu = 0.55 * n.y + 0.55 * vP.y - 0.15 * dot(n.xz, uSunDir.xz) + 0.4 * (b - 0.5) - mix(1.14, 0.5, vC.y) - 0.6 * smoothstep(wTop + 0.08, wTop, over);
+  float moss = smoothstep(-0.05, 0.09, mu), mt = 0.5 + 0.16 * smoothstep(0.4, 0.75, t) * sun - (1.0 - lit) * uLight.y * 0.8;
+  c = mix(c, texture(uLut, vec2(clamp(mt, 0.002, 0.998), uMossRow)).rgb, 0.85 * moss);
+  // the shade it stands in
+  c = mix(c, c * vec3(0.5, 0.64, 0.6), 0.8 * onLand * (1.0 - smoothstep(0.0, 0.14, up)));
+  return c;
+}
+void main() {
+  int shape = int(vB.w + 0.5);
+  float edge, tint, h = vC.x;
+  rockUneven = uLook > 0.5 ? 0.25 : 1.0;
+  vec4 F = rockF(vP, shape, vC.w, edge, tint);
+  if (uLook > 0.5) {
+    vec3 pn = F.xyz / vB.xyz;
+    pn.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * pn.xz;
+    pn = normalize(pn);
+    vec3 pc = rockPaint(pn, n3(vP * vB.xyz * 3.4 + h * 37.0), edge, tint);
+    pc *= 1.0 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
+    o = vec4(mix(pc * skyLit(pn, vF.z), uBg, vF.x), 1.0);
+    return;
+  }
+  vec3 m = vP * vB.xyz + h * 37.0;               // (where on it, in metres: its markings are the same size on any)
+  float px = max(length(fwidth(vWP)), 1e-5);     // a pixel's width on it (m)
+  // its roughness: noise in three sizes, and the slope of the two finer
+  float big = 0.5, med = 0.5, fine = 0.5, side = 0.5, grit = 0.5;
+  int nn = LOOP_N(uRockP, 5);
+  for (int i = 0; i < nn; i++) {
+    float x = n3(i == 0 ? m * 3.1 : i == 1 ? m * 11.0 : i == 2 ? m * 34.0 : i == 3 ? m * 6.0 + 9.0 : m * 95.0);
+    if (i == 0) big = x; else if (i == 1) med = x; else if (i == 2) fine = x; else if (i == 3) side = x; else grit = x;
+  }
+  fine = mix(fine, 0.5, smoothstep(0.008, 0.02, px)); // (what would be finer than a pixel evens out)
+  grit = mix(grit, 0.5, smoothstep(0.003, 0.008, px));
+  vec3 n = F.xyz / vB.xyz;
+  n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
+  n = normalize(n);
+  // (the face a little pitted: the noise tips it, more on the flanks than on the worn top)
+  vec3 nf = n;
+  n = normalize(n + (vec3(med, fine, side) - 0.5) * vec3(0.26, 0.16, 0.26));
+
+  // ---- the stone ----
+  float kind = vC.z;
+  vec3 a = kind < 0.5 ? vec3(0.7, 0.68, 0.62) : kind < 1.5 ? vec3(0.68, 0.6, 0.49) : kind < 2.5 ? vec3(0.5, 0.53, 0.54) : vec3(0.6, 0.48, 0.4);
+  vec3 b = kind < 0.5 ? vec3(0.6, 0.56, 0.48) : kind < 1.5 ? vec3(0.59, 0.55, 0.5) : kind < 2.5 ? vec3(0.57, 0.56, 0.51) : vec3(0.53, 0.48, 0.43);
+  vec3 base = mix(a, b, smoothstep(0.38, 0.62, big * 0.7 + med * 0.3));
+  base *= (0.93 + 0.14 * fract(h * 23.0)) * (0.88 + 0.24 * tint) * (0.93 + 0.14 * fine) * (0.965 + 0.07 * grit);
+  // its beds: faint bands, nearly level, on some
+  vec4 bed = texelFetch(uRockP, ivec2(19, shape), 0);
+  float cross = 1.0 - pow(dot(F.xyz, bed.xyz) / length(F.xyz), 2.0);   // (they show on the faces that cut across them)
+  float band = smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(dot(m, bed.xyz) * 46.0 + 9.0 * big + 3.0 * med));
+  base *= 1.0 + (band - 0.5) * 0.13 * smoothstep(0.3, 0.8, cross) * smoothstep(0.35, 0.6, side) * step(0.4, fract(h * 7.7)) * (1.0 - smoothstep(0.012, 0.03, px));
+  float bedL = dot(uBed, vec3(0.3333)) / 0.257, dayK = smoothstep(0.45, 0.9, bedL);
+  vec3 hour = uBed / max(bedL * 0.257, 1e-3);
+  base *= mix(vec3(1.0), hour, 0.3) * mix(vec3(0.62, 1.0, 1.16), vec3(1.0), dayK) * bedL;             // (moonlight is blue)
+
+  // ---- what lies about it: the land, or the water ----
+  float over = vWP.y - uMarsh.y;                                      // (m over the water)
+  float onLand = smoothstep(-0.01, 0.05, vF.y - uMarsh.y);            // (it stands in the grass here, not in the water)
+  float up = vWP.y - vF.y;                                            // (m over the ground)
+  float rag = (0.6 * med + 0.4 * big - 0.5);
+  float wTop = 0.028 + 0.075 * clamp(0.5 + 1.4 * rag, 0.0, 1.0);       // how far up the water has wetted it
+  float wet = smoothstep(wTop + 0.012, wTop - 0.012, over) * step(0.001, uMarsh.x);
+
+  // ---- light ----
+  float lit = vF.z;
+  float sun = uRockK.z * mix(0.25, 1.0, lit) * uKey.x;
+  float nl = dot(n, uSunDir);
+  float lt = smoothstep(-0.03, 0.17, nl) * sun;
+  vec3 shade = base * (0.46 + 0.28 * n.y) * vec3(0.82, 0.92, 1.1);
+  vec3 light = base * (0.84 + 0.42 * max(nl, 0.0)) * mix(vec3(1.0), vec3(1.06, 1.0, 0.9), dayK);
+  // the light off the grass round it, and off the water, under its lower faces
+  float under = 0.5 - 0.5 * n.y;
+  shade += base * mix(vec3(0.02, 0.13, 0.12) * (1.0 - smoothstep(0.0, 0.3, over)), vec3(0.09, 0.15, 0.02), onLand) * under * (0.4 + 0.6 * lit) * 1.5;
+  vec3 c = mix(shade, light, lt);
+  c *= mix(0.8, 1.0, smoothstep(0.0, 0.3, min(up, over + 0.06)));
+  // worn edges are paler, and catch the light; broken up, never an outline
+  float worn = smoothstep(0.3, 0.5, edge) * smoothstep(0.35, 0.62, 0.55 * med + 0.45 * fine + 0.12);
+  c *= 1.0 + worn * mix(0.08, 0.15, lt) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, n.y));
+  // a crack or two: thin, dark, fading in and out along their length, their lower lip lit
+  for (int i = 0; i < 2; i++) {
+    vec4 cr = texelFetch(uRockP, ivec2(17 + i, shape), 0);
+    float s = dot(cr.xyz, vP) - cr.w + 0.34 * (big - 0.5) + 0.13 * (med - 0.5) + 0.03 * (fine - 0.5), sc = min(vB.x, vB.z);
+    float d = s * sc, w = max(0.0055 * smoothstep(0.44, 0.7, side * 0.75 + big * 0.25), 1e-4), aw = max(px * 0.7, 0.002);
+    float on = step(vC.w > 12.0 ? 0.15 + float(i) * 0.5 : 0.85, fract(h * 13.3 + float(i) * 0.4)) * smoothstep(0.0012, 0.003, w) * min(w / aw, 1.0);
+    c *= 1.0 - 0.5 * on * (1.0 - smoothstep(w, w + aw, abs(d)));
+    c *= 1.0 + 0.14 * on * lt * (1.0 - smoothstep(0.0, w + aw, abs(d - w - aw)));
+  }
+
+  // ---- lichen, on the dry upper faces of the bigger ones: small pale crusts, in patches ----
+  if (vC.w > 12.0) {
+    vec3 q = m * 17.0 + (vec3(med, side, big) - 0.5) * 1.6, i0 = floor(q - 0.5);
+    float li = 0.0, hue = 0.0;
+    int n8 = LOOP_N(uRockP, 8);
+    for (int i = 0; i < n8; i++) {
+      vec3 id = i0 + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+      float r0 = spHash(id.xy + id.z * 19.7), r1 = spHash(id.yz + id.x * 7.3 + 3.1);
+      vec3 at = id + 0.5 + 0.5 * (vec3(r0, r1, fract(r0 * 17.0 + r1)) - 0.5);
+      float R = 0.46 * fract(r1 * 9.1) * step(0.3, r0), d = length(q - at) + 0.75 * (fine - 0.5) + 0.25 * (grit - 0.5);
+      float k = 1.0 - smoothstep(R - 0.04, R + 0.04 + px * 17.0, d);
+      k *= step(0.08, R) * (0.8 + 0.2 * fine);
+      if (k > li) { li = k; hue = fract(r0 * 31.0); }
+    }
+    li *= smoothstep(0.52, 0.64, side * 0.6 + big * 0.4 + 0.08 * n.y) * smoothstep(-0.1, 0.4, n.y) * smoothstep(0.05, 0.14, over) * (1.0 - smoothstep(0.02, 0.05, px));
+    vec3 lc = hue < 0.75 ? vec3(0.71, 0.74, 0.64) : vec3(0.74, 0.62, 0.32);
+    lc *= dot(c, vec3(0.3333)) / 0.5;
+    c = mix(c, lc, 0.5 * li);
+  }
+
+  // ---- wet at the water: darker and richer, green low down where it never dries ----
+  float rain = uRain.x;
+  vec3 cw = c * vec3(0.5, 0.5, 0.47);
+  cw = max(mix(vec3(dot(cw, vec3(0.3333))), cw, 1.45), 0.0);
+  cw = mix(cw, vec3(0.2, 0.25, 0.12) * dot(c, vec3(0.3333)) * 2.0, 0.45 * smoothstep(0.02, -0.03, over) * (0.5 + 0.5 * med));
+  c = mix(c, cw, max(wet, 0.4 * rain));
+  c *= 1.0 + 0.07 * smoothstep(wTop + 0.05, wTop + 0.014, over) * (1.0 - wet) * step(0.001, uMarsh.x);   // (and just over it, a pale line where it dries)
+
+  // ---- moss: on the tops and the shaded shoulders of the mossy ones, thickest low down by the ground ----
+  float mu = 0.62 * n.y - 0.22 * nl * sun + 1.0 * (0.75 * big + 0.25 * med - 0.5) + 0.42 * onLand * (1.0 - smoothstep(0.02, 0.26, up)) - (0.86 - 0.72 * vC.y);
+  mu -= 0.6 * smoothstep(wTop + 0.05, wTop - 0.01, over);
+  float moss = smoothstep(-0.02, 0.1 + px * 2.0, mu + 0.24 * (fine - 0.5) + 0.12 * (grit - 0.5));
+  c = mix(c, c * vec3(0.8, 0.9, 0.62), 0.8 * smoothstep(-0.2, 0.02, mu));                                    // (the stone about it stained green)
+  c *= 1.0 - 0.22 * smoothstep(-0.05, 0.02, mu) * (1.0 - moss);          // (its thickness: a line of shade under its edge)
+  float mt = 0.4 + 0.22 * max(nl, 0.0) * lt + 0.2 * (n.y - 0.6) + 0.2 * (fine - 0.5) + 0.12 * (grit - 0.5) + 0.1 * (med - 0.5) + 0.07 * smoothstep(0.0, 0.3, mu) - (1.0 - lit) * uLight.y * 0.8 - 0.06 * rain;
+  vec3 mc = texture(uLut, vec2(clamp(mt, 0.002, 0.998), uMossRow)).rgb * vec3(1.04, 0.97, 0.9);
+  c = mix(c, mc, 0.9 * moss);
+
+  // ---- seated: the grass's shade round its foot, the dark line where it goes into the ground ----
+  float foot = onLand * (1.0 - smoothstep(0.0, 0.2, up));
+  c = mix(c, c * vec3(0.5, 0.62, 0.52), foot * foot * 0.9);
+  c *= 1.0 - 0.45 * onLand * (1.0 - smoothstep(0.0, 0.045, up));
+
+  // ---- shine: wet stone mirrors a little of the sky, most at a slant, and the sun ----
+  vec3 v = normalize(uCamPos - vWP);
+  float fr = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 4.0), shiny = max(wet * smoothstep(-0.02, 0.0, over), 0.6 * rain) * (1.0 - 0.7 * moss);
+  c = mix(c, mix(uBg, vec3(1.0), 0.2), shiny * (0.05 + 0.4 * fr));
+  c += vec3(1.0, 0.96, 0.86) * 0.3 * shiny * sun * smoothstep(0.35, 0.8, pow(max(dot(reflect(-v, n), uSunDir), 0.0), 22.0));
+  // the edge of the water drawn up onto it catches the light: a pixel or two, in pieces that come and go as the
+  // wavelets lap at it and slide round it with the wind (as along the banks: waterFrag)
+  float py = max(fwidth(vWP.y), 1e-4);
+  float gl = (1.0 - smoothstep(0.8 * py, 2.4 * py, over)) * step(-0.5 * py, over) * (1.0 - smoothstep(0.7, 0.95, n.y));
+  float gr = uTime * (0.5 + 1.2 * min(uWind.x * 2.0, 1.5)) + h * 9.0, gi = floor(gr), gw = smoothstep(0.0, 1.0, gr - gi);
+  vec2 gq = vWP.xz * 9.0 + h * 37.0 - uWindDir * uTime * 0.1;
+  float gp = mix(spNoise(gq + mod(gi, 53.0) * 7.31), spNoise(gq + mod(gi + 1.0, 53.0) * 7.31), gw);
+  gl *= smoothstep(0.49, 0.61, gp) * mix(0.45, 1.0, lt) * uEdgeK.x * step(0.001, uMarsh.x);
+  c = mix(c, mix(c, vec3(1.0), 0.65), min(gl, 1.0) * 0.55);
+
+  // (the painter's darker foreground, as the ground has)
+  c *= 1.0 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
+  o = vec4(mix(c * skyLit(n, lit), uBg, vF.x), 1.0);
+}
+`
+// The field (rocks.js): each rock from above, on a quad over all it touches
+export const rockFieldVert = /* glsl */ `
+in vec4 iA, iB, iC, iD; // (iD: the current where it stands, its way and speed, and the rock's radius at the water)
+uniform vec4 uRockRect, uRockK, uMarsh;
+uniform vec3 uSunDir;
+out vec2 vXZ;
+flat out vec4 vA, vB, vC, vD;
+flat out vec4 vS; // its shadow's way, how far it falls for each metre up; how far its nearness reaches
+void main() {
+  vA = iA; vB = iB; vC = iC; vD = iD;
+  float R = max(iB.x, iB.z), reach = clamp(R * 1.3, 0.12, 0.6);
+  vec2 lo = vec2(-R - reach), hi = -lo;
+  vec2 sx = -normalize(uSunDir.xz + vec2(1e-4)) * min(length(uSunDir.xz) / max(uSunDir.y, 0.05), 3.0);
+  vS = vec4(sx, reach, 0.0);
+  vec2 s = sx * iB.y * 1.9;
+  lo = min(lo, s - R); hi = max(hi, s + R);
+  if (iD.z * uRockK.w > 0.35 && iD.w > 0.0) {
+    vec2 w = iD.xy * (iD.w * 8.0 + 1.0);
+    lo = min(lo, w - iD.w * 4.0); hi = max(hi, w + iD.w * 4.0);
+  }
+  vXZ = iA.xz + mix(lo, hi, position.xy);
+  gl_Position = vec4((vXZ - uRockRect.xy) / uRockRect.zw * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+export const rockFieldFrag = ROCKF + /* glsl */ `
+uniform sampler2D uTerrain;
+uniform vec4 uTerrRect, uRockRect, uRockK, uMarsh, uKey;
+in vec2 vXZ;
+flat in vec4 vA, vB, vC, vD, vS;
 out vec4 o;
 void main() {
-  vec3 n = normalize(vN);
-  float h = vH;
-  // mostly pale stone, some warm ochre and rust, a few slate; lit as the hour lights the bed
-  vec3 base = h < 0.45 ? vec3(0.78, 0.75, 0.66) : h < 0.65 ? vec3(0.72, 0.64, 0.5) : h < 0.8 ? vec3(0.66, 0.44, 0.33) : vec3(0.52, 0.54, 0.52);
-  base *= 0.92 + 0.16 * fract(h * 23.0);
-  vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
-  base *= mix(vec3(1.0), hour, 0.3) * dot(uBed, vec3(0.3333)) / 0.257;
-  float sun = uStone.y * mix(0.3, 1.0, vShade) * smoothstep(-0.05, 0.15, uSunDir.y);
-  float lt = smoothstep(-0.05, 0.3, dot(n, uSunDir)) * sun;
-  vec3 c = base * (0.52 + 0.2 * n.y) * vec3(0.86, 0.93, 1.06);        // the shade side, lit by the sky
-  c = mix(c, base * (1.08 + 0.12 * max(dot(n, uSunDir), 0.0)), lt);  // the lit face
-  c *= 0.62 + 0.38 * smoothstep(-0.35, 0.75, n.y);                   // its underside, in its own shade
-  // moss on the tops of some, wet and darker at the waterline and below it, and in the rain
-  c = mix(c, vec3(0.36, 0.46, 0.2) * dot(base, vec3(0.3333)) * 1.6, step(0.82, fract(h * 4.7)) * smoothstep(0.55, 0.9, n.y) * 0.6);
-  float wet = smoothstep(uMarsh.y + 0.05, uMarsh.y - 0.005, vWP.y);
-  c *= mix(1.0, 0.72, max(wet, uRain.x * 0.4));
-  o = vec4(mix(c, uBg, vFog), 1.0);
+  float ground = texture(uTerrain, (vXZ - uTerrRect.xy) / uTerrRect.zw).r, cut = max(ground, uMarsh.y);
+  int shape = int(vB.w + 0.5);
+  float c = cos(vA.w), s = sin(vA.w);
+  mat2 In = mat2(c, s, -s, c), Out = mat2(c, -s, s, c);
+  // how far off its edge is, where the ground or the water cuts it
+  vec3 p = vec3(vXZ.x - vA.x, cut - vA.y, vXZ.y - vA.z);
+  p.xz = In * p.xz;
+  p /= vB.xyz;
+  float e, t;
+  vec4 F = rockF(p, shape, vC.w, e, t);
+  float gh = length(F.xz / vB.xz), R = max(vB.x, vB.z);
+  float d = F.w / max(gh, 0.35 / R);
+  float top = vA.y + vB.y * texelFetch(uRockP, ivec2(16, shape), 0).w;
+  // (a small stone's nearness ends sooner: past its first few centimetres it falls away faster)
+  float dn = d + (0.6 / vS.z - 1.0) * max(d - 0.04, 0.0);
+  o.r = max(0.6 - dn, 0.0);
+  // the shadow it casts there: how near the way to the sun passes its middle (as the ellipsoid it nearly is)
+  vec3 q = vec3(vXZ.x - vA.x, cut - vA.y, vXZ.y - vA.z), l = vec3(-vS.x, 1.0, -vS.y);
+  q.xz = In * q.xz; l.xz = In * l.xz;
+  q /= vB.xyz * vec3(0.93, 0.74, 0.93); l /= vB.xyz * vec3(0.93, 0.74, 0.93);
+  float tt = -dot(q, l) / dot(l, l), b = length(q + l * tt), soft = 0.08 + 0.35 * min(length(vXZ - vA.xz) / 1.5, 1.0) + 0.02 / R;
+  o.g = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.6 * soft, b)) * step(0.0, tt) * uKey.x;
+  // on the Stream, where its current runs fast enough to break on it
+  o.b = o.a = 0.0;
+  float sp = vD.z * uRockK.w, run = smoothstep(0.4, 0.85, sp), Rm = vD.w;
+  if (run > 0.0) {
+    vec2 rel = vXZ - vA.xz, nn = vec2(-vD.y, vD.x);
+    float a = dot(rel, vD.xy), bb = dot(rel, nn);
+    if (Rm > 0.05) {
+      // the streaks torn off its shoulders, along the edges of its wake (which widens a little as it goes)
+      float L = Rm * (1.5 + 4.0 * sp) * run, eb = abs(bb) - Rm * (0.95 + 0.15 * max(a, 0.0) / Rm);
+      o.b = max(1.0 - abs(eb) / (0.05 + 0.04 * smoothstep(0.0, L, a)), 0.0) * smoothstep(-0.3 * Rm, 0.2 * Rm, a) * (1.0 - smoothstep(0.3 * L, L, a)) * run;
+      // and the waves standing behind it: a V of light lines spreading at about 20 degrees
+      o.a = max(1.0 - abs(abs(bb) - (Rm * 0.9 + a * 0.36)) / 0.06, 0.0) * step(0.0, a) * exp(-a * 0.7) * smoothstep(0.0, 0.15, a) * run;
+    } else if (top < uMarsh.y && vB.x > 0.12) {
+      // under water: it boils up over its top, less as it goes deeper
+      o.b = (1.0 - smoothstep(0.3, 1.0, length(rel - vD.xy * vB.x * 0.5) / (vB.x * 1.1))) * (1.0 - smoothstep(0.02, 0.2, uMarsh.y - top)) * run;
+    }
+  }
+  if (o.r + o.g + o.b + o.a <= 0.0) discard;
 }
 `
 
@@ -1776,6 +2207,7 @@ out vec2 vUv;
 flat out float vKind;
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows;
 out float vMix;
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vKind = 0.0; vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; }
@@ -1843,6 +2275,7 @@ void main() {
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  vSky = skyLit(vec3(0.0, 1.0, 0.0), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -1854,6 +2287,7 @@ in vec2 vUv;
 flat in float vKind;
 in float vTone;
 in float vFog;
+in vec3 vSky;
 flat in vec2 vRows;
 in float vMix;
 out vec4 o;
@@ -1876,7 +2310,7 @@ void main() {
   float x = clamp(t, 0.002, 0.998);
   vec3 c = texture(uLut, vec2(x, (vRows.x + 0.5) / uSpK.w)).rgb;
   if (vMix > 0.001) c = mix(c, texture(uLut, vec2(x, (vRows.y + 0.5) / uSpK.w)).rgb, vMix);
-  o = vec4(mix(c, uBg, vFog), 1.0);
+  o = vec4(mix(c * vSky, uBg, vFog), 1.0);
 }
 `
 
@@ -1899,6 +2333,7 @@ uniform float uGoldRow;
 out vec2 vUv;
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 out float vOpen;
 flat out vec4 vKind; // kind (0 daisy, 1 forget-me-not, 2 poppy, 3 campion, 4 buttercup), petal row, eye
                      // row (the stem: its plant's row), 1 head / 0 stem
@@ -1934,8 +2369,10 @@ void main() {
 
   float kind = kindAt(r, aFlower.w);
   vec4 ter = terrainAt(r);
-  if (inPool(ter.x, 0.5)) { none(); return; } // (none in the water)
+  vec4 rk = rockField(r);
+  if (inPool(ter.x, 0.5) || rk.r > 0.57) { none(); return; } // (none in the water, nor under a rock)
   vec4 dyn = dynAt(r);
+  dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
   float H = uBlade.x * s0.x * (0.66 + 0.42 * aJit.y) * uFlower.z * bloom * mix(0.6, 1.0, vis);
   // head radius (m): a daisy is the biggest, a forget-me-not the smallest
@@ -1948,6 +2385,7 @@ void main() {
   vec2 own = vec2(cos(aJit.z * 6.2831853), sin(aJit.z * 6.2831853));
   vec2 lean = uWindDir * uWind.x * s1.w * (0.2 + 0.9 * dyn.r + 1.3 * uWind.y * flutter) + own * 0.16 * aJit.w;
   lean += pushAt(r).xy * uPushK.x * 0.9;
+  if (rk.r > 0.1) lean = rockLean(lean, r, 0.6 - rk.r, H);
   float l = length(lean);
   if (l > 1.0) lean /= l;
   float l2 = dot(lean, lean);
@@ -1989,6 +2427,7 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -1999,12 +2438,13 @@ uniform vec4 uSpK;
 in vec2 vUv;
 in float vTone;
 in float vFog;
+in vec3 vSky;
 in float vOpen;
 flat in vec4 vKind;
 out vec4 o;
 vec3 ramp(float row, float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), (row + 0.5) / uSpK.w)).rgb; }
 void main() {
-  if (vKind.w < 0.5) { o = vec4(mix(ramp(vKind.z, vTone), uBg, vFog), 1.0); return; }
+  if (vKind.w < 0.5) { o = vec4(mix(ramp(vKind.z, vTone) * vSky, uBg, vFog), 1.0); return; }
   float k = vKind.x;
   float r = length(vUv), a = atan(vUv.y, vUv.x);
   // n petals around the eye: how deep the gaps between them cut, and how round each petal is
@@ -2026,7 +2466,7 @@ void main() {
   // eyes: gold (a poppy's dark, deep in its own orange)
   float et = vTone - (k > 1.5 && k < 2.5 ? 0.6 : 0.06) - 0.12 * r / eyeR;
   c = mix(c, ramp(vKind.z, et), eye);
-  o = vec4(mix(c, uBg, vFog), alpha);
+  o = vec4(mix(c * vSky, uBg, vFog), alpha);
 }
 `
 
@@ -2043,6 +2483,7 @@ uniform vec4 uBlade; // height, width, fan, taper
 uniform vec4 uShade; // deep-blade amount, skew, near shade, near distance
 out float vTone;
 out float vFog;
+out vec3 vSky; // the sky's light on it (skyLit)
 flat out vec2 vRows;
 out float vMix;
 out float vSnow;     // how much of it is snow (mixed toward the snow's ramp)
@@ -2070,7 +2511,7 @@ void main() {
   tone += t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * 0.35;
   if (!top) tone += uMowP.z; // fresh chopped bits are lighter
   vec3 n = qrot(iQuat, vec3(0.0, 0.0, 1.0));
-  tone += (abs(dot(n, uSunDir)) - 0.5) * (top ? 0.04 : 0.1) * sun;
+  tone += (abs(dot(n, uSunDir)) - 0.5) * (top ? 0.04 : 0.1) * sun * uKey.x;
   float rl = rayLift(iPos, dyn);
   vTone = tone + rl;
   vRows = vec2(iExtra.z, 0.0);
@@ -2087,6 +2528,7 @@ void main() {
     vSnowTone = coverTone(xz, ter.yzw, dyn, pf) + 0.05 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(iPos - uCamPos))) + rl;
   }
   vFog = fogAt(wp);
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `
@@ -2099,6 +2541,7 @@ uniform vec4 uSpK; // w: rows in the ramp texture
 uniform vec4 uSnowC; // y: the snow's row
 in float vTone;
 in float vFog;
+in vec3 vSky;
 flat in vec2 vRows; // the species' row and the one it mixes toward by vMix (a head, withering)
 in float vMix;
 in float vSnow;     // how much of it is snow, and the snow's tone there
@@ -2109,7 +2552,7 @@ void main() {
   vec3 c = texture(uLut, vec2(x, (vRows.x + 0.5) / uSpK.w)).rgb;
   if (vMix > 0.001) c = mix(c, texture(uLut, vec2(x, (vRows.y + 0.5) / uSpK.w)).rgb, vMix);
   if (vSnow > 0.001) c = mix(c, texture(uLut, vec2(clamp(vSnowTone, 0.002, 0.998), (uSnowC.y + 0.5) / uSpK.w)).rgb, min(vSnow, 1.0));
-  o = vec4(mix(c, uBg, vFog), 1.0);
+  o = vec4(mix(c * vSky, uBg, vFog), 1.0);
 }
 `
 
@@ -2159,8 +2602,10 @@ void main() {
 `
 // Under the near blades the ground is the dark root layer. Where blades thin out (far ring) and
 // stop (beyond), it takes on the canopy's own tone, so the field doesn't go dark in the distance.
-// Snow covers it as it settles.
-export const groundFrag = FIELDS + /* glsl */ `
+// Snow covers it as it settles. COVER, set by the material, is what this map's ground carries besides
+// grass (0 nothing, 1 the Dunes' sand, 2 snow, 3 the Marsh's and the Stream's beds and wet banks), so
+// each map compiles only its own.
+export const groundFrag = FIELDS + COURSE + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec2 uGroundOrigin;
 uniform float uGroundR;
@@ -2192,70 +2637,171 @@ vec3 dipHit() {
   return vWP + v * b;
 }
 #endif
-// The Marsh's pebble bed: round stones, one to a cell of jittered points (the nearest point's).
-// cs m across. x: how far the point lies from that stone's centre (m), y: the stone's hash, zw: the
-// offset from its centre (m)
-vec4 pebbleCell(vec2 p, float cs) {
-  vec2 gp = p / cs, i = floor(gp), f = fract(gp);
-  float d1 = 9.0, h1 = 0.0;
-  vec2 o1 = vec2(0.0);
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 c = vec2(float(x), float(y));
-    vec2 pt = c + 0.5 + 0.5 * (vec2(spHash(i + c + 1.7), spHash(i + c + 9.1)) - 0.5);
-    vec2 d = f - pt;
-    float l = dot(d, d);
-    if (l < d1) { d1 = l; o1 = d; h1 = spHash(i + c + 0.37); }
+#if COVER == 3
+// ---- the bed under the water ----
+// What a creek's bed is made of goes by how hard the water runs over it: where it runs fast it carries off all
+// but the cobbles, which lie packed, with gravel in the gaps between them and dark in the deepest of those;
+// where it slackens it drops first the gravel, then the sand. A pond's still water drops everything, down to
+// the mud, and only at its rim, where the ripples wash, do stones lie bare. All of it is one tile of packed
+// stones (bed.js), and sand or silt standing in it at some height: high, and only the tops of the largest
+// show, half buried; low, and they lie bare
+uniform sampler2D uBedN; // rg how it lies, b its height (BED_H m at most)
+uniform sampler2D uBedC; // its colour
+uniform vec4 uBedK; // 1 on the Stream (0 the Marsh), how much algae, -, -
+uniform sampler2D uBedP; // the painted look's stones: rg how they lie, b their height, a each one's own number
+uniform float uLook; // 1: the painted look (bedPaint), 0 the natural
+const float BED_T = 3.0, BED_H = 0.08, BED_S = 2.3;   // (the tile, m; the gravel is the same stones, BED_S times smaller, turned)
+const mat2 BED_R = mat2(0.8, -0.6, 0.6, 0.8);
+vec2 bedUvB(vec2 xz) { return BED_R * xz * (BED_S / BED_T) + 0.37; }
+// how high the cobbles and the gravel stand at xz over the sand (m), each sunk k into it; lod: the tile's level for each
+vec2 bedHs(vec2 xz, vec2 k, vec2 lod) {
+  return vec2(textureLod(uBedN, xz / BED_T, lod.x).b * BED_H, textureLod(uBedN, bedUvB(xz), lod.y).b * (BED_H / BED_S)) - k;
+}
+// how it is laid at xz, the land h high there: how deep the cobbles (x) and the gravel (y) are sunk (m), how slack
+// the water over them is (z, 0..1: there silt and algae settle), how rippled the sand is (w); along: the way it flows
+vec4 bedLay(vec2 xz, float h, out vec2 along) {
+  float g, slack, rip = 0.0;
+  along = vec2(1.0, 0.0);
+  if (uBedK.x > 0.5) {
+    vec3 s = streamAt(xz);
+    float bend = streamBend(xz.x, s.z);
+    vec2 a = streamAcross(s, bend), f = streamFrame(xz, s);
+    along = normalize(vec2(1.0, s.z));
+    // (behind a rock, a tail of sand)
+    float lee = smoothstep(0.5, 0.6, max(rockField(xz - along * 0.2).r, rockField(xz - along * 0.42).r));
+    g = 0.8 - 0.55 * a.x * a.x - 0.35 * a.y * a.x + 0.18 * (1.0 - abs(bend)) - 0.4 * lee + (sfbm(f * vec2(0.5, 0.95) + 5.0) - 0.5) * 1.3;
+    slack = clamp(0.25 + 0.75 * a.x * a.x + 0.3 * lee, 0.0, 1.0);
+    rip = 1.0 - 0.6 * a.x;
+  } else {
+    float deep = smoothstep(0.0, 0.4, uMarsh.z - h);
+    g = 0.52 - 0.5 * deep + (sfbm(xz * 0.55 + 5.0) - 0.5) * 1.1;
+    slack = 0.75 + 0.25 * deep;
   }
-  return vec4(sqrt(d1) * cs, h1, o1 * cs);
+  float fine = sfbm(xz * 2.7 + 1.0) - 0.5, land = smoothstep(-0.02, 0.1, h - uMarsh.z);   // (up the bank the soil covers them)
+  float bury = (1.0 - uMarsh.w) * BED_H;
+  return vec4(mix(0.078, 0.006, smoothstep(0.34, 0.74, g + 0.3 * fine)) + 0.04 * land + bury, mix(0.036, 0.003, smoothstep(0.08, 0.36, g + 0.4 * fine)) + 0.008 * land + bury, slack, rip);
 }
-// a stone's colour (at midday's light): pale sandstone, warm ochre, rust, slate, olive, umber
-vec3 stoneTone(float h) {
-  return h < 0.2 ? vec3(0.74, 0.69, 0.56) : h < 0.4 ? vec3(0.62, 0.52, 0.34) : h < 0.55 ? vec3(0.6, 0.36, 0.24)
-       : h < 0.72 ? vec3(0.4, 0.42, 0.4) : h < 0.88 ? vec3(0.46, 0.46, 0.28) : vec3(0.36, 0.28, 0.2);
-}
-// one layer of stones over col: round (a little oval), lit on their sunward side with a light top, a
-// soft shadow cast beside them away from the sun; only in a share of the cells (dens)
-vec3 stones(vec3 col, vec2 xz, float cs, float dens, vec3 hour, float bright, vec2 sd, float px, float light) {
-  vec4 c = pebbleCell(xz, cs);
-  if (fract(c.y * 13.7) > dens) return col;
-  float sq = 0.75 + 0.25 * fract(c.y * 5.3);                 // oval: squashed along its own direction
-  float an = c.y * 31.0;
-  vec2 o = c.zw * mat2(cos(an), -sin(an), sin(an), cos(an));
-  float d = length(vec2(o.x, o.y / sq));
-  float r = cs * (0.26 + 0.16 * fract(c.y * 3.1));
-  float side = dot(c.zw / max(length(c.zw), 1e-4), sd);
-  float sh = (1.0 - smoothstep(r, r + 0.35 * r, d)) * smoothstep(0.0, 0.6, -side);
-  col *= 1.0 - 0.3 * sh * light;
-  float inS = 1.0 - smoothstep(r - px - 0.004, r, d);
-  float t = clamp(d / r, 0.0, 1.0);
-  vec3 st = stoneTone(c.y) * mix(vec3(1.0), hour, 0.35) * bright * (0.9 + 0.2 * fract(c.y * 17.0));
-  st *= 0.9 + (0.42 * side * t - 0.14 * t * t) * light + 0.2 * (1.0 - t);
-  return mix(col, st, inS);
-}
-// the bed at xz: silt with pebbles and a few larger stones on it, green weed in patches; px: a pixel's
-// width there (m), so stones too small to see settle to their average; k: how much of it is stones
-vec3 pebbleBed(vec2 xz, vec3 silt, float light, float px, float k) {
+// The painted look (P.marsh.look): smooth pale sand in two close tones, and on it groups of large, soft stones, each
+// a light top and one cooler side, with a soft shade beside it. They lie where the current is quick, as the natural
+// bed's do (k: bedLay), and sink away into the sand where it slackens; nothing finer than that is drawn
+vec3 bedPaint(vec3 P, vec3 vn, float sun, vec4 k, vec2 dx, vec2 dy, out vec3 n) {
+  const float T = 5.0, H = 0.106;
+  vec2 q = P.xz, uv = q / T;
+  float sunk = 0.012 + 0.085 * smoothstep(0.012, 0.085, k.x), broad = sfbm(q * 0.8 + 9.0);
+  vec4 s = textureGrad(uBedP, uv, dx / T, dy / T);
+  float isStone = smoothstep(-0.003, 0.005, s.b * H - sunk);
+  vec2 tilt = (s.rg * 2.0 - 1.0) * isStone;
+  n = normalize(vec3(tilt.x, sqrt(max(1.0 - dot(tilt, tilt), 0.05)), tilt.y) + vec3(vn.x, 0.0, vn.z) / max(vn.y, 0.3));
+  vec3 sand = (uBedK.x > 0.5 ? vec3(0.86, 0.78, 0.59) : vec3(0.68, 0.64, 0.46)) * mix(0.9, 1.06, smoothstep(0.42, 0.58, broad));
+  float land = smoothstep(-0.04, 0.05, P.y - uMarsh.z);
+  sand = mix(sand, vec3(0.36, 0.35, 0.25) * mix(0.9, 1.1, smoothstep(0.42, 0.58, broad)), land);
+  // the stones: cream, pale blue-grey or lilac-grey, all near one another in value; softly green in some places
+  float id = fract(s.a * 7.31);
+  vec3 st = id < 0.45 ? vec3(0.96, 0.87, 0.66) : id < 0.75 ? vec3(0.93, 0.79, 0.68) : vec3(0.76, 0.8, 0.8);
+  st *= 0.9 + 0.16 * fract(s.a * 31.7);
+  st = mix(st, vec3(0.5, 0.6, 0.36), 0.45 * min(uBedK.y, 2.0) * smoothstep(0.5, 0.62, sfbm(q * 0.9 + 21.0)));
+  vec2 sd = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
+  st *= mix(vec3(1.06, 1.05, 1.02), vec3(0.72, 0.77, 0.87), smoothstep(0.02, 0.3, -dot(tilt, sd)));
+  vec3 c = mix(sand, st, isStone);
+  // (its shade on the sand beside it, away from the sun)
+  float by = textureLod(uBedP, (q + sd * 0.045) / T, 3.0).b * H - sunk;
+  c *= mix(vec3(1.0), vec3(0.66, 0.72, 0.82), smoothstep(-0.012, 0.03, by) * (1.0 - isStone));
   vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
-  float bright = dot(uBed, vec3(0.3333)) / 0.257 * light;
-  vec2 sd = normalize(uSunDir.xz + vec2(1e-4));
-  float patchN = sfbm(xz * 0.35 + 2.0);
-  vec3 avg = vec3(0.52, 0.46, 0.34) * mix(vec3(1.0), hour, 0.35) * bright;
-  // a clear pool's bed is light, sandy olive between its stones (the dark silt only where none lie)
-  vec3 col = mix(silt, vec3(0.62, 0.58, 0.38) * mix(vec3(1.0), hour, 0.35) * bright * (0.85 + 0.3 * sfbm(xz * 1.3 + 5.0)), 0.6 * k);
-  float dens = k * (0.25 + 0.7 * smoothstep(0.3, 0.7, patchN));
-  float fs = 1.0 - smoothstep(0.01, 0.025, px), fb = 1.0 - smoothstep(0.03, 0.07, px);
-  col = mix(mix(col, avg, 0.3 * dens), stones(col, xz + 7.3, 0.09, dens, hour, bright, sd, px, light), fs);
-  col = mix(mix(col, avg, 0.2 * dens), stones(col, xz, 0.26, dens * 0.8, hour, bright, sd, px, light), fb);
-  float weed = smoothstep(0.55, 0.75, sfbm(xz * 0.8 + 23.0));
-  col = mix(col, vec3(0.25, 0.36, 0.16) * bright * (0.8 + 0.4 * spNoise(xz * 9.0)), weed * 0.55 * k);
-  return col;
+  float bedL = dot(uBed, vec3(0.3333)) / 0.257;
+  c *= mix(vec3(0.72, 1.0, 1.1), vec3(1.0), smoothstep(0.45, 0.9, bedL));   // (moonlight is blue)
+  return c * mix(vec3(1.0), hour, 0.3) * bedL * mix(vec3(0.6, 0.68, 0.78), vec3(0.94), sun * uKey.x);
 }
+// the bed at P (on the land's surface, which slants vn), in the light there (sun: how much of it is not shaded):
+// its colour, and in n the way it faces
+vec3 bedAt(vec3 P, vec3 vn, float sun, vec4 k, vec2 along, vec2 dx, vec2 dy, out vec3 n) {
+  float px = sqrt(max(length(dx) * length(dy), 1e-10));   // a pixel's width there (m)
+  float l0 = log2(px / (BED_T / float(textureSize(uBedN, 0).x))) - 0.5;
+  vec2 lod = max(vec2(l0, l0 + log2(BED_S)), 0.0);
+  // The stones stand up to a hand's breadth over the sand, so along the view the near ones hide what lies
+  // behind them: follow the ray down from the height of their tops to where it first meets one
+  vec3 v = normalize(uCamPos - P);
+  vec2 go = v.xz / max(v.y, 0.25);
+  go /= max(1.0 + dot(vn.xz / max(vn.y, 0.3), go), 0.4);
+  float top = max(BED_H - k.x, BED_H / BED_S - k.y) * (1.0 - smoothstep(0.012, 0.022, px)), y = 0.0, was = 1.0, yw = top;
+  if (top > 0.002) {
+    int n10 = LOOP_N(uBedN, 11);
+    for (int i = 1; i < n10; i++) {
+      float yi = top * (1.0 - float(i) / 10.0);
+      vec2 h = bedHs(P.xz + go * yi, k.xy, lod);
+      float d = max(h.x, h.y) - yi;
+      if (d >= 0.0) { y = mix(yi, yw, d / (d + was)); break; }
+      was = -d;
+      yw = yi;
+    }
+  }
+  vec2 q = P.xz + go * y;
+  vec2 h = bedHs(q, k.xy, lod);
+  float m = max(h.x, h.y);
+  float isStone = smoothstep(-0.002, 0.002, m), isA = smoothstep(-0.0015, 0.0015, h.x - h.y);
+  y = max(m, 0.0);
+  // the sand between: grainy, in dabs, and where the current runs over it combed into little ripples across it
+  float dab = sfbm(q * 1.7 + 9.0), grain = mix(0.5, spNoise(q * 210.0), 1.0 - smoothstep(0.003, 0.007, px));
+  vec2 sl = vec2(0.0);
+  float rk = k.w * smoothstep(0.35, 0.6, dab) * (1.0 - smoothstep(0.012, 0.025, px));
+  float ph = 0.5;
+  if (rk > 0.0) {
+    float u = dot(q, along) + 0.05 * sfbm(q * 4.0 + 2.0) + 0.25 * sfbm(q * 1.1);
+    ph = fract(u / 0.085);
+    sl = along * (ph < 0.68 ? 0.2 : -0.42) * rk * smoothstep(0.0, 0.12, ph) * smoothstep(1.0, 0.9, ph);
+  }
+  vec3 sand = (uBedK.x > 0.5 ? vec3(0.62, 0.55, 0.43) : vec3(0.46, 0.42, 0.3)) * (0.82 + 0.36 * dab) * (0.93 + 0.14 * grain);
+  sand *= 1.0 - 0.1 * rk * smoothstep(0.7, 1.0, ph);
+  // (up out of the water it is the bank's own dark earth)
+  float land = smoothstep(-0.04, 0.05, P.y - uMarsh.z);
+  sand = mix(sand, vec3(0.27, 0.275, 0.19) * (0.7 + 0.6 * dab) * (0.9 + 0.2 * grain), land);
+  // the stones: how they lie and their colour
+  vec2 ua = q / BED_T, ub = bedUvB(q);
+  vec2 ax = dx / BED_T, ay = dy / BED_T, bx = BED_R * dx * (BED_S / BED_T), by = BED_R * dy * (BED_S / BED_T);
+  vec2 na = textureGrad(uBedN, ua, ax, ay).rg * 2.0 - 1.0, nb = (textureGrad(uBedN, ub, bx, by).rg * 2.0 - 1.0) * BED_R;
+  vec3 st = mix(textureGrad(uBedC, ub, bx, by).rgb, textureGrad(uBedC, ua, ax, ay).rgb, isA);
+  st *= 0.9 + 0.2 * sfbm(q * 0.8 + 3.0);
+  vec2 tilt = mix(-sl, mix(nb, na, isA), isStone);
+  n = normalize(vec3(tilt.x, sqrt(max(1.0 - dot(tilt, tilt), 0.05)), tilt.y) + vec3(vn.x, 0.0, vn.z) / max(vn.y, 0.3));
+  // silt settled on their tops in slack water, and algae: a soft olive-brown film, thick in some places and none
+  // in others, that takes the stones' own colours toward one another
+  float up = smoothstep(0.6, 0.97, n.y);
+  st = mix(st, sand * 0.95, 0.4 * k.z * up * isStone);
+  float al = uBedK.y * smoothstep(0.42, 0.68, sfbm(q * 1.15 + 21.0) + 0.16 * (k.z - 0.5)) * (0.35 + 0.65 * smoothstep(0.35, 0.6, sfbm(q * 9.0 + 4.0)));
+  st = mix(st, vec3(0.33, 0.38, 0.17) * (0.7 + 0.6 * dot(st, vec3(0.3333))), 0.72 * al * mix(0.35, 1.0, up));
+  sand = mix(sand, vec3(0.4, 0.41, 0.22), 0.4 * al);
+  vec3 c = mix(sand, st, isStone);
+  // the gaps: the lower a spot lies among what stands round it (the tile's own mean height there), the less light
+  // reaches it
+  vec2 mean = bedHs(q, k.xy, max(lod, vec2(5.0, 5.0)));
+  float sunk = max(max(mean.x, mean.y), 0.0) - y;
+  float ao = 1.0 - 0.62 * smoothstep(-0.004, 0.024, sunk);
+  // and the shadows they throw on each other and on the sand
+  vec2 sd = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
+  float te = max(uSunDir.y / max(length(uSunDir.xz), 1e-3), 0.45), sh = 0.0;
+  int n3 = LOOP_N(uBedN, 3);
+  for (int i = 0; i < n3; i++) {
+    float r = i == 0 ? 0.01 : i == 1 ? 0.024 : 0.05;
+    vec2 hs = bedHs(q + sd * r, k.xy, lod + float(i) * 0.7);
+    sh = max(sh, smoothstep(0.0, 0.004 + 0.12 * r, max(hs.x, hs.y) - y - r * te));
+  }
+  sun *= uKey.x * (1.0 - 0.85 * sh);
+  vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
+  float bright = dot(uBed, vec3(0.3333)) / 0.257;
+  float nl = max(dot(n, uSunDir), 0.0);
+  return c * mix(vec3(1.0), hour, 0.35) * bright * ((0.38 + 0.2 * n.y) * mix(vec3(0.86, 0.95, 1.08), vec3(1.0), 0.5 + 0.5 * sun) * ao + (0.06 + 0.4 * nl) * sun * (0.55 + 0.45 * ao));
+}
+#endif
 
 void main() {
 #ifdef SNOW_DIP
   gl_FragDepth = gl_FragCoord.z;
 #endif
   vec4 dyn = dynAt(vXZ);
+#if COVER == 3
+  vec4 rk = rockField(vXZ);
+  float rd = 0.6 - rk.r; // (m from the nearest rock)
+  dyn.g *= 1.0 - 0.85 * rk.g;
+#endif
   vec4 pf = paintAt(vXZ);
   vec3 mw = mowAt(vXZ, uMowP.y);
   float base = baseTone(pf.r, vN, dyn);
@@ -2288,57 +2834,98 @@ void main() {
   }
 #endif
   vec2 xz = hp.xz;
-  if (uSand.x > 0.0) {
+  vec3 face = normalize(vN); // the way the surface drawn faces
+#if COVER == 1
+  {
     // the Dunes: all sand, lit per pixel by the land (so a crest's brink stays crisp), with ripples
     // where a pixel is small enough to hold them (fading out by ~3.5 cm a pixel), and the painter's
     // darker foreground
     float px = length(fwidth(vXZ));
-    float st = sandTone(xz, terrainAt(xz).yzw, dyn, 1.0 - smoothstep(0.018, 0.035, px), true);
+    float st = sandTone(xz, terrainAt(xz).yzw, dyn, 1.0 - smoothstep(0.018, 0.035, px), true, cut && nearCleared(xz) ? trenchAt(xz) : vec3(0.0));
+    face = normalize(terrainAt(xz).yzw);
     st += brushRing(xz) * 0.22 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
     c = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
     // wet sand is darker: in a band a few centimetres over the oasis's water, below the line the water
     // stood at not long ago (still damp as it goes down), and all over in the rain
     if (uMarsh.x > 0.0) {
-      float wetS = max(smoothstep(uMarsh.y + 0.14, uMarsh.y + 0.01, vWP.y), 0.8 * smoothstep(uOasisK.z + 0.04, uOasisK.z - 0.03, vWP.y));
-      c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.7), max(wetS, 0.45 * uOasisK.w));
+      // (its top ragged, where the lapping and the damp creeping up reach unevenly)
+      float wetS = max(smoothstep(uMarsh.y + 0.01 + (0.07 + 0.07 * sfbm(xz * 1.9 + 2.0)) * max(uEdgeK.y, 0.01), uMarsh.y + 0.01, vWP.y), 0.8 * smoothstep(uOasisK.z + 0.04, uOasisK.z - 0.03, vWP.y));
+      c *= mix(vec3(1.0), vec3(0.72, 0.68, 0.62), max(wetS, 0.45 * uOasisK.w));
+      // Under the water the wavelets passing over have worked the sand into ripples of their own: a hand's
+      // breadth apart, lying across the wind, wandering and forking, their crests lit on the sunward side and
+      // fine dark silt gathered in the troughs and, in patches, over the deeper middle
+      float under = uMarsh.y - vWP.y;
+      if (under > 0.0) {
+        float a = dot(xz, uWindDir), b = dot(xz, vec2(-uWindDir.y, uWindDir.x));
+        float ph = 6.2831853 * (a / 0.1 + (sfbm(vec2(a * 0.9, b * 1.6) + 3.0) - 0.5) * 5.0), w = 0.5 + 0.5 * cos(ph);
+        float k = smoothstep(0.01, 0.06, under) * (1.0 - smoothstep(0.014, 0.03, px)) * smoothstep(0.22, 0.5, sfbm(xz * 0.8 + 15.0));
+        c *= 1.0 + k * (sin(ph) * dot(uWindDir, normalize(uSunDir.xz + vec2(1e-4))) * 0.08 * uKey.x * dyn.g + (sqrt(w) - 0.66) * 0.12);
+        c *= mix(vec3(1.0), vec3(0.7, 0.74, 0.6), 0.75 * smoothstep(0.04, 0.25, under) * smoothstep(0.42, 0.66, sfbm(xz * 1.2 + 8.0) + 0.1 * (1.0 - w)));
+      }
     }
-  } else if (uSnow.z > 0.0) {
+  }
+#elif COVER == 2
+  if (uSnow.z > 0.0) {
     // snow on the ground, with the painter's darker foreground as the grass has; where a mower stroke
     // has just cleared it, it lies thin and the cut straw shows through; a mown path's walls tip the
     // light, and its floor sits a touch into the shade
-    const float E = 0.06;
     vec3 sn = normalize(mix(normalize(vN), vec3(0.0, 1.0, 0.0), 0.65 * uSnowW.z)); // the land, smoothed by the blanket
     float cl = 0.0;
     if (cut) {
-      cl = clearedSoft(xz);
-      vec2 g = vec2(snowDip(xz + vec2(E, 0.0)) - snowDip(xz - vec2(E, 0.0)), snowDip(xz + vec2(0.0, E)) - snowDip(xz - vec2(0.0, E))) / (2.0 * E);
-      sn = normalize(sn + vec3(g.x, 0.0, g.y));
+      vec3 tr = trenchAt(xz);
+      cl = tr.z;
+      sn = normalize(sn + vec3(tr.x, 0.0, tr.y));
     }
+    face = sn;
     float st = snowTone(xz, sn, dyn, pf, true) - 0.05 * cl - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
     st += rayLift(hp, dyn) + brushRing(xz) * 0.22;
     vec3 sc = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
     // where it lies only a few cm deep (the tufts' hollows, in thin snow) the straw shows through
     float cov = smoothstep(0.015, 0.09, snowBlanket(xz, paintAt(xz).a, 0.5));
     c = mix(c, sc, uSnow.z * cov * (1.0 - 0.6 * cl));
-  } else if (uMarsh.x > 0.0) {
-    // the Marsh: the pools' beds are silt (olive-brown, mottled in soft dabs, lit by their slope and
-    // shaded by cloud), and the mud along the water's edge and under the flooded grass is wet and darker.
+  }
+#elif COVER == 3
+  if (uMarsh.x > 0.0) {
+    // the Marsh and the Stream: the bed under the water (bedAt) and a stony shore, and the mud along the water's edge and under the flooded grass is wet and darker.
     // The water over them is drawn after the scene (waterFrag).
     float h = vWP.y;
     float bed = smoothstep(uMarsh.z + 0.05, uMarsh.z - 0.04, h);
-    float lit = 0.84 + (dot(normalize(vN), uSunDir) - 0.55) * 0.5 * uLight.x - (1.0 - dyn.g) * 0.22;
-    vec3 silt = uBed * lit * (0.86 + 0.28 * sfbm(xz * 0.75 + 3.0));
-    // and pebbles and stones over the silt (uMarsh.w: how many), out onto a pebbly shore a little
-    // above the pools' lowest level
-    if (uMarsh.w > 0.0) {
-      float shoreB = smoothstep(uMarsh.z + 0.06 + 0.05 * sfbm(xz * 0.5 + 4.0), uMarsh.z - 0.01, h);
-      silt = pebbleBed(xz, silt, clamp(lit / 0.84, 0.4, 1.3), length(fwidth(vXZ)), uMarsh.w);
-      bed = max(bed, shoreB * uMarsh.w);
+    // (out onto a stony shore, and on up the bank as bare dark earth between the feet of the grass at the water)
+    bed = max(bed, smoothstep(uMarsh.y + 0.17 + 0.08 * sfbm(xz * 0.5 + 4.0), uMarsh.y + 0.08, h));
+    vec3 silt = uBed;
+    vec2 bdx = dFdx(xz), bdy = dFdy(xz);
+    if (bed > 0.0 || rd < 0.25) {
+      vec3 bn;
+      vec2 along;
+      vec4 bk = bedLay(xz, h, along);
+      if (uLook > 0.5) silt = bedPaint(vWP, normalize(vN), mix(0.2, 1.0, dyn.g), bk, bdx, bdy, bn);
+      else silt = bedAt(vWP, normalize(vN), mix(0.2, 1.0, dyn.g), bk, along, bdx, bdy, bn);
+      face = normalize(mix(face, bn, 0.5 * bed));
     }
+    // at a rock's foot the soil lies bare, with gravel washed up against it, out to a ragged edge a hand's breadth off
+    float soil = 1.0 - smoothstep(0.03, 0.09 + 0.12 * sfbm(xz * 3.3 + 1.0), rd);
+    silt *= mix(vec3(1.0), vec3(0.55, 0.6, 0.6), soil * smoothstep(0.0, 0.05, h - uMarsh.y)); // (damp and shaded, up on the land)
+    bed = max(bed, 0.92 * soil);
     c = mix(c, silt, bed);
-    float wet = smoothstep(uMarsh.y + 0.07, uMarsh.y + 0.005, h) * (1.0 - bed);
-    c = mix(c, c * vec3(0.74, 0.78, 0.8), max(wet * 0.65, uRain.x * 0.35)); // the rain wets it all a little
+    // The ground at the water is wet: darker and richer for a band a few centimetres over it, ragged
+    // at its top (where splashes and the damp creeping up reach unevenly), the shore's pebbles and mud
+    // as much as the grass's ground; and on under the water a little way, so the edge of the bed in the
+    // clear shallows goes on from it (further out the bed keeps its own colour through the water). With
+    // a faint sheen, as a wet surface mirrors a little of the sky, most seen at a slant. (It was only on
+    // the grass's ground, hidden under the grass, and the shore's pebbles stood pale and dry right down
+    // to the water.) The rain wets it all a little
+    float wTop = uMarsh.y + 0.008 + (0.04 + 0.06 * sfbm(xz * 2.3 + 8.0)) * uEdgeK.y;
+    float wet = smoothstep(wTop, uMarsh.y + 0.004, h) * max(1.0 - bed, smoothstep(uMarsh.y - 0.1, uMarsh.y - 0.02, h)) * step(0.001, uEdgeK.y);
+    vec3 cw = c * vec3(0.64, 0.62, 0.57);
+    cw = max(mix(vec3(dot(cw, vec3(0.3333))), cw, mix(1.25, 0.95, bed)), 0.0);
+    c = mix(c, cw, max(wet * 0.9, uRain.x * 0.35));
+    float fr = pow(1.0 - clamp(dot(normalize(uCamPos - hp), normalize(vN)), 0.0, 1.0), 4.0);
+    c = mix(c, uBg, wet * (0.03 + 0.3 * fr));
+    // and dark close in against the rock, where hardly any sky reaches it
+    c *= 1.0 - 0.6 * exp(-max(rd, 0.0) / 0.05);
   }
+#endif
+  c *= skyLit(face, dyn.g);
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
 }
@@ -2356,6 +2943,7 @@ uniform vec4 uFlake;   // box width (m), height (m), fall speed (m/s), flake siz
 uniform vec4 uFlake2;  // focus xyz, how many of the high ones are out (share of them: sand's dust, falling snow)
 uniform float uStreak; // how far a driven flake smears along its flight (0 round .. 3)
 uniform vec4 uGrain;   // 1 the Dunes' flying sand, 2 snow, 3 rain; hop height (m), speed (m/s), how many of the low ones are out (share of them: hopping sand, skimming snow, rain's splashes)
+uniform vec4 uSplash;  // rain's splashes: the share of cells a drop lands in (as the water's drop rings), how hard it rains (0..1), the grass tops over the ground (m), the first splash's instance
 uniform vec4 uMarsh;   // on, the water's level (m), -, -
 uniform sampler2D uTerrain;
 uniform vec4 uTerrRect;
@@ -2367,6 +2955,8 @@ out vec2 vUv;
 out float vFog;
 out float vTone;
 out float vAlpha;
+// (waterFrag's wHash, so a splash lands where the water's own drop ring starts)
+float sHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
   vUv = position.xy;
   vFog = 0.0;
@@ -2376,7 +2966,8 @@ void main() {
   // each keeps its part for good (high: sand's dust, falling snow or rain; low: hopping sand, skimming
   // snow or rain's splashes), and is out while its part's share is above its own threshold, shrinking
   // away as it nears it: as the weather changes they thin or gather one by one, and none switches part
-  bool high = fract(ph * 7.1) < (uGrain.x > 2.5 ? 0.8 : uGrain.x > 1.5 ? 0.65 : 0.5);
+  // (rain's splashes are the last fifth, in order: each four are one drop's)
+  bool high = uGrain.x > 2.5 ? gl_InstanceID < int(uSplash.w) : fract(ph * 7.1) < (uGrain.x > 1.5 ? 0.65 : 0.5);
   float dens = high ? uFlake2.w : uGrain.w, r = fract(ph * 11.3);
   if (r >= dens) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 c, vel;
@@ -2398,20 +2989,66 @@ void main() {
       half_ = vec2(0.0018 + 0.00022 * length(c - uCamPos), length(vel) * 0.02);
       vAlpha = 0.55 * smoothstep(0.0, 0.25, y);
     } else {
-      // a splash: each a droplet thrown up where a drop lands, a new spot every time (a short hop, then
-      // gone until the next)
-      float per = 0.5 + 0.4 * fract(ph * 2.9);
-      float tt = uFlakeT / per + aFlake.z, cyc = floor(tt), a = fract(tt) * 2.2;
-      if (a >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-      vec2 h = fract(sin(vec2(cyc * 12.9898 + ph * 78.233, cyc * 39.346 + ph * 11.135)) * 43758.5453);
-      xz = uFlake2.xz + (h - 0.5) * uFlake.x * 0.6;
-      float ground = max(texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r, uMarsh.y);
-      float ang = fract(ph * 5.7) * 6.2831853, Hh = uGrain.y * (0.4 + 0.6 * fract(ph * 1.9));
-      vec2 out_ = vec2(cos(ang), sin(ang)) * 0.05 * a;
-      c = vec3(xz.x + out_.x, ground + 0.005 + Hh * 4.0 * a * (1.0 - a), xz.y + out_.y);
-      vel = vec3(out_.x, Hh * 4.0 * (1.0 - 2.0 * a), out_.y);
-      half_ = vec2(0.004, 0.006 + 0.01 * abs(1.0 - 2.0 * a));
-      vAlpha = 0.8;
+      // a splash where a drop lands: the very drops that ring the water (waterFrag's dropRings: in each
+      // 1.2 m cell of its three offset grids a drop lands at its own spot and time, a new spot each time),
+      // so on the water each ring starts with its splash. Six droplets to a drop, in 121 cells of each
+      // grid round the focus (13 m across), flying as thrown things do (falling at g). On the water a
+      // crown of droplets thrown up and out, and from its middle a jet that rises a moment later; on the
+      // grass a spray off the blade tops it strikes, on bare sand a low one. The harder it rains the
+      // bigger the drops and the higher and wider they throw (in drizzle hardly a hop). Painted larger
+      // than real ones, as the rings are, so they read from the game camera.
+      int sid = gl_InstanceID - int(uSplash.w), slot = sid / 6, jd = sid - slot * 6;
+      int gk = slot % 3, cc = slot / 3;
+      float fk = float(gk);
+      const float CELL = 1.2;
+      vec2 id = floor(uFlake2.xz / CELL + vec2(0.37, 0.71) * fk) - 5.0 + vec2(float(cc % 11), float(cc / 11));
+      float per = 0.75 + 0.2 * fk;
+      float tt = uFlakeT / per + sHash(id * 1.17 + fk * 31.7), cyc = floor(tt), age = fract(tt) * per; // (s since it landed)
+      vec2 hc = id + fk * 7.3 + cyc * vec2(0.123, 0.311);
+      vec2 dp = (id + 0.5 + (vec2(sHash(hc), sHash(hc + 2.7)) - 0.5) * 0.5 - vec2(0.37, 0.71) * fk) * CELL;
+      float ground = texture(uTerrain, (dp - uTerrRect.xy) / uTerrRect.zw).r;
+      bool onW = ground < uMarsh.y;
+      float fj = float(jd), jn = 6.0; // (this droplet's place in its splash, of jn)
+      if (!onW) {
+        // on land the grass is struck far more often than the rings show the water struck: there the six
+        // make two splashes of three, the second half a period after the first, at a spot of its own
+        if (jd >= 3) {
+          tt += 0.5; cyc = floor(tt); age = fract(tt) * per;
+          hc = id + fk * 7.3 + cyc * vec2(0.123, 0.311) + 17.7;
+          dp = (id + 0.5 + (vec2(sHash(hc), sHash(hc + 2.7)) - 0.5) * 0.5 - vec2(0.37, 0.71) * fk) * CELL;
+          ground = texture(uTerrain, (dp - uTerrRect.xy) / uTerrRect.zw).r;
+          if (ground < uMarsh.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        }
+        fj = float(jd % 3); jn = 3.0;
+      }
+      if (cc >= 121 || sHash(hc + 5.1) >= uSplash.x) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      float hv = uSplash.y;
+      float s1 = sHash(hc + fj * 3.37 + 0.71), s2 = sHash(hc + fj * 5.91 + 2.3);
+      bool jet = onW && jd == 0;
+      float y0, H, reach, t0 = 0.0;
+      if (onW) {
+        y0 = uMarsh.y;
+        // (the jet: straight up from where it struck, after the crown has risen and fallen in)
+        if (jet) { H = mix(0.03, 0.17, hv) * (0.7 + 0.3 * s1); reach = 0.0; t0 = 0.04 + 0.03 * s2; }
+        else { H = mix(0.015, 0.08, hv) * (0.5 + 0.5 * s1); reach = mix(0.04, 0.17, hv) * (0.6 + 0.4 * s2); }
+      } else {
+        y0 = ground + uSplash.z * (0.8 + 0.3 * s2);
+        H = mix(0.01, 0.055, hv) * (0.5 + 0.5 * s1); reach = mix(0.04, 0.15, hv) * (0.6 + 0.4 * s1);
+      }
+      float v0 = sqrt(19.6 * H), tf = v0 / 4.9, ts = age - t0;
+      if (ts <= 0.0 || ts >= tf) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      float ang = (sHash(hc + 8.8) + fj / jn + 0.15 * s1) * 6.2831853;
+      vec2 dir = vec2(cos(ang), sin(ang));
+      float vo = reach / tf;
+      vec2 o2 = jet ? vec2(0.0) : dir * (0.02 + vo * ts);
+      c = vec3(dp.x + o2.x, y0 + v0 * ts - 4.9 * ts * ts, dp.y + o2.y);
+      vel = vec3(jet ? vec2(0.0) : dir * vo, v0 - 9.8 * ts).xzy;
+      // (two pixels or so across wherever it is, and smeared along its flight as the eye smears it, so a
+      // splash reads as a little burst of dashes)
+      float w = (0.005 + 0.00028 * length(c - uCamPos)) * mix(0.9, 1.35, hv) * (jet ? 1.3 : 1.0);
+      half_ = vec2(w, w + length(vel) * 0.03);
+      vAlpha = 0.9 * smoothstep(0.0, 0.02, ts) * (1.0 - smoothstep(0.8, 1.0, ts / tf));
+      vTone = 2.0; // (a splash: drawn as a droplet catching the light, rainFrag)
     }
     float d = length(c - uCamPos);
     half_ *= smoothstep(2.0, 5.0, d) * clamp((dens - r) / 0.04, 0.0, 1.0);
@@ -2420,7 +3057,7 @@ void main() {
     vec2 q = dir * position.y * half_.y + vec2(dir.y, -dir.x) * position.x * half_.x;
     vec3 p = c + camR * q.x + camU * q.y;
     vFog = 0.75 * (1.0 - exp(-max(d - uLight2.w, 0.0) * uLight2.z));
-    vTone = 0.9 + 0.08 * fract(ph * 5.3);
+    vTone += 0.9 + 0.08 * fract(ph * 5.3);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     return;
   }
@@ -2500,6 +3137,116 @@ void main() {
 }
 `
 
+// ---- what floats down the Stream (flow.js): flakes of foam and leaves, a quad each lying on the water,
+// drawn over it after its pass (as the rain is), hidden by hand where the scene stands in front (a rock,
+// a bank, the grass on it) -------------------------------------------------------------------------
+export const floatVert = /* glsl */ `
+in vec4 aA; // where (x, z), its turn, its size (m)
+in vec4 aB; // how drawn out along its turn, how far through its life (0..1, foam), seed, 0 foam / 1 a leaf
+uniform vec4 uMarsh;
+out vec2 vL;
+out vec3 vW;
+flat out vec4 vB;
+void main() {
+  vec2 l = position.xy * vec2(aB.x, 1.0 / aB.x) * aA.w;
+  float c = cos(aA.z), s = sin(aA.z);
+  vec2 w = aA.xy + vec2(c * l.x - s * l.y, s * l.x + c * l.y);
+  vW = vec3(w.x, uMarsh.y, w.y);
+  vL = position.xy;
+  vB = aB;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+}
+`
+// A flake of foam is a clump of bubbles: a few round lumps run together (so its edge is lumpy, never a
+// clean round), thinner and see-through toward that edge, cream rather than white, the bubbles' films
+// a fine lace in it where it is near enough to show them; flakes gather in patches, streaks and rafts
+// (loosely, gaps between them: flow.js keeps them from piling up), so the foam's shapes are theirs. It pops
+// away all its life (vB.y, 0..1): its bubbles burst one at a time, each opening a little hole where the water
+// shows, its lumps go one after another, and what is left thins to a see-through film. A leaf is a pointed oval, green to gold or brown, a
+// darker vein down it. Both lit as the water is (the hour, the sun, cloud and leaf shade), in its haze.
+export const floatFrag = NOISE + /* glsl */ `
+uniform sampler2D uDepth;
+uniform sampler2D uLut;
+uniform float uWaterRow;
+uniform sampler2D uDyn;
+uniform vec4 uDynRect;
+uniform vec3 uCamPos, uBg, uSky;
+uniform vec4 uWater2; // wind, clouds, steel (grey under rain cloud), sun
+uniform vec3 uBed;
+uniform vec4 uLight2;
+uniform vec2 uGroundOrigin;
+uniform float uGroundR;
+in vec2 vL;
+in vec3 vW;
+flat in vec4 vB;
+out vec4 o;
+vec3 ramp(float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), uWaterRow)).rgb; }
+void main() {
+  if (gl_FragCoord.z > texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+  float h = vB.z;
+  float px = length(fwidth(vL)); // a pixel, in the quad's units
+  // the light here, as the water's pass lights its foam
+  vec2 duv = (vW.xz - uDynRect.xy) / uDynRect.zw;
+  vec2 da = abs(duv - 0.5);
+  float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y)));
+  float dayK = smoothstep(0.45, 0.9, dot(uBed, vec3(0.3333)) / 0.257);
+  float light = mix(0.64, 1.0, uWater2.w * lit) * mix(0.35, 1.0, dayK);
+  vec3 sky = mix(mix(uBg, ramp(0.88), 0.5), uSky, 0.5);
+  float a;
+  vec3 col;
+  if (vB.w < 0.5) {
+    vec2 q = vL;
+    float f = -1.0, u = vB.y;
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      // (when this lump goes: the first soon after it was churned up, the middle one last)
+      float te = i == 0 ? 1.0 : 0.25 + 0.7 * hash12(vec2(h * 29.0 + fi, fi * 9.1)), left = 1.0 - smoothstep(te - 0.22, te, u);
+      vec2 c = (vec2(hash12(vec2(h * 97.0, fi * 7.1)), hash12(vec2(fi * 3.7, h * 61.0))) - 0.5) * (i == 0 ? 0.3 : 0.95);
+      float r = (i == 0 ? 0.42 : 0.2) + 0.26 * hash12(vec2(h * 13.0 + fi, fi * 5.3));
+      f = max(f, r * (0.35 + 0.65 * left) * step(0.001, left) - length(q - c) - (1.0 - step(0.001, left)));
+    }
+    f += (vnoise(q * 3.0 + h * 40.0) - 0.5) * 0.1;
+    a = smoothstep(-px, px + 0.1, f) * mix(0.62, 0.94, smoothstep(0.0, 0.22, f)) * (1.0 - 0.5 * smoothstep(0.35, 1.0, u)) * smoothstep(0.0, 0.03, u);
+    // the lace: cells about a seventh of its width
+    vec2 cp = q * 3.6 + h * 91.0;
+    vec2 ci = floor(cp), cf = fract(cp);
+    float d1 = 9.0, d2 = 9.0, hc = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 c = vec2(float(x), float(y));
+      float h1 = hash12(ci + c), h2 = hash12(ci + c + 17.3);
+      vec2 d = cf - c - 0.5 - 0.8 * (vec2(h1, h2) - 0.5);
+      float l = dot(d, d);
+      if (l < d1) { d2 = d1; d1 = l; hc = h1; } else if (l < d2) d2 = l;
+    }
+    float cpx = px * 3.6;
+    float film = 1.0 - smoothstep(0.0, 0.18 + cpx, sqrt(d2) - sqrt(d1));
+    // (each bubble's own moment to burst, hc: a hole opens in it, wide in a blink, and stays)
+    float hole = smoothstep(hc * 1.05, hc * 1.05 + 0.05, u) * (1.0 - smoothstep(0.34 - cpx, 0.42 + cpx, sqrt(d1)));
+    float lace = mix(0.75, 1.0, film) * (1.0 - 0.9 * hole);
+    lace = mix(0.9 - 0.5 * u, lace, 1.0 - smoothstep(0.25, 0.6, cpx));
+    a *= lace;
+    vec3 white = mix(mix(sky, vec3(1.0), 0.7), ramp(0.98), 0.3) * light * 0.96;
+    col = white * mix(vec3(0.7, 0.95, 1.15), vec3(1.0, 0.965, 0.89), dayK * mix(0.45, 1.0, uWater2.w)) * mix(0.92, 1.03, film) * mix(0.94, 1.0, smoothstep(0.0, 0.3, f));
+  } else {
+    // along x its length (to the tips at +-1), y across it
+    vec2 q = vL;
+    float wd = sqrt(max(1.0 - q.x * q.x, 0.0)) * (1.0 + 0.22 * q.x) * 0.92;
+    float e = max(abs(q.y) - wd, abs(q.x) - 1.0);
+    a = 1.0 - smoothstep(-px, px, e);
+    vec3 leaf = fract(h * 5.7) < 0.3 ? vec3(0.5, 0.33, 0.17) : mix(vec3(0.42, 0.52, 0.16), vec3(0.78, 0.55, 0.16), fract(h * 3.3));
+    leaf *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.05 + px, abs(q.y))) * step(abs(q.x), 0.9);
+    leaf *= 1.0 - 0.15 * smoothstep(-0.25, 0.0, e);
+    col = leaf * light * dot(uBed, vec3(0.3333)) / 0.257 * 1.1;
+  }
+  if (a <= 0.004) discard;
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), uWater2.z * 0.4);
+  float fog = 1.0 - exp(-max(length(vW - uCamPos) - uLight2.w, 0.0) * uLight2.z);
+  float edge = smoothstep(0.9, 1.0, length(vW.xz - uGroundOrigin) / uGroundR);
+  o = vec4(mix(col, uBg, max(fog, edge)), a);
+}
+`
+
 // the Marsh's rain: the same quads, drawn after the water's pass (so a streak over a pool shows the
 // water behind it, not the bare bed), see-through, and hidden by hand where the scene stands in front
 export const rainFrag = /* glsl */ `
@@ -2525,6 +3272,16 @@ void main() {
   // darker grey there, which read as dark scratches)
   vec3 behind = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
   float bl = dot(behind, vec3(0.2126, 0.7152, 0.0722));
+  if (vTone > 1.5) {
+    // a splash's droplet: a bead of water catching the light, round (a little drawn out along its
+    // flight), pale over whatever is behind it
+    float ad = (1.0 - smoothstep(0.45, 1.0, length(vUv))) * vAlpha;
+    if (ad <= 0.004) discard;
+    vec3 cd = mix(mix(uBg, vec3(1.0), 0.85), behind, 0.15);
+    if (uSand.x > 0.0) cd = mix(cd, behind * vec3(0.8, 0.84, 0.92), smoothstep(0.55, 0.75, bl));
+    o = vec4(mix(cd, uBg, vFog), ad);
+    return;
+  }
   vec3 light = mix(texture(uLut, vec2(vTone, (uSnowC.y + 0.5) / uSpK.w)).rgb, uBg, 0.3);
   vec3 c = mix(light, mix(behind, mix(uBg, vec3(1.0), 0.55), 0.5), smoothstep(0.42, 0.62, bl));
   // (over pale sand nothing is lighter: there the streak is a cool grey a little darker than the sand)
@@ -2561,6 +3318,83 @@ float cocAt(float d, vec2 uv) {
   return (rel < 0.0 && a >= b ? -1.0 : 1.0) * max(a, b);
 }
 `
+// ---- the sky -------------------------------------------------------------------------------------
+// One function of the direction looked in, for the water's mirror (waterFrag) and the dome (skyFrag). It
+// turns with the sun: see SKY in daylight.js.
+const SKY = /* glsl */ `
+uniform vec3 uSkySun;   // the way to the sun, below the horizon too
+uniform vec3 uSkyZen, uSkyHor, uSkyGlow, uSkyAnti;
+uniform vec4 uSkyK;     // the glow toward the sun, the rosy band across from it, the wisps, the stars
+uniform vec4 uSkyC;     // the colour of the sun's (the moon's) light, and how clear the sky is
+float kHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float kNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(kHash(i), kHash(i + vec2(1, 0)), u.x), mix(kHash(i + vec2(0, 1)), kHash(i + vec2(1, 1)), u.x), u.y);
+}
+// what the sun's place adds to the plain gradient c in the direction d: the glow along the horizon under
+// it and round it, and across from it the rosy band
+vec3 skyTurn(vec3 c, vec3 d) {
+  float up = max(d.y, 0.0);
+  float a = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSkySun.xz + vec2(1e-5)));  // 1 toward the sun .. 0 away
+  c = mix(c, uSkyAnti, uSkyK.y * (1.0 - a) * (1.0 - a) * smoothstep(0.02, 0.16, up) * exp(-up * 1.6));
+  float h = max(dot(d, uSkySun), 0.0);
+  c = mix(c, uSkyGlow, min(uSkyK.x * (0.85 * a * a * a * exp(-up * 2.2) + 0.35 * pow(h, 10.0)), 1.0));
+  return c;
+}
+// A few thin clouds, brushed out along the wind: long soft strokes, thick in the middle and drawn out to
+// nothing at the ends, in patches with wide clear sky between. 0..1
+float skyWisps(vec3 d, vec2 wd, float t) {
+  vec2 p = d.xz / (max(d.y, 0.0) + 0.22) * 1.5 - wd * t * 0.012;
+  vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
+  q.y += (kNoise(q * vec2(0.7, 0.9) + 3.0) - 0.5) * 0.55;   // (the strokes bow a little)
+  float s = kNoise(q * vec2(0.8, 4.2)) * 0.6 + kNoise(q * vec2(1.9, 10.0) + 7.0) * 0.4;
+  return smoothstep(0.46, 0.82, s) * smoothstep(0.42, 0.68, kNoise(q * vec2(0.45, 0.8) + 19.0));
+}
+// their colour: pale, warmed by the sun on its side of the sky, and at dusk lit from under in its glow
+vec3 wispCol(vec3 c, vec3 d) {
+  float a = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSkySun.xz + vec2(1e-5)));
+  return mix(mix(c, uSkyC.rgb, 0.55), uSkyGlow, 0.6 * a * min(uSkyK.x, 1.0));
+}
+`
+// the dome, for a view that reaches over the horizon (the game camera's doesn't)
+export const skyVert = /* glsl */ `
+out vec3 vD;
+void main() {
+  vD = position;
+  vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+  gl_Position = p.xyww;
+}
+`
+export const skyFrag = SKY + /* glsl */ `
+uniform vec3 uSunDir, uBg;
+uniform vec4 uKey;
+uniform vec2 uWindDir;
+uniform float uTime, uNight;
+in vec3 vD;
+out vec4 o;
+void main() {
+  vec3 d = normalize(vD);
+  float up = max(d.y, 0.0);
+  vec3 c = mix(uSkyHor, uSkyZen, 1.0 - exp(-up * 3.2));
+  // stars: a few of them bright, each in its own cell of the sky, none low in the haze
+  if (uSkyK.w > 0.0 && up > 0.05) {
+    vec2 sp = vec2(atan(d.z, d.x) * 28.0 * sqrt(max(1.0 - up * up, 0.05)), asin(up) * 28.0), id = floor(sp);
+    float h = kHash(id + 3.7);
+    vec2 at = id + 0.2 + 0.6 * vec2(kHash(id + 1.3), kHash(id + 8.1));
+    float r = 0.03 + 0.05 * h * h * h;
+    c += vec3(0.85, 0.92, 1.0) * step(0.45, h) * (1.0 - smoothstep(r * 0.4, r, length(sp - at))) * (0.35 + 0.65 * h * h) * uSkyK.w * smoothstep(0.05, 0.3, up);
+  }
+  c = skyTurn(c, d);
+  float w = skyWisps(d, uWindDir, uTime) * uSkyK.z;
+  float cd = dot(d, uSunDir), seen = uSkyC.w * smoothstep(0.0, 0.3, uKey.x);
+  // the sun, or the moon, and the light round it: a soft disc, painted larger than life
+  c = mix(c, uSkyC.rgb, seen * (0.4 * pow(max(cd, 0.0), 90.0) + 0.12 * pow(max(cd, 0.0), 12.0)) * mix(1.0, 0.5, uNight));
+  c = mix(c, mix(uSkyC.rgb, vec3(1.0), 0.6), seen * smoothstep(0.99935, 0.99955, cd));
+  c = mix(c, wispCol(c, d), w * 0.6);
+  o = vec4(mix(uBg, c, smoothstep(0.0, 0.07, d.y)), 1.0);
+}
+`
+
 // Godray haze: each pixel's camera ray, from the eye to the surface it hits, is integrated through
 // every beam's Gaussian profile in closed form (the squared distance to a beam axis is quadratic
 // along the ray, so the integral is an erf). The colour leans toward the haze colour, never past it.
@@ -2716,8 +3550,53 @@ uniform sampler2D uBlur;
 uniform float uOn;
 uniform float uDebug;
 uniform vec4 uShimmer; // heat haze over the far sand: amount (px at 1080p), its clock, -, -
+uniform vec4 uStars;   // the sun's stars on the water (sunStars): how many (0 none), the clock (s), -, -
 in vec2 vUv;
 out vec4 o;
+// The sun glinting in the water's highlights: stars of light (a bright core, a soft glow and four short
+// rays, upright, as a painter flicks in sparkle and a lens draws the sun's glint), each flashing for a
+// moment at a spot and then at another, only where the water pass found its surface mirroring the sun
+// squarely in direct sunlight (its alpha: 1 - how squarely), so they twinkle in the highlights along the
+// sun's path and nowhere else: none on the grass, the stones or the banks, none in shade, under rain
+// cloud or at night, and none when the view is turned from the sun. Placed on the screen, in cells, so
+// each is drawn whole wherever it falls; the more squarely the larger, smaller far off, and none where
+// the picture is blurred. (They were round points on the water, a few anywhere on it and faint ones in
+// shade; and stars flicked over the sunlit grass, the stones and the banks after rain, as drops glinting
+// there: all over the picture.)
+vec3 sunStars(vec3 col) {
+  vec2 res = vec2(textureSize(uScene, 0));
+  vec2 px = vUv * res;
+  float pxK = res.y / 1080.0;   // (the same share of the screen at any resolution)
+  float CS = 40.0 * pxK / sqrt(max(uStars.x, 1.0));   // a cell (px; smaller for more than 1, so 2 has twice as many)
+  vec2 c0 = floor(px / CS);
+  float best = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 id = c0 + vec2(float(i), float(j));
+      float h = gHash(id * 1.37 + 0.37);
+      float per = 0.7 + 1.1 * h;
+      float tt = uStars.y / per + h * 7.0, cyc = floor(tt), a = fract(tt);
+      if (a > 0.3) continue;   // (it flashes over the first part of its period)
+      vec2 hc = id * 0.913 + cyc * vec2(0.71, 0.29);
+      if (gHash(hc + 3.3) > uStars.x) continue;   // (fewer for less than 1)
+      vec2 sp = (id + 0.3 + 0.4 * vec2(gHash(hc + 1.1), gHash(hc + 2.2))) * CS;
+      vec2 suv = sp / res;
+      float k = 1.0 - texture(uScene, suv).a;
+      if (k < 0.02) continue;
+      float d0 = viewDepth(suv);
+      k *= (1.0 - smoothstep(22.0, 34.0, d0)) * (uOn > 0.5 ? 1.0 - smoothstep(0.04, 0.16, abs(cocAt(d0, suv))) : 1.0);
+      float life = sin(3.14159 * a / 0.3);
+      float R = 20.0 * pxK * mix(1.0, 0.5, smoothstep(6.0, 22.0, d0)) * (0.5 + 0.5 * k);
+      vec2 q = (px - sp) / (R * (0.6 + 0.4 * life));
+      float wq = max(0.06, 0.7 / R);   // (a ray at least a pixel or so wide, however small)
+      float core = max(1.0 - smoothstep(0.06, 0.22, length(q)), 0.3 * (1.0 - smoothstep(0.1, 0.5, length(q))));
+      float rays = max((1.0 - smoothstep(0.0, wq, abs(q.y))) * (1.0 - smoothstep(0.05, 1.0, abs(q.x))),
+                       (1.0 - smoothstep(0.0, wq, abs(q.x))) * (1.0 - smoothstep(0.05, 1.0, abs(q.y))));
+      best = max(best, max(core, rays * 0.9) * life * k);
+    }
+  }
+  return mix(col, mix(uRayCol, vec3(1.0), 0.75), min(best, 1.0));
+}
 void main() {
   // heat haze: the far ground wavers, in fine bands rising and drifting, nothing near the eye
   vec2 uv = vUv;
@@ -2734,6 +3613,7 @@ void main() {
     vec4 b = texture(uBlur, uv);
     col = mix(col, b.rgb, max(smoothstep(0.0, 0.18, abs(c)), b.a));
   }
+  if (uStars.x > 0.0) col = sunStars(col);
   col = grade(col, vUv);
   if (uDebug > 0.5) col = mix(col, c < 0.0 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.45, 0.2), abs(c) * 0.75);
   o = vec4(col, 1.0);
@@ -2751,9 +3631,17 @@ void main() {
 // a painter's, not a physicist's: face-on it is faint, so the near water shows its bed, and toward the
 // distance it takes over (uWater.zw). Colours come from the water's ramp (the snow's row: the Marsh's
 // cover keys in daylight.js), so they follow the hour. Rain greys it toward steel (uWater2.z).
-export const waterFrag = COC + TERRAIN + /* glsl */ `
+export const waterFrag = COC + NOISE + TERRAIN + SKY + /* glsl */ `
 uniform sampler2D uScene;
-uniform vec4 uFlow;      // the Stream: 1 if its water runs, how fast (× streamFlow), white water at its rocks, flecks carried on it
+// FLOWING, set by the material: the Stream's running water. Without it, still water: each holds only its own
+// code
+#ifdef FLOWING
+const bool flowing = true;
+#else
+const bool flowing = false;
+#endif
+uniform vec4 uFlow;      // the Stream: 1 if its water runs, how fast (× streamFlow), white water at its rocks, foam carried on it (flow.js)
+uniform float uFlowT;    // the current's clock: its speed (uFlow.y) summed over time, so what it carries moves on smoothly as that changes
 uniform sampler2D uLut;
 uniform sampler2D uDyn;
 uniform vec4 uDynRect;
@@ -2762,16 +3650,20 @@ uniform mat4 uInvProj, uCamWorld, uViewProj;
 uniform vec3 uCamPos, uSunDir, uBg, uSky, uRayCol;
 uniform vec4 uMarsh;   // on, level (m), lowest level, -
 uniform vec4 uWater;   // absorption (1/m), ripples, reflection face-on, reflection at a grazing view
-uniform vec4 uWater2;  // wind (weather's), painted clouds in the reflected sky, steel (0 clear .. 1 grey under rain cloud), sun
-uniform vec4 uRain;    // wet, glints, rain (0 none .. 1.2 a downpour), mist
+uniform vec4 uWater2;  // wind (weather's), -, steel (0 clear .. 1 grey under rain cloud), sun
+uniform vec4 uRain;    // wet, -, rain (0 none .. 1.2 a downpour), mist
 uniform vec3 uBed;     // the silt under the water, at this hour
 uniform vec4 uDrops;   // rings' strength, rain veils' strength, mist's strength, -
 uniform sampler2D uRefl; // the scene from the camera's mirror image under the surface (clear where no land)
 uniform mat4 uReflVP;     // that camera's view and projection
 uniform sampler2D uTerrain; // the land's height (r), for how deep the water stands over its bed
 uniform vec4 uTerrRect;
-uniform vec4 uReflK;      // how much the land and reeds outweigh the sky in the mirror, -, -, -
-uniform vec4 uClear;      // the clear water: sunlight on the bed, ripple light lines, sun sparkle, broken reflections
+uniform sampler2D uRock;  // the rocks (rocks.js): r 0.6 m less how far off the nearest one's edge is, g its shadow, ba the Stream's white water at it
+uniform vec4 uRockRect;
+uniform vec4 uReflK;      // how much the land and reeds outweigh the sky in the mirror, -, the light's path on the water, night (1 the moon's)
+uniform vec4 uKey;        // how strong the sun's (the moon's) own light is (0 in the blue hours), -, -, -
+uniform vec4 uEdgeK;      // the waterline's glint (1 faint), the wet ground at the water (groundFrag), 1 on the Dunes, -
+uniform vec4 uClear;      // the clear water: sunlight on the bed, ripple light lines, -, broken reflections
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
 uniform vec4 uWaveK2;  // how much its slopes tilt the surface, how much its crests catch the light, its texel (m), -
@@ -2798,6 +3690,19 @@ float wNoise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
 }
+// Value noise that changes as time goes on: the pattern at each whole step of tau blended into the
+// next, as a third dimension of noise would, keeping its contrast through the blend (so what is cut out
+// of it at a threshold never thins away midway). tau may differ from place to place, so it does not
+// all change at once. What is cut out of it comes and goes: grows, lasts a while, fades
+float wNoiseT(vec2 p, float tau) {
+  float i = floor(tau), w = tau - i;
+  w = w * w * (3.0 - 2.0 * w);
+  float ia = mod(i, 53.0), ib = mod(i + 1.0, 53.0);
+  float s = 0.0;
+  int n2 = (textureSize(uDyn, 0).x > 0 ? 2 : 0);   // (in a loop the compiler can't count: README, Compile time)
+  for (int k = 0; k < n2; k++) s += (wNoise(p + (k == 0 ? ia : ib) * vec2(7.31, 3.97)) - 0.5) * (k == 0 ? 1.0 - w : w);
+  return 0.5 + s * inversesqrt((1.0 - w) * (1.0 - w) + w * w);
+}
 // the surface's height over the level (m): wind ripples running downwind, longer across the wind than
 // along it, in two sizes, over a slow swell that wanders
 float waveH(vec2 xz) {
@@ -2815,19 +3720,6 @@ vec3 waterNormal(vec2 xz, float amp) {
   return normalize(vec3(-hx * amp, 2.0 * E, -hz * amp));
 }
 vec3 ramp(float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), uWaterRow)).rgb; }
-float cloudsAt(vec2 p) { return wNoise(p) * 0.55 + wNoise(p * 2.1 + 5.3) * 0.3 + wNoise(p * 4.3 + 1.7) * 0.15; }
-// the painted strokes laid in direction k (0..7: k x 22.5 degrees on the water): long along it and short
-// across it, wavering (a slow warp, and octaves turned off the noise's grid, so it never shows as
-// steps). x: the strokes on the mirror, y: the dashes of the sun's path
-vec2 strokesAt(vec2 xz, float k) {
-  float a = k * 0.3927;
-  vec2 d = vec2(cos(a), sin(a));
-  vec2 q = vec2(dot(xz, d), dot(xz, vec2(-d.y, d.x))) + vec2(13.7, 5.3) * k;
-  q += vec2(0.6, 0.12) * (vec2(wNoise(xz * 0.7 + 21.0 + k * 3.1), wNoise(xz * 0.7 + 37.0 + k * 3.1)) - 0.5);
-  float s = wNoise(vec2(q.x * 0.9, q.y * 7.0)) * 0.6 + wNoise(mat2(0.99, 0.12, -0.12, 0.99) * vec2(q.x * 2.2, q.y * 17.0) + 4.0) * 0.4;
-  float dsh = wNoise(mat2(0.99, -0.1, 0.1, 0.99) * vec2(q.x * 2.8, q.y * 22.0) + 11.0);
-  return vec2(s, dsh);
-}
 // where the mirror camera sees the point p (texture coordinates of uRefl)
 vec2 reflUv(vec3 p) { vec4 c = uReflVP * vec4(p, 1.0); return c.xy / c.w * 0.5 + 0.5; }
 // the mirrored scene smeared down the screen (r: the smear's half-length, in screen pixels)
@@ -2854,169 +3746,142 @@ float causticLayer(vec2 p, float t) {
   }
   return sqrt(d2) - sqrt(d1);
 }
-// how much light the bed at xz gathers (0..~1.5); fw: a pixel's width there (m): where the lines would
-// be finer than a pixel or two they widen and fade, rather than flicker
+// how much light the bed at xz gathers (0..~1.2): soft, broad webs (as the reference paintings lay
+// light on a pond's bed, not a fine net); fw: a pixel's width there (m): where the lines would be finer
+// than a pixel or two they widen and fade, rather than flicker
 float caustics(vec2 xz, float fw) {
   // (warped strongly, so the cells' borders bend into curves as light on a bed does)
-  vec2 p = xz * 2.3 + 1.2 * (vec2(wNoise(xz * 2.0 + uTime * 0.22), wNoise(xz * 2.0 + 9.0 - uTime * 0.18)) - 0.5);
+  vec2 p = xz * 3.1;
+  const vec4 at = vec4(0.0, 9.0, 0.0, 5.0), rate = vec4(0.22, -0.18, -0.4, 0.35);
+  int n4 = (textureSize(uDyn, 0).x > 0 ? 4 : 0);   // (in a loop the compiler can't count: README, Compile time)
+  for (int k = 0; k < n4; k++) p[k & 1] += (wNoise(xz * (k < 2 ? 2.0 : 7.0) + at[k] + uTime * rate[k]) - 0.5) * (k < 2 ? 1.5 : 0.55);
   float a = causticLayer(p, uTime * 0.9);
   float b = causticLayer(mat2(0.8, -0.6, 0.6, 0.8) * p * 1.4 + 4.0, uTime * 0.75 + 3.0);
-  float w = 0.05 + fw * 2.3 * 1.5;   // the lines' half-width, in cells
-  float l = (1.0 - smoothstep(0.0, w, a)) + 0.4 * (1.0 - smoothstep(0.0, w, b));
-  return l * clamp(0.09 / w, 0.0, 1.0);
+  float w = 0.2 + fw * 3.4;   // the lines' half-width, in cells
+  float l = (1.0 - smoothstep(w * 0.2, w, a)) + 0.3 * (1.0 - smoothstep(w * 0.2, w, b));
+  // (gathered here, spread thin there: pieces of a web that come and go, never the whole net)
+  return l * clamp(0.18 / w, 0.0, 1.0) * smoothstep(0.25, 0.75, wNoiseT(xz * 1.6 + 2.0, uTime * 0.35)) * 1.25;
 }
-// thin light lines on the surface where the ripples catch the sky, as a painter flicks in a lake's
-// surface: contours of a slowly drifting, warped field, in clusters (they come and go where the light
-// catches). fw: a pixel's width there (m)
-float rippleField(vec2 xz) {
+// The surface's broken light, as stylized ponds are laid in (after the reference paintings): the
+// ripples' faces turned to the sky mirror it in broad blotches, and those between show the water's own
+// colour, so the surface reads in two tones (and a third, the palest, in the brightest faces). A field
+// of soft blobs in two layers drifting against each other (as two panned ripple maps are), warped so
+// their edges curl, with a finer layer to fray them; thresholded in main(). Ripples ~0.4-0.7 m across.
+// tk: how fast they drift (the wind's; on the Stream the current carries them instead)
+float patchH(vec2 xz, float tk) {
   vec2 wd = uWindDir, wp = vec2(-wd.y, wd.x);
-  vec2 q = vec2(dot(xz, wd), dot(xz, wp)) * 2.4;  // (round: the view's own foreshortening lays them across it)
-  q += 0.8 * vec2(wNoise(q * 0.6 + 3.0 + uTime * 0.05), wNoise(q * 0.6 + 11.0 - uTime * 0.05));
-  return wNoise(q - vec2(uTime * 0.6, 0.0)) * 0.7 + wNoise(q * 2.4 + vec2(-uTime * 0.9, 5.0)) * 0.3;
+  vec2 q = vec2(dot(xz, wd), dot(xz, wp)) * 0.75;
+  float t = uTime * tk;
+  q += 0.6 * (vec2(wNoise(q * 0.8 + vec2(t * 0.07, 3.0)), wNoise(q * 0.8 + vec2(11.0, -t * 0.06))) - 0.5);
+  float a = wNoise(q * vec2(2.1, 2.8) - vec2(t * 0.32, 0.0));
+  float b = wNoise(mat2(0.8, -0.6, 0.6, 0.8) * q * vec2(3.0, 2.4) + vec2(t * 0.18, -t * 0.12) + 31.0);
+  float c = wNoise(q * 6.5 + vec2(-t * 0.5, t * 0.2) + 57.0);
+  return a * 0.52 + b * 0.38 + c * 0.1;
 }
-float rippleLines(vec2 xz, float fw) {
-  const float E = 0.012;
-  float f = rippleField(xz);
-  vec2 gr = vec2(rippleField(xz + vec2(E, 0.0)) - f, rippleField(xz + vec2(0.0, E)) - f) / E;
-  float d = abs(f - 0.56) / max(length(gr), 0.1);   // how far the contour is (m)
-  float w = 0.005 + fw * 0.9;
-  float line = 1.0 - smoothstep(w * 0.3, w, d);
-  // broken into short squiggles: a finer noise cuts them, a broad one gathers them in clusters
-  float cut = smoothstep(0.3, 0.45, wNoise(xz * 1.7 + uWindDir * uTime * 0.2 + 51.0));
-  float pres = smoothstep(0.3, 0.65, wNoise(xz * 0.4 + uWindDir * uTime * 0.05 + 31.0));
-  return line * cut * pres * clamp(0.014 / w, 0.0, 1.0);
-}
-// the sun glinting on the ripples: small four-pointed stars, each flashing a moment where a ripple's
-// face turns the sun to the eye (mostly along the sun's path, a few anywhere in the sun). Placed on the
-// screen, in cells, so each is drawn whole; one shows only where its spot is sunlit water
-vec3 waterSparkle(vec3 col, float amt) {
-  if (amt <= 0.0 || uWater2.w <= 0.0 || uSunDir.y <= 0.0) return col;
-  vec2 res = vec2(textureSize(uScene, 0));
-  vec2 px = vUv * res;
-  float CS = 24.0 * res.y / 1080.0;
-  vec2 id = floor(px / CS);
-  float h = wHash(id * 1.71 + 0.53);
-  float per = 0.8 + 1.3 * h;
-  float tt = uTime / per + h * 5.0, cyc = floor(tt), a = fract(tt);
-  if (a > 0.3) return col;
-  vec2 hc = id * 0.731 + cyc * vec2(0.37, 0.61);
-  vec2 sp = (id + 0.25 + 0.5 * vec2(wHash(hc + 1.3), wHash(hc + 2.9))) * CS;
-  vec2 suv = sp / res;
-  vec4 qs = uInvProj * vec4(suv * 2.0 - 1.0, 1.0, 1.0);
-  vec3 dvs = normalize(qs.xyz / qs.w);
-  vec3 vs = normalize(mat3(uCamWorld) * dvs);
-  if (vs.y > -1e-3) return col;
-  float tS = (uMarsh.y - uCamPos.y) / vs.y;
-  if (tS >= viewDepth(suv) / max(-dvs.z, 1e-4)) return col;   // land or a reed stands there
-  vec3 Sp = uCamPos + vs * tS;
-  vec3 rS = reflect(vs, waterNormal(Sp.xz, 7.0));
-  float al = pow(max(dot(rS, uSunDir), 0.0), 5.0);
-  if (wHash(hc + 4.7) > (0.05 + 0.8 * al) * amt * uWater2.w * uWater2.w) return col;
-  vec2 duv = (Sp.xz - uDynRect.xy) / uDynRect.zw;
-  float litS = smoothstep(0.55, 0.85, texture(uDyn, duv).g) * smoothstep(0.03, 0.15, uSunDir.y) * (1.0 - smoothstep(20.0, 34.0, tS));
-  if (litS <= 0.0) return col;
-  float life = sin(3.14159 * a / 0.3);
-  vec2 d = (px - sp) / (CS * 0.42 * mix(1.0, 0.55, smoothstep(6.0, 24.0, tS)) * (0.5 + 0.5 * life));
-  float core = 1.0 - smoothstep(0.06, 0.24, length(d));
-  float rays = max((1.0 - smoothstep(0.0, 0.06, abs(d.y))) * (1.0 - smoothstep(0.05, 1.0, abs(d.x))),
-                   (1.0 - smoothstep(0.0, 0.06, abs(d.x))) * (1.0 - smoothstep(0.05, 1.0, abs(d.y))));
-  return mix(col, mix(uRayCol, vec3(1.0), 0.8), max(core, rays * 0.85) * life * litS);
+// The Stream's blotches, in its own frame (sc: x along its course, y across it, m): drawn out along the
+// current into streaks about three times as long as wide, warped so they wander, and slowly boiling (the
+// flow map carries them downstream); a little more broken where it runs fast (fsp)
+float streamPatchH(vec2 sc, float fsp) {
+  vec2 q = sc * vec2(1.1, 3.4);
+  float t = uTime * 0.25;
+  q += vec2(1.2, 0.5) * (vec2(wNoise(q * vec2(0.35, 0.25) + vec2(3.0, t)), wNoise(q * vec2(0.35, 0.25) + vec2(11.0, -t))) - 0.5);
+  float a = wNoise(q);
+  float b = wNoise(q * vec2(1.8, 1.5) + vec2(31.0, t * 0.6));
+  float c = wNoise(q * vec2(3.5, 3.0) + 57.0);
+  float kc = 0.12 + 0.08 * min(fsp, 1.0);
+  return a * (0.88 - kc) * 0.58 + b * (0.88 - kc) * 0.42 + c * kc + 0.06;
 }
 
-// The Stream's white water (streamRock): where the current meets a rock, a bow of foam hugging its
-// upstream side and white slashes torn past its flanks and carried off behind it; behind it a V of
-// light ripple lines spreading downstream at about 20 degrees. x: how white, y: the V's light lines
-vec2 riffles(vec2 xz, float fw) {
-  vec2 acc = vec2(0.0);
-  int i0 = int(floor(xz.x / 1.7));
-  for (int k = -3; k <= 1; k++) {
-    vec4 rk = streamRock(i0 + k);
-    if (rk.w < 0.5) continue;
-    vec2 rel = xz - rk.xy;
-    if (dot(rel, rel) > 20.0) continue;
-    vec2 fv = streamFlow(rk.xy) * uFlow.y;
-    float sp = length(fv);
-    vec2 t = fv / max(sp, 1e-3), nn = vec2(-t.y, t.x);
-    float a = dot(rel, t), b = dot(rel, nn);
-    // its waterline: where the water's level cuts its dome (as stoneVert shapes it); once the water rises
-    // over it, it boils up over its top instead, fading as it goes deeper
-    float hh = fract(rk.z * 41.7 + rk.x * 0.137);
-    float top = uMarsh.z + 0.06 + 0.14 * hh, hu = rk.z * (0.55 + 0.25 * fract(hh * 3.1));
-    float yy = (uMarsh.y - top + hu) / hu;
-    float r = rk.z * 1.1 * sqrt(max(1.0 - yy * yy, 0.0)) + 0.015;
-    float sub = uMarsh.y - top;
-    if (sub > -0.005) {
-      float g = 1.0 - smoothstep(0.02, 0.2, sub);
-      float boil = (1.0 - smoothstep(0.3, 1.0, length((rel - t * rk.z * 0.5) / vec2(rk.z * 1.1)))) * smoothstep(0.3, 0.6, wNoise(rel * 9.0 - fv * uTime * 3.0 + float(i0 + k) * 7.0));
-      float tail = (1.0 - smoothstep(rk.z * 0.4, rk.z * 0.9, abs(b))) * smoothstep(0.0, rk.z, a) * (1.0 - smoothstep(0.0, 0.5 + sp, a));
-      tail *= smoothstep(0.4, 0.62, wNoise(vec2(a * 2.6 - uTime * sp * 3.2, b * 15.0) + float(i0 + k) * 13.1));
-      acc.x += (boil + tail * 0.8) * g;
-      continue;
-    }
-    float d = length(rel) - r;
-    float up = 1.0 - smoothstep(-0.8, 0.5, a / r);
-    // slashes: streaks torn off its flanks, long along the current and thin across it, racing past
-    float sid = float(i0 + k) * 13.1;
-    float slash = smoothstep(0.36, 0.6, wNoise(vec2(a * 2.6 - uTime * sp * 3.2, b * 15.0) + sid));
-    slash = max(slash, 0.8 * smoothstep(0.45, 0.66, wNoise(vec2(a * 4.5 - uTime * sp * 5.5, b * 26.0) + sid + 5.0)));
-    // the pillow of foam it pushes up on its upstream side, broken at its outer edge
-    float bw = 0.03 + 0.16 * up * (0.6 + 0.4 * sp);
-    float bow = (1.0 - smoothstep(bw * (0.4 + 0.6 * wNoise(vec2(atan(rel.y, rel.x) * 3.0, uTime * 2.0) + sid)), bw, d)) * step(-0.01, d);
-    // the white water streaming off both flanks: widest just past it, tapering and breaking up behind
-    float L = 0.5 + 1.4 * sp;
-    float wid = r * (1.0 + 0.5 * smoothstep(0.0, L, a)) + 0.06;
-    float side = (1.0 - smoothstep(wid * 0.55, wid, abs(b))) * smoothstep(-r * 0.9, -r * 0.2, a) * (1.0 - smoothstep(0.2 * L, L, a)) * step(0.0, d);
-    side *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, r * 0.7, abs(b))) * smoothstep(r, 2.0 * r, a); // (calmer right behind it)
-    acc.x += bow * (0.65 + 0.35 * slash) + side * slash;
-    if (a > 0.0) {
-      float vb = abs(b) - (r * 0.8 + a * 0.36);
-      float w = 0.018 + fw;
-      acc.y += (1.0 - smoothstep(w * 0.4, w, abs(vb))) * exp(-a * 0.7) * clamp(0.03 / w, 0.0, 1.0) * (0.6 + 0.4 * sin(a * 9.0 - uTime * 6.0));
-    }
+// What rides the current on the Stream (the glints along its banks) is placed by how long the
+// current takes to bring the surface there. Along a streamline at rho (its share of the half-width, -1
+// on one bank to 1 on the other) the water runs at k / hw, k = 0.9375 (1 - 0.75 rho^2) (as streamFlow),
+// so it reaches a point at time streamHS / k, and a thing it carries is wherever that time less the
+// current's clock (uFlowT) holds still: each moves at the speed of the water where it is, speeding up
+// through the narrows and slowing where the stream widens, and its streamline spreads and closes with
+// the banks. (They were placed by distance less the speed times time, the speed taken where each pixel
+// lies, not where the thing was: as time ran on, every place the stream narrows or widens folded them
+// over, within seconds, so they stretched, ran together and slid back upstream; and as the time was the
+// whole time since the page opened, every change of speed, as a downpour's water drains away, sent them
+// all racing.) hs: streamHS at the point, carried across to it; returns that time less the clock, in
+// metres along the course (times k, which is the same all along a streamline, over the mean half-width)
+float streamDrift(float hs, float rho) {
+  float k = 0.9375 * (1.0 - 0.75 * rho * rho);
+  return (hs - uFlowT * k) / 1.2;
+}
+
+// The Stream's rocks where they break its current: x white water, y the light lines of the waves standing
+// behind them. Where the current runs fast it piles up against a rock's upstream face in a pillow of white water,
+// torn at its edge (the tears sliding round the rock with the water) and thinning round its shoulders, where thin
+// broken streaks tear off along the edges of its wake; in slow water (along the banks) there is none, only the
+// water meeting the stone. The pillow is drawn by how far off the rock's own waterline lies, so it hugs the stone;
+// the streaks, the boil over a rock the water has risen over and the standing waves are where the rock field has
+// them (rk.ba: rocks.js). Its foam is carried off down the current by flow.js, which churns it up where this is
+// drawn. d how far the rock is (m), away the way out from it, sr the place in the stream's own frame
+vec2 riffles(vec2 xz, float fw, vec4 rk, float d, vec2 away, vec2 fv, vec2 sr) {
+  float sp = length(fv), run = smoothstep(0.4, 0.85, sp);
+  if (run <= 0.0) return vec2(0.0);
+  vec2 t = fv / sp, acc = vec2(0.0);
+  if (d < 0.3) {
+    float face = -dot(away, t), side = dot(away, vec2(-t.y, t.x));   // (1 at its upstream face, -1 behind it)
+    float bw = (0.012 + 0.042 * sp) * run * smoothstep(-0.25, 0.6, face);
+    float tear = wNoise(vec2((acos(clamp(face, -1.0, 1.0)) * 0.24 - uTime * sp) * 22.0, d * 30.0 + dot(xz, vec2(1.7, 0.9))) + (side > 0.0 ? 0.0 : 37.0));
+    // (it surges: a stretch of it froths up, and pops away again within a second or two; between surges the water
+    // only darkens against the stone. It never closed: a white line drawn round every rock)
+    float be = bw * smoothstep(0.3, 0.75, tear) * smoothstep(0.42, 0.7, wNoiseT(xz * 5.0 + 3.0, uTime * 0.55));
+    acc.x = (1.0 - smoothstep(be - fw, be + fw, d)) * smoothstep(0.1, 0.8, be / max(fw, 1e-4)) * (0.55 + 0.4 * tear);
   }
+  // (torn off in bursts: a patch of streaks boils up, and its bubbles pop, from its thin parts in, over a second
+  // or two; between bursts the water runs clear)
+  float burst = wNoiseT(vec2(sr.x * 1.7 - uTime * sp * 1.4, sr.y * 5.0), uTime * 0.45);
+  acc.x += 0.8 * smoothstep(0.3, 0.8, rk.b) * smoothstep(0.0, 0.16, wNoise(vec2(sr.x * 3.0 - uTime * sp * 3.5, sr.y * 34.0)) - 1.02 + 0.62 * smoothstep(0.38, 0.78, burst));
+  acc.y = smoothstep(0.1, 0.75, rk.a) * (0.6 + 0.4 * sin(sr.x * 9.0 - uTime * 6.0));
   return min(acc, vec2(1.0));
 }
-// The Stream's flecks: small bits of foam and the odd leaf floating down, each in its own lane across
-// the stream (0.3 m wide) at that lane's speed, turning a little as they go. rgb its colour (at
-// midday's light), a how much it covers the pixel
-vec4 flecks(vec2 xz, float fw) {
-  vec3 s = streamAt(xz);
-  if (abs(s.x) > s.y) return vec4(0.0);
-  float lane = floor(s.x / 0.3), lc = (lane + 0.5) * 0.3;
-  float q = min(abs(lc) / s.y, 1.0);
-  float sp = 0.75 * (1.25 / s.y) * (1.0 - 0.75 * q * q) * uFlow.y;
-  float u = xz.x - sp * 0.85 * uTime + lane * 3.7;
-  float cell = floor(u / 1.3);
-  float h = ihash(ivec2(int(cell), int(lane) + 300));
-  if (h > 0.45 * uFlow.w) return vec4(0.0);
-  float h2 = fract(h * 7.31), h3 = fract(h * 13.7);
-  vec2 d = vec2(u - (cell + 0.25 + 0.5 * h2) * 1.3, s.x - lc - (h3 - 0.5) * 0.14);
-  float an = h * 40.0 + uTime * (h2 - 0.5) * 0.8;
-  d = mat2(cos(an), -sin(an), sin(an), cos(an)) * d;
-  float aa = fw * 0.8 + 0.002;
-  if (h3 < 0.3) {
-    // a leaf: a pointed oval, green to autumn gold, a darker vein down it
-    vec2 e = d / vec2(0.075, 0.034);
-    float l = length(e) + 0.25 * abs(e.x) * e.x * e.x * 0.3;
-    float m = 1.0 - smoothstep(1.0 - aa / 0.034, 1.0, l);
-    vec3 c = mix(vec3(0.42, 0.52, 0.16), vec3(0.78, 0.55, 0.16), fract(h * 3.3)) * (1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.004 + aa, abs(d.y))));
-    return vec4(c, m * clamp(0.03 / (fw + 1e-4), 0.0, 1.0));
+// Foam's texture up close: bubbles packed together (cells of a jittered grid, uneven in size), near
+// white all through, a little shaded toward each one's rim and along the films where they meet (never
+// the bright net of films with dark holes that read as a doily); here and there one has burst, a round
+// opening where the water shows, a few small ones and now and then a larger (a second grid, coarser).
+// They burst and close: each bubble now and then opens at once, stays open a few seconds and closes
+// up as the foam round it shifts in, a fresh pick of them each time round, about as many open at any
+// moment as before (when they stood open for good). (Closing slowly, it left too many half-shut ones,
+// which speckled the foam grey.) p in cells (the small bubbles); px a pixel's width in cells:
+// what would be finer than a few pixels evens out to its mean; t the time (s)
+float foamLace(vec2 p, float px, float t) {
+  float c = 1.0;
+  for (int s = 0; s < 2; s++) {
+    float sc = s == 0 ? 1.0 : 0.42;
+    vec2 q = p * sc + float(s) * 7.3, i = floor(q), f = fract(q);
+    float qx = px * sc, d1 = 9.0, d2 = 9.0;
+    vec2 hc = vec2(0.0), ic = vec2(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 o = vec2(float(x), float(y));
+      vec2 h = vec2(wHash(i + o), wHash(i + o + 17.3));
+      vec2 d = f - o - h;
+      float l = dot(d, d);
+      if (l < d1) { d2 = d1; d1 = l; hc = h; ic = i + o; } else if (l < d2) d2 = l;
+    }
+    float r = sqrt(d1), e = sqrt(d2) - r;
+    float k = 1.0 - smoothstep(0.3, 0.7, qx); // (how much of this grid shows from here)
+    if (s == 0) c *= mix(0.95, mix(0.87, 1.0, smoothstep(0.0, 0.4 + qx, e)), k);
+    float cy = t / (5.0 + 6.0 * hc.x) + wHash(ic * 1.31 + 4.7) * 13.0;
+    float burst = step(wHash(ic * 2.71 + floor(cy) * 0.37 + 1.3), s == 0 ? 0.38 : 0.68) * (1.0 - smoothstep(0.25, 0.4, fract(cy)));
+    float rh = (0.22 + 0.12 * hc.y) * mix(0.5, 1.0, burst);
+    float hole = smoothstep(0.0, 0.25, burst) * (1.0 - smoothstep(rh - qx, rh + qx + 0.04, r));
+    float rim = smoothstep(0.0, 0.25, burst) * (1.0 - smoothstep(0.0, 0.07 + qx, abs(r - rh - 0.05)));
+    c = c * mix(1.0, 1.0 - 0.8 * hole, k) + 0.06 * rim * k;
   }
-  // foam: a few small blobs clustered
-  float m = 0.0;
-  for (int j = 0; j < 3; j++) {
-    vec2 o = (vec2(fract(h * 17.0 * float(j + 1)) * 2.0, fract(h * 29.0 * float(j + 1))) - vec2(1.0, 0.5)) * 0.1;
-    float rr = 0.022 + 0.02 * fract(h * 5.0 * float(j + 2));
-    m = max(m, 1.0 - smoothstep(rr - aa, rr, length(d - o)));
-  }
-  return vec4(vec3(0.95, 0.96, 0.94), m * 0.85 * clamp(0.025 / (fw + 1e-4), 0.0, 1.0));
+  return min(c, 1.0);
 }
 
 // Rain on the water: in each cell of a grid (three, offset) a drop lands at its own spot and time, a
 // new spot each time, and a ring runs out from it and fades. Each drop stays within its cell's
 // neighbourhood, so only the four nearest cells are looked at. Returns the rings' slope (to tilt the
-// surface by) in xy; z the rings' crests (catching the light), w the moment of impact (a bright dot).
-vec4 dropRings(vec2 xz, float rate) {
+// surface by) in xy; z the rings' crests (catching the light), w the moment of impact (a bright dot, and
+// in heavier rain a crown: the ring of water a big drop throws up as it strikes, which flashes out and
+// falls back within a tenth of a second or so while its droplets fly, rain's splashes in flakeVert). The
+// harder it rains, the bigger the drops, so the deeper their rings. fw: a pixel's footprint (m).
+vec4 dropRings(vec2 xz, float rate, float fw) {
+  float hv = clamp(uRain.z, 0.0, 1.0);
   vec4 acc = vec4(0.0);
   const float CELL = 1.2, RMAX = 0.28; // (painted large, so they read from the game camera)
   for (int k = 0; k < 3; k++) {
@@ -3035,11 +3900,13 @@ vec4 dropRings(vec2 xz, float rate) {
       float dist = length(dd);
       float R = RMAX * sqrt(age) * (0.6 + 0.4 * wHash(hc + 9.3));
       float x = dist - R;
-      float env = (1.0 - age) * (1.0 - age) * exp(-x * x * 1500.0);
+      float env = (1.0 - age) * (1.0 - age) * exp(-x * x * 1500.0) * mix(0.8, 1.3, hv);
       float s = -sin(x * 110.0) * env;
       acc.xy += dd / max(dist, 1e-4) * s;
       acc.z += max(s, 0.0) + 0.6 * exp(-x * x * 6000.0) * (1.0 - age);
       acc.w += (1.0 - smoothstep(0.01, 0.03, dist)) * (1.0 - smoothstep(0.0, 0.1, age));
+      float as = age * per, rc = 0.02 + mix(0.025, 0.06, hv) * sqrt(min(as / 0.1, 1.0)), cw = max(0.01, fw * 0.8);
+      acc.w += hv * (1.0 - smoothstep(0.05, 0.14, as)) * exp(-(dist - rc) * (dist - rc) / (cw * cw)) * 0.9;
     }
   }
   return acc;
@@ -3075,44 +3942,6 @@ vec3 marshAir(vec3 col, vec3 v, float d) {
   return col;
 }
 
-// drops left on the grass glinting in the sun (after rain most): small four-pointed stars (a bright
-// core and short rays, as a painter flicks in sparkle), each flashing a moment at its own spot and then
-// at another. Placed on the screen, in cells, so each is drawn whole wherever it falls; one shows only
-// where its spot is sunlit grass, not too far off (the scene there, before the water)
-vec3 dropGlints(vec3 col) {
-  if (uRain.y <= 0.0 || uWater2.w <= 0.0 || uSunDir.y <= 0.0) return col;
-  vec2 res = vec2(textureSize(uScene, 0));
-  vec2 px = vUv * res;
-  float CS = 40.0 * res.y / 1080.0; // cell size (px), the same share of the screen at any resolution
-  vec2 id = floor(px / CS);
-  float h = wHash(id * 1.37 + 0.37);
-  float per = 1.4 + 1.6 * h;
-  float tt = uTime / per + h * 7.0, cyc = floor(tt), a = fract(tt);
-  if (a > 0.22) return col;                    // it flashes over the first part of its period
-  vec2 hc = id * 0.913 + cyc * vec2(0.71, 0.29);
-  if (wHash(hc + 3.3) > 0.6 * min(uRain.y, 1.5)) return col;
-  vec2 sp = (id + 0.3 + 0.4 * vec2(wHash(hc + 1.1), wHash(hc + 2.2))) * CS;
-  vec2 suv = sp / res;
-  // the spot: grass (not the pools' dark beds), out of cloud shadow; on its darker blades a glint
-  // stands out most, so they are not left out
-  vec3 at = texture(uScene, suv).rgb;
-  float d0 = viewDepth(suv);
-  vec4 qs = uInvProj * vec4(suv * 2.0 - 1.0, 1.0, 1.0);
-  vec3 dvs = normalize(qs.xyz / qs.w);
-  vec3 Ps = uCamPos + normalize(mat3(uCamWorld) * dvs) * d0 / max(-dvs.z, 1e-4);
-  if (Ps.y < uMarsh.y + 0.01) return col;
-  vec2 duv = (Ps.xz - uDynRect.xy) / uDynRect.zw;
-  float shade = texture(uDyn, duv).g;
-  float lit = smoothstep(0.3, 0.45, dot(at, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(0.6, 0.9, shade) * (1.0 - smoothstep(18.0, 32.0, d0)) * smoothstep(0.02, 0.15, uSunDir.y); // and only in sunlight: none once the sun is low
-  if (lit <= 0.0) return col;
-  float life = sin(3.14159 * a / 0.22);
-  vec2 d = (px - sp) / (CS * 0.36 * mix(1.0, 0.55, smoothstep(6.0, 24.0, d0)) * (0.6 + 0.4 * life));
-  float core = 1.0 - smoothstep(0.06, 0.22, length(d));
-  float rays = max((1.0 - smoothstep(0.0, 0.06, abs(d.y))) * (1.0 - smoothstep(0.05, 1.0, abs(d.x))),
-                   (1.0 - smoothstep(0.0, 0.06, abs(d.x))) * (1.0 - smoothstep(0.05, 1.0, abs(d.y))));
-  return mix(col, mix(uRayCol, vec3(1.0), 0.75), max(core, rays * 0.9) * life * lit);
-}
-
 void main() {
   vec4 sc = texture(uScene, vUv);
   o = sc;
@@ -3122,92 +3951,207 @@ void main() {
   vec3 v = normalize(mat3(uCamWorld) * dv);
   float T = viewDepth(vUv) / max(-dv.z, 1e-4); // how far along the ray the scene lies
   float ts = v.y < -1e-3 ? (uMarsh.y - uCamPos.y) / v.y : -1.0; // and the water's surface
-  // the scene stands above the water here (or the ray never meets it): only the air over it
-  if (ts <= 0.0 || ts >= T) { o = vec4(marshAir(dropGlints(sc.rgb), v, T), 1.0); return; }
-  vec3 S = uCamPos + v * ts;
-  float path = min(T - ts, 20.0);              // through the water, to what lies under it
+  vec3 S = uCamPos + v * max(ts, 0.0);
+  // The waterline: where the land's own height (the terrain, smooth) passes the level, not where the
+  // ground's mesh does. The mesh is a grid of triangles 10-40 cm across, so the water was cut along it
+  // in straight runs, zigzagging where their diagonals cross a bank, and in or out by the whole pixel,
+  // so it stepped along every pixel too: a hard, jagged edge. Here how far the waterline is (m, across
+  // the land, + out over the water) is read where the ray meets the level, with a few centimetres of
+  // wobble so it is not a contour line, and its slope on the screen gives it in pixels: the water covers
+  // a pixel by that share, so its edge is smooth.
+  vec2 tuv = (S.xz - uTerrRect.xy) / uTerrRect.zw;
+  vec4 land = texture(uTerrain, tuv);
+  vec3 ln = normalize(land.gba);
+  float slope = max(length(ln.xz) / max(ln.y, 0.05), 0.03);
+  float wob = (wNoise(S.xz * 7.0 + 3.1) - 0.5) * 0.05 + (wNoise(S.xz * 23.0 + 8.7) - 0.5) * 0.02;
+  // And it laps. Small waves run up the bank and drain back (swash and backwash), so the waterline comes
+  // and goes, by more on a gentle bank than a steep one, in sets of larger and smaller ones. On a pond
+  // and a puddle they come in with the wind, on the shores it blows onto, more as it blows harder and a
+  // little more in rain; on the Stream its riffles run down along the banks. lapH: how far up the bank
+  // the water has run now (m, across the land; - where it has drained back below its level); lapV,
+  // whether it is running up (+1) or draining (-1). What lies at the edge rides it: the glint, the foam
+  vec2 upL = -ln.xz / max(length(ln.xz), 1e-3);           // (the way the bank rises)
+  float onW = smoothstep(-0.3, 0.7, dot(upL, uWindDir));   // (a shore the wind blows onto)
+  float sdh = (uMarsh.y - land.r) / slope + wob;
+  float lapA = 0.0, lapH = 0.0, lapV = 0.0;
+  if (abs(sdh) < 0.25 && uEdgeK.w > 0.0) {   // (only near the waterline: it moves by 6 cm at most)
+    vec2 kd = flowing ? vec2(1.0, 0.0) : uWindDir, kp = vec2(-kd.y, kd.x);
+    float l1 = dot(S.xz, kd) * 7.0 + dot(S.xz, kp) * 1.5 - uTime * 6.0 + 4.0 * wNoise(S.xz * 0.4 + 2.0);
+    float l2 = dot(S.xz, kd) * 11.0 - dot(S.xz, kp) * 2.5 - uTime * 8.3 + 3.0 * wNoise(S.xz * 0.6 + 7.0);
+    float sets = mix(0.35, 1.0, smoothstep(0.3, 0.7, wNoiseT(S.xz * 0.45 - kd * uTime * 0.4, uTime * 0.12)));
+    lapA = uEdgeK.w * (flowing ? 0.0006 + 0.0006 * uFlow.z
+      : (0.001 + 0.006 * min(uWater2.x, 1.5) + 0.002 * min(uRain.z, 1.0)) * mix(0.3, 1.0, onW));
+    float lapM = flowing ? 0.03 : 0.06;   // (a stream's riffles lift its edge only a millimetre or two)
+    lapH = clamp(lapA * sets * (0.62 * sin(l1) + 0.38 * sin(l2)) / slope, -lapM, lapM);
+    lapV = -(3.72 * cos(l1) + 3.15 * cos(l2)) / 6.87;
+  }
+  sdh += lapH;
+  float dpx = sdh / max(length(vec2(dFdx(sdh), dFdy(sdh))), 1e-5);   // pixels from the waterline, + into the water
+  bool inT = all(greaterThan(tuv, vec2(0.002))) && all(lessThan(tuv, vec2(0.998)));
+  float cov = inT ? clamp(0.5 + dpx, 0.0, 1.0) : (ts < T ? 1.0 : 0.0);
+  // the scene stands above the water here (or the ray never meets it): only the air over it. (The
+  // ground's mesh may stand a little over the land's own height and still be the land at the waterline,
+  // under the water: what the pixel shows within a centimetre of the land's height, and only a couple of
+  // centimetres over the level. A stone or a blade standing over the water hides it.)
+  vec3 P = uCamPos + v * T;
+  float overLand = P.y - (land.r - dot(ln.xz / max(ln.y, 0.05), P.xz - S.xz));
+  bool front = T < ts && (overLand > 0.012 || T < ts - 0.025 / max(-v.y, 0.05));
+  if (ts <= 0.0 || front || cov <= 0.0) { o = vec4(marshAir(sc.rgb, v, T), 1.0); return; }
+  float path = clamp(T - ts, 0.0, 20.0);       // through the water, to what lies under it
   // how deep the water stands here: over its bed, as the land lies under it (not to whatever the pixel
   // shows behind the surface: a reed's stem just under it would read as shore, and take the bank's
   // pale rim and shallow colour in a sleeve round every stem)
-  vec4 land = texture(uTerrain, (S.xz - uTerrRect.xy) / uTerrRect.zw);
-  float under = max(path * -v.y, uMarsh.y - land.r);
+  float under = max(max(path * -v.y, uMarsh.y - land.r), 0.0);
+  // The rocks (rocks.js): how far off the nearest one's edge is, and the way out from it. Its own flank does show
+  // through the water, going down into it, so there the depth is to what the pixel shows
+  vec4 rk = uRockRect.z > 0.0 ? textureLod(uRock, (S.xz - uRockRect.xy) / uRockRect.zw, 0.0) : vec4(0.0);
+  float rd = 0.6 - rk.r, flank = 0.0;   // (flank: how much of what shows here is a rock going down)
+  vec2 away = vec2(0.0);
+  if (rd < 0.55) {
+    flank = smoothstep(0.03, 0.08, overLand) * (1.0 - smoothstep(0.35, 0.55, rd));
+    const float RE = 0.035;
+    int n4 = textureSize(uRock, 0).x > 0 ? 4 : 0;
+    for (int i = 0; i < n4; i++) {
+      vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+      away -= a * textureLod(uRock, (S.xz + a * RE - uRockRect.xy) / uRockRect.zw, 0.0).r;
+    }
+    away /= max(length(away), 1e-5);
+    // (near the surface; farther down it is lost in the water, whose colour there goes by its own depth again)
+    float dn = max(path * -v.y, 0.0);
+    under = mix(under, dn, smoothstep(0.03, 0.08, overLand) * (1.0 - smoothstep(0.1, 0.25, rd)) * (1.0 - smoothstep(0.03, 0.24, dn)));
+  }
   // and roughly how far the shore is (m): the depth over the land's slope there. Where a downpour
   // floods flat grass a few centimetres deep, that is metres, not the shore's edge
-  vec3 ln = normalize(land.gba);
-  float shore = max(uMarsh.y - land.r, 0.0) / max(length(ln.xz) / max(ln.y, 0.05), 0.03);
+  float shore = max(uMarsh.y - land.r, 0.0) / slope;
   // how wide a pixel is on the water here (m): any detail finer than about two of them only flickers
   vec2 res = vec2(textureSize(uScene, 0));
   vec4 q1 = uInvProj * vec4((vUv + vec2(0.0, 1.0 / res.y)) * 2.0 - 1.0, 1.0, 1.0);
   float fw = length(normalize(q1.xyz / q1.w) - dv) * ts / max(-v.y, 0.04);
-  // painted strokes: they break the reflections and the sun's path into dashes as a painter lays water
-  // in, long across the view and short in depth. They are fixed on the water, drifting slowly downwind,
-  // so they stay put as the view turns (once they were laid along the camera's axes, and swung round
-  // the map's middle with every turn). The water holds them in eight directions 22.5 degrees apart
-  // and shows the two lying most across the view, crossfaded, so they always run across it.
-  // Faded out where they would be finer than a few pixels.
-  vec2 sxz = S.xz - uWindDir * uTime * 0.06;
-  float strokeK = 1.0 - smoothstep(0.012, 0.035, fw);
-  float st = (atan(v.z, v.x) + 1.5708) / 0.3927;   // across the view, in steps of 22.5 degrees
-  float sk = floor(st), sf = smoothstep(0.15, 0.85, st - sk);
-  vec2 sA = strokesAt(sxz, mod(sk, 8.0)), sB = strokesAt(sxz, mod(sk + 1.0, 8.0));
-  vec2 sAB = 0.5 + ((sA - 0.5) * (1.0 - sf) + (sB - 0.5) * sf) / sqrt((1.0 - sf) * (1.0 - sf) + sf * sf);
-  float stroke = mix(0.5, sAB.x, strokeK);
-  float dash = mix(0.5, sAB.y, strokeK);
 
-  // the Stream's current: what drifts on its surface (ripples, light lines, the light on its bed) is
-  // carried along it. Carried by time alone it would shear apart where the current is faster than beside
-  // it, so it is read twice, each carried for only a while and then started afresh, half a period apart,
-  // and the two are crossfaded (each fades out as it starts afresh): a flow map
-  bool flowing = uFlow.x > 0.0;
+  // the Stream's current: what drifts on its surface (its blotches of light, the light on its bed, the
+  // foam at its banks) is carried along it. Carried by time alone it would shear apart where the
+  // current is faster than beside it, so it is read twice, each carried for only a while and then
+  // started afresh, half a period apart, and the two are crossfaded (each fades out as it starts
+  // afresh): a flow map
   vec2 fv = flowing ? streamFlow(S.xz) * uFlow.y : vec2(0.0);
   const float FT = 1.2;
   float fa = fract(uTime / FT), fb = fract(uTime / FT + 0.5);
   float wa = 1.0 - abs(2.0 * fa - 1.0);
   vec2 oa = -fv * (fa - 0.5) * FT, ob = -fv * (fb - 0.5) * FT + vec2(7.3, 3.1);
   float fsp = min(length(fv) / 0.8, 1.6);
-  // and in running water its ripples are drawn out along the current
-  vec2 tf = fv / max(length(fv), 1e-3), nf = vec2(-tf.y, tf.x);
-  #define ALONG(x) (tf * dot(x, tf) * 0.5 + nf * dot(x, nf) * 1.3)
+  // On the Stream its surface is read in the stream's own frame (scr, streamFrame): x along its course,
+  // y across it (the distance from its centre line), both in metres, so what drifts on it follows its
+  // bends. (It was read in the world's axes, turned to the current at each pixel, which swirled it
+  // against the flow at every bend; and then with world x for along, which stretched everything on it
+  // up to 1.7 times along the course at the bends and carried it that much faster there.) The current
+  // carries it along at its own speed there, as a flow map, as above
+  vec3 sAt = flowing ? streamAt(S.xz) : vec3(0.0, 1.0, 0.0);
+  vec2 scr = flowing ? streamFrame(S.xz, sAt) : S.xz;
+  float fl = length(fv);
+  vec2 sca = scr - vec2(fl * (fa - 0.5) * FT, 0.0), scb = scr - vec2(fl * (fb - 0.5) * FT, 0.0) + vec2(7.3, 3.1);
+  float iL = inversesqrt(1.0 + sAt.z * sAt.z);
+  // (and how long the current takes to get here, streamHS carried across to this point, and the
+  // distance across: what the current carries on it is placed by these, streamDrift)
+  vec2 sdr = flowing ? vec2(streamHS(S.x) + sAt.y * sAt.z * sAt.x, sAt.x) : vec2(0.0);
+  vec2 alg = vec2(1.0, sAt.z) * iL, acr = vec2(-sAt.z, 1.0) * iL; // the frame's axes in the world
 
   vec2 duv = (S.xz - uDynRect.xy) / uDynRect.zw;
   vec2 da = abs(duv - 0.5);
-  float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y))); // cloud shade on it
+  float lit = mix(1.0, texture(uDyn, duv).g, 1.0 - smoothstep(0.45, 0.5, max(da.x, da.y))) * (1.0 - 0.85 * rk.g); // cloud and tree shade on it, and the rocks'
   float sun = uWater2.w;
   float steel = uWater2.z;
   // how bright the hour is (by its bed's light: 1 by day, 0 at night), for the sun's own effects: the
   // moon gathers no caustics and strikes no glints
   float dayK = smoothstep(0.45, 0.9, dot(uBed, vec3(0.3333)) / 0.257);
+  // how much sunlight reaches the water here (1 in the open sun; in shade, under cloud, at night less)
+  float sunLit = mix(1.0, smoothstep(0.35, 0.95, lit), sun) * mix(0.7, 1.0, sun);
 
-  // (what is under the water is laid in below, once the surface's tilt is known)
-
-  // wind slicks: broad patches drifting downwind where gusts roughen the water (they catch more of the
-  // sky, light, beside calm patches that mirror darker), as a painter lays the water in a few bands
+  // wind slicks: broad patches drifting downwind where gusts roughen the water
   float slick = smoothstep(0.38, 0.72, wNoise(S.xz * vec2(0.11, 0.16) - uWindDir * uTime * 0.12 + 7.0));
   // the surface: ripples (rougher in the wind and in the slicks; fading into the distance, where they
-  // would only shimmer)
-  // rain pocks the water: rings near by; farther off, where they would be under a pixel, a fine
-  // roughness that catches more of the sky
+  // would only shimmer). Rain pocks the water: rings near by; farther off, where they would be under a
+  // pixel, a fine roughness
   float rf = (1.0 - smoothstep(14.0, 32.0, ts)) * uDrops.x;
   float amp = uWater.y * (0.3 + uWater2.x) * (0.45 + 1.1 * slick) * mix(1.0, 0.35, smoothstep(5.0, 28.0, ts));
   amp *= 1.0 + 1.5 * min(uRain.z, 1.2) * smoothstep(14.0, 32.0, ts);
   amp *= mix(1.0, 0.45, smoothstep(0.01, 0.04, fw));
   rf *= 1.0 - smoothstep(0.025, 0.05, fw); // the rings: only where a ring is several pixels wide
-  // (a running stream is choppier, most where it runs fastest)
-  amp *= 1.0 + 1.3 * fsp;
+  // (on the Stream the wind's ripples are only a light texture under the current's own: its streaks, below)
+  // (on still water too they are now only the fine texture on the broad ripples, which shape its light)
+  amp *= flowing ? 0.35 : 0.45;
   vec3 n = flowing ? normalize(waterNormal(S.xz + oa, amp) * wa + waterNormal(S.xz + ob, amp) * (1.0 - wa)) : waterNormal(S.xz, amp);
-  // (on the Dunes' oasis, blown sand dimples it as rain would: uDrops.w)
+  // (on the Dunes' pools, blown sand dimples it as rain would: uDrops.w)
   float dRate = max(uRain.z * 0.8, uDrops.w);
-  vec4 dr = dRate > 0.0 && rf > 0.0 ? dropRings(S.xz, min(dRate, 0.95)) : vec4(0.0);
+  vec4 dr = dRate > 0.0 && rf > 0.0 ? dropRings(S.xz, min(dRate, 0.95), fw) : vec4(0.0);
   n = normalize(n - vec3(dr.x, 0.0, dr.y) * 0.45 * rf);
   // where the cursor stirred it: its rings and wake tilt the surface (so they show in the reflection)
   vec3 wv = waveAt(S.xz);
   n = normalize(n - vec3(wv.x, 0.0, wv.y) * uWaveK2.x);
+  // and round a rock: the wavelets that lap at it run off it again as faint rings, in arcs that come and go,
+  // more on the side the wind drives them onto (on the Stream, the side the current does), gone within a
+  // hand or two
+  if (rd < 0.5) {
+    vec2 on = flowing ? normalize(fv + vec2(1e-5)) : uWindDir;
+    float ra = (flowing ? 0.05 + 0.07 * min(fsp, 1.0) : 0.05 + 0.05 * min(uWater2.x, 1.5)) * exp(-max(rd, 0.0) * 6.5) * mix(0.45, 1.0, smoothstep(-0.5, 0.7, -dot(away, on)));
+    ra *= smoothstep(0.3, 0.6, wNoiseT(S.xz * 2.6 + 3.0, uTime * 0.45)) * (1.0 - smoothstep(0.02, 0.045, fw));
+    n = normalize(n + vec3(away.x, 0.0, away.y) * ra * cos(rd * 58.0 - uTime * 5.0));
+  }
+
+  // the surface's broad ripples (patchH; on the Stream streamPatchH): their height here and its slope,
+  // which tilts the surface. The blotches of light are read off that tilt below, so they are the
+  // surface's own faces. (They were the ripples' crests, cut out of the height at a threshold, while the
+  // surface took only a trace of the slope: light shapes painted on, which did not turn with the view and
+  // bent nothing they lay over.) Where they would be finer than a few pixels they flatten out, as a
+  // painter lays distant water flat
+  // (in rain the drops break them up; with the sun low they soften, so the warm sky they mirror then
+  // lies over the water in washes rather than a dappling of pink on green)
+  float pS = uClear.y * (1.0 - 0.45 * min(uRain.z, 1.0)) * mix(0.45, 1.0, smoothstep(0.06, 0.35, uKey.y));
+  float pK = 1.0 - smoothstep(0.03, 0.08, fw);
+  float ph = 0.5;
+  vec2 pg = vec2(0.0);
+  if (pS > 0.0 && pK > 0.0) {
+    const float PE = 0.03;
+    if (flowing) {
+      // the Stream's: streaks along the current, in its own frame (streamPatchH), the slope turned back
+      // into the world's axes
+      ph = streamPatchH(sca, fsp);
+      vec2 ga = vec2(streamPatchH(sca + vec2(PE, 0.0), fsp) - ph, streamPatchH(sca + vec2(0.0, PE), fsp) - ph) / PE;
+      float hb = streamPatchH(scb, fsp);
+      vec2 gb = vec2(streamPatchH(scb + vec2(PE, 0.0), fsp) - hb, streamPatchH(scb + vec2(0.0, PE), fsp) - hb) / PE;
+      // (crossfaded keeping their contrast: two blended fields are flatter than either)
+      float nrm = inversesqrt(wa * wa + (1.0 - wa) * (1.0 - wa));
+      ph = 0.5 + ((ph - 0.5) * wa + (hb - 0.5) * (1.0 - wa)) * nrm;
+      vec2 g = (ga * wa + gb * (1.0 - wa)) * nrm;
+      pg = alg * g.x + acr * g.y;
+    } else {
+      float tk = 0.5 + 0.9 * uWater2.x;
+      ph = patchH(S.xz, tk);
+      pg = vec2(patchH(S.xz + vec2(PE, 0.0), tk) - ph, patchH(S.xz + vec2(0.0, PE), tk) - ph) / PE;
+    }
+  }
+  // (their faces slope up to about 1 in 8; on the Stream steeper where it runs fast)
+  n = normalize(n + vec3(-pg.x, 0.0, -pg.y) * (flowing ? 0.09 + 0.05 * fsp : 0.09) * pK * min(pS, 1.5));
+  // The blotches of light: a face sloping away from the eye mirrors the sky lower down, nearer the bright
+  // horizon; one sloping toward it, the deeper sky overhead (and lets more of the water's own colour
+  // through). How far each face lowers the mirrored ray against a flat surface's (dY), cut into three
+  // tones, crisp but a pixel or two soft (to sit with the soft grass and the depth of field): the
+  // blotches, their palest faces, and the troughs a shade deeper. Every tilt of the surface counts (the
+  // broad ripples, the wind's, rain rings, the cursor's wake), so the light follows the water's shape and
+  // shifts as the view turns, and what the water mirrors bends with the same faces
+  float dY = -v.y - reflect(v, n).y;
+  float aa = 0.012 + fw * 2.5;
+  float p1 = smoothstep(0.05 - aa, 0.05 + aa, dY);
+  float p2 = smoothstep(0.17 - aa, 0.17 + aa, dY);
+  float p0 = 1.0 - smoothstep(-0.09 - aa, -0.09 + aa, dY);
+
   // what is under the water, through it: the bed, bent by the ripples (looked up where the surface's
-  // tilt carries the ray on the bed; not where that lands on something standing over the water)
+  // tilt carries the ray on the bed; not where that lands on something standing over the water). A ray turns
+  // by about a quarter of the slope it meets, so over a shallow bed that is a wavering, a stone's edge
+  // swaying and its shape kept. (It was seven times as much: every stone was folded over into rings.)
   vec3 B = uCamPos + v * T;
   vec2 uvB = vUv;
   {
-    vec4 cb = uViewProj * vec4(B + vec3(n.x, 0.0, n.z) * min(under, 0.4) * 1.6, 1.0);
+    vec4 cb = uViewProj * vec4(B + vec3(n.x, 0.0, n.z) * min(under, 0.5) * 0.5, 1.0);
     vec2 u2 = cb.xy / cb.w * 0.5 + 0.5;
     vec4 q2 = uInvProj * vec4(u2 * 2.0 - 1.0, 1.0, 1.0);
     vec3 d2 = normalize(q2.xyz / q2.w);
@@ -3215,23 +4159,37 @@ void main() {
     if (P2.y < uMarsh.y - 0.005) uvB = u2;
   }
   vec3 bedc = texture(uScene, uvB).rgb;
-  // the sun's rippling light on it, strongest in the shallows, gone under cloud and as the sun sets
-  float cK = uClear.x * dayK * sun * lit * (1.0 - steel) * smoothstep(0.0, 0.03, under) * exp(-under * 2.5) * smoothstep(0.03, 0.2, uSunDir.y);
+  // the sun's rippling light on it: soft bright webs in the sunny shallows, none in shade or under cloud
+  float cK = uClear.x * dayK * sun * lit * (1.0 - steel) * smoothstep(0.0, 0.03, under) * exp(-under * 3.0) * smoothstep(0.03, 0.2, uSunDir.y) * uKey.x;
   if (cK > 0.0) {
-    float ca = (flowing ? caustics(B.xz + oa, fw) * wa + caustics(B.xz + ob, fw) * (1.0 - wa) : caustics(B.xz, fw)) * cK;
-    bedc += bedc * ca * 1.1 + mix(uRayCol, vec3(1.0), 0.5) * ca * 0.1;
+    float ca = 0.0;
+    int nc = (textureSize(uDyn, 0).x > 0 ? (flowing ? 2 : 1) : 0);   // (in a loop the compiler can't count: README, Compile time)
+    for (int i = 0; i < nc; i++) ca += caustics(flowing ? B.xz + (i == 0 ? oa : ob) : B.xz, fw) * (flowing ? (i == 0 ? wa : 1.0 - wa) : 1.0);
+    ca *= cK;
+    bedc += bedc * ca * 0.55 + mix(uRayCol, vec3(1.0), 0.5) * ca * 0.03;
   }
-  // a clear water by its depth: the bed shows through it, the water taking the reds first and the
-  // blues last, as far as the eye looks through it (so the stones keep their contrast, only tinted and
-  // darkened); the turquoise light the water itself scatters gathers over it, and only the deepest
-  // middle goes to the deep teal (lit by the sky: lighter in the sun than under cloud)
-  vec3 deep = ramp(0.22 + 0.2 * lit * sun);
-  vec3 turq = ramp(0.5 + 0.15 * lit * sun);
-  vec3 clear = ramp(0.6);
-  vec3 tint = clear / max(dot(clear, vec3(0.3333)), 1e-3);
-  vec3 trans = exp(-path * uWater.x * vec3(1.5, 0.5, 0.42));
-  vec3 col = bedc * trans + turq * (1.0 - dot(trans, vec3(0.3333))) * 0.85;
-  col = mix(col, deep, smoothstep(0.25, 0.55, under) * 0.85);
+
+  // the water's own colour, by how deep it stands (the vertical depth, so it holds still as the view
+  // turns): pale jade over the first centimetres, a full green-turquoise over the shelf, a dark teal
+  // in the deep middle. The bed shows through it, the water taking the reds first and the blues last.
+  // The light it scatters back is the sun's: in shade it falls away to a dark blue-green, while what
+  // it mirrors stays, so a tree's shadow lies across the water as clearly as across the grass
+  float dn = 1.0 - exp(-under * 2.2);
+  vec3 scat = mix(ramp(0.7), ramp(0.56), smoothstep(0.0, 0.45, dn));
+  scat = mix(scat, ramp(0.14), smoothstep(0.5, 0.95, dn));
+  scat *= mix(vec3(1.0), vec3(0.86, 1.06, 0.9), 0.45 * (1.0 - smoothstep(0.6, 0.95, dn)));   // (a little greener over the shelf)
+  float bodyL = mix(0.25, 1.0, sunLit);
+  // (clear as glass over the first hand's breadth, so the bed lies plain to see along the banks and over the
+  // bars; its colour closes over it toward the deep middle)
+  // (a rock's flank is lost in it within a couple of hands, taking the bed's tone and depth there: seen as clearly
+  // as the bed all the way down, it stood in the water like a box of glass)
+  float sunk = flank * smoothstep(0.03, 0.26, path * -v.y);
+  bedc = mix(bedc, uBed * mix(0.45, 0.75, sunLit), sunk);
+  vec3 trans = exp(-mix(under, mix(path, under / max(-v.y, 0.2), sunk), 0.35) * uWater.x * mix(0.12, 0.72, smoothstep(0.15, 0.65, under)) * vec3(1.9, 0.9, 0.8));
+  float tA = dot(trans, vec3(0.3333));
+  // (clear to the very edge, where the wet bed shows through: there was a pale veil over the first
+  // 10 cm, which read as a milky band cut off hard at the bank)
+  vec3 col = bedc * trans + scat * bodyL * (1.0 - tA);
 
   vec3 r = reflect(v, n);
   r.y = max(r.y, 0.03);
@@ -3239,81 +4197,207 @@ void main() {
   // the sky it reflects: the haze at the horizon, the sky overhead higher up (through the water's own
   // light, so it stays in the ramp's family), and soft clouds drifting
   vec3 sky = mix(mix(uBg, ramp(0.88), 0.5), uSky, smoothstep(0.04, 0.6, r.y));
-  vec2 cp = r.xz / (r.y + 0.2) * 1.4 + uWindDir * uTime * 0.015;
-  float cl = smoothstep(0.42, 0.78, cloudsAt(cp)) * uWater2.y * (1.0 - 0.7 * steel);
-  sky = mix(sky, mix(ramp(0.97), vec3(1.0), 0.15), cl * 0.55);
+  // it turns with the sun: warm toward it, a dusky rose across from it at dawn and dusk (skyTurn)
+  // (read lower down than the flat surface would mirror: the ripples' far faces tilt it toward the horizon,
+  // where the glow is)
+  sky = skyTurn(sky, normalize(vec3(r.x, r.y * 0.5, r.z)));
+  // (the clouds as calmer water mirrors them, a third of the ripples' tilt, as the moon is below, and gone where their
+  // strokes would be squeezed to a pixel or two: a steep ripple sweeps over half the sky, and each stroke came
+  // back as a dotted hairline round it, plainest at night)
+  vec3 rw = reflect(v, normalize(vec3(n.x * 0.35, 1.0, n.z * 0.35)));
+  rw.y = max(rw.y, 0.03);
+  float cw = length(fwidth(rw.xz / (rw.y + 0.22) * 1.5));
+  float cl = skyWisps(rw, uWindDir, uTime) * uSkyK.z * (1.0 - smoothstep(0.02, 0.07, cw));
+  sky = mix(sky, mix(wispCol(sky, r), ramp(0.97), 0.35), min(cl, 1.0));
   // what stands over the water: the mirrored scene (main.js renderReflection), looked up where the
   // rippled reflection carries the ray a metre and a half on (the unrippled ray lands back on the
-  // surface point itself), so the ripples bend it; nudged sideways by the strokes and smeared down a
-  // little, as a painter drags a reflection down. Where it meets no land, the sky.
-  vec2 ub = reflUv(S + r * 1.4);
-  ub.x += (stroke - 0.5) * 0.004 * strokeK;
-  // where the ripples run (in the slicks most), they break it into dashes across the view: the bands
-  // shift up and down against each other, and the sky shows in the gaps between them
-  float brk = uClear.w * strokeK * (0.35 + 0.65 * slick);
-  ub.y += (stroke - 0.5) * 0.018 * brk;
-  vec4 rc = reflSmear(ub, 1.5 + 2.0 * strokeK + 40.0 * amp);
-  rc *= mix(1.0, smoothstep(0.3, 0.6, stroke), min(0.6 * brk, 0.9));
-  rc.rgb = max(mix(vec3(dot(rc.rgb, vec3(0.2126, 0.7152, 0.0722))), rc.rgb, 1.0 + 0.3 * min(uClear.w, 1.5)), 0.0); // (a little more colour)
+  // surface point itself), so the ripples bend it; the blotches' faces break it up a little more, and
+  // it is smeared down a touch, as a painter drags a reflection down. Where it meets no land, the sky.
+  vec2 ub = reflUv(S + r * 1.4) + pg * 0.003 * uClear.w * pK;
+  vec4 rc = reflSmear(ub, flowing ? 14.0 + 30.0 * amp : 2.0 + 30.0 * amp);
+  // (water draws what it mirrors toward the middle tones: the sunlit tips of the grass come back darker, or each
+  // ripple's image of the bank wears a bright yellow rim)
+  rc.rgb *= 1.0 - vec3(0.5, 0.36, 0.3) * smoothstep(0.3, 0.75, dot(rc.rgb, vec3(0.3, 0.6, 0.1)) / max(rc.a, 0.05));
   vec3 refl = sky * (1.0 - rc.a) + rc.rgb;
-  // face-on the water shows what is under it, and the mirror grows toward a grazing view; in the
-  // shallows at the edge it fades in over the first few centimetres
+  // face-on the water shows what is under it, and the mirror grows toward a grazing view. It holds right
+  // up to the bank, as a mirror does however shallow it is: under a grassy bank its dark image lies in the
+  // water beside it. (It faded out over the last few centimetres, so the edge was all pale bed.)
   float cosT = clamp(dot(-v, n), 0.0, 1.0);
-  float F = mix(uWater.z, uWater.w, pow(1.0 - cosT, 3.0)) * (0.6 + 0.65 * slick) * smoothstep(0.0, 0.05, under);
-  // the strokes lighten and darken the mirror a little, in bands; the water colours what it mirrors a
-  // little with its own clear teal; over the shallows the mirror gives way so their jade shows
-  refl *= 0.93 + 0.14 * stroke;
-  refl = mix(refl, refl * tint, 0.3 * smoothstep(-0.05, 0.1, tint.b - tint.r)); // (only a cool tint: a warm one only muddies it)
-  F *= mix(0.45, 1.0, smoothstep(0.02, 0.16, under));
+  float F = mix(uWater.z, uWater.w, pow(1.0 - cosT, 4.0));
   // the land and reeds it mirrors hold stronger than the sky does (a painter lays them in darker and
   // fuller: over the light teal they would otherwise only ghost)
-  F = mix(F, min(1.0, F * 1.5 + 0.15), rc.a * uReflK.x);
-  col = mix(col, refl, F);
-  // the sun's path on the water: a broad lobe broken into short light dashes (no per-pixel sparkle)
-  vec3 rs = reflect(v, normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.5)));
-  float spath = pow(max(dot(rs, uSunDir), 0.0), 60.0);
-  float sdash = smoothstep(0.55, 0.75, dash + 0.25 * spath);
-  col = mix(col, mix(uRayCol, vec3(1.0), 0.45), min(spath * sdash * 1.4, 0.85) * lit * sun * step(0.0, uSunDir.y) * mix(0.35, 1.0, strokeK) * (1.0 - rc.a)); // (not where reeds or land stand in its way)
-  // a light line where the water meets the bank (the meniscus catching the sky), wavering as a painted
-  // line does, with a soft lighter band just inside it
-  // (by the distance to the shore, so it stays a line however flat the land is)
-  float rim = 0.05 + 0.05 * wNoise(S.xz * 2.3 + 3.0);
-  col = mix(col, mix(sky, ramp(0.95), 0.4), (1.0 - smoothstep(0.012, rim, shore)) * 0.45);
-  col = mix(col, mix(col, sky, 0.5), (1.0 - smoothstep(rim, rim * 5.0, shore)) * 0.25);
-  // the rings' crests catch the light, and where a drop has just struck, a bright dot
-  col = mix(col, mix(sky, ramp(0.97), 0.5), min(dr.z * 0.35, 0.5) * rf);
+  F = mix(F, min(1.0, F * 1.5 + 0.12), rc.a * uReflK.x);
+  // toward a low sun the sky along the horizon is far brighter than the water, so its glow carries nearer the
+  // eye: the warm side of the sky lies over the water as far as the foreground, thinner there, so the bed shows through
+  float sunward = 0.5 + 0.5 * dot(normalize(r.xz + vec2(1e-5)), normalize(uSkySun.xz + vec2(1e-5)));
+  F = min(1.0, F + 0.44 * mix(0.45, 1.0, smoothstep(0.3, 0.7, 1.0 + v.y)) * min(uSkyK.x, 1.5) * sunward * sunward * sunward * (1.0 - smoothstep(0.1, 0.4, uSkySun.y)) * (1.0 - rc.a) * smoothstep(0.0, 0.06, under));
+  // the blotches: in them the ripples' faces mirror the sky fully; between them the water's own colour
+  // shows. In the sun that is pale green on green; in shade, grey-blue on dark. Like any reflection they
+  // hold strongest toward a grazing view and fade looking down into the water near the eye (gz), where
+  // it is mostly what lies under it that shows
+  float gz = mix(0.3, 1.0, smoothstep(0.3, 0.75, 1.0 + v.y));
+  float Fp = mix(F, mix(F * mix(1.0, 0.55, gz), min(1.0, F + 0.21 * gz), p1), min(pS, 1.0) * smoothstep(0.0, 0.04, under));
+  // (in the sun they take the water's own light too, so they read as a lighter green, not grey)
+  vec3 reflP = mix(refl, mix(refl, ramp(0.8), 0.72), p1 * gz * sunLit * (1.0 - rc.a));
+  col = mix(col, reflP, clamp(Fp, 0.0, 1.0));
+  // close in against a rock the water darkens: the stone stands over it there, and its dark foot shows through it
+  col *= 1.0 - 0.5 * exp(-max(rd, 0.0) / 0.045);
+  // the troughs between them a shade deeper (the third tone)
+  col *= 1.0 - 0.1 * p0 * min(pS, 1.5) * smoothstep(0.02, 0.1, under);
+  // and the palest tone in their brightest faces (the sky's light, warmed in the sun by the water)
+  vec3 hiC = mix(mix(sky, vec3(1.0), 0.2), ramp(0.94), 0.5 * sunLit);
+  col = mix(col, hiC, p2 * 0.3 * gz * min(pS, 1.5) * smoothstep(0.02, 0.1, under) * (1.0 - 0.6 * rc.a));
+  // the sun caught in the faces turned to it: hard little highlights clustered along its path
+  float spec = pow(max(dot(r, uSunDir), 0.0), 230.0);
+  col = mix(col, mix(uRayCol, vec3(1.0), 0.6), smoothstep(0.35, 0.95, spec) * 0.46 * sun * lit * dayK * uKey.x * (1.0 - rc.a));
+  // The path of light the sun, or the moon, lays on the water toward the eye. Each ripple mirrors it to the
+  // eye where its face is tilted just so (need: half way between the two), and the ripples tilt every way
+  // up to a few degrees, more in the wind. So the light spreads from the spot a flat surface would mirror
+  // it at, along the line to the sun: a round patch under a high sun, a long narrow path under a low one
+  // (as wide for its length as the sine of the sun's height: Cox and Munk's glitter). A soft wash of the
+  // light's colour, and over it the faces that catch it, laid in as the blotches are
+  vec3 hv = normalize(uSunDir - v);
+  vec2 need = hv.xz / max(hv.y, 0.05), off = need - n.xz / max(n.y, 0.2) * 1.8;
+  float sg = 0.11 + 0.05 * min(uWater2.x, 1.5) + 0.04 * min(uRain.z, 1.0);
+  float wash = exp(-dot(need, need) / (2.5 * sg * sg)), face = exp(-dot(off, off) / (2.0 * sg * sg));
+  // (by day only as the sun gets low: a high one shows as its highlights, above, and would only bleach the water)
+  float lowL = max(1.0 - smoothstep(0.12, 0.42, uSunDir.y), uReflK.w);
+  float glade = (0.38 * wash + 0.24 * smoothstep(0.55 - aa * 2.0, 0.7 + aa * 2.0, face)) * lowL;
+  col = mix(col, uSkyC.rgb, min(glade * uReflK.z * mix(1.0, 0.5, uReflK.w), 0.9) * sun * lit * uKey.x * (1.0 - rc.a) * smoothstep(0.0, 0.05, under));
+  // and in still water the moon itself, wavering
+  if (uReflK.w > 0.5) {
+    float md = dot(reflect(v, normalize(vec3(n.x * 0.35, 1.0, n.z * 0.35))), uSunDir);
+    col = mix(col, mix(uSkyC.rgb, vec3(1.0), 0.5), smoothstep(0.99935, 0.9996, md) * 0.85 * uKey.x * uSkyC.w * uReflK.z * (1.0 - rc.a) * (1.0 - min(uRain.z, 1.0)));
+  }
+  // and within them (from where they start, most where they mirror it most squarely), in direct sunlight
+  // (not in a tree's or a cloud's shade, nor under rain cloud, nor at night), the sun glints: the
+  // composite flashes a star there now and then (sunStars). How squarely goes out in the alpha, as 1 - it,
+  // so what is drawn over the water after this pass (the Stream's foam and leaves, the rain) hides it as
+  // far as it covers it
+  float star = smoothstep(0.3, 0.6, spec) * smoothstep(0.6, 0.9, lit) * (1.0 - rc.a)
+    * smoothstep(0.4, 0.9, sun) * dayK * uKey.x;
+
+  // the light the scene takes on the water (for its foam and white water)
+  float light = mix(0.64, 1.0, sun * lit) * mix(0.35, 1.0, dayK);
+  vec3 white = mix(mix(sky, vec3(1.0), 0.75), ramp(0.98), 0.25) * light * mix(vec3(0.7, 0.95, 1.15), vec3(1.0), dayK * mix(0.45, 1.0, sun)); // (blue under the moon, cool under rain cloud)
+  // Foam blown onto the banks (still water). On a pond the foam and scum drift downwind and gather
+  // against the bank the wind blows onto, in patches (wider where more has piled up, none between them,
+  // so never a line along the bank), packed bubbles with a few burst open, thick and thin in streaks
+  // along the wind (as it lays foam out in windrows), frayed toward the open water down to single
+  // bubbles' bumps. Elsewhere the water meets its
+  // bank clear: only the ground above it is wet and darker (groundFrag). (It was a thin white line along
+  // every bank, all the way round, and a fainter one lapping out from it.) On the Stream what floats is
+  // carried by its current instead, and gathers where that leaves it (flow.js)
+  // It is never still. Where it meets the bank it rides the wavelets in and out (lapH, above), and all of it jostles a few centimetres
+  // to and fro; the wind carries it slowly downwind (so it creeps along a shore the wind runs along, and
+  // is pressed into one it blows onto, breaking up at the waterline); its patches grow, shrink, split and
+  // join over a quarter of a minute or so; its outer edge frays and mends as bits break off and are blown
+  // back; its bubbles burst and close (foamLace); and a few loose flecks drift in to it, each lasting a
+  // few seconds
+  if (uReflK.y > 0.0 && !flowing && shore < 2.0) {
+    float onto = smoothstep(0.05, 0.7, dot(upL, uWindDir)) * smoothstep(0.015, 0.06, length(ln.xz) / max(ln.y, 0.05));
+    float wnd = min(uWater2.x, 1.5);
+    vec2 jo = (vec2(wNoise(S.xz * 0.3 + vec2(uTime * 0.11, 1.0)), wNoise(S.xz * 0.3 + vec2(9.0, uTime * 0.13))) - 0.5) * (0.05 + 0.05 * wnd);
+    float ride = lapH * 0.85 * (1.0 - smoothstep(0.06, 0.2, shore));   // (the swash moves what is at the edge; out on the water it barely shifts)
+    vec2 dq = S.xz - uWindDir * uTime * (0.012 + 0.03 * wnd) - jo;
+    float tz = 2.0 * wNoise(dq * 0.35 + 6.1);   // (so its parts do not all change at once)
+    float pn = wNoiseT(dq * 0.7 + 3.0, uTime * 0.05 + tz) * 0.6 + wNoiseT(dq * 1.9 + 11.0, uTime * 0.08 + 0.5 + tz) * 0.4;
+    float wid = 0.42 * smoothstep(0.44, 0.82, pn) * onto * (0.4 + 0.6 * wnd) * uReflK.y;
+    if (wid > 0.0) {
+      vec2 fq = dq - upL * ride;   // (where the mat's own stuff here has come from)
+      float rag = (wNoiseT(fq * 7.0 + 5.0, uTime * 0.3 + tz) - 0.5) * 0.5 + (wNoiseT(fq * 19.0 + 2.0, uTime * 0.55 + tz) - 0.5) * 0.25
+        + (wNoise(fq * 45.0 + 9.0) - 0.5) * 0.3;
+      float past = shore + ride - wid * (1.0 + rag);   // (m out past its edge, as it rides the wavelets)
+      float band = smoothstep(0.0, 0.03, wid) * (1.0 - smoothstep(-0.01, 0.01 + fw, past));
+      vec2 wa = vec2(dot(fq, uWindDir), dot(fq, vec2(-uWindDir.y, uWindDir.x)));
+      // (and as a patch passes its height its bubbles pop: it opens into clusters, then single bubbles, then
+      // clear water, rather than its edge drawing in)
+      float thick = mix(0.35, 1.0, smoothstep(0.3, 0.65, wNoiseT(wa * vec2(2.5, 9.0) + 1.7, uTime * 0.1 + tz))) * smoothstep(0.42, 0.7, pn);
+      // where it is thin it is not a film the bed shows through but clusters of bubbles with clear water
+      // between them (about 5 cm, shifting as they go); where it is thick, all of it
+      float clus = wNoiseT(fq * 20.0 + 7.7, uTime * 0.2 + tz);
+      float cover = smoothstep(1.05 - 1.1 * thick, 1.2 - 1.1 * thick + fw * 8.0, clus);
+      vec2 kq = S.xz - uWindDir * uTime * (0.04 + 0.08 * wnd);
+      float fleck = smoothstep(0.8, 0.88, wNoiseT(kq * 16.0 + 3.3, uTime * 0.35 + 2.0 * wNoise(kq * 2.0)))
+        * step(0.0, past) * (1.0 - smoothstep(0.0, 0.2 + 0.25 * wnd, past)) * smoothstep(0.05, 0.2, wid);
+      float fm = max(band * cover * (0.7 + 0.3 * thick) * foamLace(fq / 0.03 + 5.0, fw / 0.03, uTime), fleck * 0.8);
+      col = mix(col, white * vec3(1.0, 0.975, 0.92), fm * 0.9);
+      star *= 1.0 - fm;
+    }
+  }
+  // The waterline's glint: a thin broken line of light where the water meets the land, as the wet edge
+  // and the little curve of water drawn up onto it (its meniscus) catch the sky. That curve tilts the
+  // surface toward the eye at a bank across the water, so it mirrors the sky higher up, over the bank,
+  // while the water just out from it mirrors the bank: a thin light line between the bank and its dark
+  // image, as painters draw it. Faint, a third of the way to white at most (uEdgeK.x 1), a little brighter
+  // where the bank faces the sun, dimmer in shade, and only in pieces, which come and go: each lasts a
+  // second or two (less as the wind or the current gets up) while it is carried along, so the line is
+  // never the same twice (wNoiseT). On the Stream they slide down along its banks with the slow water
+  // there (carried as streamDrift carries what rides it, on the streamline by the bank), more of them
+  // where it runs faster; on a pond and a puddle the wind carries them along its shores, more of them on
+  // the shores it blows onto and as it blows harder, livelier in rain (and on the Dunes when blown sand
+  // dimples the water). They ride the lapping edge (lapH), brightest as a wavelet runs up the bank (a
+  // fresh film of water at its front) and dimmer as it drains back, and some are brighter than others.
+  // About two pixels wide wherever it is, from the edge in (dpx), and none far off, where it would only
+  // outline the water
+  // (and round the rocks, along their own waterline: rpx, pixels from it)
+  vec2 vh = normalize(v.xz + vec2(1e-5));
+  float rpx = rd / max(fw * length(vec2(dot(away, vh), dot(away, vec2(-vh.y, vh.x)) * v.y)), 1e-5);
+  float ePx = rd < 0.3 ? min(dpx, rpx) : dpx;
+  float gK = uEdgeK.x * smoothstep(-0.3, 0.5, ePx) * (1.0 - smoothstep(1.2, 2.4, ePx)) * (1.0 - smoothstep(14.0, 30.0, ts));
+  if (gK > 0.0 && inT) {
+    float seg = 0.0, th;
+    vec4 sq;                     // (its two readings of the noise: where, how fast it changes, how much of each)
+    vec2 st, sw = vec2(0.7, 0.3);
+    float tq = 3.0 * wNoise(S.xz * 0.7 + 1.3);   // (so they do not all change at once)
+    if (flowing) {
+      float rho = clamp(sAt.x / sAt.y, -1.0, 1.0);
+      float u = streamDrift(sdr.x, rho);   // (m along its course, carried at the current's speed by the bank)
+      float rt = 0.6 + 0.9 * smoothstep(0.12, 0.35, fl);
+      sq = vec4(u * 3.2, rho * 5.0, u * 9.0 + 3.0, rho * 2.0);
+      st = vec2(rt, rt * 1.7);
+      th = mix(0.6, 0.46, smoothstep(0.12, 0.35, fl));
+    } else {
+      float wnd = min(uWater2.x, 1.5);
+      vec2 lp = S.xz - uWindDir * uTime * (0.08 + 0.3 * wnd);
+      float rt = (uEdgeK.z > 0.5 ? 0.3 + 1.5 * uDrops.w : 0.35) + 1.1 * wnd + 0.8 * min(uRain.z, 1.0);
+      sq = vec4(lp * 3.0, lp * 8.0 + 5.0);
+      st = vec2(rt, rt * 1.6);
+      th = uEdgeK.z > 0.5 ? 0.54 : mix(0.66, 0.44, onW * smoothstep(0.1, 0.9, uWater2.x));
+    }
+    // (round a rock in short pieces, never the whole way round: it read as a white outline)
+    if (rpx < dpx) { sq = vec4(S.xz * 13.0 + 7.0, 0.0, 0.0); st = vec2(0.9, 0.0); sw = vec2(1.0, 0.0); th = 0.56; }
+    int ns = (textureSize(uDyn, 0).x > 0 ? (sw.y > 0.0 ? 2 : 1) : 0);
+    for (int k = 0; k < ns; k++) seg += wNoiseT(k == 0 ? sq.xy : sq.zw, uTime * (k == 0 ? st.x : st.y) + tq) * (k == 0 ? sw.x : sw.y);
+    float run = mix(1.0, mix(0.65, 1.2, smoothstep(-0.5, 0.5, lapV)), smoothstep(0.0, 0.003, lapA));
+    float var = mix(0.7, 1.1, wNoise(S.xz * 1.7 + 4.0));
+    float facing = dot(ln.xz / max(length(ln.xz), 1e-3), normalize(uSunDir.xz + vec2(1e-4)));
+    float shine = mix(0.45, 1.0, sunLit) * mix(0.85, 1.0, smoothstep(-0.3, 0.4, facing) * sun * uKey.x);
+    vec3 gc = mix(mix(uSky, sky, 0.4), vec3(1.0), mix(0.2, 0.45, dayK)) * mix(0.6, 1.0, dayK);   // (at dusk the sky's own colour)
+    col = mix(col, gc, min(gK * smoothstep(th, th + 0.1, seg) * shine * run * var, 1.0) * 0.33);
+  }
+  // the rings' crests catch the sky, and where a drop has just struck, a bright dot
+  col = mix(col, mix(sky, ramp(0.97), 0.4), min(dr.z * 0.35, 0.5) * rf);
   col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);
-  // the stirred water's steep faces catch the light
+  // the stirred water's steep faces catch the sky
   float wc = length(wv.xy) * uWaveK2.y;
-  col = mix(col, mix(sky, ramp(0.97), 0.5), clamp(wc * 0.5, 0.0, 0.4));
-  // the ripples' light lines (fewer under rain cloud, none in the edge's first centimetres)
-  if (uClear.y > 0.0) {
-    // (in the water's own lightest colour, and faint once the sun is low: at sunset and at night a white
-    // line would only stand out)
-    float rl = (flowing ? rippleLines(ALONG(S.xz + oa), fw * 1.3) * wa + rippleLines(ALONG(S.xz + ob), fw * 1.3) * (1.0 - wa) : rippleLines(S.xz, fw)) * uClear.y * (0.45 + 0.4 * sun * lit) * (1.0 - 0.75 * steel) * smoothstep(0.01, 0.05, under);
-    rl *= (0.25 + 0.75 * smoothstep(0.03, 0.3, uSunDir.y)) * mix(0.3, 1.0, dayK);
-    col = mix(col, mix(sky, mix(ramp(0.98), vec3(1.0), 0.5 * smoothstep(0.1, 0.4, uSunDir.y)), 0.7), min(rl * 0.75, 0.9));
-  }
+  col = mix(col, mix(sky, ramp(0.97), 0.4), clamp(wc * 0.5, 0.0, 0.4));
   if (flowing) {
-    // the Stream's white water at its rocks, foam streaking along its banks where it runs fast, and the
-    // flecks it carries (all lit as the hour and the weather light the water)
-    float light = mix(0.55, 1.0, sun * lit) * mix(0.35, 1.0, dayK);
-    vec3 white = mix(mix(sky, vec3(1.0), 0.75), ramp(0.98), 0.25) * light;
-    vec2 rf2 = riffles(S.xz, fw) * uFlow.z;
-    col = mix(col, white, min(rf2.x, 1.0) * 0.92);
-    col = mix(col, mix(sky, white, 0.5), min(rf2.y * 0.55, 0.6));
-    vec2 qf = vec2(dot(S.xz + oa, tf), dot(S.xz + oa, vec2(-tf.y, tf.x))), qg = vec2(dot(S.xz + ob, tf), dot(S.xz + ob, vec2(-tf.y, tf.x)));
-    float streak = smoothstep(0.5, 0.75, wNoise(qf * vec2(3.0, 18.0)) * wa + wNoise(qg * vec2(3.0, 18.0)) * (1.0 - wa));
-    col = mix(col, white, (1.0 - smoothstep(0.01, 0.12, shore)) * streak * fsp * 0.6 * uFlow.z);
-    vec4 fk = flecks(S.xz, fw);
-    col = mix(col, fk.rgb * light * dot(uBed, vec3(0.3333)) / 0.257 * 1.1, fk.a);
+    // the Stream's white water at its rocks (lit as the hour and the weather light the water). (What floats
+    // down it, its foam and leaves, is drawn over the water after this pass: flow.js)
+    vec2 rf2 = riffles(S.xz, fw, rk, rd, away, fv, scr);
+    col = mix(col, white, min(rf2.x * uFlow.z, 1.0) * 0.9);
+    star *= 1.0 - min(rf2.x * uFlow.z, 1.0);
+    col = mix(col, mix(sky, white, 0.4), min(rf2.y * uFlow.z * 0.45, 0.5));
   }
-  col = waterSparkle(col, uClear.z * dayK);
   // under rain cloud the water greys toward steel
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4);
   float fog = 1.0 - exp(-max(ts - uLight2.w, 0.0) * uLight2.z);
   float edge = smoothstep(0.9, 1.0, length(S.xz - uGroundOrigin) / uGroundR);
-  o = vec4(marshAir(mix(col, uBg, max(fog, edge)), v, ts), 1.0);
+  vec3 oc = marshAir(mix(col, uBg, max(fog, edge)), v, ts);
+  // (at the waterline, the share of the pixel it covers)
+  if (cov < 1.0) oc = mix(marshAir(sc.rgb, v, T), oc, cov);
+  o = vec4(oc, 1.0 - star * cov * (1.0 - max(fog, edge)));
 }
 `

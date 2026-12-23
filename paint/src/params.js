@@ -139,8 +139,8 @@ export const DEFAULTS = {
   // water's margin their beds take (0 none .. 1 all of it); reedHeight (m); cattails, the share of clumps
   // with a head on a stem; pads, how many of the pools' colonies of lily pads; padSize, a pad's radius
   // (m); lilies, the share of pads in flower. The cursor: stir, how hard it pushes the water as it moves
-  // (x3 dragging); wake, how much the rings and wake show; spray, how many drops a stroke through the
-  // water throws. The clear water: pebbles, how far the stones of the beds stand out of the sand and
+  // (x3 dragging); wake, how much the rings and wake show; spray, how much a stroke or a tap throws up
+  // out of the water (splash.js). The clear water: pebbles, how far the stones of the beds stand out of the sand and
   // silt (bed.js; 0 buried); algae, how much of the soft olive film grows on them; caustics, the sun's rippling light on the bed; lines, the thin light lines of the ripples
   // catching the sky; sparkle, how many stars of sunlight glint in the water's highlights (only where
   // it mirrors the sun, in the sun; 0 none, 2 twice as many); broken, how much the ripples break the

@@ -1,15 +1,18 @@
 import GUI from 'lil-gui'
 import { DEFAULTS, clone, merged } from './params.js'
 import { SPECIES, built } from './species.js'
+import { createPlayer } from './player.js'
 
 const STORE = 'paint-presets-v1'
 const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
 
 // Live tuning: every change calls onChange(kind) with what must be redone:
 //   'paint' rebake the colour field, 'blades' rebuild instances, 'lut' rebuild the ramp, 'live' nothing
-export function createPanel(P, onChange) {
+export function createPanel(P, onChange, music) {
   const gui = new GUI({ title: 'Field notes  ( ` hides )', width: 300 })
   const on = (ctrl, kind) => ctrl.onChange(() => onChange(kind))
+
+  createPlayer(gui, music, P.music, on)
 
   const pal = gui.addFolder('Palette (shade → light)')
   P.palette.forEach((_, i) => on(pal.addColor(P.palette, i).name(`step ${i}`), 'lut'))

@@ -30,6 +30,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | `C` | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
+| the first click, tap or key | also starts the music (browsers allow no sound before it) |
 
 The HUD uses the proto game's dark theme (near-black glass card with a faint border and blur, light
 grey text, muted grey labels, amber and lime accents) and one pixel typeface, Pixelify Sans
@@ -39,12 +40,17 @@ lime midday, evening gold, sunset. Over the meadow the cursor is pixel scissors 
 (sowing) or a closed hand (turning). Icons, cursors and the favicon (the carriage cat's face) are character maps in
 `src/ui.js`, drawn as crisp SVG rects.
 
+While a song plays, its title is on a small ribbon at the foot of the screen, which unrolls from its middle
+as the song comes in and rolls up as it goes (*The music*, below). In windows up to 1200 px wide the numbers
+at the bottom left step up to make room for it.
+
 In the game camera every tool is full strength in the sharp band and fades smoothly through the
 blur (*Game camera & focus → tools fade from / gone at blur*): the ring dims, pushing weakens, mowing
 cuts shallower and paint goes on thinner. Nothing stops abruptly. Hand paint (lighter / darker) is a
 tuning tool: pick it in *Mowing → left drag*.
 
-The panel (lil-gui, *Field notes*, in the same theme and type, shut at start) edits every parameter live.
+The panel (lil-gui, *Field notes*, in the same theme and type, shut at start) edits every parameter live,
+and at its top has a player for the music (*Music (dev)*; see *The music*, below).
 **Presets** saves named looks in localStorage and copies or pastes them as JSON. **View → reference
 overlay** pins a reference in the corner.
 
@@ -1374,6 +1380,57 @@ Going to a water map for the first time from another holds the game up that long
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
 from the ones before in at most 0.007% of their pixels, rounding at blade edges. Frame times are the same.
 
+## The music
+The songs in `music/` play for as long as the game is open, in a shuffled order. A song that has played does
+not come again until every other one has; then all of them may, in a new order. Those that closed the last
+round wait a little longer, so that at least half of the others always come in between. What has been heard
+is remembered in the browser (localStorage), so a reload goes on with the round. A song counts from the
+moment it starts, also when it is picked by hand or skipped.
+
+A song eases in over 3 s and out over 4 s, and between two songs there are 30 to 60 s of quiet, a new random
+length each time. The volume and all of these times are in the panel (*Music
+(dev)*) and in `params.js` (`music`).
+
+**To hear any song at any time,** open *Field notes → Music (dev)* in the game. It lists every song, with the
+one playing marked, and a click on one plays it at once. Above the list:
+
+- a bar for the place in the song, to drag (or, with the arrow keys, a second at a time);
+- back (to the start of the song, or in its first 3 s to the song before), pause and play, and next, which
+  also cuts the quiet between two songs short;
+- *Loop*: the song starts again as it ends, with no quiet between, until this is off;
+- *Shuffle*: turned off, songs follow the list.
+
+In the quiet it says which song comes next, and when. Wherever a song is taken up, it has the level that
+belongs to that place, so its ease out can be heard by going to its last seconds. Nothing clicks: the sound
+comes down over 0.15 s before each cut. Loop and shuffle are for trying things out and are not kept: the
+game always starts shuffled, with no loop.
+
+**To add songs, or to replace them,** run `npm run music` with the files, wherever they are:
+
+```
+npm run music -- "path/to/Late Summer.wav" "path/to/Clover.wav"
+```
+
+(or put them in `music/` and run it with no names). It makes an mp3 of each in `music/`, which is all the
+game needs: a running dev server takes it up at once. **The file name is the title** on the ribbon (a `#` or
+`%` is spelled out, as neither can be in a web address). A file with the name of a song already there
+replaces it, and deleting an mp3 takes that song out. The files given are only read, and originals kept in
+`music/` stay out of git. It needs [ffmpeg](https://ffmpeg.org). What it does to a song (an mp3 put straight
+into `music/` plays too, but without this):
+
+- **One loudness.** Each song is brought to −18 LUFS, loudness as the ear takes it (EBU R 128). It is one
+  fixed change of level for the whole song, so nothing within the mix is altered, but for peaks that this
+  would take over −1 dB: those moments alone are held back, and the tool says by how much.
+- **No dead ends.** What is over 40 dB softer than the song itself is cut from its start and its end, so
+  that the fades fall on music and the pauses last as long as they are set to.
+- **Size.** A variable-rate mp3, about 1.3 MB a minute.
+
+How it plays (`src/music.js`; the list of songs is `src/songs.js`, the ribbon `src/banner.js`, the player in
+the panel `src/player.js`): an audio element feeds a gain for the fades, then one for the volume. The fades
+run on the sound's own clock, so they stay smooth whatever the frame rate. The next song is loaded as soon as the last one ends, and the
+first with the game, so each starts the moment it is due. In a tab that is not being looked at, the music
+goes on. A file that cannot be played is passed over, with a warning in the console.
+
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
 
 The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it on macOS, Windows or Linux
@@ -1397,6 +1454,9 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/stages.mjs <tag> [species] [times]` | growth contact sheet: sows a patch of each species near the focus, stills at times after sowing → `.shots/stages/<tag>.png` (`DIST`, `HOUR`, `JIT` sprout jitter, `DOF=1`, `RAD` sowing radius, `MOWAT` mows across at that time, `ZOOM=1` the middle at full resolution) |
 | `node scripts/poptest.mjs <tag> [deg] [steps]` | pops while turning: time frozen, the camera turned in sub-pixel steps; counts pixels that change a lot per step and marks them (`SOW=1`, `DOF=1`, `CROP=x,y` for a zoomed before/after/difference) |
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
+| `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
+| `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks the first click, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/songtest.mjs` | tests the order of the songs, the pauses and `npm run music`, on songs it makes up (needs ffmpeg, not the dev server) |
 | `node scripts/vsold.mjs` | the game view against the previous version (serve `.shots/oldsite` on :5191) |
 | `CAM='({yaw: s*18, dist: 9})' node scripts/clip.mjs game out.mp4 8` | clip with a scripted camera move |
 

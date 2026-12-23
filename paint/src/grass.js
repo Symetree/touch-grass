@@ -10,14 +10,15 @@ function mulberry32(a) {
   }
 }
 
-// One blade: a tapered card in `rows` rows ending in a point. x: -1..1 across, y: 0..1 up.
+// One blade: a tapered card in `rows` rows ending in a point. x: -1..1 across, y: 0..1 up; z: 1 for its end (the last
+// row and the point), which the mower's cut snips off square (shaders: bladeVert)
 function bladeGeometry(rows) {
   const pos = []
   for (let i = 0; i < rows; i++) {
-    const t = i / rows
-    pos.push(-1, t, 0, 1, t, 0)
+    const t = i / rows, end = i === rows - 1 ? 1 : 0
+    pos.push(-1, t, end, 1, t, end)
   }
-  pos.push(0, 1, 0)
+  pos.push(0, 1, 1)
   const idx = []
   for (let i = 0; i < rows - 1; i++) {
     const a = i * 2

@@ -21,6 +21,7 @@ import { SPECIES } from './species.js'
 // What it is:
 //   round       0 a leaf, folding along its midrib; 1 a stalk or a spike, as wide from every side; 2 a ball
 //   hinge       the point it turns about: 0.5 its middle, 0 its base (a leaflet on its leaf)
+//   opens       a leaf that comes up small and folded and opens: it is as big as it had grown
 //   arms        how many of it are joined there, evenly round (a trefoil's three)
 //   stands      it stands up as it is cut, as it did on its stalk
 //   gloss       how much it glints as it turns
@@ -45,8 +46,8 @@ export const PARTS = {
   // a fine shred of one
   sliver: { ...LEAF, tip: 0, late: 1.7, base: 0.35, soon: 2.2, slant: 0, fold: [0.5, 0.8], curl: [0.3, 1], fall: 0.75, drag: 6, sail: 0.4, turn: [9, 16] },
   // clover: a leaf's three leaflets still together, one come loose, the thin stalk they stood on
-  trefoil: { ...LEAF, arms: 3, late: 5.5, base: 0.1, soon: 1.35, slant: 0, hinge: 0, gloss: 0.15, lift: 0.19, fold: [0.12, 0.5], curl: [-0.45, -0.1], twist: 0, falls: 'spin', fall: 0.7, drag: 6.5, sail: 0.1, turn: [5, 10], stiff: 0.5 },
-  leaflet: { ...LEAF, tip: 0, late: 5.5, base: 0.1, soon: 1.35, slant: 0, gloss: 0.15, lift: 0.2, fold: [0.3, 0.8], curl: [-0.4, 0.4], twist: 0.2, falls: 'sway', fall: 0.62, drag: 7, sail: 0.6, turn: [6, 10] },
+  trefoil: { ...LEAF, opens: true, arms: 3, late: 5.5, base: 0.1, soon: 1.35, slant: 0, hinge: 0, gloss: 0.15, lift: 0.19, fold: [0.12, 0.5], curl: [-0.45, -0.1], twist: 0, falls: 'spin', fall: 0.7, drag: 6.5, sail: 0.1, turn: [5, 10], stiff: 0.5 },
+  leaflet: { ...LEAF, opens: true, tip: 0, late: 5.5, base: 0.1, soon: 1.35, slant: 0, gloss: 0.15, lift: 0.2, fold: [0.3, 0.8], curl: [-0.4, 0.4], twist: 0.2, falls: 'sway', fall: 0.62, drag: 7, sail: 0.6, turn: [6, 10] },
   stem: STALK,
   // a cereal's straw; a length of bamboo; a bamboo's lance of a leaf; a spinifex's or an ephedra's needle
   straw: { ...STALK, gloss: 0.6 },
@@ -71,12 +72,15 @@ export const PARTS = {
 //   part   one of PARTS (and any of its settings, changed)
 //   n      how many a square metre of it, fully grown, sheds
 //   len    how long: for lengths of blade and stalk in m (least, most), as many as the plant's height gives; for the
-//          rest x their natural size, which is `size` (m, of a plant 1 x Fescue's height; it goes with the root of it)
+//          rest x their natural size, which is `size` (m, of a plant 1 x Fescue's height; it goes with the root of it).
+//          Whatever it says, no piece is longer than what had grown over the cut (clippings.js, stood)
+//   when   from how much of its growth on the plant has any of it, and from when on all (0 seed, or just cut .. 1 grown):
+//          straw and culms shoot up late. Without it: from the first
 //   wide   x how long it is (or, for a length of blade, x its own width)
 export const SHEDS = {
   tuft: [
     { part: 'leaf', n: 96, len: [0.16, 0.42], wide: 1 },
-    { part: 'sliver', n: 14, size: 0.12, len: [0.7, 1.3], wide: 0.12 },
+    { part: 'sliver', n: 14, size: 0.12, len: [0.7, 1.3], wide: 0.12, when: [0.3, 0.8] },
   ],
   runner: [
     { part: 'trefoil', n: 26, size: 0.09, len: [0.75, 1.1], wide: 0.62 },
@@ -84,23 +88,23 @@ export const SHEDS = {
     { part: 'stem', n: 12, size: 0.11, len: [0.6, 1.2], wide: 0.07 },
   ],
   cereal: [
-    { part: 'straw', n: 44, len: [0.12, 0.34], wide: 0.17 },
+    { part: 'straw', n: 44, len: [0.12, 0.34], wide: 0.17, when: [0.5, 0.85] },
     { part: 'leaf', n: 44, len: [0.13, 0.3], wide: 0.7 },
-    { part: 'sliver', n: 14, size: 0.12, len: [0.7, 1.3], wide: 0.12 },
+    { part: 'sliver', n: 14, size: 0.12, len: [0.7, 1.3], wide: 0.12, when: [0.3, 0.8] },
   ],
   panicle: [
     { part: 'leaf', n: 66, len: [0.15, 0.36], wide: 0.75 },
-    { part: 'stem', n: 24, len: [0.12, 0.3], wide: 0.13 },
-    { part: 'sliver', n: 12, size: 0.12, len: [0.7, 1.3], wide: 0.12 },
+    { part: 'stem', n: 24, len: [0.12, 0.3], wide: 0.13, when: [0.5, 0.85] },
+    { part: 'sliver', n: 12, size: 0.12, len: [0.7, 1.3], wide: 0.12, when: [0.3, 0.8] },
   ],
   culm: [
     { part: 'lance', n: 70, size: 0.17, len: [0.7, 1.2], wide: 0.19 },
-    { part: 'culm', n: 8, len: [0.16, 0.36], wide: 0.27 },
+    { part: 'culm', n: 8, len: [0.16, 0.36], wide: 0.27, when: [0.5, 0.9] },
     { part: 'stem', n: 14, size: 0.16, len: [0.6, 1.2], wide: 0.05 },
   ],
   spine: [
     { part: 'needle', n: 96, len: [0.1, 0.26], wide: 0.16 },
-    { part: 'sliver', n: 18, size: 0.07, len: [0.6, 1.2], wide: 0.14 },
+    { part: 'sliver', n: 18, size: 0.07, len: [0.6, 1.2], wide: 0.14, when: [0.3, 0.8] },
   ],
 }
 // what comes off with one of its stalks, by the head it carries: { part, n: how many, len, wide as above (x the head) }

@@ -14,8 +14,11 @@
 //   FLOATS  on water: it lies flat and goes with the current (flow.js) or the wind, turning, and in the end sinks
 //   SLIDES  on a rock too steep to lie on: down it, and off
 // What is under a piece is asked of the world as it flies (world.under in main.js), so it comes to rest on what is
-// there: the stubble, the slope, a rock, the snow, the water. The cursor or another stroke sweeping over what lies
-// about tosses it again (stir).
+// there: the stubble, the slope, a rock, the snow, the water. The cursor sweeping over what lies about tosses it again,
+// and the mower chops it as it goes over it (stir).
+//
+// What flies is what had grown. A piece is cut from a blade as it stood there, by the rules its shader draws it by (stood):
+// just after a cut there is nothing to take, then short thin snips, and whole lengths once the grass stands tall again.
 //
 // The pieces keep to their places in the arrays (a ring: a new one takes the oldest one's, which was told to go a while
 // before), so one at rest is never sent to the GPU again.
@@ -123,10 +126,10 @@ export function createClippings(material, world, max = 4096) {
     if (l < 1e-3) { const a = rnd() * TAU; nx = Math.cos(a); nz = Math.sin(a) } else { nx = ox / l; nz = oz / l }
     if (!tap && rnd() < 0.5 * (1 - far)) { nx = -nx; nz = -nz } // (near its middle, to either side)
     const out = (0.5 + 1.7 * rnd()) * (0.5 + 0.5 * far), on = tap ? 0 : (0.05 + 0.3 * rnd()) * o.v - 0.25
-    const r = rnd(), up = 1.5 + 2.5 * r * Math.sqrt(r)
-    T.x = (nx * out + o.dx * on) * o.fling
-    T.z = (nz * out + o.dz * on) * o.fling
-    T.y = up * o.fling * (1 - 0.3 * o.wet)
+    const r = rnd(), up = 1.5 + 2.5 * r * Math.sqrt(r), f = o.fling * (o.reach ?? 1) // (short snips are thrown less far)
+    T.x = (nx * out + o.dx * on) * f
+    T.z = (nz * out + o.dz * on) * f
+    T.y = up * f * (1 - 0.3 * o.wet)
     T.yaw = Math.atan2(-nz, nx) + (rnd() + rnd() - 1) * (tap ? 1.3 : 0.9) + (rnd() < 0.2 ? rnd() * TAU : 0)
     T.tone = (rnd() - 0.5) * 0.05
   }
@@ -168,17 +171,50 @@ export function createClippings(material, world, max = 4096) {
     B[k + 2] = Math.atan2(o.camX - A[k], o.camZ - A[k + 2]) - B[k]
   }
 
+  // One of a plant's blades as it stood (bladeVert has the same). A young plant's leaves come up one after another; one that
+  // was cut has grown on from there. h: how tall it stood, at: where it is cut now (m), up: how far it was out of its sheath,
+  // stub: how much it still was what the last cut had left of it (narrow, straight-sided, blunt)
+  const S = { h: 0, at: 0, up: 1, stub: 0 }
+  function stood(o) {
+    const j = rnd(), full = o.H * (1 + (rnd() - 0.5) * 2 * o.heightVar)
+    S.up = o.age >= 1 ? 1 : smooth((o.age - (j < 0.4 ? 0.02 + j * 0.825 : 0.45 + (j - 0.4) * 0.4167)) / 0.2)
+    const tall = full * S.up, low = Math.min(tall, o.cut)
+    S.h = lerp(low, tall, o.back)
+    S.at = Math.max(lerp(low, tall, o.after), o.sunk)
+    S.stub = tall > o.cut ? 1 - smooth((o.back - 0.3 * rnd() - 0.03) / 0.27) : 0
+    return S
+  }
+  // One of clover's leaves (trefoilVert has the same): about half sit low, and are cut only when they stand over it again; the
+  // others come up from the feet of their stalks, folded, and open. Returns how big it was, x its full size (0: it was not cut)
+  function leafed(o) {
+    const up = o.age >= 1 ? 1 : smooth((o.age - [0.04, 0.3, 0.5][Math.floor(rnd() * 3)] - 0.2 * rnd()) / 0.25)
+    const full = o.H * (0.65 + 0.5 * rnd()) * lerp(0.2, 1, up), q = rnd(), low = q < 0.55
+    S.h = lerp(Math.min(full, o.cut * (low ? 0.35 + q : q)), full, o.back)
+    S.at = Math.max(o.cut, o.sunk)
+    if (S.h < S.at) return 0
+    const size = low ? lerp(0.85, 1, o.back) : smooth((o.back - 0.1) / 0.7)
+    return size * lerp(0.3, 1, low ? up : up * size)
+  }
+
   // Where grass was cut: what a square of it sheds (sheds: the list from cut.js, by the square metre). o: the stroke
-  // (x, z its middle, R its radius, dx, dz the way it goes, v how fast (m/s)), and the plant (H how tall it grows (m),
-  // was, now: how much of that stood before and after (shares), width, taper, heightVar: its blades'; scale: how big
-  // its loose parts are, x a Fescue's; sunk: how deep it stands in the snow or sand (m); row: its ramp row)
+  // (x, z its middle, R its radius, dx, dz the way it goes, v how fast (m/s)), and the plant: H how tall it grows (m), cut how
+  // high the mower cuts it (m), and how it stood: age how far it had come from seed (1: grown), back how far it had grown back
+  // since it was last cut (0 .. 1), after how much of that this stroke leaves it; width, taper, heightVar: its blades'; stub: how
+  // wide a cut one is; scale: how big its loose parts are, x a Fescue's; sunk: how deep it stands in the snow or sand (m);
+  // row: its ramp row
   const owed = new Map() // what is still to come of each part, and how many together the next ones are
   function shed(sheds, cx, cz, cell, amount, o) {
-    amount *= thin()
+    const lost = o.back - o.after, grown = Math.min(o.age, o.back)
+    if (!(lost > 0.01)) return
+    // (every blade that stood over the cut gives a piece as long as it had grown: so short ones are more than their length alone would say)
+    amount *= thin() * Math.pow(lost, 0.6)
+    o.reach = lerp(0.6, 1, smooth(Math.min(o.age, lost) / 0.7))
     for (const p of sheds) {
+      const ready = p.when ? smooth((grown - p.when[0]) / (p.when[1] - p.when[0])) : 1 // (some of it the plant only has later on)
+      if (ready <= 0) continue
       let q = owed.get(p)
       if (!q) owed.set(p, (q = { due: rnd(), wants: 1 + Math.floor(rnd() * 3) }))
-      q.due += p.n * cell * cell * amount
+      q.due += p.n * cell * cell * amount * ready
       let turns = 8
       while (q.due >= q.wants && turns--) {
         // a few together, as they grew in a tuft: thrown much alike
@@ -195,40 +231,55 @@ export function createClippings(material, world, max = 4096) {
   }
   // what stood of one blade or stalk over the cut, in lengths. Returns how many
   function lengths(p, x, z, o) {
-    const h = o.H * (1 + (rnd() - 0.5) * 2 * o.heightVar) * o.was // how tall it stood
-    const from = Math.max(o.now / o.was, o.sunk / h), all = (1 - from) * h
-    if (!(all > 0.03)) return 1
+    const { h, at, up, stub } = stood(o), all = h - at
+    if (!(all > 0.03)) return 1 // (it was not up yet, or hardly over the cut)
     world.under(x, z, U)
     if (U.on === ON.ROCK) return 1 // (nothing grows under a rock)
-    const foot = U.floor - o.sunk, w = o.width * (0.7 + 0.6 * rnd())
+    const foot = U.floor - o.sunk, taper = lerp(o.taper, 0.12, stub)
+    // as wide as it stood: narrower while it grows, and what was left of a cut one no wider than a stub
+    let w = o.width * lerp(0.6, 1, lerp(Math.min(1, o.cut / o.H), 1, o.back)) * lerp(0.45, 1, up)
+    if (up < 1) w = Math.min(w, h * lerp(0.14, 0.36, up))
+    w = lerp(w, o.stub * lerp(0.45, 1, up), stub) * (0.7 + 0.6 * rnd())
     const n = Math.max(1, Math.round(all / lerp(p.len[0], p.len[1], rnd())))
-    let t = from
+    let t = at / h
     for (let k = 0; k < n; k++) {
       const t1 = k === n - 1 ? 1 : t + ((1 - t) / (n - k)) * (0.8 + 0.4 * rnd()), len = (t1 - t) * h, blade = p.round === 0
-      const wide = blade ? w * Math.pow(1 - t, o.taper) * p.wide * o.size : p.wide * w * o.size
+      const wide = blade ? w * Math.pow(1 - t, taper) * p.wide * o.size : p.wide * w * o.size
       const i = make(p, x, foot + (t + t1) * 0.5 * h, z, len, wide, 0.45, o), c = i * 4
       stand(i, o)
       B[c + 3] = 0
-      E[c] = t; E[c + 1] = blade ? t1 : Math.min(t1, 0.97)
+      // (a stub's end was cut across, and is no paler than the rest of it: it stops short of a blade's tip)
+      E[c] = lerp(t, 0.28 + 0.57 * t, blade ? stub : 0); E[c + 1] = blade ? lerp(t1, 0.28 + 0.57 * t1, stub) : Math.min(t1, 0.97)
       if (blade) {
-        D[c + 3] = o.taper
+        D[c + 3] = taper
         // (a blade is drawn broad where it stands: it closes along its midrib as it comes away, a short length more, so it
         // never reads as a chip)
-        C[c] = Math.max(C[c], Math.acos(Math.min(1, (0.27 * len) / wide)))
-        flat[i] = Math.max(flat[i], C[c])
+        close(i)
       }
       vy[i] *= 1 - 0.25 * (k / n) // (the lowest is the one the blade struck)
       t = t1
     }
     return n
   }
-  // a part of its own size, off somewhere between the cut and the plant's top (or from y0 to y1, m over the ground)
+  function close(i) {
+    const k = i * 4
+    C[k] = Math.max(C[k], Math.acos(Math.min(1, (0.27 * D[k]) / Math.max(D[k + 1], 1e-4))))
+    flat[i] = Math.max(flat[i], C[k])
+  }
+  // A part of its own size, off somewhere between the cut and the plant's top (or from y0 to y1, m over the ground): a leaf as
+  // big as it had grown, a shred no longer than what was cut there (or than o.most, m). -1: there was none to take
   function loose(p, x, z, o, y0 = NaN, y1 = NaN) {
     world.under(x, z, U)
-    const h = o.H * o.was, lo = Number.isNaN(y0) ? Math.max(h * (o.now / o.was), o.sunk + 0.01) - o.sunk : y0, top = Number.isNaN(y1) ? Math.max(lo + 0.02, h - o.sunk) : y1
-    const y = U.floor + lerp(lo, top, 0.25 + 0.7 * rnd())
+    let len = (p.size ?? 1) * (o.scale ?? 1) * lerp(p.len[0], p.len[1], rnd()) * (o.size ?? 1), lo = y0, top = y1
+    if (Number.isNaN(y0)) {
+      if (p.opens) len *= leafed(o)
+      else { stood(o); len = Math.min(len, (S.h - S.at) * (0.6 + 0.4 * rnd())) }
+      lo = S.at + 0.01 - o.sunk
+      top = Math.max(lo + 0.02, S.h - o.sunk)
+    } else if (o.most !== undefined && !p.stands) len = Math.min(len, o.most * (0.6 + 0.4 * rnd()))
+    if (!(len > (Number.isNaN(y0) || o.most !== undefined ? 0.025 : 0))) return -1
+    const y = U.floor + lerp(lo, top, 0.25 + 0.7 * rnd()), arms = p.arms ?? 1
     if (U.on === ON.ROCK && U.y > y) return -1
-    const len = (p.size ?? 1) * (o.scale ?? 1) * lerp(p.len[0], p.len[1], rnd()) * (o.size ?? 1), arms = p.arms ?? 1
     const i = make(p, x, y, z, len, len * p.wide, 1, o)
     // (a trefoil: its three leaflets are three pieces that do everything alike)
     for (let a = 1; a < arms; a++) copy(i, make(p, x, y, z, len, len * p.wide, 1, o), (a * TAU) / arms)
@@ -246,6 +297,7 @@ export function createClippings(material, world, max = 4096) {
     toss(o, x, z)
     const plain = { ...o, row: o.stem ?? o.row, row2: undefined, mix: 0 }
     for (const p of list) {
+      if (p.stands && o.bare) continue // (its head is not out yet)
       const own = p.stands || p.part === 'petal' || p.part === 'fluff' ? o : plain
       const n = Math.floor(p.n * (o.count ?? 1) + rnd())
       for (let k = 0; k < n; k++) {
@@ -502,14 +554,38 @@ export function createClippings(material, world, max = 4096) {
   }
   function kill(i) { st[i] = DEAD; A[i * 4 + 3] = NEVER; alive--; moved(i) }
 
+  // The mower's blade goes over a piece that lies there: a bit of it is left, a hand's breadth long or less. Returns whether
+  // it was long enough to chop at all
+  function chop(i) {
+    const k = i * 4, p = drawn[E[k + 2]], len = D[k]
+    if (D[k + 3] > 0 || (p.round === 1 && !p.stands)) {
+      // a length of blade or stalk: one of the bits it falls into
+      const n = Math.max(2, Math.round(len / (0.07 + 0.06 * rnd()))), a = Math.floor(rnd() * n) / n, from = E[k], to = E[k + 1]
+      if (len / n < 0.04) return false
+      if (D[k + 3] > 0) D[k + 1] *= Math.pow(Math.max(1 - lerp(from, to, a), 0.02) / Math.max(1 - from, 0.02), D[k + 3])
+      D[k] = len / n
+      E[k] = lerp(from, to, a); E[k + 1] = lerp(from, to, a + 1 / n)
+      C[k + 1] *= 1.6 / n
+      if (D[k + 3] > 0) close(i)
+    } else {
+      // a leaf, a head: torn, a smaller one. (Not a clover's: small, that was a white dot)
+      if (p.round === 2 || len < 0.055) return false
+      D[k] = len * (0.45 + 0.2 * rnd()); D[k + 1] *= 0.6
+    }
+    if (i < lo2) lo2 = i
+    if (i >= hi2) hi2 = i + 1
+    return true
+  }
+
   // Something sweeps over what lies about, at (x, z) and r m to either side, going (sx, sz) m/s: it is tossed up again, and
-  // what floats is pushed off
-  function stir(x, z, r, gox, goz, k = 1) {
+  // what floats is pushed off. blade: it is the mower. That chops what it goes over: a bit of most of it flies again, the rest
+  // is gone. (Tossed up whole, what lay from the last cut looked like full-grown grass being cut)
+  function stir(x, z, r, gox, goz, k = 1, blade = false) {
     if (!alive) return
     const r2 = r * r, sp = Math.min(3, Math.hypot(gox, goz)) * k
     if (sp < 0.3) return
     for (let i = 0; i < hi; i++) {
-      if (st[i] !== LIES && st[i] !== FLOATS) continue
+      if (st[i] !== LIES && st[i] !== FLOATS && !(blade && st[i] === COMES)) continue
       const c = i * 4, dx = A[c] - x, dz = A[c + 2] - z, d2 = dx * dx + dz * dz
       if (d2 > r2) continue
       const d = Math.sqrt(d2), q = 1 - 0.7 * (d / r), away = (0.35 * sp * q) / Math.max(d, 0.04)
@@ -519,6 +595,7 @@ export function createClippings(material, world, max = 4096) {
         continue
       }
       if (rnd() > 0.35 + 0.65 * q) continue
+      if (blade && (rnd() < 0.3 || !chop(i))) { kill(i); continue }
       const rest = C[c + 3] - now
       if (rest < GONE + 0.4) continue // (it is going already)
       st[i] = AIR; age[i] = 0.2 + rnd(); left[i] = rest; bounced[i] = 1

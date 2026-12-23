@@ -188,3 +188,6 @@ export function table(P, out = new Float32Array(TAB_W * 4 * SPECIES.length)) {
 }
 // seconds a mown plant of species i takes to regrow
 export const regrowS = (P, i) => (SPECIES[i].growT * (1 - (SPECIES[i].regrow ?? 0.1))) / Math.max(0.05, P.species.speed)
+// and how long the quickest of them takes: a plant that isn't one of them (the Marsh's reeds) grows back in this time
+const QUICKEST = Math.min(...SPECIES.filter(built).map((s) => s.growT * (1 - (s.regrow ?? 0.1))))
+export const quickS = (P) => QUICKEST / Math.max(0.05, P.species.speed)

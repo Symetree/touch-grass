@@ -275,12 +275,50 @@ cover them as they do the grass. *Time of day → fireflies* sets how many (0 fo
   cursor is swept along its path since the last frame, so a fast flick parts everything it crossed.
   Each blade gives a little more or less and lags or leads a touch (*per-blade variety*). Past a lean
   of about 0.6 a blade arcs over, keeping its length, instead of stretching sideways.
+- **What the mower leaves** (`stubble`, *Mowing* in the panel; `stub` in `bladeVert`). A mown blade used to be the whole blade made
+  small: 8 cm tall and nearly as wide, still pointed, with a whole blade's dark foot and pale tip. It read as shrunk, and in the snow
+  as a floor of little tents. Now it is what is left of a blade that was cut.
+  - *What cut grass looks like:* in [a photograph of some freshly cut](https://commons.wikimedia.org/wiki/File:Freshly_cut_grass_(3511610082).jpg)
+    the blades are narrow, their sides run straight up to a blunt end cut across or a little aslant, and their tops stand near one level.
+    They lean every way, with dark gaps low down between them, and none fades from dark to pale. A mower that cuts
+    [as scissors do](https://golf.com/lifestyle/wrong-mower-cut-your-grass-how-know/) leaves clean ends.
+  - *A blade:* what stood over the mower's height (*cut height*, 11 cm) is gone, and a blade shorter than that stands as it was. What is left
+    is 2 cm wide (a standing blade is painted several times as wide as a real one, and cut short at that width it was a square chip),
+    straight-sided, with a clean end a little aslant, stiff in the wind, and of one tone. Its foot is less dark, and so is the ground between, now that
+    light gets down there. The tops stray from one level by 8% at most. It keeps some of the mower's lean, so the passes still show as stripes.
+  - *It is the same card,* with the same points: the last row and the tip meet in the cut. So its shadow and its image in the water are cut too.
+  - *It grows back from there:* taller and broader, and each blade gets its point again in its own time, over the first 60% of the way. Nothing jumps: with the
+    wind held still, the sharpest change from one frame to the next is 1.03 to 1.16 times the ones around it on every map (on the Marsh it was 1.36,
+    as the reeds' stems came back all at once).
+  - *Each plant its own way.* A seed stalk leaves the foot of its stem. Of clover's leaves about half sat lower, under the others and out of reach:
+    with the taller ones gone they are what shows, and those come up into leaf again from the feet of their stalks. Reeds are cut straight across, just
+    over the water where they stand in it.
+  - *In the snow* a share of it stays on the path's floor (*snow left on its floor*) and covers what was cut, except where a tuft stood: there its
+    stubs show, close together, since they come out of one crown. *On the Dunes* the rake digs a tussock out of the sand round it and cuts it higher
+    (18 cm), as tall grasses are ([hay](https://extension.okstate.edu/fact-sheets/native-hay-meadow-management.html),
+    [switchgrass](https://nativegrasses.tennessee.edu/wp-content/uploads/sites/184/2020/10/Adjusting-mowers-native-grasses.pdf)).
+  - *Whatever hardly shows is slender:* a stub that only just clears the snow, one sinking away under a sowing, and a sowing's new shoots, which were little
+    tents as well, and what a cut leaves of those. At full width they were chips, dots and posts.
+  - *Tried and dropped:* the blade only cut short (square chips), stubs tinted toward straw (confetti), and tufts drawn together on the Meadow (bare patches).
+  - *Cost:* none that shows. Just mown, by the GPU's own timer, both versions in turn (RTX 4070 laptop, 1920×1080, 7 m): Meadow 3.2 → 3.2 ms a frame, Marsh
+    6.7 → 6.9, Stream 7.2 → 7.0, Snowfield 11.5 → 11.8, Dunes 8.5 → 8.8, and the runs spread wider than that. Grass that stands is as it was: two pictures of it
+    differ no more than two of the same version do.
+  - Others [clamp the blade at the cut](https://git.hexaquo.at/karl/godot-grass/src/branch/main/grass.gdshader) in the vertex shader too.
 - **Cuttings** (`clip`, *Clippings* in the panel): what comes off the plants as they are cut, till the last of it has gone into
   the ground. What each kind of piece is, how it falls and which plant sheds it is data (`src/cut.js`); `src/clippings.js` throws,
   moves and lands them; `clipVert` in shaders.js draws them.
-  - *From where it grew.* Each pass of the mower checks a 12.5 cm grid of regrow times kept beside the mow texture, and every cell
-    it cuts sheds what stood in that very cell, by how much of it there was. So nothing flies off what was already cut, seedlings
-    give a few short bits, and in deep snow or sand only what stood clear of it comes off.
+  - *From where it grew, as it stood.* Each pass of the mower checks a 12.5 cm grid of regrow times kept beside the mow texture, and
+    every cell it cuts sheds what had grown over the cut in that very cell. Each piece is cut from a blade by the rules its shader draws
+    it by (`stood` in clippings.js): how far it had come back since the last cut, how far up from seed, and how wide it was then. So
+    just after a cut nothing flies; then short thin snips, blunt at both ends; and whole lengths again once the grass stands tall. For
+    Fescue, the middle one is 4 cm long after 2 s, 9 after 4 s, 17 after 6 s, and 24 off full-grown grass. Every blade gives one, so there
+    are more of the short ones than their length alone would say, and they are thrown less far. Clover's leaves are as big as they had
+    opened, a seed head comes off once its stalk is up, and straw and culms from half grown on (`when` in cut.js). In deep snow or sand
+    only what stood clear of it comes off, and off an open path through snow nothing does till the snow has filled back in.
+  - *The mower chops what lies in its way* (`chop`). It used to toss it up again whole. What lay there from the last cut was longer than
+    anything that had grown since, and there was more of it: cut again after 4 s, the Meadow gave 150 new pieces about 9 cm long and 360 old
+    ones of up to 50, so it always looked like full-grown grass being cut. Now most of them give one bit 7 to 13 cm long, the rest are
+    gone, and another pass or two leaves the path clean.
   - *Each plant its own.* Grass comes off in lengths of blade and a few fine shreds, clover in trefoils, loose leaflets and bits of
     stem. Seed heads, clover's flowers, the wildflowers' petals and hearts, and the Marsh's reeds and cattails each come off the very
     plant that carried them. *Species* says how to give one its own.
@@ -295,7 +333,7 @@ cover them as they do the grass. *Time of day → fireflies* sets how many (0 fo
     on the snow or the sand. On standing grass it catches a moment, then slips down between the blades. On a rock too steep to lie on it
     slides off. On water it lies flat, goes with the Stream's current round the rocks or, on the Marsh, slowly before the wind, and in
     the end sinks; where the water rises over one that lies there it lifts off, and where it drains away it is left on the ground.
-    The cursor or another stroke sweeps up what lies about (*swept up by the cursor*).
+    The cursor sweeps up what lies about (*swept up by the cursor*).
   - *Then it goes.* It wilts where it lies: closes, curls, dries toward straw and sinks into the stubble, over 10 to 20 s (*lie for
     (s)*). Falling snow and blown sand cover it.
   - *Two clear tones.* A leaf's two halves each take the light their own way, one side of the fold light and the other in its own shade,
@@ -382,7 +420,9 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Stormgrass 37 s, Ashgrass 40 s
   (*grow speed ×* scales them all). A mown plant regrows from the stubble over 90% of its grow
   time (Fescue 12.6 s; it was a flat 60 s before species), and its seed stalks only come back once
-  it has grown that far again. The mower cuts at one height whatever grows there.
+  it has grown that far again. The mower cuts at one height whatever grows there (*What the mower leaves*).
+  Where a stroke crosses two species the slower one sets when all of it has grown back, and the quicker stays cut a while first, so each
+  starts from its stubble.
 - **Clover** (runner). White clover creeps over the ground on stolons and puts up a leaf at each node,
   so a clover plant grows no blades: it is three trefoil leaves, one at its centre and one out along
   each of two runners (`trefoilVert`, `buildTrefoils`). A leaf comes up folded, its three leaflets
@@ -410,8 +450,8 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   the bottom up; as it ripens its lowest scallops droop and blush dusty rose-tan (the 'clover aged'
   accent), from the bottom of the head up, each head its own way along (about one in eight still
   fresh, the rest up to half spent). The mower
-  takes the leaves standing above its height and the flowers; the runners lie under it, so clover
-  regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
+  takes the flowers and the leaves standing over its cut; about half sat lower, under the others, and stay. The runners lie
+  under it too, so clover regrows from 45% of the way (8.8 s): the leaves it took come back folded and open again, then the buds.
   Cut clover throws small leaf bits rather than blade tops. Leaves are the grass's own colours a
   touch cooler and greyer (the species plan's shift, 8° / ×0.86 / +0.01); a patch is set apart by
   its shape, not by a darker colour, since dark only comes from shadow. The ground under clover
@@ -546,7 +586,7 @@ even when it's clear; a blizzard drives far more of both, faster. They are lit n
 snow's ramp and fogged to the sky. Those near the lens thin out, so the blur doesn't blow them up
 into discs.
 
-**Mowing in snow.** A stroke clears a path: thin snow over straw stubble, and the snow splashes
+**Mowing in snow.** A stroke clears a path: packed snow, with the tufts' cut straw standing out of it, and the snow splashes
 (*snow thrown up*) alongside the clippings (fewer and shorter grass tops fly, since only the tufts stand above the
 snow). Snow doesn't splash as sand does (*The sand splash*): most of it packs down where it is, and what flies
 (`emitSnow`) is powder, which billows out low, hangs a second or two and drifts off on the wind; loose crystals, which
@@ -557,8 +597,9 @@ straw slides off the steep sides to their foot. The Dunes' grains land the same 
 The path is a real hollow, 40% as deep as the snow lying there (*mown trench*): about 20 cm in a
 drift on a clear day, 24 cm in steady snowfall and 28 cm in a blizzard, shallower in the hollows. The ground is
 drawn at the snow's surface, so where a path is open each of its pixels follows the view ray down to
-the trench's floor or far wall, draws that point, and writes its depth. The stubble stands on the
-floor, the far wall hides what is behind it, and the clippings come to rest on the floor or on the
+the trench's floor or far wall, draws that point, and writes its depth. What is left of the grass stands on the
+floor (a little over a fifth of the snow stays there, *snow left on its floor*, and hides it but for the tufts), the far
+wall hides what is behind it, and the clippings come to rest on the floor or on the
 snow. The wall facing the sun catches the light and the other falls into shade. The edge is read
 through a soft filter over the mow field, so it curves smoothly instead of following its 4.7 cm
 texels. Snow under a load isn't pushed aside, it
@@ -567,7 +608,7 @@ bowl (*The rake*): a flat packed floor, steep sides under a rounded shoulder, a 
 hardly any lip, and nothing running down a slope into it. A wall too thin to stand between two strokes breaks down at
 once. Only the brush cuts the grass, though (the mow field's r): what stood in such a wall, or on the hollow's sides, stays
 as it was while the snow sinks round it, and more of it shows. The floor is bluer: ice [takes the red](https://www.gi.alaska.edu/alaska-science-forum/blue-snow-and-ice) out of
-light that has come far through it. The straw shows through it in soft patches; the sides are clean snow.
+light that has come far through it. Where a tuft stood the straw shows through it in soft patches; the sides are clean snow.
 
 **Sparkle.** The flat faces of the snow's crystals flash the sun or the moon at the eye, as the Dunes' grains do (`glint`,
 *sparkle*): more of them, since the snow is nearly white already, faintly in the shade too, and few by night.
@@ -649,7 +690,7 @@ it stands, so in a sandstorm the deep-buried bunches stir far less than the wind
 **The rake.** A left-drag cuts any grass it crosses (clippings fly, and the sand splashes) and scoops out a
 real groove 17 cm deep (*Dunes → raked groove*; 13 cm in calm, settled sand, 21 cm in a sandstorm's
 loose drifts), traced into the ground the same way as a mown path
-through snow (see *Mowing in snow*). The cut grass stands on the groove's floor, the clippings come to
+through snow (see *Mowing in snow*). What is left of the grass stands on the groove's floor, dug out of the sand it stood in, and the clippings come to
 rest in it. Its section is a bowl, not a trench: dry sand slumps to about 34° whatever is dug in it, so the sides
 slope in from a fifth past the brush to a rounded floor (about 25° at their steepest at 17 cm), with a low lip round
 the rim that only the light sees. The mow field holds no depth, only when a spot was cut, so each stamp is dated
@@ -1143,8 +1184,9 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   pools threw up dry sand. Now none comes off the water or the wet sand by it, and less anywhere while it
   rains.) Mowing over the pools' bare beds no longer throws
   up grass clippings, and what is cut on the banks and comes down on the water floats off on it (see *Cuttings*).
-- *Cutting the reeds:* the mower cuts a clump down to a stubble of leaves and takes its stems and heads, which fly
-  as lengths of its long leaves, bits of stem and whole cattails; it grows back over 20 s.
+- *Cutting the reeds:* the mower cuts a clump off straight across, just over the water where it stands in it. Under the cut its leaves
+  and stems stand as they did; what was over it flies, as lengths of its long leaves, bits of stem and whole cattails. It has
+  grown back when the grass there has, the heads last.
 - A map change or *clear* calms the water.
 
 **Colour.** The water has its own ramp row (`ROW.water`), and the Marsh has its own key at every hour
@@ -1589,9 +1631,9 @@ in the sand, froze the game for about a minute more, as the ground's trench shad
 | first load, nothing kept (RTX 4070 laptop, Chrome) | before | now |
 |---|---|---|
 | Meadow | 118 s | 4 s |
-| Snowfield | 118 s | 5 s |
-| Dunes | 119 s | 5 s |
-| Marsh | 145 s | 8 s |
+| Snowfield | 118 s | 6 s |
+| Dunes | 119 s | 7 s |
+| Marsh | 145 s | 12 s |
 | Stream | not measured | 11 s |
 
 (The times before are with each shader compiled on its own, to time it; without that the Meadow took 91 s.)
@@ -1601,13 +1643,15 @@ What keeps it short, for new shader code too:
 - **Loops the compiler can't count.** What is worked out several times over (a height at five points, a path's
   edge at nine) is a loop whose length comes from a uniform or `LOOP_N`, not several calls.
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
-  ground) and `FLOWING` (the water), so a map compiles only what it draws.
+  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water, so a
+  map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
   compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
 
-The water shader is what is left (about 7 s, the Stream's 9 s): it is long all through, and no one part of it is slow.
-Going to a water map for the first time from another holds the game up that long, once.
+The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow.
+Going to a water map for the first time from another holds the game up that long, once. Between the Marsh and the Dunes the one's
+water draws the other's till that has compiled (`waterNow`), so the game stands still for 3.3 s there, as before they were two, and not for 7.6.
 
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
 from the ones before in at most 0.007% of their pixels, rounding at blade edges. Frame times are the same.

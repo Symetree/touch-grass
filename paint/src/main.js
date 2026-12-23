@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, tfbm, duneVeg, landShares, land, STREAM_LAND } from './fields.js'
 import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
-import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
+import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS, quickS } from './species.js'
 import { createClippings, ON } from './clippings.js'
 import { shedOf, petalOff, heartOff, reedOff, cattailOff } from './cut.js'
 import { createCurrent, noiseD } from './flow.js'
@@ -85,7 +85,7 @@ const U = {
   uKey: { value: new THREE.Vector4(1, 0.64, 0, 0) }, // how strong its light is, the sine of its height (skyAt), how much a surface's facing tells (setSky)
   uLight: { value: new THREE.Vector4() },
   uLight2: { value: new THREE.Vector4() },
-  uMowP: { value: new THREE.Vector4() },
+  uMowP: { value: new THREE.Vector4() }, uStub: { value: new THREE.Vector4() }, uStub2: { value: new THREE.Vector4() }, uStub3: { value: new THREE.Vector4() },
   uCamPos: { value: new THREE.Vector3() },
   uCamRight: { value: new THREE.Vector2(1, 0) },
   uCamFwd: { value: new THREE.Vector2(0, -1) },
@@ -183,7 +183,7 @@ function compileAhead(map) {
   for (const m of fields.compileAhead(MAPS[map].kind ?? 0)) asked.add(m)
   const ask = (o, target, cam = camera(), sc = scene) => { renderer.setRenderTarget(target); renderer.compile(o, cam, sc).forEach((m) => asked.add(m)) }
   const askPass = (m, target) => { postQuad.material = m; ask(postQuad, target, postCam, postScene) }
-  if (wet || sandy) askPass(map === 'stream' ? streamMat : waterMat, waterRT) // (the slowest first)
+  if (wet || sandy) askPass(waterOf(map), waterRT) // (the slowest first)
   ground.material = groundMats[map]
   const drawn = [ground, near, far, stalks, trefoils, flowers]
   if (wet) {
@@ -542,10 +542,20 @@ const WATERU = {
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
 }
-// still water, and the Stream's (FLOWING): each compiled when a map first needs it
+// still water, the Stream's (FLOWING) and the Dunes' puddles (SANDY): each compiled when a map first needs it
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 const streamMat = post(S.waterFrag, waterMat.uniforms)
 streamMat.defines = { FLOWING: 1 }
+const puddleMat = post(S.waterFrag, waterMat.uniforms)
+puddleMat.defines = { SANDY: 1 }
+const waterOf = (map) => (map === 'stream' ? streamMat : map === 'desert' ? puddleMat : waterMat)
+// The Marsh's and the Dunes' are the same but for the grooves: coming from one to the other for the first time, the
+// other's draws the water till its own has compiled, so the game doesn't wait for it
+const compiled = (m) => !!renderer.properties.get(m).currentProgram?.isReady()
+function waterNow(map) {
+  const own = waterOf(map), other = own === waterMat ? puddleMat : own === puddleMat ? waterMat : own
+  return own !== other && !compiled(own) && compiled(other) ? other : own
+}
 // its rain: the snowflakes' quads and settings, drawn over the water once its pass is done (see rainFrag)
 const rainScene = new THREE.Scene()
 const rain = new THREE.Mesh(flakes.geometry, mat(S.flakeVert, S.rainFrag, { transparent: true, depthTest: false, depthWrite: false },
@@ -753,7 +763,11 @@ function syncUniforms() {
   U.uLight.value.set(L.slopeK, L.cloudShadow, L.tipLift, L.rootDark)
   U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart)
   // the ground regrows on the field species' clock (each plant on its own species')
-  U.uMowP.value.set(M.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
+  const St = { height: 1, ...P.stubble, ...(world.map === 'snow' ? P.snow.stubble : world.map === 'desert' ? P.sand.stubble : {}) }
+  U.uMowP.value.set(M.height * St.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
+  U.uStub.value.set(St.width, St.slant, St.uneven, St.sway)
+  U.uStub2.value.set(St.foot, St.ground, St.splay, St.lay)
+  U.uStub3.value.set(St.tuft, world.map === 'snow' ? P.snow.floor : 0, quickS(P), 0)
   U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
   const gs = P.grassShade, shades = shadesGrass()
   U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, CAST_WIN / CAST)
@@ -1280,7 +1294,7 @@ function snowUniforms() {
 }
 function clearField() {
   fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
-  clippings.clear(); splash.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = stirKick = null; cutAt.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
+  clippings.clear(); splash.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = stirKick = null; cutAt.clear(); dugAt.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
   ground.material = groundMat(false)
 }
@@ -1642,12 +1656,13 @@ const pointer = { over: false, down: false, last: null, x: 0, z: 0, turnX: null,
 // mow texture, so clippings fly only where there was standing grass to cut.
 const CELL = 0.125
 const cutAt = new Map()
+const dugAt = new Map() // and in the snow when, by the snowfall's clock: what was cut there comes back only as that fills in
 const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768)
-function grownAt(key, R) {
-  const a = cutAt.get(key)
-  if (a === undefined) return 1
-  const c = Math.min(1, Math.max(0, (a - state.now) / Math.max(R, 1e-3)))
-  return smooth(0, 1, 1 - c)
+// how far a plant of species id has grown back on a cell since it was last cut (0 the stubble .. 1), as mowHeld has it
+function grownAt(key, id) {
+  const a = cutAt.get(key), dug = world.map === 'snow' ? dugAt.get(key) : undefined
+  const back = a === undefined ? 1 : smooth(0, 1, 1 - (a - state.now) / Math.max(regrowS(P, id), 1e-3))
+  return dug === undefined ? back : back * smooth(0, P.snow.refill, snow.clock - dug)
 }
 // What was sown where, on the same grid, beside the GPU's species field: the clippings and the
 // mower's regrow time read the species from it. { old, id, at }: old -1 = the field's species.
@@ -1707,15 +1722,14 @@ function speciesAt(key) {
   const cur = state.now > c.at + SOW_CUT + P.species.jitter * 0.5 ? c.id : c.old
   return cur < 0 ? field : cur
 }
-// how grown the plants on a cell are, from seed (for how much there is to cut): nothing while it is
-// stubble, then the new plants as they come up and grow
-function seedGrownAt(key) {
+// how the plants on a cell stand that were sown there. age: how far they have come from seed, x their grow time (1 and over:
+// grown, as what was never sown is), share: how many of them are up (none while it is still stubble)
+const GROWN = { age: 1, share: 1 }
+function seedAt(key) {
   const c = sown.get(key)
-  if (!c) return 1
+  if (!c) return GROWN
   const S = P.species, age = state.now - c.at - SOW_CUT
-  const inShare = Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) // plants of the new species so far
-  const g = Math.min(1, Math.max(0, (age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed)))
-  return inShare * g
+  return { age: Math.max(0, age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed), share: Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) }
 }
 function sowStamp(x, z, R, dx = 0, dz = 0) {
   const S = P.species, id = SP[S.sow]
@@ -1754,8 +1768,8 @@ function underAt(x, z, o, slope) {
   if (hasWater() && marsh.level > g + 0.004) { o.y = marsh.level; o.on = ON.WATER }
   else if ((world.map === 'desert' && !sown.has(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)))) || (world.map === 'snow' && snow.s > 0.05)) o.on = ON.COVER
   else {
-    const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), id = speciesAt(key), s = SPECIES[id], low = Math.min(1, P.mow.height / s.h)
-    const grown = grownAt(key, regrowS(P, id)) * seedGrownAt(key)
+    const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), id = speciesAt(key), s = SPECIES[id], low = Math.min(1, U.uMowP.value.x / s.h)
+    const seed = seedAt(key), grown = grownAt(key, id) * seed.share * Math.min(1, seed.age)
     o.h = rainy() && g < U.uMarsh.value.z ? 0 : P.blades.height * s.h * (low + (1 - low) * grown) // (the pools' beds are bare)
     o.on = grown > 0.3 && o.h > 0.13 ? ON.GRASS : ON.TURF
   }
@@ -1776,10 +1790,10 @@ function cutBy(x, z, R, dx, dz, v) {
   const wet = rainy() ? Math.min(1, 0.6 * r.x + 0.4 * Math.min(1, r.z)) : world.map === 'desert' ? dampNow() : 0
   return { x, z, R, dx, dz, v, fling: C.fling, size: C.size, settle: C.settle, wet, camX: cam.x, camZ: cam.z, dry: ROW.wither }
 }
-// and a plant of species id under it
+// and a plant of species id under it (how it stood, back .. age, is each cell's own: mowStamp)
 function plantCut(stroke, id) {
   const s = SPECIES[id], B = P.blades
-  return { ...stroke, H: B.height * s.h, was: 1, now: 0, width: B.width * (s.w ?? 1), taper: B.taper * (s.taper ?? 1), heightVar: B.heightVar * (s.hVar ?? 1),
+  return { ...stroke, H: B.height * s.h, cut: B.height * U.uMowP.value.x, back: 1, after: 0, age: 1, width: B.width * (s.w ?? 1), stub: U.uStub.value.x * (s.w ?? 1), taper: B.taper * (s.taper ?? 1), heightVar: B.heightVar * (s.hVar ?? 1),
     scale: s.form === 'runner' ? s.w : Math.sqrt(s.h), sunk: 0, row: ROW[s.key], sheds: shedOf(s) }
 }
 // What stands on the near tile (the stalks' clumps; the wildflowers), by the cell of the cuts' grid it is in: the tile
@@ -1800,32 +1814,32 @@ const frac = (x) => x - Math.floor(x)
 // where instance c of a stands, of all the places the tile puts it: the one in cell i, j
 const placed = (v, i) => { const L = P.lod.nearTile, m = (i + 0.5) * CELL; return m + ((((v - m + L / 2) % L) + L) % L) - L / 2 }
 // what stood in the cell (i, j) over the leaves: a species' seed heads (stalkVert and flowerAt say where), the wildflowers
-// (flowerVert). grown: how far the grass had come back since it was last cut
-function shedOwn(i, j, id, grown, o) {
+// (flowerVert), as far as they had come up and opened by now
+function shedOwn(i, j, id, o) {
   const s = SPECIES[id], st = s.stalk, share = st ? (s.key === 'fescue' ? P.species.fescueStalks : st.share) : 0
-  const c0 = sown.get(cellKey(i, j)), age = c0 ? (state.now - c0.at - SOW_CUT) / (s.growT / P.species.speed) : 1
-  const e = Math.min(age, (s.regrow ?? 0.1) + (1 - (s.regrow ?? 0.1)) * grown)
+  const e = Math.min(o.age, (s.regrow ?? 0.1) + (1 - (s.regrow ?? 0.1)) * o.back)
   const head = s.form === 'runner' // (clover's, on its stem; none in winter, nor in the desert)
-  if (share > 0 && e > 0.84 && built(s) && !(head && (world.map === 'snow' || world.map === 'desert'))) {
+  const up = smooth(0.75, 0.86, e), full = smooth(0.84, head ? 0.97 : 0.93, e) // (its stalk rises first, then its head fills out)
+  if (share > 0 && up > 0.3 && built(s) && !(head && (world.map === 'snow' || world.map === 'desert'))) {
     const a = stalks.geometry.attributes.aClump
     for (const c of standing(a, i, j)) {
       const h = a.array[c + 2]
       if (h >= share) continue
-      const x = placed(a.array[c], i), z = placed(a.array[c + 1], j), H = P.blades.height * s.h * st.h * (0.88 + 0.24 * frac(h * 17.31 + 0.7)), ripe = smooth(0.92, 1, e)
-      const own = head ? { ...o, row: ROW[st.accent], row2: ROW[st.aged], mix: 0.12 + 0.18 * ripe, stem: ROW[s.key], scale: 0.23 * H }
-        : { ...o, row2: ROW[st.accent], mix: 0.15 + 0.65 * ripe, stem: ROW[s.key], scale: 0.34 * H }
+      const x = placed(a.array[c], i), z = placed(a.array[c + 1], j), H = P.blades.height * s.h * st.h * (0.88 + 0.24 * frac(h * 17.31 + 0.7)) * up, ripe = smooth(0.92, 1, e)
+      const own = head ? { ...o, row: ROW[st.accent], row2: ROW[st.aged], mix: 0.12 + 0.18 * ripe, stem: ROW[s.key], scale: 0.23 * H * (0.4 + 0.6 * full) }
+        : { ...o, row2: ROW[st.accent], mix: 0.15 + 0.65 * ripe, stem: ROW[s.key], scale: 0.34 * H * (0.4 + 0.6 * full), bare: full < 0.1 }
       clippings.drop(o.sheds.stalk, x, z, H * (head ? 0.95 : 0.74) - o.sunk, H * (head ? 1 : 0.9) - o.sunk, own)
     }
   }
   if (flowers.visible && s.form !== 'runner' && e > 0.62) {
-    const F = P.flowers, a = flowers.geometry.attributes.aFlower, jit = flowers.geometry.attributes.aJit.array
+    const bloom = smooth(0.55, 0.72, e), open = 0.4 + 0.6 * smooth(0.7, 0.9, e), F = P.flowers, a = flowers.geometry.attributes.aFlower, jit = flowers.geometry.attributes.aJit.array
     for (const c of standing(a, i, j)) {
       const x = placed(a.array[c], i), z = placed(a.array[c + 1], j), drift = smooth(0.36, 0.66, tfbm(x * 0.33 + 17, z * 0.33 + 31))
       if (a.array[c + 2] > F.share * (1 - F.patchy * 0.85 + (F.patchy * 2.45) * drift)) continue
       const pick = a.array[c + 3], u = pick < 0.33 ? frac(pick * 3.37 + 0.13) : frac(tfbm(x * 0.21 + 51, z * 0.21 + 7) * 3.1 + tfbm(x * 0.47 + 3, z * 0.47 + 77) * 0.7)
       // (its row, its eye's, how far across it is from its middle (m), how many petals: a daisy's, a forget-me-not's ..)
-      const [row, eye, r, petals] = WILD[u < 0.45 ? 0 : u < 0.67 ? 1 : u < 0.82 ? 2 : u < 0.92 ? 4 : 3], H = P.blades.height * s.h * (0.66 + 0.42 * jit[c + 1]) * F.height
-      const own = { ...o, row: ROW[row], row2: ROW[row], mix: 0, scale: r * (0.8 + 0.4 * jit[c]) * F.size }
+      const [row, eye, r, petals] = WILD[u < 0.45 ? 0 : u < 0.67 ? 1 : u < 0.82 ? 2 : u < 0.92 ? 4 : 3], H = P.blades.height * s.h * (0.66 + 0.42 * jit[c + 1]) * F.height * bloom
+      const own = { ...o, row: ROW[row], row2: ROW[row], mix: 0, scale: r * (0.8 + 0.4 * jit[c]) * F.size * open }
       clippings.drop(petalOff, x, z, H * 0.94, H, { ...own, count: petals })
       clippings.drop(heartOff, x, z, H * 0.94, H, { ...own, row: ROW[eye], row2: ROW[eye] })
     }
@@ -1833,10 +1847,10 @@ function shedOwn(i, j, id, grown, o) {
 }
 const WILD = [['cloverWhite', 'petalGold', 0.042, 7], ['petalBlue', 'petalGold', 0.027, 4], ['petalOrange', 'petalOrange', 0.04, 4], ['petalPink', 'cloverWhite', 0.031, 5], ['petalGold', 'petalGold', 0.03, 4]]
 // The Marsh's reeds that a stroke passes through (reedVert says where they stand): lengths of their long leaves, and the
-// cattails off their stems. They take 20 s to grow back
+// cattails off their stems. They have grown back when the grass there has (end), over the last quickS of it
 const reedCut = new Map(), REED_BIN = 0.5
 let reedBins = null
-function shedReeds(x, z, R, stroke) {
+function shedReeds(x, z, R, stroke, end) {
   const a = reeds.geometry.attributes.aClump.array, L = 40, n = L / REED_BIN, w = (v) => ((v % n) + n) % n, low = U.uMarsh.value.z, V = reeds.material.uniforms.uReed.value
   if (!reedBins) { reedBins = new Map(); for (let c = 0; c < a.length; c += 4) { const key = w(Math.floor(a[c] / REED_BIN)) * n + w(Math.floor(a[c + 1] / REED_BIN)); reedBins.has(key) ? reedBins.get(key).push(c) : reedBins.set(key, [c]) } }
   for (let i = Math.floor((x - R) / REED_BIN); i <= Math.floor((x + R) / REED_BIN); i++) for (let j = Math.floor((z - R) / REED_BIN); j <= Math.floor((z + R) / REED_BIN); j++) {
@@ -1848,13 +1862,15 @@ function shedReeds(x, z, R, stroke) {
       const bed = smooth(1 - V.z, 1.15 - V.z, noiseD(rx * 0.08 + 3.7, rz * 0.08 + 3.7, _g2) * 0.7 + noiseD(rx * 0.29 + 1.1, rz * 0.29 + 1.1, _g2) * 0.3)
       if (band * bed <= cut) continue
       const key = `${c},${Math.round(rx - a[c])},${Math.round(rz - a[c + 1])}`, back = reedCut.get(key) ?? 0
-      reedCut.set(key, state.now + 20)
-      const grown = smooth(0, 1, 1 - (back - state.now) / 20)
-      if (grown < 0.4) continue
-      const H = V.x * (0.75 + 0.5 * frac(h * 3.7)) * (0.5 + 0.5 * smooth(cut, cut + 0.3, band * bed)) * (0.16 + 0.84 * grown), rh = (v) => frac(Math.sin(v * 91.345 + 3.1) * 43758.5453)
-      const o = { ...stroke, H, was: 1, now: 0.16, sunk: 0, scale: 1, row: ROW.rainreed, count: P.clip.amount }
-      clippings.drop(reedOff, rx, rz, H * 0.25, H * 0.8, o)
-      if (grown > 0.85) for (let q = 0; q < 2; q++) if (rh(h * 37 + q * 1.618 + 100) <= V.w * (q ? 0.45 : 1)) clippings.drop(cattailOff, rx, rz, H * 0.77, H * 0.97, { ...o, count: 1, scale: 0.2 * H, row: ROW.wither, row2: ROW.petalOrange, mix: 0.45, tone: -0.32 })
+      reedCut.set(key, end)
+      const grown = smooth(0, 1, 1 - (back - state.now) / quickS(P))
+      if (grown < 0.08) continue
+      const H = V.x * (0.75 + 0.5 * frac(h * 3.7)) * (0.5 + 0.5 * smooth(cut, cut + 0.3, band * bed)), rh = (v) => frac(Math.sin(v * 91.345 + 3.1) * 43758.5453)
+      // (what stood over the cut, and no more: it may have been cut a moment ago)
+      const from = Math.min(Math.max(1.3 * P.blades.height * U.uMowP.value.x, U.uMarsh.value.y - g + 0.07), 0.8 * H), most = (0.95 * H - from) * grown
+      const o = { ...stroke, scale: 1, most, reach: 0.6 + 0.4 * grown, row: ROW.rainreed, count: P.clip.amount * Math.pow(grown, 0.6) }
+      clippings.drop(reedOff, rx, rz, from, from + 0.85 * most, o)
+      if (grown > 0.85) for (let q = 0; q < 2; q++) if (rh(h * 37 + q * 1.618 + 100) <= V.w * (q ? 0.45 : 1)) clippings.drop(cattailOff, rx, rz, H * 0.77, H * 0.97, { ...o, count: 1, scale: 0.2 * H * (0.5 + 0.5 * smooth(0.85, 1, grown)), row: ROW.wither, row2: ROW.petalOrange, mix: 0.45, tone: -0.32 })
     }
   }
 }
@@ -1874,8 +1890,11 @@ let stirKick = null // a tap on the water: where, and how hard it is still pushe
 const landRise = (x, z, e = 0.4) => [(terrainHeight(x + e, z) - terrainHeight(x - e, z)) / (2 * e), (terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e)]
 function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const M = P.mow
-  // the grass under the stroke's centre sets its regrow time (each plant then regrows on its own clock)
-  const here = speciesAt(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))), RG = regrowS(P, here)
+  // The slowest plant under the stroke sets when it will all have grown back. Each comes back over the last of that, on its own
+  // clock: a quicker one stays cut a while first (a slower one's clock would have started part grown, and it was never cut down)
+  const regrowAt = (px, pz) => regrowS(P, speciesAt(cellKey(Math.floor(px / CELL), Math.floor(pz / CELL))))
+  let RG = regrowAt(x, z)
+  if (sown.size) for (let a = 0; a < 6.28; a += 0.785) RG = Math.max(RG, regrowAt(x + 0.85 * R * Math.cos(a), z + 0.85 * R * Math.sin(a)))
   // in snow the stroke clears it, stamped with the snowfall's clock (a weaker stroke as if a little
   // while ago, so less)
   // (on the Dunes it rakes a groove, stamped with the wind's clock, that the wind fills back in)
@@ -1902,9 +1921,9 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     slumps = { box: [Math.min(b[0], x - a), Math.min(b[1], z - a), Math.max(b[2], x + a), Math.max(b[3], z + a)], until: state.time + SLUMPS }
   }
   const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), after = smooth(0, 1, 1 - k)
-  // what lies about there already is swept up again, and what is cut now comes off it
+  // what lies about there already is chopped as it is swept up again, and what is cut now comes off it
   const swift = pointer.down ? Math.min(6, Math.hypot(trail.vx, trail.vz)) : 2.2 // (m/s)
-  if (dx || dz) clippings.stir(x, z, R, dx * swift, dz * swift, k * P.clip.stir)
+  if (dx || dz) clippings.stir(x, z, R, dx * swift, dz * swift, k * P.clip.stir, k > 0.3)
   const stroke = cutBy(x, z, R, dx, dz, swift), plants = new Map()
   // under snow only the tufts standing through it have tops to lose; on the Dunes only the low ground's
   // grass (roughly: where it can grow against the threshold the shaders use)
@@ -1915,28 +1934,28 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     for (let j = j0; j <= j1; j++) {
       const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
       if (cx * cx + cz * cz > R * R) continue
-      const key = cellKey(i, j), grown = grownAt(key, RG), g = grown * seedGrownAt(key), id = speciesAt(key)
+      // how what grows here stood: how far it had grown back since it was last cut, how far it had come from seed
+      const key = cellKey(i, j), id = speciesAt(key), last = cutAt.get(key) ?? -Infinity, back = grownAt(key, id), seed = seedAt(key)
       const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * duneVeg((i + 0.5) * CELL, (j + 0.5) * CELL))) : rainy()
         ? smooth(U.uMarsh.value.z - 0.03, U.uMarsh.value.z + 0.06, terrainHeight((i + 0.5) * CELL, (j + 0.5) * CELL)) // the pools' beds are bare
         : above
-      if (sowId >= 0 && id === sowId) continue
-      if ((cutAt.get(key) ?? -Infinity) >= until) continue
-      cutAt.set(key, until)
+      if (sowId >= 0 ? id === sowId : last >= until) continue
+      cutAt.set(key, Math.max(last, until))
+      if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
       // the grass cut here flies off from this very cell, as tall as it stood
-      const lost = g - after
-      if (lost <= 0.02) continue
-      if (has < 0.02 || P.clip.amount <= 0) continue
+      if (back - after <= 0.02 || has * seed.share < 0.02 || P.clip.amount <= 0) continue
       let o = plants.get(id)
       if (!o) plants.set(id, (o = plantCut(stroke, id)))
-      const low = Math.min(1, M.height / SPECIES[id].h) // (the mower cuts at one height whatever grows there)
-      o.was = low + (1 - low) * g
-      o.now = low + (1 - low) * after
+      o.back = back
+      o.after = after
+      o.age = seed.age
+      o.tone = (1 - back) * M.lift // (what was cut a while ago is still a little lighter)
       o.sunk = desert ? (sown.has(key) ? 0.03 : U.uSandK.value.y) : world.map === 'snow' ? 0.45 * o.H * smooth(0.2, 0.8, snow.s) : 0
-      clippings.shed(o.sheds.plant, (i + 0.5) * CELL, (j + 0.5) * CELL, CELL, lost * has * P.clip.amount, o)
-      if (k > 0.5 && has > 0.5) shedOwn(i, j, id, grown, o)
+      clippings.shed(o.sheds.plant, (i + 0.5) * CELL, (j + 0.5) * CELL, CELL, has * seed.share * P.clip.amount, o)
+      if (k > 0.5 && has > 0.5) shedOwn(i, j, id, o)
     }
   }
-  if (rainy() && reeds.visible && k > 0.5 && sowId < 0) shedReeds(x, z, R, stroke)
+  if (rainy() && reeds.visible && k > 0.5 && sowId < 0) shedReeds(x, z, R, stroke, until)
   // the snow or the sand it cuts through splashes (sandsplash.js): the sand not where the rain stands, and lower and in
   // crumbs where it has wetted it; the snow by how much of it lies there
   const depth = hasWater() ? marsh.level - terrainHeight(x, z) : -1
@@ -1966,6 +1985,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     }
   } else splashAt = null
   if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
+  if (dugAt.size > 200000) for (const [key, a] of dugAt) if (a < snow.clock - P.snow.refill) dugAt.delete(key)
 }
 const brushR = (tool) => (tool === 'sow' ? P.species.radius : tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6)
 // a stroke of the left-drag tool from the last point to h
@@ -2418,7 +2438,7 @@ function render() {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
-    pass(world.map === 'stream' ? streamMat : waterMat, waterRT)
+    pass(waterNow(world.map), waterRT)
     if (floats.visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false

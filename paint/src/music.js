@@ -62,13 +62,12 @@ function keep({ before, round }) {
   try { localStorage.setItem(STORE, JSON.stringify({ before: titles(before), round: titles(round) })) } catch {}
 }
 
-const SILENCE = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==' // (a thousandth of a second)
 const CUT = 0.15 // s to bring the sound down before it is cut, and up again where it goes on: no clicks
 const swell = (x) => (x < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * Math.max(x, 0)) : 1) // half a cosine: no corner at either end
 
-// Plays `songs` ({ title, url }) for as long as the page is open, by the settings in M (params.js, read as
-// they change). `banner` shows the title of the one playing: show(title), hide(). What it returns is what
-// any player has; the panel makes a player of it (player.js).
+// Plays `songs` ({ title, url }), by the settings in M (params.js, read as they change). It is off until it is
+// asked to play, and then goes on from song to song for as long as the page is open. `banner` shows the title of the one
+// playing: show(title), hide(). What it returns is what any player has; the panel makes a player of it (player.js).
 export function createMusic(songs, M, banner) {
   const audio = new Audio(), order = createOrder(songs, { ...recall(songs), keep })
   let ctx, fade, volume
@@ -102,7 +101,11 @@ export function createMusic(songs, M, banner) {
 
   // do what is asked, once the sound is down; of several things asked for by then, only what they come to
   function act() {
-    if (!ctx) return // (it is done once sound is allowed)
+    if (!ctx) {
+      if (!playing) return // (a place picked before the first song is where that starts)
+      wake()
+    }
+    if (ctx.state === 'suspended') ctx.resume()
     endQuiet()
     clearTimeout(cutting)
     if (audio.paused) return settle()
@@ -173,25 +176,15 @@ export function createMusic(songs, M, banner) {
     if (playing && !quiet) play()
   })
 
-  // sound on, and the first song
+  // sound on, with the first song asked for
   function wake() {
-    if (ctx) return
     ctx = new AudioContext({ latencyHint: 'playback' })
     fade = ctx.createGain()
     volume = ctx.createGain()
     ctx.createMediaElementSource(audio).connect(fade).connect(volume).connect(ctx.destination)
     volume.gain.value = M.volume
-    play()
+    audio.preload = 'auto' // (from here on each song is loaded ahead of its time)
   }
-  // Most browsers allow sound only once the page has been clicked or a key pressed
-  const TOUCHES = ['pointerdown', 'pointerup', 'keydown']
-  function touched() {
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return // (a finger counts once it lifts)
-    for (const e of TOUCHES) window.removeEventListener(e, touched, true)
-    if (ctx) ctx.resume() // (on already, but a browser may have held it back all the same)
-    else wake()
-  }
-  for (const e of TOUCHES) window.addEventListener(e, touched, true)
 
   const music = {
     audio,
@@ -205,15 +198,6 @@ export function createMusic(songs, M, banner) {
     set shuffled(on) {
       order.shuffled = on
       if (quiet) load(order.next())
-    },
-    // Start without waiting for a click, where the browser allows that: it is asked with a moment of silence. This
-    // waits until the page is up, as a song that starts while it is still busy loading loses its first moments
-    begin() {
-      let frames = 10
-      requestAnimationFrame(function soon() {
-        if (frames--) requestAnimationFrame(soon)
-        else new Audio(SILENCE).play().then(wake, () => {})
-      })
     },
     play,
     pause,
@@ -232,7 +216,7 @@ export function createMusic(songs, M, banner) {
       if (!audio.paused && !cutting) follow(fade.gain.value)
     },
   }
-  audio.preload = 'auto'
+  audio.preload = 'metadata' // (how long the first song is; the rest of it once it is wanted)
   load(order.next())
   return music
 }

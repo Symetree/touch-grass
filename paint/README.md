@@ -18,41 +18,57 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | | |
 |---|---|
 | left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
-| `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's swatches; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
+| `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
 | wheel | zoom (5–13 m); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → back (`?map=snow`, `?map=desert`, `?map=marsh` or `?map=stream` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list, off the Meadow) | Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
-| `C` | game camera ↔ low orbit camera (the reference-match views) |
-| **Mow / Sow**, broom | the left-drag tool; the broom clears mowing, sowing and hand paint |
-| `` ` `` / `H` / space | hide panel / hide HUD / pause wind |
-| the first click, tap or key | also starts the music, where the browser has not let it start by itself |
+| `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
+| **Mow / Sow** | the left-drag tool |
+| **Clear field** in the panel | clears mowing, sowing and hand paint |
+| `` ` `` / `H` / space | open or shut the panel / hide HUD / pause wind |
 
-The HUD uses the proto game's dark theme (near-black glass card with a faint border and blur, light
-grey text, muted grey labels, amber and lime accents) and one pixel typeface, Pixelify Sans
-(`@fontsource/pixelify-sans`), for every word in the HUD and the panel, at 12 px and up so it stays
-readable. Icons are pixel art. The time slider's track is the day itself: night, blue hour, morning gold, the
-lime midday, evening gold, sunset. Over the meadow the cursor is pixel scissors (mowing), a sprout
-(sowing) or a closed hand (turning). Icons, cursors and the favicon (the carriage cat's face) are character maps in
-`src/ui.js`, drawn as crisp SVG rects.
+The HUD is two bars: the tools (Mow / Sow, with the grass to sow under them while sowing) and the world (its map,
+weather, speed and time of day). In windows under 1254 px the tools go under the world's bar. It uses the proto game's dark theme (near-black glass card with a faint border and blur, light
+grey text, muted grey labels, amber and lime accents) and one typeface, Inter
+(`@fontsource-variable/inter`), for every word in the HUD and the panel, at 12 px and up. Icons are
+[Lucide](https://lucide.dev)'s line icons (`lucide`). The time slider's track is the day itself: night, blue hour,
+morning gold, the lime midday, evening gold, sunset. Over the meadow the cursor is a pair of scissors (mowing),
+a sprout (sowing) or a closed hand (turning): the same icons with a cream edge, so they read on any ground.
+`src/ui.js` lists the icons and draws the cursors and the song ribbon; the tab's icon, a tuft of grass in a low sun,
+is `public/favicon.svg`. Every dropdown, the panel's too, opens the game's own list (`src/dropdown.js`) instead of the
+browser's: by mouse, finger or keys, and a click beside it only closes it.
 
 While a song plays, its title is on a small ribbon at the foot of the screen, which unrolls from its middle
 as the song comes in and rolls up as it goes (*The music*, below). In windows up to 1200 px wide the numbers
 at the bottom left step up to make room for it.
 
 In the game camera every tool is full strength in the sharp band and fades smoothly through the
-blur (*Game camera & focus → tools fade from / gone at blur*): the ring dims, pushing weakens, mowing
+blur (*View → Focus blur → tools in the blur*): the ring dims, pushing weakens, mowing
 cuts shallower and paint goes on thinner. Nothing stops abruptly. Hand paint (lighter / darker) is a
-tuning tool: pick it in *Mowing → left drag*.
+tuning tool: pick it in *Grass → Mowing → left-drag*.
 
-The panel (lil-gui, *Field notes*, in the same theme and type, shut at start) edits every parameter live,
-and at its top has a player for the music (*Music (dev)*; see *The music*, below).
-**Presets** saves named looks in localStorage and copies or pastes them as JSON. **View → reference
-overlay** pins a reference in the corner.
+**The panel, *Field notes*,** edits the game live. Shut, as it is at the start, it is a chip in the corner in the style of
+the HUD's bars; it opens to a card (`src/panel.js`). From the top down it has the two tools, a search over every setting,
+and six tabs:
+
+| | |
+|---|---|
+| **Map** | what the map you are on has of its own (flowers, snow, sand, water, rain), and nothing of the others' |
+| **Grass** | the field, the blades, wind, the cursor's push, mowing and sowing |
+| **Light** | the colours, sun and moon, sky and haze, the shade overhead, godrays, shading |
+| **View** | the camera, focus blur, finish, performance, a reference picture pinned in the corner |
+| **Music** | the player (*The music*, below), its volume, fades and pauses |
+| **Looks** | all the settings, saved under a name in localStorage, or copied and pasted as JSON |
+
+A tab's sections fold, and which are open is remembered. A setting that is not as it was made turns amber, with a
+button before its name that puts it back; its section counts them, and a click on the count puts them all back. A
+number is dragged, typed, or stepped with the arrow keys (Shift: ten steps). What the HUD sets (map, weather, hour,
+grass to sow) is not repeated here. `src/settings.js` lists it all: a new setting is one line there.
 
 ## How the look is made
 Colour comes from a painted field, not from the blade. Each blade reads one tone at its root, then
@@ -76,7 +92,7 @@ and a fifth deep shade):
   laid along the comb, plus hand painting. It also stores the **comb**: the grass's resting lean
   follows a slowly turning flow field. The old dark grass clusters are off (`darkAmt 0`). Darks come
   only from shadow.
-- **Leaf shade** (`canopy`, *Leaf shade → shade from: leaves overhead*; once the Meadow's own, now off by default): the shade of trees overhead. fbm canopy
+- **Leaf shade** (`canopy`, *Light → Overhead shade → cast by: leaves overhead*; once the Meadow's own, now off by default): the shade of trees overhead. fbm canopy
   masses are thresholded to the `cover` share (the threshold is placed with an inverse normal, fitted to
   the noise's measured spread, so `cover 0.38` shades about 38%). The edge is leafy from finer noise.
   Inside, sunflecks show where light gets through the leaves: round spots stretched along the sun's
@@ -88,7 +104,7 @@ and a fifth deep shade):
   - Before, the pattern was stretched along the sun about the map's middle. As the sun went round, the
     stretch turned with it and swirled the whole pattern round the view, twice as fast as the sun, and the
     sunflecks were drawn in a frame that turned with it. That was the shadows "rotating more than once".
-- **Cloud shadows** (`cloudShade` in shaders.js, *Cloud shadows* in the panel; every map but the Dunes): the shade of
+- **Cloud shadows** (`cloudShade` in shaders.js, *Light → Overhead shade* in the panel; every map but the Dunes): the shade of
   fair-weather cumulus, from how thick the cloud is overhead.
   - *Bodies:* one cloud to each 13 m cell (`size`), of every size, most of them small, running together where they
     meet. So there are separate clouds with clear sky between, and none repeats.
@@ -147,8 +163,8 @@ and a fifth deep shade):
   *light shapes the tone* scales slope shading, sheen and cloud shade: high where the sun is low and
   directional, low under diffuse sky light. The godray haze fades out by a height, and a low sun puts that height
   far along the beam, so beams are capped at their midday length rather than stretching across the field.
-- **The sun, the moon and the sky** (`skyAt` and `SKY` in `src/daylight.js`, `SKY` in shaders.js, *Light* and
-  *Sky* in the panel).
+- **The sun, the moon and the sky** (`skyAt` and `SKY` in `src/daylight.js`, `SKY` in shaders.js, *Sun and
+  moon* and *Sky and haze* in the panel).
   - *Paths.* Both follow real ones: circles round the sky's pole, from the usual formula (sin elevation =
     sin lat sin dec + cos lat cos dec cos hour angle). The 13-hour day and the sun's height at noon fix the
     latitude (55° for the tuned 40°). So the sun turns slowly when low and fastest at noon, 199° in all,
@@ -194,7 +210,7 @@ and a fifth deep shade):
   - *Cost:* 0.06 ms more for the leaf shade (it reads the canopy at three depths: a quarter more than the
     shade cost, so more on a slow GPU); the water pass is unchanged
     within the noise of measuring (0.49 ms at noon, 0.45 ms at 17:48, 1102×935).
-- **Wildflowers** (`flowers`, off by default: *Wildflowers → share* 0.42 brings ref5's meadow back): instanced stems with a camera-facing head, the petals drawn in the
+- **Wildflowers** (`flowers`, off by default: *Map → Wildflowers → amount* 0.42 brings ref5's meadow back): instanced stems with a camera-facing head, the petals drawn in the
   fragment shader, with alpha to coverage. The kinds are daisy (white, 13 notched petals, gold eye, 45%),
   forget-me-not (blue, 22%), poppy (orange cup with a dark eye, 15%), buttercup (gold, 10%) and campion
   (pink, notched, 8%).
@@ -219,10 +235,24 @@ and a fifth deep shade):
 **Fireflies** (Meadow, dusk to dawn): 190 sparks wander over the grass, each about a spot of its own that stays
 where it is in the field as you move, and blink on their own clocks, so a few dozen show at a time. They come out
 from about 18:50, are all out by 20:40 and gone soon after 6 (`firefliesAt` in daylight.js). Blades and the blur
-cover them as they do the grass. *Time of day → fireflies* sets how many (0 for none).
+cover them as they do the grass. *Map → Fireflies* sets how many (0 for none).
+
+**Rain on the Meadow** (`SHOWERS` in daylight.js; `W` or the **Weather** list). The Meadow opens clear. Four summer rains
+follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A weather eases in over some seconds.
+
+- **The light.** The cloud's shadows and the godrays fade with the sun, till a downpour leaves a trace of them. The
+  grass's ramp goes under cloud too (`overcast`): its lights come down the most, less at night, and its colours turn
+  quieter and cooler, a sunset's reds the most. The distance fills with the hour's rain mist, the Marsh's.
+- **The rain.** The Marsh's own streaks, splashes and far veils, by the same settings (*Map → Rain*, which is one for every
+  map it rains on). With no water to draw, a small pass of its own (`showerFrag`) lays the
+  veils, and the streaks go over it.
+- **The grass** deepens as it gets wet, and in heavy rain droops and shivers under the drops. Once the rain is over it
+  dries (*Rain → dries after*, 25 s), and the day is then exactly the clear one it was. Fireflies stay in.
+
+Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
 ## The game camera, the endless field and the blur
-- **Camera.** Perspective, 35° field of view, 32° down (panel *tilt°*), 9 m from a fixed focus point
+- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 9 m from a fixed focus point
   on the ground (zoom 5–13 m). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
   all easing in.
 - **Cursor bend** (`push`). A 24 m window at 6.25 cm around the focus holds a damped spring per texel:
@@ -290,7 +320,7 @@ default field renders as before (`scripts/ident.mjs`: under 100 of 2 million pix
 most 5/255, from shader rounding at blade edges; no 16×16 block changes).
 
 - **Where they grow.** A species field over the edit window (512², 9.4 cm) holds, per texel, the
-  species that stood there, the one sown, and when. Unsown ground grows the panel's *whole field*
+  species that stood there, the one sown, and when. Unsown ground grows the panel's *Field → grows here*
   species. The sow brush sows every texel near its centre and fewer toward its rim, so a sowing
   blends into its neighbours.
 - **Cut, then grow.** The sow brush cuts what grows under it the moment it passes, as the mower
@@ -360,8 +390,8 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
-- **HUD.** A swatch per species you can sow, in its colour as the light has it now. Picking one turns
-  sowing on; **Sow** toggles it, or hold `S`.
+- **HUD.** While sowing, a list of the species you can sow: a square in its colour as the light has it now, and
+  its name. **Sow** turns sowing on and off, or hold `S`; **Mow** puts the list away.
 - **Cost.** Nothing measurable for the tufts: 7.2 ms a frame default, 6.5 ms with the near field
   sown Wild (the most seed stalks), 6.85 ms with the whole field Ashgrass (RTX 4070 laptop,
   2709×1842). Seed stalks are one card per clump (18k, near tile only, and none past the clumps that
@@ -414,7 +444,7 @@ The snow's depth settles to what that weather leaves within about 10 s, deepenin
 | Steady snowfall | full blanket (60 cm, *depth in snowfall*); fewer, shorter tufts (1) | overcast: the light flattens, shadows fade, the snow goes soft lavender-grey, steady flakes |
 | Heavy snow / blizzard | deep (70 cm, 1.35): no tufts, only a few tips stand through, and the land smooths under it | strong wind, driven flakes drawn as dashes, the distance whitens |
 
-The depths and looks are in `WEATHER` (daylight.js), and *Snowfield → cover changes ×* speeds the
+The depths and looks are in `WEATHER` (daylight.js), and *Snow cover → settling speed* speeds the
 settling up or down.
 
 **Colour.** The palettes were measured from three painted winter references: a midday valley with
@@ -501,7 +531,7 @@ fills in*), faster in a blizzard, and hardly at all while it's clear.
 **Cost.** In the editor view: Meadow 4.8 ms; Snowfield 3.5–3.8 ms in every weather, because the
 buried blades are skipped.
 
-The *Snowfield* folder in the panel holds every setting. For stills: `__paint.setMap('snow')`,
+The panel's *Map* tab holds every setting. For stills: `__paint.setMap('snow')`,
 `__paint.weather(key, settle)` (settle jumps straight to that weather's cover and look) and
 `__paint.coverTo(c)`.
 
@@ -533,7 +563,7 @@ here as on the other maps (12.5 cm), or a brink that crosses the texels at a sla
 **The sand.** The sand has its own ramp row, and its tone comes from the slope to the sun. Lit faces
 go gold, lee faces and low ground slides down the ramp into a warm umber, never toward black, white or purple:
 snow is the map that is white in the light and blue in the shade. Its surface comes from two tiles drawn
-when the map is first opened (`grain.js`): fine grain with slow blotches, and faint **wind ripples** (*Dunes → wind ripples*) across the
+when the map is first opened (`grain.js`): fine grain with slow blotches, and faint **wind ripples** (*Sand → wind ripples*) across the
 wind, crisp and forked, which run up the windward side and stop at the brink, and catch the light by their own
 slope. The steep faces are smooth, but for a few broad, soft tongues where sand has slid (`slideAt`); the fine
 streaks that used to run down them read as fur. A few facets glint in the light's colour (`sparkle`). They all
@@ -565,7 +595,7 @@ the grass as snow does (*sand holds the grass*): it bends from the surface and s
 it stands, so in a sandstorm the deep-buried bunches stir far less than the wind alone would drive them.
 
 **The rake.** A left-drag cuts any grass it crosses (clippings fly, and the sand splashes) and scoops out a
-real groove 17 cm deep (*Dunes → raked groove*; 13 cm in calm, settled sand, 21 cm in a sandstorm's
+real groove 17 cm deep (*Raking → groove depth*; 13 cm in calm, settled sand, 21 cm in a sandstorm's
 loose drifts), traced into the ground the same way as a mown path
 through snow (see *Mowing in snow*). The cut grass stands on the groove's floor, the clippings come to
 rest in it. Its section is a bowl, not a trench: dry sand slumps to about 34° whatever is dug in it, so the sides
@@ -582,7 +612,7 @@ edge waves with them. One wall is in light and the other in a softened lavender 
 back in on the weather's clock: over about 40 s when breezy, about 13 s in a sandstorm, a minute and
 a half in a dust haze, and over ten minutes when calm.
 
-**The sand splash** (`sandsplash.js`, `sandVert`; *Dunes → sand thrown up*). Struck sand throws up a thin curtain of
+**The sand splash** (`sandsplash.js`, `sandVert`; *Raking → sand thrown up*). Struck sand throws up a thin curtain of
 grains that opens outward like the crown of a splash in water, breaks into streams, and falls as loose grains, each on
 its own arc ([1](https://arxiv.org/html/2507.11691v1), [2](https://pubs.rsc.org/en/content/articlehtml/2024/sm/d4sm00386a)).
 A tap throws it all round from the hole's rim; a stroke, off its front and sides. It is three things: streams (soft
@@ -616,7 +646,7 @@ shadows or godrays. The shadow bake casts three things instead:
 - **A range of tall dunes:** about 110 m off all round. Their scalloped shadow edge comes in with the
   low evening sun.
 
-*Dunes → dune / mesa / range shadows* sets each one's depth.
+*Dune shadows* in the panel sets each one's depth.
 
 **The tussocks' shadows.** Each tussock throws its shadow on the sand: long fingers of single leaves in a
 low sun, closing to one mass at its foot, and the same by moonlight. For every texel of the light field
@@ -729,7 +759,7 @@ Seed stalks, trefoils and flowers are no longer drawn under water on the Marsh a
 did without them, for the geometry shader that is gone. The dunes' shape costs nothing measurable dry, and the rain's
 marks and puddles about 0.9 ms in a downpour with a puddle in view. Most of the sand buries its blades, which are skipped.
 
-The *Dunes* folder in the panel holds every setting. For stills: `__paint.setMap('desert')`,
+The panel's *Map* tab holds every setting. For stills: `__paint.setMap('desert')`,
 `__paint.weather(key, settle)` and `__paint.sand` (the weather's eased state and the groove clock).
 
 ## The Marsh (a fourth map)
@@ -766,7 +796,7 @@ about 80% of the view.)
 | Steady rain | 50% | overcast: flat light, shadows fade, the water greys toward steel and is ringed all over, the distance mists over |
 | Downpour | 60%: the water spreads out over the grass | the light flattens most, dense streaks slant in a strong wind, the water is pocked all over, splashes leaping from it and off the grass tops, the grass shivering under the drops and darkest, veils of rain far off |
 
-The level eases to the new weather's within about 15 s (*Marsh → water level changes ×*), so pools spread
+The level eases to the new weather's within about 15 s (*Water → rise and fall*), so pools spread
 into the grass and low islands go under. The camera rides the water where it stands over the land. The
 weathers are `RAIN` in daylight.js.
 
@@ -1080,7 +1110,7 @@ the Marsh's uniform is on, and the clippings now land on `groundY`, which is the
 The four maps load and switch without errors; no pixel comparison was run for it either. The water's
 depth for the blur is the bed's, not the surface's, so a deep pool blurs as if a little farther off.
 
-The *Marsh* folder in the panel holds every setting. For stills: `__paint.setMap('marsh')`,
+The panel's *Map* tab holds every setting. For stills: `__paint.setMap('marsh')`,
 `__paint.weather(key, settle)` (settle jumps straight to that weather's level and look) and
 `__paint.marsh` (the level, the share under water and the weather's eased state); `__paint.reeds` and
 `__paint.lilies` are the plants' meshes, `__paint.camera()` the camera in use and
@@ -1108,7 +1138,7 @@ channel. The level goes by the banks rather than by a share of the land: after r
 rises 4 cm a step up to 12 cm in a downpour.
 
 **The current.** It runs toward +x along the course (`streamFlow`): about 0.75 m/s in the middle, faster
-in the narrows, slowing toward the banks, and a third faster again in a downpour (*Stream → current ×*).
+in the narrows, slowing toward the banks, and a third faster again in a downpour (*Current → speed*).
 - *Its surface follows the current.* It is read in the stream's own frame (`streamFrame`): metres along its
   course and across it (the distance from its centre line), square to each other at every bend, so what
   drifts on it follows the bends and keeps its shape. Along is how far the centre line has run
@@ -1140,7 +1170,7 @@ in the narrows, slowing toward the banks, and a third faster again in a downpour
   bank in the bends, and slow eddying (the curl of a drifting noise, stronger in the wakes). The rocks'
   waterlines are the drawn ones: `shapeRock` solves the same shape (`rockF`) for where the water cuts it. Only
   rocks at least 6 cm in radius there turn the current; smaller ones just hold the flakes off.
-- *Foam* (*Stream → foam carried off its rocks*). It is churned up only where fast water strikes a rock:
+- *Foam* (*Current → foam off rocks*). It is churned up only where fast water strikes a rock:
   mostly at its shoulders, some off its face and some torn into its eddies, in clumps of two to four
   flakes strung out along the current. The current carries them round the rock. Some go into its
   eddies and circle there, the rest go off down its wake in a streak. Every flake is popping from the moment it
@@ -1291,7 +1321,7 @@ brown trough with evenly strewn, brightly coloured round pebbles, none touching,
   counts): 1 to 3% more a frame on the Stream and the Marsh. The first load is as long as it was.
 
 ### The painted look (rocks and bed)
-A second look for both, to compare: *rocks and waterbed* in the panel's Marsh and Stream folders, or
+A second look for both, to compare: *Rocks and bed → drawn as* in the panel, or
 `P.marsh.look` (`painted`, the default, or `natural`). It changes at once. The natural one is richer in detail than
 the grass beside it; this one is drawn in as few tones as the grass is.
 - *Rocks* (`rockPaint`): the same shapes, each face one clean tone out of three: honey cream or rosy
@@ -1509,23 +1539,18 @@ None of it changes the picture: 19 frames across the five maps (noon, dusk, nigh
 from the ones before in at most 0.007% of their pixels, rounding at blade edges. Frame times are the same.
 
 ## The music
-The songs in `music/` play for as long as the game is open, in a shuffled order. A song that has played does
+The music is off when the game opens. Press play in *Field notes → Music*, and the songs in `music/` play for as long as
+the game is open, in a shuffled order. A song that has played does
 not come again until every other one has; then all of them may, in a new order. Those that closed the last
 round wait a little longer, so that at least half of the others always come in between. What has been heard
 is remembered in the browser (localStorage), so a reload goes on with the round. A song counts from the
 moment it starts, also when it is picked by hand or skipped.
 
-The music starts by itself, a moment after the picture is up, wherever the browser allows sound on a page that
-nobody has touched yet. Most do not: there it starts with the first click, tap or key. To allow it for the game
-in Chrome, open *Site settings* (from the icon left of the address) and set *Sound* to *Allow*; this goes for
-one address, so for the dev server and a published game separately. With `?clean` it always waits for the click.
-
 A song eases in over 3 s and out over 4 s, and between two songs there are 30 to 60 s of quiet, a new random
-length each time. The volume and all of these times are in the panel (*Music
-(dev)*) and in `params.js` (`music`).
+length each time. The volume and all of these times are in the same tab and in `params.js` (`music`).
 
-**To hear any song at any time,** open *Field notes → Music (dev)* in the game. It lists every song, with the
-one playing marked, and a click on one plays it at once. Above the list:
+**To hear any song at any time,** pick it from the list in that tab: the one playing is marked, and a click on one plays
+it at once. Above the list:
 
 - a bar for the place in the song, to drag (or, with the arrow keys, a second at a time);
 - back (to the start of the song, or in its first 3 s to the song before), pause and play, and next, which
@@ -1560,9 +1585,9 @@ into `music/` plays too, but without this):
 
 How it plays (`src/music.js`; the list of songs is `src/songs.js`, the ribbon `src/banner.js`, the player in
 the panel `src/player.js`): an audio element feeds a gain for the fades, then one for the volume. The fades
-run on the sound's own clock, so they stay smooth whatever the frame rate. Whether sound is allowed yet is
-asked, ten frames in, by playing a thousandth of a second of silence (`begin`). The next song is loaded as soon as the last one ends, and the
-first with the game, so each starts the moment it is due. In a tab that is not being looked at, the music
+run on the sound's own clock, so they stay smooth whatever the frame rate. Until play is
+pressed there is no sound device open, and of the first song only its length is fetched. After that the next song is
+loaded as soon as the last one ends, so each starts the moment it is due. In a tab that is not being looked at, the music
 goes on. A file that cannot be played is passed over, with a warning in the console.
 
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
@@ -1589,7 +1614,10 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/poptest.mjs <tag> [deg] [steps]` | pops while turning: time frozen, the camera turned in sub-pixel steps; counts pixels that change a lot per step and marks them (`SOW=1`, `DOF=1`, `CROP=x,y` for a zoomed before/after/difference) |
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
-| `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks how it starts (by itself where sound is allowed, else with the first click), the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
+| `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |
+| `node scripts/paneltest.mjs` | the panel: every setting in it once and none cut off, setting and putting back, the search, the saved looks (`SHOTS=<folder>` keeps stills of the tabs) |
 | `node scripts/songtest.mjs` | tests the order of the songs, the pauses and `npm run music`, on songs it makes up (needs ffmpeg, not the dev server) |
 | `node scripts/vsold.mjs` | the game view against the previous version (serve `.shots/oldsite` on :5191) |
 | `CAM='({yaw: s*18, dist: 9})' node scripts/clip.mjs game out.mp4 8` | clip with a scripted camera move |
@@ -1601,7 +1629,7 @@ Re-run `python3 scripts/match.py --export` if the references or their crop boxes
   - At 1920×1080 it is about 10 ms a frame dearer than the previous commit (60 → 70 ms in `vsold`).
   - Most of that is the dyn bake (gusts, leaf shade and sunflecks), which now runs at 1024² for the
     leaf shade's crisp outline and sunflecks. It costs 4.2 ms a frame, against 2.9 ms at 768² and 1.5 ms
-    at 512². *View → leaf shade detail* trades the two.
+    at 512². *View → Performance → shade detail* trades the two.
   - Leaf shade against cloud shadows, the wildflowers and the glow make no difference beyond the noise
     in `abbench`.
   - Single runs on this machine swing by 20% or more, so compare only interleaved runs.

@@ -1,5 +1,5 @@
-// The music as it is heard, in a real (muted) Chrome, with short steady tones for songs: how it starts,
-// the fades, the pauses and the title, and the player in the panel. Needs the dev server.
+// The music as it is heard, in a real (muted) Chrome, with short steady tones for songs: that it is off
+// until it is asked to play, the fades, the pauses and the title, and the player in the panel. Needs the dev server.
 //   node scripts/musictest.mjs
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,11 +15,11 @@ const near = (got, want, by, what) => assert.ok(Math.abs(got - want) <= by, `${w
 
 let browser
 before(async () => {
-  // sound waits for a click or a key, as in people's own browsers
+  // sound needs a click or a key, as in people's own browsers
   browser = await launch({ args: ['--autoplay-policy=document-user-activation-required'] })
   // a fresh Chrome takes a second or two to open its first sound: let that pass
   const page = await open(['warm up'])
-  await page.mouse.click(200, 200)
+  await start(page)
   await page.waitForFunction(() => tape.said.length)
   await page.close()
 })
@@ -77,11 +77,12 @@ async function open(titles, settings = M, length = LENGTH, page) {
 // the same with the first song playing, and that song's title
 async function playing(titles, settings, length) {
   const page = await open(titles, settings, length)
-  await loaded(page)
-  await page.mouse.click(200, 200)
+  await start(page)
   await until(page, () => tape.title && tape.context.currentTime > 0)
   return [page, await page.evaluate(() => tape.title)]
 }
+// press play, as the panel does. (To look into a page from here counts as a click on it: sound is allowed)
+const start = (page) => page.evaluate(() => music.play())
 const until = (page, what, ...args) => page.waitForFunction(what, { timeout: 20000, polling: 20 }, ...args)
 // so many seconds in the sound's own time: a busy computer can be seconds late in starting it
 const heard = async (page, s) => until(page, (t) => tape.context.currentTime > t, s + await page.evaluate(() => tape.context.currentTime))
@@ -114,27 +115,28 @@ const files = readdirSync(join(import.meta.dirname, '../music')).filter((f) => f
 const peaks = (levels) => levels.map((l) => (l < 0.1 ? ' ' : l)).join().split(/[ ,]* [ ,]*/).filter(Boolean).map((run) => Math.max(...run.split(',')))
 // however it is handled, the sound may never jump: here it goes from full to nothing in 0.15 s at the fastest
 const smooth = (levels) => levels.forEach((level, i) => i && assert.ok(Math.abs(level - levels[i - 1]) < 0.09, `from ${levels[i - 1].toFixed(3)} to ${level.toFixed(3)} at ${i / 100} s`))
-// a click on something in the panel, by its words; and the panel with its music section open
+// a click on something in the panel, by its words; and the panel with its Music tab open
 async function press(page, what) {
-  const it = await page.evaluateHandle((what) => [...document.querySelectorAll('.lil-gui .title, .player button, .songs button')].find((e) => [e.textContent.trim(), e.ariaLabel].includes(what)), what)
+  const it = await page.evaluateHandle((what) => [...document.querySelectorAll('.player button')].find((e) => [e.textContent.trim(), e.ariaLabel].includes(what)), what)
   assert.ok(it.asElement(), `"${what}" is there to be clicked`)
   await it.click()
 }
 async function openPlayer(page) {
-  for (const title of [await page.evaluate(() => document.querySelector('.lil-gui .title').textContent.trim()), 'Music (dev)']) {
-    await press(page, title)
-    await wait(0.4)
-  }
+  await page.click('.panel .head')
+  await page.click('.panel [data-tab=music]')
 }
-const loaded = (page) => page.waitForFunction(() => music.audio.paused && music.audio.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA, { timeout: 20000 })
+const loaded = (page) => page.waitForFunction(() => music.audio.paused && music.audio.readyState >= (tape.context ? HTMLMediaElement.HAVE_ENOUGH_DATA : HTMLMediaElement.HAVE_METADATA), { timeout: 20000 })
 
 describe('the music', { concurrency: 3 }, () => { // (more at once queue up for the sound device)
-  test('from the first click on', async (t) => {
+  test('off until play is pressed, and on from there', async (t) => {
     const page = await open(['Clover', 'Rye', 'Fescue'])
     await loaded(page)
-    await wait(0.3)
-    const before = await page.evaluate(() => ({ sound: !!tape.context, titles: tape.said.length }))
     await page.mouse.click(200, 200)
+    await page.keyboard.press('d')
+    await page.touchscreen.tap(200, 200)
+    await wait(0.5)
+    const before = await page.evaluate(() => ({ sound: !!tape.context, titles: tape.said.length, playing: music.playing }))
+    await start(page)
     await page.waitForFunction(() => tape.said.length === 6, { timeout: 20000 }) // three songs come and gone
     await wait(0.2)
     const { songs, said, at, levels } = await listen(page)
@@ -142,8 +144,8 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     songs.length = 3 // (on a slow computer the next one has begun by now)
     said.length = 6
 
-    await t.test('is silent, with no title, until that click', () => {
-      assert.deepEqual(before, { sound: false, titles: 0 })
+    await t.test('is silent, with no title, until then, whatever is clicked or typed', () => {
+      assert.deepEqual(before, { sound: false, titles: 0, playing: false })
       assert.ok(songs[0].from < 0.5, `first heard after ${songs[0].from} s`)
     })
     await t.test('eases each song in from silence', () => {
@@ -186,21 +188,9 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     await page.close()
   })
 
-  for (const [what, press] of [['a key', (page) => page.keyboard.press('d')], ['a tap', (page) => page.touchscreen.tap(200, 200)]]) {
-    test(`${what} starts it too`, async () => {
-      const page = await open(['Clover'])
-      await loaded(page)
-      await press(page)
-      await until(page, () => tape.title === 'Clover')
-      assert.deepEqual(page.problems, [])
-      await page.close()
-    })
-  }
-
   test('the next song is loaded before it is due', async () => {
     const page = await open(['Clover', 'Rye'], { ...M, gapMin: 60, gapMax: 60 })
-    await loaded(page) // before the first click
-    await page.mouse.click(200, 200)
+    await start(page)
     await until(page, () => tape.said.length === 2)
     await loaded(page) // in the pause
     await page.close()
@@ -219,7 +209,7 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
 
   test('a file that is no song is passed over at once, and not tried again', async () => {
     const page = await open(['broken 1', 'broken 2', 'Rye'], { ...M, gapMin: 0.2, gapMax: 0.2 })
-    await page.mouse.click(200, 200)
+    await start(page)
     await until(page, () => tape.said.filter((s) => s.title).length === 2)
     assert.deepEqual(await page.evaluate(() => [...new Set(tape.said.map((s) => s.title).filter(Boolean)), songs.length]), ['Rye', 1])
     await page.close()
@@ -242,11 +232,12 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     await page.evaluate(() => { music.prev(); tape.title = null })
     await until(page, () => tape.title && music.playing)
     assert.deepEqual(await list(), ['Clover', 'Rye'])
-    // another song is picked while it is still being opened
+    // another song is picked while it is still being opened (on a slow computer before it is found to be none: then it
+    // is still listed, till it is tried again)
     for (const title of ['Rye', 'Clover']) {
       await pick(title)
       await until(page, (title) => tape.title === title, title)
-      assert.deepEqual(await list(), ['Clover', 'Rye'])
+      assert.deepEqual((await list()).filter((t) => t !== 'broken'), ['Clover', 'Rye'])
     }
     await page.close()
   })
@@ -410,8 +401,8 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
 
   test('a looped song starts again as it ends, under the same title, until the loop is off', async () => {
     const [page, title] = await playing(['Clover', 'Rye'])
-    // on for the second time through, off again as the third begins
-    await page.evaluate(() => { let again = 0; music.loop = true; music.audio.addEventListener('playing', () => { if (++again === 2) music.loop = false }) })
+    // on until the second time through is over, and with that off for the third
+    await page.evaluate(() => { let over = 0; music.loop = true; music.audio.addEventListener('ended', () => { if (++over === 2) music.loop = false }) })
     await until(page, () => tape.said.length > 2)
     const { songs, said, levels } = await listen(page)
     assert.deepEqual(said.slice(0, 3).map((s) => s.title), [title, null, title === 'Rye' ? 'Clover' : 'Rye'])
@@ -478,13 +469,21 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     await page.close()
   })
 
-  test('a song asked for before sound is allowed comes with the first click', async () => {
-    const page = await open(['Clover', 'Rye', 'Fescue'])
+  test('the first song may be any, and may start anywhere', async () => {
+    const page = await open(['Clover', 'Rye', 'Fescue'], M, 5)
     await loaded(page)
     const picked = await page.evaluate(() => { const s = songs.find((s) => s !== music.song); music.play(s); return s.title })
-    await page.mouse.click(200, 200)
     await until(page, () => tape.title)
     assert.deepEqual(await page.evaluate(() => tape.said.map((s) => s.title)), [picked])
+    await open(['Clover', 'Rye'], M, 5, page)
+    await loaded(page)
+    await page.evaluate(() => music.seek(3))
+    await wait(0.3)
+    assert.deepEqual(await page.evaluate(() => [music.at, !!tape.context]), [3, false], 'a place alone does not start it')
+    await start(page)
+    await until(page, () => tape.title)
+    const { at } = await page.evaluate(() => tape.said[0])
+    assert.ok(at >= 3 && at < 3.5, `starts at ${at} s`)
     await page.close()
   })
 
@@ -509,7 +508,7 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
   }
   const shown = (page) => page.evaluate(() => {
     const texts = (what) => [...document.querySelectorAll(what)].map((e) => e.textContent.trim())
-    return { songs: texts('.songs button'), marked: texts('.songs [aria-current=true]').join(), name: texts('.player .now b')[0], time: texts('.player .now span')[0], on: texts('.player [aria-pressed=true]') }
+    return { songs: texts('.songs button'), marked: texts('.songs [aria-current=true]').join(), name: texts('.player .now b')[0], time: texts('.player .now span')[0], on: [...document.querySelectorAll('.player [aria-pressed=true]')].map((b) => b.ariaLabel) }
   })
 
   test('the panel lists every song, and a click plays it', async () => {
@@ -535,16 +534,16 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
   test('the panel has the keys of any player', async () => {
     const [page, first] = await playing(['Clover', 'Rye', 'Fescue'], M, 5)
     await panel(page)
-    assert.deepEqual((await shown(page)).on, ['Shuffle'])
+    assert.deepEqual((await shown(page)).on, ['shuffle'])
     await press(page, 'pause')
     await until(page, () => !tape.title && music.audio.paused)
     await page.evaluate(() => music.seek(1.7))
     await until(page, () => document.querySelector('.player .now span').textContent === '0:01 / 0:05') // the seconds gone by
     await press(page, 'play')
     await until(page, (first) => tape.title === first, first)
-    await press(page, 'Shuffle')
-    await press(page, 'Loop')
-    assert.deepEqual([await page.evaluate(() => [music.loop, music.shuffled]), (await shown(page)).on], [[true, false], ['Loop']])
+    await press(page, 'shuffle')
+    await press(page, 'loop')
+    assert.deepEqual([await page.evaluate(() => [music.loop, music.shuffled]), (await shown(page)).on], [[true, false], ['loop']])
     // now in the order of the list
     const list = ['Clover', 'Rye', 'Fescue'], at = list.indexOf(first)
     for (const [key, by] of [['next', 1], ['next', 2], ['back', 1]]) {
@@ -614,7 +613,7 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     let page
     for (const visit of [...titles, 'and once more']) {
       page = await open(titles, M, LENGTH, page)
-      await page.mouse.click(200, 200)
+      await start(page)
       await until(page, () => tape.title)
       heard.push(await page.evaluate(() => tape.title))
     }
@@ -627,7 +626,7 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
     const page = await blank()
     await page.evaluateOnNewDocument(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('refused') } }))
     await open(['Clover', 'Rye'], M, LENGTH, page)
-    await page.mouse.click(200, 200)
+    await start(page)
     await until(page, () => tape.title)
     assert.deepEqual(page.problems, [])
     await page.close()
@@ -635,7 +634,7 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
 
   test('with no songs it stays quiet', async () => {
     const page = await open([])
-    await page.mouse.click(200, 200)
+    await start(page)
     await wait(0.4)
     assert.deepEqual([await page.evaluate(() => tape.said.length), page.problems], [0, []])
     await page.close()
@@ -669,85 +668,23 @@ async function untouched(page, view = '') {
   return said
 }
 
-describe('where the browser allows sound from the start', { concurrency: 2 }, () => {
-  let free
+describe('in the game', () => {
+  let free // (a browser that would let it start by itself)
   before(async () => { free = await launch({ args: ['--autoplay-policy=no-user-gesture-required'] }) })
   after(() => free?.close())
-  const visit = async (...titles) => open(titles, M, LENGTH, await blank(undefined, free))
 
-  test('the first song begins by itself, and is all there though the page is still busy loading', async () => {
-    const page = await visit('Clover', 'Rye')
-    await page.evaluate(() => {
-      music.begin()
-      let left = 9
-      requestAnimationFrame(function busy() { const t = performance.now(); while (performance.now() - t < 400); if (--left) requestAnimationFrame(busy) })
-    })
-    await until(page, () => tape.said.length === 2) // come and gone
-    const { songs: [s], at } = await listen(page)
-    near(s.to - s.from, LENGTH, 0.1, 'seconds it is heard')
-    near(at(s.from + M.fadeIn / 2), M.volume / 2, 0.08, 'level halfway in')
-    near(at(s.from + M.fadeIn + 0.05), M.volume, 0.01, 'level once in')
-    assert.deepEqual(page.problems, [])
-    await page.close()
-  })
-
-  test('a click before the browser has answered starts that song only once', async () => {
-    const page = await visit('Clover', 'Rye')
-    await page.evaluate(() => {
-      const play = HTMLMediaElement.prototype.play
-      HTMLMediaElement.prototype.play = function () { return this === music.audio ? play.call(this) : new Promise((r) => { window.answer = r }) }
-      music.begin()
-    })
-    await until(page, () => window.answer)
-    await page.mouse.click(200, 200)
-    await until(page, () => tape.title)
-    await heard(page, 0.3)
-    await page.evaluate(() => answer())
-    await until(page, () => tape.said.length === 2)
-    const { songs, levels } = await listen(page)
-    assert.equal(peaks(levels).length, 1, 'heard once, without a break')
-    near(songs[0].to - songs[0].from, LENGTH, 0.1, 'seconds it is heard')
-    assert.deepEqual(page.problems, [])
-    await page.close()
-  })
-
-  test('sound that is held back all the same is let out by the first click', async () => {
-    const page = await visit('Clover', 'Rye')
-    await page.evaluate(() => {
-      window.AudioContext = class extends AudioContext { constructor(...how) { super(...how); this.suspend() } }
-      music.begin()
-    })
-    await until(page, () => tape.context)
-    await wait(0.5)
-    assert.equal(await page.evaluate(() => tape.context.state), 'suspended')
-    await page.mouse.click(200, 200)
-    await until(page, () => tape.context.currentTime > 1)
-    const { songs } = await listen(page)
-    assert.equal(songs.length, 1)
-    await page.close()
-  })
-
-  test('the game plays by itself once its picture is up, but not in the clean view', async () => {
+  test('it is off until play is pressed in the panel, and shows each song its title', async (t) => {
     const page = await gamePage(free)
-    await page.goto(SITE)
-    await page.waitForFunction(() => window.__paint, { timeout: 30000 })
-    const { title, song, at } = await (await until(page, () => now().title && now())).jsonValue()
-    assert.ok(files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
-    assert.ok(at < 0.5, `heard from ${at} s on`)
-    const clean = await untouched(page, '/?clean')
-    assert.deepEqual([clean.playing, clean.title], [false, false])
-    assert.deepEqual(page.problems, [])
-    await page.close()
-  })
-})
-
-describe('in the game', () => {
-  test('a song starts with the first click, under its title, and takes the title with it', async (t) => {
-    const page = await gamePage()
     const before = await untouched(page)
     assert.deepEqual([before.playing, before.title], [false, false])
-
     await page.mouse.click(640, 360)
+    await page.keyboard.press('d')
+    await wait(1)
+    const still = await page.evaluate(() => ({ ...now(), sound: !!window.knob }))
+    assert.deepEqual([still.playing, still.title, still.sound], [false, false, false])
+
+    await openPlayer(page)
+    await press(page, 'play')
     await page.waitForFunction(() => document.querySelector('#hud .banner.on'), { timeout: 20000 })
     const { playing, song, title } = await page.evaluate(() => now())
     assert.ok(playing && files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
@@ -755,8 +692,7 @@ describe('in the game', () => {
     await t.test('the panel turns it down', async () => {
       near(await page.evaluate(() => knob.gain.value), 0.8, 0.01, 'level before')
       await page.evaluate(() => {
-        const slider = [...document.querySelectorAll('.lil-gui .controller.number')].find((c) => c.querySelector('.name').textContent === 'volume')
-        const input = slider.querySelector('input')
+        const input = document.querySelector('.panel [data-key="music.volume"] [type=range]')
         input.value = 0.25
         input.dispatchEvent(new Event('input'))
       })
@@ -769,14 +705,13 @@ describe('in the game', () => {
         const b = document.querySelector('#hud .banner'), { audio } = __paint.music
         return !audio.paused && audio.currentTime < 3 && b.classList.contains('on') && b.textContent === picked
       }, { timeout: 20000 }, picked)
-      await openPlayer(page)
       await press(page, picked)
       await starts()
-      await press(page, 'Loop')
+      await press(page, 'loop')
       await page.evaluate(() => __paint.music.seek(__paint.music.audio.duration - 3))
       await page.waitForFunction(() => __paint.music.audio.currentTime > 10, { timeout: 20000 })
       await starts()
-      await press(page, 'Loop')
+      await press(page, 'loop')
     })
 
     await page.evaluate(() => { const { audio } = __paint.music; audio.currentTime = audio.duration - 1 })

@@ -102,6 +102,10 @@ export const DEFAULTS = {
   // (0 even .. 1 dense drifts with bare grass between). Off by default (share 0): the default grass
   // has no flowers; 0.42 gives ref5's meadow
   flowers: { share: 0, size: 1, height: 1, patchy: 0.8 },
+  // the Meadow's weather (Weather list, W): clear / drizzle / light rain / steady rain / downpour (SHOWERS in
+  // daylight.js). dries: how long the grass takes to dry once the rain is over (s). How the rain itself is drawn
+  // (its drops, splashes, veils far off and how much it deepens the grass) is the Marsh's (below)
+  meadow: { weather: 'clear', dries: 25 },
   // the Snowfield map (Map list, M): winter light (keys in daylight.js, from the snow references), a
   // lower sun, and the shadows of a forest and mountains out of view. weather (Weather list, W):
   // clear / flurries / snowfall / blizzard (WEATHER in daylight.js); the snow cover eases toward what

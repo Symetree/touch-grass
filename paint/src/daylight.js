@@ -139,13 +139,13 @@ export const STREAM = MARSH.map((k) => ({ ...k, ownGrass: true }))
 // around them. sun (1 clear .. low under rain cloud: the light flattens, shadows fade, the water greys
 // toward steel), haze (the distance fills with the hour's mist), wind (× P.wind.strength; it roughens
 // the water), rays (godrays), rain (how hard it falls: streaks in the air, splashes, rings on the
-// water, veils far off), wet (how wet the grass and mud are: deeper in colour), glint (drops on the
-// grass glinting in the sun), mist (low mist lying over the water, in wisps).
+// water, veils far off), wet (how wet the grass and mud are: deeper in colour), mist (low mist lying
+// over the water, in wisps).
 export const RAIN = [
-  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0, wet: 0.55, glint: 1, mist: 0.45 },
-  { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15, wet: 0.6, glint: 0.3, mist: 0.6 },
-  { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55, wet: 0.85, glint: 0.05, mist: 0.4 },
-  { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, glint: 0, mist: 0.2 },
+  { key: 'after', name: 'after rain', level: 0.3, sun: 1, haze: 0, wind: 0.35, rays: 1, rain: 0, wet: 0.55, mist: 0.45 },
+  { key: 'drizzle', name: 'drizzle', level: 0.4, sun: 0.7, haze: 0.12, wind: 0.6, rays: 0.35, rain: 0.15, wet: 0.6, mist: 0.6 },
+  { key: 'rain', name: 'steady rain', level: 0.5, sun: 0.42, haze: 0.35, wind: 0.9, rays: 0.08, rain: 0.55, wet: 0.85, mist: 0.4 },
+  { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, mist: 0.2 },
 ]
 
 // The Snowfield's weather. cover: the snow it leaves (0.58 patchy, half the straw showing .. 1 a blanket
@@ -167,14 +167,17 @@ export const WEATHER = [
 // low over the sand .. 1 much of it carried high as dust), shimmer (heat haze over the far sand at
 // midday), fill (how fast the wind smooths a raked trail: × the trail clock), bury (how much loose sand
 // the wind has heaped over the dune grass: 0 settled, more grass showing .. 1 drifted over it; settles
-// within about 10 s), rain (how hard it falls: it fills the oasis, which dries again after).
+// within about 10 s), rain (how hard it falls), pool (the share of the land in view its puddles stand
+// over once they have filled; they dry again after).
 export const DUST = [
   { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.3, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.04, bury: 0, rain: 0 },
   { key: 'breezy', name: 'breezy', sun: 1, haze: 0.05, wind: 1.2, drift: 1, grains: 0.3, lift: 0, shimmer: 0.25, fill: 1, bury: 0.5, rain: 0 },
   { key: 'haze', name: 'dust haze', sun: 0.6, haze: 0.55, wind: 0.7, drift: 0.3, grains: 0.06, lift: 0.5, shimmer: 0, fill: 0.4, bury: 0.25, rain: 0 },
   { key: 'storm', name: 'sandstorm', sun: 0.25, haze: 1, wind: 2.4, drift: 1.8, grains: 1, lift: 0.75, shimmer: 0, fill: 3, bury: 1, rain: 0 },
-  // a rare desert rain: heavy, under grey cloud, the wind dropped and the sand laid by the wet
-  { key: 'rain', name: 'rain', sun: 0.4, haze: 0.3, wind: 0.7, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.6 },
+  // a rare desert rain, in three strengths: under grey cloud, the wind dropped and the sand laid by the wet
+  { key: 'drizzle', name: 'drizzle', sun: 0.7, haze: 0.12, wind: 0.6, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.2, bury: 0.3, rain: 0.15, pool: 0.025 },
+  { key: 'rain', name: 'rain', sun: 0.42, haze: 0.3, wind: 0.8, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.55, pool: 0.07 },
+  { key: 'downpour', name: 'downpour', sun: 0.28, haze: 0.45, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.15, rain: 1, pool: 0.14 },
 ]
 
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
@@ -200,25 +203,137 @@ const mixHex = (a, b, t) => (t <= 0 || a === b ? a : t >= 1 ? b : fromOklab(okla
 const smooth = (t) => t * t * (3 - 2 * t)
 const D2R = Math.PI / 180
 
-// The sun rises at 6:00 and sets at 19:00, peaking at 12:30. At 12:00 it stands exactly at the tuned
-// azimuth and elevation (P.light), so midday is the tuned look unchanged. Below the horizon the light
-// turns, through the blue hour, to a moon high on the other side.
-// low (0..1): the winter sun's height as a share of the summer one's
-const RISE = 6, SET = 19
-export function sunAt(P, hour, out, low = 1) {
-  const L = P.light
-  const day = (hour - RISE) / (SET - RISE)
-  const norm = Math.sin(Math.PI * (12 - RISE) / (SET - RISE))
-  const el = Math.max(4, (L.sunEl * low * Math.sin(Math.PI * day)) / norm)
-  const az = L.sunAz + (hour - 12) * (180 / (SET - RISE))
-  const sx = Math.cos(el * D2R) * Math.cos(az * D2R), sy = Math.sin(el * D2R), sz = Math.cos(el * D2R) * Math.sin(az * D2R)
-  const mAz = (L.sunAz + 150) * D2R, mEl = 32 * D2R
-  const mx = Math.cos(mEl) * Math.cos(mAz), my = Math.sin(mEl), mz = Math.cos(mEl) * Math.sin(mAz)
-  // moonlight takes over through the blue hours
-  const e = (a, b, x) => smooth(Math.min(1, Math.max(0, (x - a) / (b - a))))
-  const m = hour > 12 ? e(19.1, 20.5, hour) : 1 - e(4.9, 6.1, hour)
-  return out.set(sx + (mx - sx) * m, sy + (my - sy) * m, sz + (mz - sz) * m).normalize()
+// ---- the sun and the moon --------------------------------------------------------------------------
+// Both cross the sky as they really do: each on a circle round the sky's pole, which stands behind the
+// noon sun's back at the height of the latitude (the usual formulas: sin el = sin lat sin dec + cos lat
+// cos dec cos H). They rise on one side, stand highest half way (the sun at 12:30, the full moon at 0:30)
+// and set on the other, always turning the same way, so shadows sweep once across by day and once by
+// night: they never turn back or go round.
+//  - The day is 13 hours long, 6:00 to 19:00 (as the colour keys are). That and the sun's height at noon
+//    fix the latitude and the sun's declination (tan lat x tan dec = -cos of half a day). At 12:00 the
+//    sun stands exactly at the tuned azimuth and elevation (P.light), so midday is the tuned look.
+//  - The moon is always full, so it stands opposite the sun: it rises as the sun sets and sets as it
+//    rises. P.light.moonEl is its height at its highest. In winter (low: the sun's height as a share of
+//    summer's) the sun runs low and the moon stays up longer, as they do.
+//  - Only one of them lights the land. The sun's light (k) fades out over its last few degrees, and the
+//    moon's comes up only once it has climbed clear of the horizon and the sky is dark. In between, in the
+//    blue hours, there is only the light of the sky, from all round: no shadows, and nothing to see as
+//    the light passes from one to the other. (The light used to swing from the sun to a moon fixed in the
+//    sky, 126 degrees in the hour before sunrise, high over the land all the way.)
+const RISE = 6, SET = 19, NOON = (RISE + SET) / 2
+const tand = (d) => Math.tan(d * D2R)
+const HALF_DAY = -Math.cos(((SET - RISE) / 2) * 15 * D2R) // tan lat x tan dec, for a day this long
+// the sun's declination for a height at noon of el degrees (the latitude is then 90 - el + dec)
+function declination(el) {
+  let a = 0, b = Math.min(el, 45)
+  for (let i = 0; i < 30; i++) { const d = (a + b) / 2; if (tand(90 - el + d) * tand(d) < HALF_DAY) a = d; else b = d }
+  return (a + b) / 2
 }
+// where a body of declination dec stands, h hours after it was highest, at latitude lat: [elevation,
+// azimuth from noon's], degrees
+function onCircle(lat, dec, h) {
+  const H = h * 15 * D2R, f = lat * D2R, d = dec * D2R
+  const up = Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(H)
+  const toNoon = Math.sin(f) * Math.cos(d) * Math.cos(H) - Math.cos(f) * Math.sin(d), on = Math.cos(d) * Math.sin(H)
+  return [Math.asin(Math.min(1, Math.max(-1, up))) / D2R, Math.atan2(on, toNoon) / D2R]
+}
+const dirTo = (el, az, out) => out.set(Math.cos(el * D2R) * Math.cos(az * D2R), Math.sin(el * D2R), Math.cos(el * D2R) * Math.sin(az * D2R))
+const step = (a, b, x) => smooth(Math.min(1, Math.max(0, (x - a) / (b - a))))
+// The sky's lights at `hour`, into out = { sun, moon, light: Vector3s }:
+//  sun, moon: where they really stand (below the horizon too); sunEl, moonEl: how high, degrees
+//  light: the way to whichever lights the land now (never lower than 4 degrees, so its shadows stay on the map)
+//  k: how strong that direct light is (0 in the blue hours); lvl: the sine of its height, passing
+//  smoothly from the one to the other, for how high the light lies on the ramp; night: 1 the moon's
+// low (0..1): the winter sun's height as a share of the summer one's
+export function skyAt(P, hour, out, low = 1) {
+  const L = P.light, at12 = L.sunEl * low
+  // (its height at its highest, half an hour after 12:00, from its height at 12:00)
+  let top = at12, dec = 0
+  for (let i = 0; i < 3; i++) { dec = declination(top); top += at12 - onCircle(90 - top + dec, dec, 12 - NOON)[0] }
+  dec = declination(top)
+  const lat = 90 - top + dec, az0 = L.sunAz - onCircle(lat, dec, 12 - NOON)[1]
+  const since = (h) => ((((h + 12) % 24) + 24) % 24) - 12
+  const [sEl, sAz] = onCircle(lat, dec, since(hour - NOON))
+  const [mEl, mAz] = onCircle(lat, L.moonEl - (90 - lat), since(hour - NOON - 12))
+  dirTo(sEl, az0 + sAz, out.sun)
+  dirTo(mEl, az0 + mAz, out.moon)
+  const kSun = step(-1.5, 4.5, sEl), kMoon = step(4, 11, mEl) * step(-4.5, -9, sEl)
+  const moon = sEl < -2.5
+  dirTo(Math.max(4, moon ? mEl : sEl), az0 + (moon ? mAz : sAz), out.light)
+  const w = step(-0.5, -9, sEl), y = (el) => Math.sin(Math.max(4, el) * D2R)
+  out.sunEl = sEl
+  out.moonEl = mEl
+  out.k = moon ? kMoon : kSun
+  out.lvl = y(sEl) * (1 - w) + y(mEl) * w
+  out.night = moon ? 1 : 0
+  return out
+}
+
+// The sky's own colours through the day (shaders: SKY): zen overhead, hor round the horizon, glow the
+// horizon under the sun, anti the band over the horizon across from it. A soft gradient, lighter toward
+// the horizon, as painters lay it; what makes it turn with the sun is the last two:
+//  - glow gathers toward the sun, widest and strongest when it is low (glowK), peach before sunrise, gold,
+//    then orange and rose, and stays over the place it set through the blue hour
+//  - anti, at dusk and dawn: across from the sun the sky turns a dusty rose over a blue-grey foot (the
+//    belt of Venus over the Earth's own shadow), as strong as antiK
+// stars come out with the night.
+export const SKY = [
+  { h: 0, zen: '#0e1930', hor: '#25364f', glow: '#2c4058', anti: '#25364f', glowK: 0, antiK: 0, stars: 1 },
+  { h: 4.8, same: 0 },
+  { h: 5.6, zen: '#3d4c7c', hor: '#8f8cae', glow: '#f2ac8c', anti: '#a78bab', glowK: 0.8, antiK: 0.7, stars: 0.15 },
+  { h: 6.7, zen: '#7ca4c8', hor: '#dcd4bc', glow: '#ffdf9c', anti: '#bdb4c8', glowK: 0.9, antiK: 0.4, stars: 0 },
+  { h: 10, zen: '#68a6cc', hor: '#c4dcda', glow: '#f4f0d4', anti: '#b8d2d8', glowK: 0.35, antiK: 0, stars: 0 },
+  { h: 15, same: 4 },
+  { h: 17.5, zen: '#7f9cb8', hor: '#e4c6a0', glow: '#ffcc80', anti: '#b2a6b8', glowK: 0.9, antiK: 0.35, stars: 0 },
+  { h: 18.5, zen: '#686a9c', hor: '#d89a8e', glow: '#ffa462', anti: '#ae86a8', glowK: 1, antiK: 0.7, stars: 0 },
+  { h: 19.4, zen: '#303c6a', hor: '#6c648e', glow: '#e88c74', anti: '#7a6490', glowK: 0.8, antiK: 0.6, stars: 0.3 },
+  { h: 20.6, same: 0 },
+  { h: 24, same: 0 },
+]
+for (const k of SKY) if (k.same !== undefined) Object.assign(k, { ...SKY[k.same], h: k.h })
+export function skyKeyAt(hour) {
+  const h = ((hour % 24) + 24) % 24
+  let i = 0
+  while (i < SKY.length - 2 && SKY[i + 1].h <= h) i++
+  const a = SKY[i], b = SKY[i + 1], t = smooth((h - a.h) / Math.max(b.h - a.h, 1e-6)), out = {}
+  for (const c of ['zen', 'hor', 'glow', 'anti']) out[c] = mixHex(a[c], b[c], t)
+  for (const c of ['glowK', 'antiK', 'stars']) out[c] = a[c] + (b[c] - a[c]) * t
+  return out
+}
+
+// The light the sky sheds on a surface facing any way n, from its own colours (S: zen, hor, glow, anti as rgb
+// triples, glowK, antiK; sun: the way to it): every direction of the sky counted by how squarely it falls on
+// the surface. Kept to what turns slowly (the first two bands of spherical harmonics), it is
+// out[0] + n.x out[1] + n.y out[2] + n.z out[3]. ground: the light thrown back up from the land.
+// The sky is skyTurn's in shaders.js (without its thin clouds), so the two must change together.
+export function skyLight(S, sun, ground, out) {
+  const NE = 6, NA = 16, sh = Math.hypot(sun.x, sun.z) || 1e-5, c = [0, 0, 0]
+  for (const v of out) v.set(0, 0, 0)
+  for (let i = 0; i < 2 * NE; i++) {
+    const y = (i + 0.5) / NE - 1, r = Math.sqrt(1 - y * y), w = 1 / (2 * NE * NA) // (equal shares of the sphere)
+    for (let j = 0; j < NA; j++) {
+      const an = ((j + 0.5) / NA) * 2 * Math.PI, x = r * Math.cos(an), z = r * Math.sin(an)
+      if (y < 0) { c[0] = ground.x; c[1] = ground.y; c[2] = ground.z } else {
+        const a = 0.5 + (0.5 * (x * sun.x + z * sun.z)) / (r * sh), up = 1 - Math.exp(-y * 3.2)
+        const ka = S.antiK * (1 - a) * (1 - a) * smooth(Math.min(1, Math.max(0, (y - 0.02) / 0.14))) * Math.exp(-y * 1.6)
+        const h = Math.max(0, x * sun.x + y * sun.y + z * sun.z)
+        const kg = Math.min(1, S.glowK * (0.85 * a * a * a * Math.exp(-y * 2.2) + 0.35 * h ** 10))
+        for (let k = 0; k < 3; k++) {
+          let v = S.hor[k] + (S.zen[k] - S.hor[k]) * up
+          v += (S.anti[k] - v) * ka
+          c[k] = v + (S.glow[k] - v) * kg
+        }
+      }
+      // (1/4 of the sky's sum and 1/2 of its lean toward n, over pi)
+      _add(out[0], c, w)
+      _add(out[1], c, 2 * w * x)
+      _add(out[2], c, 2 * w * y)
+      _add(out[3], c, 2 * w * z)
+    }
+  }
+  return out
+}
+const _add = (v, c, k) => { v.x += c[0] * k; v.y += c[1] * k; v.z += c[2] * k }
 
 // the colour key at `hour`: { palette, bg, rayCol, shade, rays, name, cover }. A map's own keys (keys:
 // WINTER or DESERT, label for the name): w (0..1) brings in their light (haze, godrays, how much the

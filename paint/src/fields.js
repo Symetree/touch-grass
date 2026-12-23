@@ -3,7 +3,7 @@ import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowSt
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
-function ihash(x, y) {
+export function ihash(x, y) {
   let h = (Math.imul(x + 32768, 374761393) + Math.imul(y + 32768, 668265263)) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
@@ -31,24 +31,30 @@ function duneH(x, y) {
 }
 // the Marsh: as marshH() in shaders.js. Low, nearly flat land with broad hollows (pools ~10-15 m across)
 // that run into each other, gentler rises between them, and a little hummocky detail on the banks
-const marshH = (x, y) => (tfbm(x * 0.062 + 3, y * 0.062 + 8) - 0.5) * 1.6 + (tfbm(x * 0.17 + 11, y * 0.17 + 2) - 0.5) * 0.5 + (tfbm(x * 0.47 + 5, y * 0.47 + 1) - 0.5) * 0.1
+const marshH = (x, y) => {
+  const h = (tfbm(x * 0.062 + 3, y * 0.062 + 8) - 0.5) * 1.6 + (tfbm(x * 0.17 + 11, y * 0.17 + 2) - 0.5) * 0.5 + (tfbm(x * 0.47 + 5, y * 0.47 + 1) - 0.5) * 0.1
+  const d = Math.max(-0.18 - h, 0)
+  return h - 2.4 * d * d / (d + 0.04) // (the pools' beds falling away under their lowest line)
+}
 // the Stream: as streamC() .. streamH() in shaders.js. A winding creek through meadow, its course in
 // world xz (STREAM_LAND: where its map's noise lies)
 export const STREAM_LAND = [517.3, -233.9]
 export const streamC = (x) => 2.6 * Math.sin(x * 0.16 + 0.7) + 1.4 * Math.sin(x * 0.37 + 2.1) + 0.6 * Math.sin(x * 0.71) - 2.0
-const streamDC = (x) => 0.416 * Math.cos(x * 0.16 + 0.7) + 0.518 * Math.cos(x * 0.37 + 2.1) + 0.426 * Math.cos(x * 0.71)
-const streamHW = (x) => 1.2 + 0.3 * Math.sin(x * 0.23 + 1.3) + 0.15 * Math.sin(x * 0.61)
+export const streamDC = (x) => 0.416 * Math.cos(x * 0.16 + 0.7) + 0.518 * Math.cos(x * 0.37 + 2.1) + 0.426 * Math.cos(x * 0.71)
+export const streamHW = (x) => 1.2 + 0.3 * Math.sin(x * 0.23 + 1.3) + 0.15 * Math.sin(x * 0.61)
 function streamH(wx, wz, px, pz) {
   const dc = streamDC(wx), hw = streamHW(wx)
-  const d = Math.abs((wz - streamC(wx)) / Math.sqrt(1 + dc * dc)), e = d - hw, k = d / hw
-  const bed = -0.42 * Math.pow(Math.max(1 - k * k, 0), 0.7) + (tfbm(px * 0.9 + 3, pz * 0.9 + 1) - 0.5) * 0.06 * (1 - sstep(0.6, 1, k))
+  const ac = (wz - streamC(wx)) / Math.sqrt(1 + dc * dc), e = Math.abs(ac) - hw
+  // (streamBend, streamAcross)
+  const c2 = 2.4 * (0.06656 * Math.sin(wx * 0.16 + 0.7) + 0.19166 * Math.sin(wx * 0.37 + 2.1) + 0.30246 * Math.sin(wx * 0.71)) * Math.pow(1 + dc * dc, -1.5)
+  const bend = c2 / Math.sqrt(1 + c2 * c2), q = Math.min(1, Math.max(-1, ac / hw)), t = 0.4 * bend
+  const k = q > t ? (q - t) / (1 - t) : (t - q) / (1 + t), bar = Math.abs(bend) * sstep(0, 0.35, (t - q) * Math.sign(bend))
+  const bed = -0.62 * (0.74 + 0.34 * Math.abs(bend)) * Math.pow(Math.max(1 - k * k, 0), 0.9 + 0.9 * bar) + (tfbm(px * 0.9 + 3, pz * 0.9 + 1) - 0.5) * 0.06 * (1 - sstep(0.6, 1, k))
   const bank = 0.28 * sstep(0, 0.9, e) + (tfbm(px * 0.5 + 9, pz * 0.5 + 4) - 0.5) * 0.04 * sstep(0.2, 0.9, e)
   const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 2.2 * sstep(1.5, 7, e)
   return (e < 0 ? bed : bank) + hills
 }
-// the Dunes' oasis: as oasisH() and oasisVeg() in shaders.js (o: x, z in the map's noise, d across at
-// the waterline, level)
-const smin = (a, b, k) => { const h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h) }
+// the Dunes' pans: as oasisR() and panH() in shaders.js (o: x, z in the map's noise, d across, depth)
 function oasisR(px, pz, o) {
   const dx = px - o.x, dz = pz - o.z
   const qx = (0.76 * dx - 0.65 * dz) / 1.3, qz = (0.65 * dx + 0.76 * dz) / 0.78
@@ -56,14 +62,12 @@ function oasisR(px, pz, o) {
   const edge = 1 + 1.2 * (tfbm(qx * il * 0.95 + 31, qz * il * 0.95 + 7) - 0.5) + 0.3 * (tfbm(px * 0.7 + 13, pz * 0.7 + 29) - 0.5)
   return l / (0.5 * o.d * edge)
 }
-function oasisH(px, pz, h, o) {
-  const r = oasisR(px, pz, o)
-  return smin(h, r < 1 ? o.level - 0.55 * (1 - r * r) : o.level + 0.35 * (r - 1) * 0.5 * o.d, 0.5)
+function panH(px, pz, h, hn, o) {
+  const k = Math.max(1 - Math.pow(oasisR(px, pz, o), 2), 0)
+  const low = 1 - sstep(0.05, 0.35, hn)
+  return h - o.depth * k * k + low * 0.24 * (tfbm(px * 0.33 + 41, pz * 0.33 + 9) - 0.5)
 }
-function oasisVeg(px, pz, v, o) {
-  const r = oasisR(px, pz, o)
-  return Math.max(v, sstep(0.92, 1.05, r) * (1 - sstep(1.35, 2.1, r + 0.4 * (tfbm(px * 0.4 + 6, pz * 0.4 + 2) - 0.5))))
-}
+const panBare = (px, pz, o) => sstep(0.3, 0.7, oasisR(px, pz, o)) * sstep(0.3, 0.44, tfbm(px * 0.33 + 41, pz * 0.33 + 9))
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
 // what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream); oasis: the Dunes' (or null)
 export const land = { x: 0, z: 0, kind: 0, oasis: null }
@@ -72,7 +76,7 @@ export function duneHeight(x, z) { return duneH(x + land.x, z + land.z)[0] }
 export function terrainHeight(x, z) {
   const wx = x, wz = z
   x += land.x; z += land.z
-  if (land.kind === 1) { const h = duneH(x, z)[0]; return land.oasis ? oasisH(x, z, h, land.oasis) : h }
+  if (land.kind === 1) { const [h, hn] = duneH(x, z); return land.oasis ? panH(x, z, h, hn, land.oasis) : h }
   if (land.kind === 2) return marshH(x, z)
   if (land.kind === 3) return streamH(wx, wz, x, z)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
@@ -90,8 +94,10 @@ export function landShares(shares, xz) {
 export function duneVeg(x, z) {
   x += land.x; z += land.z
   const [, hn, amp] = duneH(x, z)
-  const v = Math.max(1 - sstep(0.04, 0.26, hn), 0.7 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.2, 0.5, hn))) * sstep(0.4, 0.62, tfbm(x * 0.3 + 17, z * 0.3 + 3))
-  return land.oasis ? oasisVeg(x, z, v, land.oasis) : v
+  const low = Math.max(1 - sstep(0.02, 0.45, hn), 0.6 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.15, 0.55, hn)))
+  const dens = low * sstep(0.3, 0.62, tfbm(x * 0.22 + 17, z * 0.22 + 3))
+  const t0 = 0.73 - 0.36 * dens
+  return sstep(t0, t0 + 0.07, tfbm(x * 1.25 + 5, z * 1.25 + 11)) * sstep(0.04, 0.2, dens) * (land.oasis ? panBare(x, z, land.oasis) : 1)
 }
 
 // ---- colour ramp ---------------------------------------------------------------------------------
@@ -199,7 +205,19 @@ function forest() {
   return { A, B }
 }
 
-export function createFields(renderer) {
+// how much contrast the canopy's depth takes from its masses, by how far it smears them (a share of
+// their size): fitted so the share in shade stays the same through the day (shadowCover)
+const CAN_GAIN = 2.5
+// how big the clouds are in their cells (cloudShade's uCloud2.w) for a share in shade: [share, size], measured
+const CLOUD_FIT = [[0.04, 0.15], [0.083, 0.25], [0.145, 0.35], [0.23, 0.45], [0.332, 0.55], [0.45, 0.65], [0.572, 0.75], [0.713, 0.9], [0.825, 1.1], [0.902, 1.4], [0.945, 2]]
+const cloudSize = (cover) => {
+  let i = 1
+  while (i < CLOUD_FIT.length - 1 && CLOUD_FIT[i][0] < cover) i++
+  const [a, x] = CLOUD_FIT[i - 1], [b, y] = CLOUD_FIT[i]
+  return x + (y - x) * Math.min(1, Math.max(0, (cover - a) / (b - a)))
+}
+// rock: the rock field's uniforms (rocks.js), which the stirred water breaks on
+export function createFields(renderer, rock) {
   const half = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
@@ -232,10 +250,12 @@ export function createFields(renderer) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const uLand = { value: new THREE.Vector2() }, uKind = { value: 0 }, uOasis = { value: new THREE.Vector4() }
-  const terrainMat = mat(terrainBakeFrag, { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uKind, uOasis })
-  const paintMat = mat(paintBakeFrag, {
-    uLand, uKind, uOasis,
+  const uLand = { value: new THREE.Vector2() }, uOasis = { value: new THREE.Vector4() }
+  // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
+  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uOasis }
+  const terrainMats = [0, 1, 2, 3].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
+  const paintU = {
+    uLand, uOasis,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -244,7 +264,8 @@ export function createFields(renderer) {
     uStreak: { value: new THREE.Vector4() },
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
-  })
+  }
+  const paintMats = [0, 1].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (1: the Dunes', with where their grass grows)
   const woods = forest()
   const dynMat = mat(dynBakeFrag, {
     uRect: { value: W.dyn.rect },
@@ -258,7 +279,9 @@ export function createFields(renderer) {
     uCan: { value: new THREE.Vector4() },
     uCan2: { value: new THREE.Vector4() },
     uCanSun: { value: new THREE.Vector4(1, 0, 1, 1) },
-    uCanShift: { value: new THREE.Vector2() },
+    uCanShift: { value: new THREE.Vector4() },
+    uDirect: { value: 1 },
+    uCanGain: { value: 1 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uWoods: { value: new THREE.Vector4() },
     uTreeA: { value: woods.A },
@@ -297,6 +320,7 @@ export function createFields(renderer) {
     uFlow: { value: new THREE.Vector4() },
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
+    uRock: rock.uRock, uRockRect: rock.uRockRect,
   })
   const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
   const shift = mat(/* glsl */ `
@@ -322,21 +346,31 @@ export function createFields(renderer) {
     renderer.setRenderTarget(prev)
   }
 
+  // start compiling what a kind of land is baked with, without waiting for it (compileAhead in main.js)
+  function compileAhead(kind) {
+    const prev = renderer.getRenderTarget()
+    for (const [m, rt] of [[dynMat, dynRT], [terrainMats[kind], terrainRT], [paintMats[kind === 1 ? 1 : 0], paintRT]]) {
+      quad.material = m
+      renderer.setRenderTarget(rt)
+      renderer.compile(scene, cam)
+    }
+    renderer.setRenderTarget(prev)
+  }
+
   // ---- bakes ----
-  const bakeTerrain = () => bake(terrainMat, terrainRT)
+  const bakeTerrain = () => bake(terrainMats[land.kind], terrainRT)
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
     land.x = x; land.z = z; land.kind = kind; land.oasis = null
     uLand.value.set(x, z)
-    uKind.value = kind
     uOasis.value.set(0, 0, 0, 0)
     bakeTerrain()
     bakePaint(P)
   }
-  // the Dunes' oasis (o: x, z in the map's noise, d across at the waterline, level), or null for none
+  // the Dunes' pans (o: x, z in the map's noise, d across, depth), or null for none
   function setOasis(o) {
     land.oasis = o
-    uOasis.value.set(o ? o.x : 0, o ? o.z : 0, o ? o.d : 0, o ? o.level : 0)
+    uOasis.value.set(o ? o.x : 0, o ? o.z : 0, o ? o.d : 0, o ? o.depth : 0)
     bakeTerrain()
     if (lastP) bakePaint(lastP)
   }
@@ -345,7 +379,7 @@ export function createFields(renderer) {
   function bakePaint(P, worldBox) {
     lastP = P
     const p = P.paint, b = P.blades
-    const u = paintMat.uniforms
+    const u = paintU
     u.uPaintA.value.set(p.largeScale, p.largeLo, p.largeHi, p.medScale)
     u.uPaintB.value.set(p.medAmt, p.darkScale, p.darkThresh, p.darkAmt)
     u.uPaintC.value.set(p.yellowScale, p.yellowThresh, p.yellowAmt, p.edge)
@@ -362,7 +396,7 @@ export function createFields(renderer) {
       if (x1 <= x0 || y1 <= y0) return
       sc = new THREE.Vector4(x0, y0, x1 - x0, y1 - y0)
     }
-    bake(paintMat, paintRT, sc)
+    bake(paintMats[land.kind === 1 ? 1 : 0], paintRT, sc)
   }
   // a tone and comb to fall back on past the paint window's edge (far out in the blur)
   function paintMean(P, out) {
@@ -374,8 +408,9 @@ export function createFields(renderer) {
   // direction; how dark the shadows fall (0 = none) of the snow's forest and mountains, and of the
   // Dunes' own dunes on each other, the mesa and the tall dunes beyond; clouds false: a clear sky)
   // sun: the light's direction (leaf shade); canopy: leaf shade overhead (the Meadow) or clouds
-  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true) {
+  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true, direct = 1) {
     const u = dynMat.uniforms
+    u.uDirect.value = direct // how strong the sun's or the moon's own light is: at 0 (the blue hours) nothing casts a shadow
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
     u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
     if (woods) u.uSunDir.value.copy(woods.sun)
@@ -384,8 +419,9 @@ export function createFields(renderer) {
     u.uWindDir.value.copy(windDir)
     u.uGust.value.set(P.wind.gustScale, P.wind.gustSpeed, 0, 0)
     const c = P.clouds
-    u.uCloud.value.set(c.size, c.stretch, c.speed, c.soft)
-    u.uCloud2.value.set(P.light.cloudShadow > 0 && woods?.clouds !== false ? c.count : 0, c.puff, c.sway, c.domain)
+    u.uCloud.value.set(1 / Math.max(c.size, 0.5), c.stretch, c.speed, c.soft / Math.max(c.size, 0.5))
+    // (how big the clouds are in their cells for the wanted share in shade: fitted to what the bake measures)
+    u.uCloud2.value.set(P.light.cloudShadow > 0 && c.cover > 0 && woods?.clouds !== false ? 1 : 0, c.ragged, c.change * 0.01, cloudSize(c.cover))
     u.uCloudDensity.value = c.density
     // leaf shade: the canopy's noise threshold for the wanted cover (fbm plus the leafy outline is ~normal around 0.5, sd ~0.16; measured with shadowCover)
     const k = P.canopy, leaves = canopy && c.mode !== 'clouds'
@@ -396,9 +432,16 @@ export function createFields(renderer) {
       u.uCloud2.value.x = P.light.cloudShadow > 0 && k.density > 0 ? 1 : 0
       const sx = sun ? sun.x : 0.6, sy = sun ? Math.max(sun.y, 0.06) : 0.64, sz = sun ? sun.z : -0.4
       const h = Math.hypot(sx, sz) || 1
-      // a low sun stretches the shade away from it, by 1 / sin(elevation) (capped, so dawn stays legible)
+      // a low sun stretches the sunflecks away from it, by 1 / sin(elevation) (capped, so dawn stays legible)
       u.uCanSun.value.set(sx / h, sz / h, Math.min(3, 1 / Math.max(sy, 1e-3)), k.density)
-      u.uCanShift.value.set((sx / sy) * k.height, (sz / sy) * k.height)
+      // how far off the shade falls for each metre the canopy is up: 1 / tan(elevation), easing toward 3
+      // (a sun at 18 degrees), where the real canopy's would run off across the map at dawn and dusk
+      const cot = h / sy, reach = cot / Math.sqrt(1 + (cot / 3) ** 2)
+      const dx = (sx / h) * reach, dz = (sz / h) * reach, d = (k.deep ?? 3.4) / 2
+      u.uCanShift.value.set(dx * k.height, dz * k.height, dx * d, dz * d)
+      // (what the crowns' depth smears the masses into has less contrast: brought back, so the share in shade holds)
+      const sm = (reach * d) / Math.max(k.size, 0.5)
+      u.uCanGain.value = 1 + CAN_GAIN * sm * sm
     }
     bake(dynMat, dynRT)
   }
@@ -530,6 +573,6 @@ export function createFields(renderer) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    bakePaint, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
+    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
   }
 }

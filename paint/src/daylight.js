@@ -14,6 +14,7 @@
 //    painters render it desaturated blue-green, values compressed and low, greens lighter than warms
 // shade scales the light-driven tone shifts (slope, sheen, cloud shade): low where light is diffuse.
 // rays scales the godray haze (morning haze carries beams best; none at night).
+// (fire: how many of the Meadow's fireflies are out: FIRE below)
 
 export const KEYS = [
   { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#122238',
@@ -33,6 +34,22 @@ export const KEYS = [
   { h: 24, name: 'night', same: 0 },
 ]
 for (const k of KEYS) if (k.same !== undefined) Object.assign(k, { ...KEYS[k.same], h: k.h, name: k.name })
+
+// How much the snow glints at an hour, clear of cloud: as the Dunes' sand does (their film's sparkle). Little by
+// night: on the dark snow they show the most, and more would look like stars
+const SPARKLE = [[0, 0.17], [4.5, 0.17], [5.5, 0.2], [6.7, 0.4], [10, 0.42], [15, 0.42], [17.5, 0.32], [18.5, 0.28], [19.4, 0.2], [20.6, 0.17], [24, 0.17]]
+// The Meadow's fireflies: how many are out (0..1) at an hour: the first as the sun has set, all of them by full
+// dark, the last gone at first light
+const FIRE = [[0, 1], [4.5, 1], [5.5, 0.12], [6.2, 0], [18.8, 0], [19.4, 0.5], [20.6, 1], [24, 1]]
+export const firefliesAt = (hour) => along(FIRE, hour)
+export const snowSparkle = (hour) => along(SPARKLE, hour)
+function along(table, hour) {
+  const h = ((hour % 24) + 24) % 24
+  let i = 0
+  while (i < table.length - 2 && table[i + 1][0] <= h) i++
+  const [a, x] = table[i], [b, y] = table[i + 1]
+  return x + (y - x) * smooth((h - a) / (b - a))
+}
 
 // Snow (P.snow): the same hours keyed for a snowfield, from the three snow references. cover is the
 // snow's own ramp (shade → light): shade a blue that turns violet at low sun and never greys toward
@@ -68,37 +85,45 @@ export const WINTER = [
 ]
 for (const k of WINTER) if (k.same !== undefined) Object.assign(k, { ...WINTER[k.same], h: k.h, name: k.name })
 
-// The Dunes (P.sand): the same hours keyed for sand, after how painters and photographers describe dune
-// light (README, "The Dunes"). Sunlit sand is warm and the shade is lit by the sky, so it turns cool:
-// cover is the sand's ramp from a violet-blue shade through mauve and rose to ochre, apricot and a
-// cream that never reaches paper white. Midday bleaches it (pale, low contrast: shade lavender-grey,
-// light cream); the golden hours carry the most colour and contrast (ultramarine-violet shade, apricot
-// and amber light), the evening redder than the morning, then a rosy sunset; after sunset the sky fills
-// it all with blue. grass is the dune grass: a dry sage that turns straw in the light. No godrays: the
-// desert sky has no clouds to break the sun into beams. dust is the colour a dust haze or a sandstorm
-// fills the distance with.
+// The Dunes (P.sand), keyed for sand, on hours of their own (a first light before the sun is up, an afterglow once it
+// has gone). cover is the sand's own ramp: its shade is the sand's colour gone deeper and redder, a warm umber (the
+// sunlit sand all round fills it with its own light; never purple), rising through ochre and honey to a cream that
+// never reaches paper white. Midday is the palest; the golden hours carry the most colour, the evening redder than
+// the morning, then a terracotta sunset and afterglow. Only then does the sky fill it, a teal-blue shade under
+// silver-green moonlight. grass is the dune grass, the picture's cool half by day: teal-green in its shade, gold
+// where the low sun reaches it. No godrays: the desert sky has no clouds to break the sun into beams. dust is the
+// colour a dust haze or a sandstorm fills the distance with. fog: how thick the distance is (x P.light.fog).
+// And each hour's air and finish (P.air, P.film, P.grade; shaders: airFrag, film): haze, how much of it hangs in the
+// air; glow, bloom, thresh, the glow's colour, strength and onset; corner, sat, the corners' tint and the colour's
+// strength; lift, gain, split, what the darks and the lights lean toward and how far; leak, the light from the
+// sun's side; drift, the colour's drift over the land; sparkle, how much the sand glints.
 export const DESERT = [
-  { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#141c33', dust: '#2b2d43',
-    cover: ['#161d36', '#1d2642', '#26304f', '#303b5b', '#3b4766', '#475370', '#545f79', '#626b82'],
-    grass: ['#0b1521', '#111d2b', '#182534', '#212e3e', '#2b3746', '#36414f', '#424b57', '#4e5560'] },
-  { h: 4.8, name: 'night', same: 0 },
-  { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0, rayCol: '#c8c0e0', bg: '#4f5584', dust: '#6b6486',
-    cover: ['#2b2f63', '#373d74', '#474d84', '#5a5c8f', '#6e6b97', '#837a9c', '#97899f', '#a998a2'],
-    grass: ['#162541', '#20324e', '#2d3e58', '#3c4b5f', '#4e5866', '#61646b', '#736f71', '#857c77'] },
-  { h: 6.7, name: 'morning gold', shade: 1.1, rays: 0, rayCol: '#ffd9a0', bg: '#b9a7b4', dust: '#d6a780',
-    cover: ['#4f5496', '#6762a2', '#8772a4', '#a6839d', '#c3978f', '#dcad8a', '#ebc595', '#f5dab0'],
-    grass: ['#2f4c7b', '#475f84', '#627083', '#81837e', '#a19279', '#c3a37a', '#e0b684', '#f6cc97'] },
-  { h: 10, name: 'midday', shade: 0.85, rays: 0, rayCol: '#f6e8c8', bg: '#d8cbb6', dust: '#d4b08a',
-    cover: ['#7d7ea6', '#9590b0', '#ac9fae', '#c2aea8', '#d3bda6', '#e0caa9', '#ead6b2', '#f2e1bf'],
-    grass: ['#566783', '#697685', '#7e8684', '#979580', '#afa27f', '#c5af83', '#d8bd90', '#e8cba1'] },
+  { h: 0, name: 'night', shade: 0.92, rays: 0, rayCol: '#b6e0e7', bg: '#072a39', dust: '#223e3c', glow: '#bfe7e7', bloom: 0.9, thresh: 1.2, corner: '#072d3e', sat: 1.04, fog: 1.1, haze: 0.18, sparkle: 0.5, lift: '#03212b', gain: '#cce2c7', split: 0.8, leak: 0.8, drift: 0.3,
+    cover: ['#001420', '#03202c', '#09303d', '#18414b', '#2c545b', '#466b6d', '#688883', '#9bb1a3'],
+    grass: ['#001319', '#011f22', '#062929', '#0d352f', '#184035', '#274d3d', '#3a5a45', '#506950'] },
+  { h: 4.5, name: 'night', same: 0 },
+  { h: 5.5, name: 'first light', shade: 0.36, rays: 0, rayCol: '#f7d4ab', bg: '#a4ac90', dust: '#8d7e62', glow: '#fbe2bd', bloom: 0.85, thresh: 1.15, corner: '#32554c', sat: 1.04, fog: 1.15, haze: 0.28, sparkle: 0.3, lift: '#123831', gain: '#f8d9aa', split: 0.9, leak: 1.1, drift: 0.3,
+    cover: ['#233d40', '#3d524c', '#646550', '#8b775a', '#ae8b68', '#cba279', '#e2bd8f', '#f1d7ad'],
+    grass: ['#052727', '#0f3730', '#1e4737', '#33563c', '#4a6440', '#647244', '#817f4a', '#a29159'] },
+  { h: 6.7, name: 'morning gold', shade: 1.1, rays: 0, rayCol: '#ffe2a4', bg: '#e8d29e', dust: '#dbb37d', glow: '#ffe5b0', bloom: 0.85, thresh: 1.3, corner: '#85694d', sat: 1.04, fog: 1.05, haze: 0.3, sparkle: 0.3, lift: '#492e1e', gain: '#fceabe', split: 0.9, leak: 1.25, drift: 0.3,
+    cover: ['#533928', '#724f36', '#916843', '#b0824f', '#cc9f5f', '#e2bd79', '#f0d799', '#fbedbe'],
+    grass: ['#11311e', '#254526', '#3e592b', '#5a6c2e', '#798031', '#9d9435', '#c0a642', '#e1bc62'] },
+  { h: 10, name: 'midday', shade: 1.05, rays: 0, rayCol: '#fdf0cc', bg: '#ecdeb3', dust: '#e4c28e', glow: '#fff4d2', bloom: 0.45, thresh: 1.5, corner: '#a58e70', sat: 1.05, fog: 0.85, haze: 0.14, sparkle: 0.25, lift: '#553c2a', gain: '#fdf2cf', split: 0.8, leak: 0.95, drift: 0.3,
+    cover: ['#604734', '#7f5e43', '#9e7853', '#bb9161', '#d5ad72', '#e7c689', '#f2dca8', '#fbeec8'],
+    grass: ['#24361d', '#384a26', '#505d2c', '#686f32', '#818136', '#9d923c', '#bba447', '#d8b75f'] },
   { h: 15, name: 'midday', same: 4 },
-  { h: 17.5, name: 'evening gold', shade: 1.2, rays: 0, rayCol: '#ffc480', bg: '#d0a28c', dust: '#d89c6e',
-    cover: ['#4d4a8e', '#6a5b96', '#8b6b96', '#ab7d8e', '#c8907f', '#dfa678', '#edbd82', '#f6d29e'],
-    grass: ['#314577', '#4b5982', '#696b80', '#8a7e78', '#ac8f73', '#cba174', '#e6b67f', '#facb94'] },
-  { h: 18.5, name: 'sunset', shade: 0.9, rays: 0, rayCol: '#ffb090', bg: '#a98093', dust: '#bb867a',
-    cover: ['#3f377c', '#5a4588', '#7a548c', '#9b6489', '#ba7682', '#d48a7b', '#e6a079', '#f1b783'],
-    grass: ['#293866', '#414972', '#5b5a78', '#7a6d79', '#9b8276', '#b99676', '#d3a97d', '#e6bb8e'] },
-  { h: 19.4, name: 'blue hour', same: 2 },
+  { h: 17.5, name: 'evening gold', shade: 1.15, rays: 0, rayCol: '#ffd28a', bg: '#e8c180', dust: '#dfa86c', glow: '#ffd694', bloom: 0.9, thresh: 1.25, corner: '#77553f', sat: 1.05, fog: 1, haze: 0.3, sparkle: 0.3, lift: '#45281a', gain: '#fbe5bd', split: 0.9, leak: 1.35, drift: 0.3,
+    cover: ['#4d3020', '#6d452d', '#8d5c38', '#af7743', '#ce9450', '#e6b468', '#f4d18b', '#fce8b4'],
+    grass: ['#0e2e1d', '#244325', '#3c5629', '#58692b', '#797c2c', '#9e8f30', '#c4a240', '#e7b762'] },
+  { h: 18.5, name: 'sunset', shade: 1.05, rays: 0, rayCol: '#f8bd85', bg: '#d89d69', dust: '#c3855b', glow: '#f9cca1', bloom: 0.95, thresh: 1.2, corner: '#694637', sat: 1.05, fog: 1.05, haze: 0.31, sparkle: 0.3, lift: '#3d2016', gain: '#fad5ae', split: 0.95, leak: 1.35, drift: 0.3,
+    cover: ['#43291e', '#623d2d', '#82543b', '#a36b46', '#c3864f', '#dea462', '#efc380', '#fadea6'],
+    grass: ['#062725', '#143c2e', '#2b4f31', '#4a6030', '#6e712e', '#978230', '#c29442', '#e6aa67'] },
+  { h: 18.95, name: 'afterglow', shade: 0.52, rays: 0, rayCol: '#f8c698', bg: '#a17f5d', dust: '#977253', glow: '#fad3aa', bloom: 0.9, thresh: 1.22, corner: '#59392e', sat: 1.05, fog: 1.05, haze: 0.25, sparkle: 0.35, lift: '#3a1d19', gain: '#fad1a6', split: 0.92, leak: 1.1, drift: 0.3,
+    cover: ['#381e19', '#523127', '#6f4535', '#8d5b42', '#ac724f', '#c78d5f', '#deaa78', '#edc99a'],
+    grass: ['#012021', '#0a312d', '#164235', '#28533a', '#41633d', '#61743f', '#8c8342', '#b69658'] },
+  { h: 19.4, name: 'blue hour', shade: 0.4, rays: 0, rayCol: '#b9decd', bg: '#31606a', dust: '#486558', glow: '#cfe6c9', bloom: 0.85, thresh: 1.25, corner: '#0e3b49', sat: 1.04, fog: 1.05, haze: 0.2, sparkle: 0.4, lift: '#052932', gain: '#d9d7b1', split: 0.9, leak: 0.95, drift: 0.3,
+    cover: ['#021b26', '#072b36', '#163b43', '#2c4e51', '#43625e', '#61786b', '#878d73', '#b4a787'],
+    grass: ['#00181f', '#022629', '#0a3433', '#14413a', '#214e40', '#345b47', '#49684f', '#61775a'] },
   { h: 20.6, name: 'night', same: 0 },
   { h: 24, name: 'night', same: 0 },
 ]
@@ -167,7 +192,7 @@ export const WEATHER = [
 // low over the sand .. 1 much of it carried high as dust), shimmer (heat haze over the far sand at
 // midday), fill (how fast the wind smooths a raked trail: × the trail clock), bury (how much loose sand
 // the wind has heaped over the dune grass: 0 settled, more grass showing .. 1 drifted over it; settles
-// within about 10 s), rain (how hard it falls), pool (the share of the land in view its puddles stand
+// within about 10 s), rain (how hard it falls), pool (the share of the land its puddles stand
 // over once they have filled; they dry again after).
 export const DUST = [
   { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.3, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.04, bury: 0, rain: 0 },
@@ -175,9 +200,9 @@ export const DUST = [
   { key: 'haze', name: 'dust haze', sun: 0.6, haze: 0.55, wind: 0.7, drift: 0.3, grains: 0.06, lift: 0.5, shimmer: 0, fill: 0.4, bury: 0.25, rain: 0 },
   { key: 'storm', name: 'sandstorm', sun: 0.25, haze: 1, wind: 2.4, drift: 1.8, grains: 1, lift: 0.75, shimmer: 0, fill: 3, bury: 1, rain: 0 },
   // a rare desert rain, in three strengths: under grey cloud, the wind dropped and the sand laid by the wet
-  { key: 'drizzle', name: 'drizzle', sun: 0.7, haze: 0.12, wind: 0.6, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.2, bury: 0.3, rain: 0.15, pool: 0.025 },
-  { key: 'rain', name: 'rain', sun: 0.42, haze: 0.3, wind: 0.8, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.55, pool: 0.07 },
-  { key: 'downpour', name: 'downpour', sun: 0.28, haze: 0.45, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.15, rain: 1, pool: 0.14 },
+  { key: 'drizzle', name: 'drizzle', sun: 0.7, haze: 0.12, wind: 0.6, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.2, bury: 0.3, rain: 0.15, pool: 0 },
+  { key: 'rain', name: 'rain', sun: 0.42, haze: 0.3, wind: 0.8, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.55, pool: 0.2 },
+  { key: 'downpour', name: 'downpour', sun: 0.28, haze: 0.45, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.15, rain: 1, pool: 0.3 },
 ]
 
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
@@ -338,7 +363,7 @@ const _add = (v, c, k) => { v.x += c[0] * k; v.y += c[1] * k; v.z += c[2] * k }
 // the colour key at `hour`: { palette, bg, rayCol, shade, rays, name, cover }. A map's own keys (keys:
 // WINTER or DESERT, label for the name): w (0..1) brings in their light (haze, godrays, how much the
 // light shapes the tone); straw (0..1) turns the grass's ramp to their grass. cover is the ground
-// cover's own ramp at this hour (the snow's, the sand's).
+// cover's own ramp at this hour (the snow's, the sand's); film: its air and finish (the Dunes').
 export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'snow') {
   const h = ((hour % 24) + 24) % 24
   let i = 0
@@ -357,22 +382,24 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     cover: null,
   }
   if (winter <= 0 && straw <= 0) return key
-  // a map's keys share the hours (and so i and t) with the summer ones
-  const wa = keys[i], wb = keys[i + 1]
-  const extra = (k) => (wa[k] ? mixHex(wa[k], wb[k], t) : null)
+  // a map's own keys, on their own hours
+  let n = 0
+  while (n < keys.length - 2 && keys[n + 1].h <= h) n++
+  const wa = keys[n], wb = keys[n + 1], u = smooth((h - wa.h) / Math.max(wb.h - wa.h, 1e-6))
+  const extra = (k) => (wa[k] ? mixHex(wa[k], wb[k], u) : null), num = (k) => wa[k] + (wb[k] - wa[k]) * u
   const W = {
-    cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], t)),
+    cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], u)),
     // a map without a grass ramp of its own (the Marsh) keeps the summer one, turned
     // (the Stream keeps it as it is)
-    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], t)) : wa.ownGrass ? key.palette : key.palette.map(marshGrass),
-    bg: mixHex(wa.bg, wb.bg, t),
-    rayCol: mixHex(wa.rayCol, wb.rayCol, t),
-    shade: wa.shade + (wb.shade - wa.shade) * t,
-    rays: wa.rays + (wb.rays - wa.rays) * t,
+    grass: wa.grass ? wa.grass.map((c, j) => mixHex(c, wb.grass[j], u)) : wa.ownGrass ? key.palette : key.palette.map(marshGrass),
+    bg: mixHex(wa.bg, wb.bg, u),
+    rayCol: mixHex(wa.rayCol, wb.rayCol, u),
+    shade: num('shade'),
+    rays: num('rays'),
     dust: extra('dust'),
   }
   return {
-    name: winter > 0.5 ? `${label}, ${t < 0.5 ? wa.name : wb.name}` : key.name,
+    name: winter > 0.5 ? `${label}, ${u < 0.5 ? wa.name : wb.name}` : key.name,
     palette: key.palette.map((c, j) => mixHex(c, W.grass[j], straw)),
     bg: mixHex(key.bg, W.bg, winter),
     rayCol: mixHex(key.rayCol, W.rayCol, winter),
@@ -383,7 +410,19 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     bed: extra('bed'),
     sky: extra('sky'),
     mist: extra('mist'),
+    film: wa.lift ? { ...Object.fromEntries(['glow', 'corner', 'lift', 'gain'].map((k) => [k, extra(k)])), ...Object.fromEntries(['bloom', 'thresh', 'sat', 'fog', 'haze', 'split', 'leak', 'drift', 'sparkle'].map((k) => [k, num(k)])) } : null,
   }
+}
+
+// The lush grass by the Dunes' puddles: the summer meadow's ramp at this hour, but no darker than the dune grass
+// round it: at a low sun the dunes' shadows fall over both, and the summer ramp's forest green would go nearly
+// black beside the sand's umber. Nor is it much lighter (halfway), so it doesn't glare in the dunes' dawn. Its
+// colour is held back a little, as the Dunes' finish makes every colour stronger.
+export function lush(summer, dune) {
+  return summer.map((c, j) => {
+    const [L, a, b] = oklab(c), floor = oklab(dune[j])[0] + 0.01
+    return fromOklab([floor + Math.max(L - floor, 0) * 0.5, a * 0.86, b * 0.86])
+  })
 }
 
 // The Marsh's grass: the summer ramp turned toward the water's teal (hue +9° in OKLab, from lime toward

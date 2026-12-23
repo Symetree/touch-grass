@@ -51,6 +51,11 @@ export const DEFAULTS = {
     fog: 0.012,
     fogStart: 16, // metres from the camera before haze begins
   },
+  // the shadows the grass throws on itself, on what is mown beside it and into the hollow the cursor parts (shaders:
+  // grassShadeFrag; the Meadow, the Marsh and the Stream). amount: how far they drop the tone; depth: how far under
+  // the shadow's edge it is about two thirds dark (m); tufts: how unevenly tall the grass stands, in tufts a
+  // stride across, so it has something to throw shadows with (0 level)
+  grassShade: { amount: 0.5, depth: 0.14, tufts: 0.28, cast: 0.8, over: 0.4, blur: 0.05 },
   // what casts the Meadow's shade: 'clouds' (drifting cumulus, as on the other maps) or 'leaves' (a canopy
   // overhead, see `canopy`)
   // the clouds' shadows, drifting with the wind. cover: share of the ground in shade; size: the room each
@@ -58,7 +63,7 @@ export const DEFAULTS = {
   // heaped and torn the outline is; change: how fast they change shape; density: how much sun they stop
   // perHour: seconds of drift each hour of the day adds, so the clouds move along as the day runs or the
   // hour is dragged: a day at 2 h/min drifts them 1.7x as fast (at 90 s it was 4x, and their shadows raced)
-  clouds: { mode: 'clouds', cover: 0.36, size: 13, stretch: 1.35, speed: 0.22, density: 0.6, soft: 1, ragged: 0.6, change: 1, perHour: 20 },
+  clouds: { mode: 'clouds', cover: 0.2, size: 9, stretch: 1.35, speed: 0.22, density: 0.6, soft: 0.8, ragged: 0.6, change: 1, perHour: 20 },
   // leaf shade: the canopy overhead throws big shade masses with leafy outlines, and sunflecks (the sun's
   // pinhole images through gaps in the leaves, ellipses stretched along its azimuth) inside them. The
   // canopy stands `height` m up and is `deep` m thick, so its shadow lies away from the sun, swings round

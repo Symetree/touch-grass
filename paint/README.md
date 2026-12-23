@@ -82,19 +82,42 @@ and a fifth deep shade):
   - Before, the pattern was stretched along the sun about the map's middle. As the sun went round, the
     stretch turned with it and swirled the whole pattern round the view, twice as fast as the sun, and the
     sunflecks were drawn in a frame that turned with it. That was the shadows "rotating more than once".
+- **Grass shadows** (`grassTopFrag`, `grassShadeFrag` and `grassShade` in shaders.js, `drawGrassShade` in main.js, *Grass
+  shadows* in the panel; the Meadow, the Marsh and the Stream): the shade the grass throws on itself, so tufts have a lit
+  and a shaded side, a mown path lies in the shade of the grass beside it, and the hollow the cursor parts is dark inside.
+  - *How:* two small passes a frame over the 24 m round the focus. The first draws how tall the grass stands (its
+    tufts, as mown, sown, pressed down, and none on rocks or in the pools). The second walks 14 steps from each
+    spot toward the sun, or the moon, and keeps how high above the ground the shadow there passes. Each blade looks that up once, at its
+    root, and compares it with its own height, so a shadow's edge is a fringe of whole blades and never a line across them.
+  - *In the ramp:* a shadow only moves a blade's tone down the palette, so it brings no colour of its own. And only what differs from
+    a level sward shows (`uGrassK.w`), since the ramp and the dark roots were tuned with a sward's own shade in them. Against
+    the version before, the grass's mean colour moves by 7 of 255 at most (three maps at 9:00, 13:00 and 17:30).
+  - *The light sides* rise less than the dark ones sink, by a fixed most, and not at all in a cloud's shade. Without that
+    limit, banks with open water toward the sun glowed.
+  - *uneven tufts* makes the grass a little taller and shorter in tufts a stride across, or there would be little to throw a
+    shadow. At 0 it stands as level as it did.
+  - They fade with the sun in the rain and as the sun gives way to the moon. The tufts' shadows lean with each gust, as the tufts do. The
+    Snowfield and the Dunes, where plants stand apart, use only the next kind.
+  - *Cost* (RTX 4070 laptop, 1920×1080, game camera, off and on by turns): Meadow 4.6 → 5.0 ms a frame, Marsh 8.5 → 9.1,
+    Stream 8.4 → 8.8.
+  - *Research:* walking a height field toward the light is a known way to shade terrain
+    ([GameDev.net](https://gamedev.net/tutorials/_/technical/game-programming/real-time-heightmap-self-shadowing-using-the-strider-technique-r2125/),
+    [Microsoft Research](https://www.microsoft.com/en-us/research/?p=344873)). Painters' guides warn that
+    grass without shadows seems to float ([one on watercolour](https://paintingwithwatercolors.com/2023/12/painting-grass-with-watercolors)).
 - **Cloud shadows** (`cloudShade` in shaders.js, *Cloud shadows* in the panel; every map but the Dunes): the shade of
   fair-weather cumulus, from how thick the cloud is overhead.
-  - *Bodies:* one cloud to each 13 m cell (`size`), of every size, most of them small, running together where they
+  - *Bodies:* one cloud to each 9 m cell (`size`), of every size, most of them small, running together where they
     meet. So there are separate clouds with clear sky between, and none repeats.
   - *Shape:* the plane is bent by two sizes of noise, so no body keeps an even outline. Four finer sizes heap the
     edge up in uneven billows with creases between, tear it and leave scraps beside it (*ragged outline*). Each
     is about half the last and 0.64 as strong, the mix whose outlines are as crinkled as real cloud shadows'
     (perimeter dimension 1.35).
   - *Edge:* the sun is half a degree wide, so a real cloud's shadow fades over about a hundredth of the
-    cloud's height: a wide penumbra, not a line. `soft 1 m` sets it, and detail finer than it is lost in it.
+    cloud's height: a wide penumbra, not a line. `soft 0.8 m` sets it, and detail finer than it is lost in it.
     `density 0.6` lets 40% of the sun through, and the thin rim lets through more than the thick of it.
   - They drift gently with the wind, and each slowly swells, thins and changes shape on its way (*how fast they change*).
-  - `cover 0.36` shades about a third of the ground (21-44% of an 80 m stretch at any one moment).
+  - `cover 0.2` shades about a fifth of the ground (17-22% at any one moment), so the game view holds one to three small
+    clouds, now and then none. (At 0.36 and 13 m, 26-44%, one cloud often filled the view.)
   - Before, each cloud was an ellipse with eleven circles set evenly round its rim, and five of them repeated every 30 m,
     so the circles could be picked out. Plain layered noise over a threshold (tried first) has no circles but
     comes out as stringy scraps, not separate clouds.
@@ -119,6 +142,22 @@ and a fifth deep shade):
     metres of the camera, and leans toward the haze colour, never past it (at most 40%).
   - Where a beam lands, sunlit grass moves up the ramp by `ground`.
   - Cost: about 1 ms with all six beams on (4070, 3186×1842).
+- **The plants' own shadows on open ground** (`CAST`, `castTo`, `castShade` in shaders.js, `drawCast` in main.js; every map: sand, snow, bare
+  banks, mown paths and young sowings).
+  - *How:* the near blades, seed stalks, clover and reeds are drawn a second time, by the same vertex shaders, laid down along the light onto
+    the ground, into one 2048² picture of the 22 m round the focus. So a shadow is the plant's own shape, as grown, mown, blown by
+    the wind or parted by the cursor, from the first sprout on. No second copy of the movement has to be kept in step.
+  - *Look:* crisp at the foot and softer the higher what throws it stands (*softer with height*); one flat tone in the ground's own ramp. On
+    the snow they are softer still, as the straw's thin ends broke up into slivers there.
+  - Blades are drawn turned to the light, not to the camera, so the shadows stay as they are while the view turns.
+  - On the Snowfield and the Dunes a plant also shades those behind it (*plant on plant*).
+  - *With only the sky's light* (the blue hours) they draw in to a soft shade right under each plant, so it still stands on the ground, and the
+    change from the sun to the moon can't be seen.
+  - *Checked:* on the Dunes 24% of the shadowed spots changed in 0.1 s of wind, none in still air, and 0.9% when the camera turned 57°.
+  - *Cost* (as above): Meadow 7.0 → 7.4 ms a frame, Marsh 9.7 → 10.3, Stream 10.8 → 10.8, Snowfield 5.7 → 6.7, Dunes 4.6 → 5.6. The
+    drawing itself takes 0.3 to 0.5 ms (blades in 3 rows instead of 5), and is skipped on a Meadow nothing was sown or mown on.
+  - Sources: [GodotGrass](https://github.com/2Retr0/GodotGrass) and [foliage in UE4 (80.lv)](https://80.lv/articles/creating-next-gen-grass-in-ue4) on what
+    grass in ordinary shadow maps costs; [GPU Gems 3, ch. 16](https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch16.html) on bending plants in the vertex shader.
 - **Time of day** (`tod`, `src/daylight.js`). The sun rises at 6:00 in the east, peaks at 12:30 and
   sets at 19:00 in the west; at 12:00 it stands exactly at *sun azimuth / elevation*, and a full moon crosses
   the sky by night (*The sun, the moon and the sky*, below). 10:00-15:00 is
@@ -128,8 +167,8 @@ and a fifth deep shade):
 
   | hour | key | ramp ends (shade → light) | light shapes the tone | godrays |
   |---|---|---|---|---|
-  | 20:36-4:48 | night | blue-black → muted blue-green, values low and close | 0.55 | none |
-  | 5:36, 19:24 | blue hour | deep blue → grey-sage | 0.4 | faint |
+  | 20:36-4:48 | night | blue-black → silver-green: low, but with a clear moonlit side | 0.9 | none |
+  | 5:36, 19:24 | blue hour | deep blue → teal → pale straw | 0.55 | faint |
   | 6:42 | morning gold | deep teal → lemon gold | 1.1 | most (morning haze) |
   | 10:00-15:00 | midday | the tuned ramp: deep teal → pale lemon | 1.0 | as tuned |
   | 17:30 | evening gold | blue-teal → gold | 1.15 | strong, amber |
@@ -153,7 +192,9 @@ and a fifth deep shade):
   - *One light at a time.* Only one of them lights the land (`uSunDir`, how strongly in `uKey`). The sun's
     light fades out over its last few degrees; the moon's comes up once it is clear of the horizon and the
     sky is dark. Between them, in the blue hours, only the sky lights the land, from all round, and nothing
-    casts a shadow, so the change from one to the other can't be seen.
+    casts a shadow (but the soft shade right under a plant), so the change from one to the other can't be seen.
+  - *The moonlight falls from a little higher than a low moon stands*: at its true height all but the Dunes' crests lay in one even shade
+    until about 22:00.
   - Before, the light swung from the sun to a moon fixed in the sky: 126° between 5:00 and 6:00, still 32°
     up for most of it, so the shadows span round before every sunrise and again after sunset.
   - *The sky* is a soft gradient, lighter toward the horizon, with a few thin clouds brushed out along the
@@ -338,7 +379,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   regrows from 45% of the way (8.8 s): the cut leaves come back folded and open again, then the buds.
   Cut clover throws small leaf bits rather than blade tops. Leaves are the grass's own colours a
   touch cooler and greyer (the species plan's shift, 8° / ×0.86 / +0.01); a patch is set apart by
-  its shape, not by a darker colour, since dark only comes from cloud shadow. The ground under clover
+  its shape, not by a darker colour, since dark only comes from shadow. The ground under clover
   is nearly the canopy's tone (its lower leaves, not the deep roots of a sward), so at noon, dusk and
   dawn a patch measures as light as the grass around it. In the far ring (in the blur) low blades in
   clover's colour stand in for its leaves.
@@ -418,7 +459,7 @@ repo. Snow gets its own ramp row, and the Snowfield has its own key at every hou
   golden tan, from the first reference's tufts.
 - **Morning:** saturated blue-violet shade and a pale gold light, from the birch reference.
 - **Evening and sunset:** lilac shade and apricot light, from the pine reference.
-- **Night and blue hour:** the same structure, moved toward blue.
+- **Night and blue hour:** the same structure, moved toward blue: silver-blue snow in the moonlight, deep blue shade, the straw a dim gold-grey.
 
 The grass is straw, with no clover flowers in winter. The sun stands lower (*winter sun height*),
 which lengthens every shadow.
@@ -613,10 +654,11 @@ shadows or godrays. The shadow bake casts three things instead:
 *Dunes → dune / mesa / range shadows* sets each one's depth.
 
 **The tussocks' shadows.** Each tussock throws its shadow on the sand: long fingers of single leaves in a
-low sun, closing to one mass at its foot, and the same by moonlight. For every texel of the light field
-within 24 m of the focus `tuftsOver` walks toward the sun over the tussocks and keeps how far that point
-lies under their tops; the ground draws the leaves from it (`tuftShade`). What the mower has cut throws none,
-and what you sow throws its own, as tall as it has grown; those two are only read while something is cut or sown.
+low sun, closing to one mass at its foot, and the same by moonlight. Near the focus they are the plants' own
+(*The plants' own shadows on open ground*, above). Farther off, for every texel of the light field within 24 m
+`tuftsOver` walks toward the sun over the tussocks and keeps how far that point lies under their tops, and the
+sand there is shaded by that mass (`tuftShade`). Before, streaks from a noise picture stood in for the leaves everywhere:
+they didn't match the plants or move with them, and young plants threw none.
 
 **Light in the air** (`airFrag`, *The Dunes' light in the air*). A thin haze lies low over the sand and glows
 where the sun or the moon reaches it, more looking toward the light, so the pools of light rise off the
@@ -1411,11 +1453,13 @@ black, nothing neon. What the sources agree on, and how each point shaped the ke
   shade facing away from it turns relatively bluish (Gurney). So the warm end moves to gold and amber
   while the cool end stays blue-teal, and the contrast between them is the day's strongest.
 - **Blue hour** is cool (9000-12000 K) and nearly shadowless, in blues, teals and violets. So the ramp
-  goes blue-to-sage, low in contrast, with the light-driven shading turned well down.
+  goes blue through teal to a pale straw, with the light-driven shading turned well down.
 - **Moonlight** is the sun's white light, yet painters render it bluish or greenish: night vision moves
   to the rods (the Purkinje shift), and the eye's peak sensitivity shifts toward blue, so greens hold
-  up while reds and warms sink to near black. So night is desaturated blue-green, low and compressed in
-  value, never pure black.
+  up while reds and warms sink to near black. So night is blue-green and low in value, never pure black. It was
+  also compressed in value at first, and that read as one flat blue haze (at midnight the Meadow's brightest and darkest twentieths were 34 of 255
+  apart). [A nocturne still needs its full balance of values](https://theartistsroad.net/articles/colorsofthenight), so the moonlit side is now clearly
+  lighter and greener than the shade (82 apart), as it always was on the Dunes, and the water is teal over a moonlit bed, not brown.
 - **Ghibli** backgrounds change colour by time of day, avoid neon and electric greens, and blend grass
   into the ground despite its different shade; general practice is to match the light's colour to the
   sky's. So every key keeps the ramp's structure (only its ends move), and the distance haze follows
@@ -1553,4 +1597,4 @@ Re-run `python3 scripts/match.py --export` if the references or their crop boxes
 
   Ref 2's remaining gap is its long wind-combed foreground blades.
 - **Colour distance:** ref1 0.41, ref2 0.61, ref4 0.42.
-  - It's a little higher than when dark spots were baked into the grass, because the darks are now only cloud shadows and the streaks are kept faint by choice.
+  - It's a little higher than when dark spots were baked into the grass, because the darks are now only shadows and the streaks are kept faint by choice.

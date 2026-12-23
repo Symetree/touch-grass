@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, landShares, land, STREAM_LAND } from './fields.js'
-import { buildBlades, buildMirrorBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
+import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { createCurrent } from './flow.js'
@@ -137,6 +137,10 @@ const U = {
   // the bed under the water: its tile of stones (bed.js), and what it is (1 the Stream's, 0 the Marsh's; algae)
   uBedN: { value: null }, uBedC: { value: null }, uBedK: { value: new THREE.Vector4() },
   uBedP: { value: null }, uLook: { value: 0 }, // (the painted look of the bed and the rocks: P.marsh.look)
+  // the shadows the grass throws (drawGrassShade)
+  uGrassSh: { value: null }, uGrassShRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGrassK: { value: new THREE.Vector4(0, 0.14, 0, 0) },
+  // and those each plant casts (drawCast)
+  uCast: { value: null }, uCastRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uCastK: { value: new THREE.Vector4() }, uCastL: { value: 1 },
   ...ROCKU,
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
@@ -190,6 +194,8 @@ function compileAhead(map) {
   if (map === 'snow' || sandy) drawn.push(sandSplash.mesh)
   if (map === 'meadow') drawn.push(fireflies)
   for (const o of drawn) ask(o, sceneRT)
+  if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
+  for (const { of, m } of casters) if (of !== reeds || wet) ask(m, castRT, castCam, castScene)
   ground.material = was
   if (wet || sandy) for (const o of sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
   if (sandy) for (const [i, m] of [airMat, airBlurMat].entries()) askPass(m, airRT[i])
@@ -338,6 +344,69 @@ function mirrorOf(blades) {
   if (!mirrored.has(blades)) mirrored.set(blades, buildMirrorBlades(blades, blades === near.geometry ? 3 : 2))
   return mirrored.get(blades)
 }
+// ---- the shadows the grass throws (shaders: grassTopFrag, grassShadeFrag) -------------------------------
+// how high its tufts stand over the near tile (clumpTops); what stands round the focus now; and how high the
+// shadows reach there. The window holds the near tile and moves by 75 cm at a time, whole texels of both and of the softer copies the
+// shadows are read from, so nothing in it crawls as the view turns
+const TOPS = 1024, SHADE_WIN = 24, SHADE_SNAP = SHADE_WIN / 32
+const tops = { value: new THREE.DataTexture(new Uint8Array(TOPS * TOPS), TOPS, TOPS, THREE.RedFormat, THREE.UnsignedByteType) }, topTile = { value: 21 }
+Object.assign(tops.value, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
+const shadeOpts = { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }
+const topRT = new THREE.WebGLRenderTarget(1024, 1024, { ...shadeOpts, format: THREE.RedFormat })
+const shadeRT = new THREE.WebGLRenderTarget(768, 768, shadeOpts)
+const flat = { depthTest: false, depthWrite: false }, noShade = { uGrassSh: { value: null } } // (it can't read what it draws)
+const topMat = mat(S.bakeVert, S.grassTopFrag, flat, { ...noShade, uTops: tops, uTopTile: topTile })
+const shadeMat = mat(S.bakeVert, S.grassShadeFrag, flat, { ...noShade, uTop: { value: topRT.texture } })
+U.uGrassSh.value = shadeRT.texture
+// (the snow and the sand have shadows of their own: the straw and the tussocks stand apart there)
+const shadesGrass = (map = world.map) => map === 'meadow' || rainy(map)
+function drawGrassShade() {
+  if (U.uGrassK.value.x <= 0) return
+  const c = U.uNearC.value, s = SHADE_SNAP, d = U.uSunDir.value
+  U.uGrassK.value.w = 1.18 - 0.075 * Math.min(1.5, d.y / Math.max(Math.hypot(d.x, d.z), 1e-3)) // (measured: the mean of shadeRT.r over its grass's height)
+  U.uGrassShRect.value.set(Math.round(c.x / s) * s - SHADE_WIN / 2, Math.round(c.y / s) * s - SHADE_WIN / 2, SHADE_WIN, SHADE_WIN)
+  pass(topMat, topRT)
+  pass(shadeMat, shadeRT)
+}
+// ---- the shadows the plants cast (shaders: CAST) -------------------------------------------------------------
+// The near plants drawn again, laid down along the light onto the ground round the focus (seen from straight above). The
+// window moves by whole texels of its softer copies too, so nothing in it crawls
+const CAST = 2048, CAST_WIN = 22, CAST_SNAP = (CAST_WIN / CAST) * 32
+const castRT = new THREE.WebGLRenderTarget(CAST, CAST, { type: THREE.UnsignedByteType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
+const castScene = new THREE.Scene(), castCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+const casters = [near, stalks, trefoils, reeds].map((of) => {
+  const vert = { [near.uuid]: S.bladeVert, [stalks.uuid]: S.stalkVert, [trefoils.uuid]: S.trefoilVert, [reeds.uuid]: S.reedVert }[of.uuid]
+  const m = new THREE.Mesh(of.geometry, new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: S.castFrag, defines: { CAST: 1 }, uniforms: { ...of.material.uniforms, uCast: { value: null } }, // (it can't read what it draws)
+    side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  }))
+  m.frustumCulled = false
+  castScene.add(m)
+  return { of, m }
+})
+U.uCast.value = castRT.texture
+let castOf = null
+function drawCast() {
+  const K = U.uCastK.value
+  // (an untouched Meadow shows no open ground for them to fall on)
+  if ((K.x <= 0 && K.y <= 0) || (world.map === 'meadow' && !sown.size && state.now > cutUntil)) { U.uCastRect.value.z = 0; return }
+  const c = U.uNearC.value, s = CAST_SNAP
+  U.uCastRect.value.set(Math.round(c.x / s) * s - CAST_WIN / 2, Math.round(c.y / s) * s - CAST_WIN / 2, CAST_WIN, CAST_WIN)
+  if (castOf !== near.geometry) {
+    castOf = near.geometry
+    casters[0].m.geometry = buildCastBlades(castOf, 3)
+  }
+  for (const { of, m } of casters) { if (of !== near) m.geometry = of.geometry; m.visible = of.visible }
+  castCam.position.copy(U.uSunDir.value)
+  castCam.lookAt(0, 0, 0)
+  renderer.getClearColor(_mClear)
+  const alpha = renderer.getClearAlpha()
+  renderer.setClearColor(0x000000, 0)
+  renderer.setRenderTarget(castRT)
+  renderer.clear()
+  renderer.render(castScene, castCam)
+  renderer.setClearColor(_mClear, alpha)
+}
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   for (const g of mirrored.values()) g.dispose()
@@ -345,6 +414,9 @@ function rebuildBlades() {
   near.geometry.dispose()
   near.geometry = buildBlades({ tile: L.nearTile, density: B.density, perClump: B.perClump, clumpR: B.clumpR, rows: 5 })
   near.material.uniforms.uTile.value.z = L.nearTile
+  topTile.value = L.nearTile
+  tops.value.image.data = clumpTops(near.geometry.userData.clumps, L.nearTile, TOPS)
+  tops.value.needsUpdate = true
   stalks.geometry.dispose()
   stalks.geometry = buildStalks(near.geometry.userData.clumps)
   trefoils.geometry.dispose()
@@ -673,6 +745,10 @@ function syncUniforms() {
   // the ground regrows on the field species' clock (each plant on its own species')
   U.uMowP.value.set(M.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
   U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
+  const gs = P.grassShade, shades = shadesGrass()
+  U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, CAST_WIN / CAST)
+  U.uCastL.value = 1
+  U.uGrassK.value.set(shades ? gs.amount : 0, gs.depth, shades ? gs.tufts : 0, 1.1)
   spTable.set(P)
   const wd = W.dirDeg * D2R
   U.uWindDir.value.set(Math.cos(wd), Math.sin(wd))
@@ -822,6 +898,15 @@ function applyDay() {
   setSun(hour, desert || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
+  U.uGrassK.value.x *= Math.min(1, k.shade) * sky.k
+  U.uCastK.value.x *= sky.k
+  U.uCastK.value.y *= sky.k * (desert ? sand.wx.sun : 1)
+  if (snow.w > 0) { U.uCastK.value.x *= snow.wx.sun; U.uCastK.value.y *= snow.wx.sun }
+  // (with only the sky's light, a soft shade right under them, so they still stand on the ground. The light passes from
+  // the sun to the moon while there is no reach at all, so nothing is seen to turn)
+  U.uCastL.value = smooth(0, 0.3, sky.k)
+  U.uCastK.value.x = Math.max(U.uCastK.value.x, 0.55 * P.grassShade.cast * (1 - smooth(0, 0.5, sky.k)))
+  U.uCastK.value.z *= 1 + 1.5 * (1 - U.uCastL.value)
   U.uSheen.value.x *= k.shade * sky.k
   hexVec(k.bg, U.uBg.value)
   U.uRayP.value.x *= k.rays * sky.k
@@ -862,6 +947,8 @@ function applyDay() {
     // the distance with the hour's mist, and the wind roughens the water; the water itself takes the hour's
     // silt, sky and ramp (its row of the LUT) and greys toward steel as the sun goes
     const x = marsh.wx, M = P.marsh
+    U.uGrassK.value.x *= x.sun
+    U.uCastK.value.x *= x.sun
     U.uLight.value.x *= 0.35 + 0.65 * x.sun
     U.uLight.value.y *= 0.2 + 0.8 * x.sun
     U.uSheen.value.x *= x.sun
@@ -940,7 +1027,7 @@ function sandTiles() {
   U.uPit.value ??= createPits()
 }
 // (cloud: the clouds' head start on the wind's clock, so the Meadow opens with a cloud's edge crossing the view)
-const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 730 }
+const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 930 }
 const _bg = new THREE.Vector3()
 
 // ---- maps, and the Snowfield's and the Dunes' weather ------------------------------------------------
@@ -2176,6 +2263,8 @@ function frameUniforms() {
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, sky.sun.y) : 0, state.time, 0, 0)
   // the sun glinting in the water's highlights (where the water pass marks them: compositeFrag's sunStars)
   compMat.uniforms.uStars.value.set(hasWater() && world.map !== 'desert' ? P.marsh.sparkle : 0, state.time, 0, 0) // (none at the Dunes' puddles)
+  drawGrassShade()
+  drawCast()
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
   fireflies.material.uniforms.uFlyC.value.set(_f.x, _f.z, 9, 0.17)
   AIRU.uAir2.value.set(_f.y, state.time * P.air.drift, P.air.banks, P.air.sky)
@@ -2364,7 +2453,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent,
+  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

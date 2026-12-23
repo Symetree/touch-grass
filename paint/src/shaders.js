@@ -1033,6 +1033,8 @@ uniform sampler2D uPit;     // the dabs rain leaves on sand (grain.js)
 vec2 rectUv(vec2 xz, vec4 r) { return (xz - r.xy) / r.zw; }
 float inside(vec2 uv, float m) { vec2 a = abs(uv - 0.5); return 1.0 - smoothstep(0.5 - m, 0.5, max(a.x, a.y)); }
 vec4 terrainAt(vec2 xz) { return texture(uTerrain, rectUv(xz, uTerrRect)); }
+float castShade(vec2 xz, float far);
+uniform vec4 uCastK; // the shadows the plants cast (below): how dark on the ground (0: nothing casts), on the plants, how far a shadow softens (m to each m up), a texel (m)
 vec4 paintAt(vec2 xz) {
   vec2 uv = rectUv(xz, uPaintRect);
   return mix(vec4(uPaintMean.x, uPaintMean.yz, 0.5), textureLod(uPaint, uv, 0.0), inside(uv, 0.06)); // (Lod: it is read inside loops, where the compiler can't take a slope; the texture has one size)
@@ -1045,10 +1047,7 @@ vec4 dynAt(vec2 xz) {
 // the sun, closing to one mass toward the foot. m: how far under their tops this point lies; frag: per pixel (a
 // blade's root only wants the mass)
 float tuftShade(vec2 xz, float m, bool frag) {
-  if (!frag) return smoothstep(0.05, 0.6, m);
-  vec2 s = normalize(uSunDir.xz + vec2(1e-5));
-  float n = texture(uSandN, vec2(dot(xz, vec2(-s.y, s.x)), dot(xz, s) * clamp(uSunDir.y * 0.22, 0.02, 0.14)) * 0.62).r;
-  return smoothstep(0.0, 0.14, m - 0.62 * n * n);
+  return castShade(xz, smoothstep(0.05, 0.6, m)) * min(uCastK.x * 1.25, 1.0);
 }
 float baseTone(float paint, vec3 n, vec4 dyn) {
   float t = paint;
@@ -1090,6 +1089,75 @@ vec3 mowAt(vec2 xz, float R) {
   float cut = clamp((m.a - uNow) / max(R, 1e-3), 0.0, 1.0);
   return vec3(smoothstep(0.0, 1.0, 1.0 - cut), m.r > 10.0 ? vec2(0.0) : m.rg); // (a clock, not a lean: they start at 1000)
 }
+float nearZone(vec2 xz);
+// ---- the shadows the grass throws (P.grassShade) ----
+// (uGrassSh) r: how high the shadow stands over the ground here (m), g: how tall the grass itself does (grassShadeFrag)
+uniform sampler2D uGrassSh;
+uniform vec4 uGrassShRect;
+uniform vec4 uGrassK; // how far they drop the tone (0: none on this map, or no sun), how deep under their edge they fill (m), how uneven the tufts stand, how high they reach on average in a level sward (x its height)
+vec2 grassShAt(vec2 xz) {
+  vec2 uv = rectUv(xz, uGrassShRect);
+  return mix(textureLod(uGrassSh, vec2(0.5), 12.0).rg, textureLod(uGrassSh, uv, 0.0).rg, inside(uv, 0.08)); // (past the window, the mean)
+}
+// how dark it is d m under a shadow's edge (0 .. 1)
+float shadeUnder(float d) { return 1.0 - exp(-max(d - 0.015, 0.0) / uGrassK.y); }
+// how much more of the sun the grass round it keeps from a point y m over the ground at xz than a level sward H m tall
+// would at that height (less than 0: it stands clearer). Every sward shades its own feet, and the ramp and the
+// root's dark (uLight.w) were tuned with that in them, so only what differs shows: the field keeps its colours, its
+// tufts' lit sides rising as their far sides sink. H 0: all of it. One look-up for each blade, where it stands: so a
+// shadow's edge runs along whole blades, and never as a line drawn over them
+float grassShade(vec2 xz, float y, float H, vec4 dyn) {
+  if (uGrassK.x <= 0.0) return 0.0;
+  float s = shadeUnder(grassShAt(xz).r - y) - shadeUnder(H * uGrassK.w - y);
+  // the light sides rise less, and never far (a bank with open water on its sunny side has nothing to shade its feet,
+  // and would glow; the palest lemon is near white), and not at all in a cloud's shade
+  return s < 0.0 ? 0.2 * (exp(4.0 * s) - 1.0) * dyn.g : s * mix(0.3, 1.0, dyn.g);
+}
+// ---- the shadows the plants cast (P.grassShade.cast) ----
+// The plants drawn a second time each frame, by the very shaders that draw them (CAST), but laid down along the light onto
+// the ground: so a shadow is the plant's own, as grown, cut, bent by the wind or parted by the cursor as it is.
+// uCast: r how much of the ground here lies in one's shadow, g how high over the ground what throws it is (x CAST_H m)
+#define CAST_H 2.0
+uniform sampler2D uCast;
+uniform vec4 uCastRect;
+uniform float uCastL; // how far they reach from the light: 1, or in the blue hours, with only the sky's light, toward 0: a plant then shades just the ground under it
+// where the shadow of what is h m over the ground at xz falls, the land there facing n
+vec2 castTo(vec2 xz, float h, vec3 n) {
+  vec2 s = normalize(uSunDir.xz + vec2(1e-5));
+  float t = max(uSunDir.y / max(length(uSunDir.xz), 1e-3) + dot(n.xz, s) / max(n.y, 0.2), 0.17);
+  return xz - s * h / t * uCastL;
+}
+#ifdef CAST
+out float vCast; // (m over the ground)
+vec4 castPos(vec3 p, vec4 ter, float dip) {
+  vCast = p.y + dip - ter.x;
+  return vec4((castTo(p.xz, vCast, ter.yzw) - uCastRect.xy) / uCastRect.zw * 2.0 - 1.0, 0.0, 1.0);
+}
+#endif
+// how far the ground at xz lies in the plants' shadow (0..1): crisp at a plant's foot, softer the higher what throws it.
+// Past the near plants, far (what the map has for the distance)
+float castShade(vec2 xz, float far) {
+  float k = smoothstep(0.1, 0.7, nearZone(xz));
+  if (uCastK.x <= 0.0 || uCastRect.z <= 0.0 || k <= 0.0) return far;
+  vec2 uv = rectUv(xz, uCastRect), b = textureLod(uCast, uv, 3.0).rg;
+  float MIN = 1.4, C0 = 0.1;
+#ifdef COVER
+#if COVER == 2
+  MIN = 3.4; // (the straw's thin ends broke up into slivers on the bright snow)
+  C0 = 0.2;
+#endif
+#endif
+  float h = b.g / max(b.r, 0.01) * CAST_H, w = max(h * uCastK.z, uCastK.w * MIN), lod = log2(w / uCastK.w);
+  vec2 e = vec2(0.36, 0.14) * w / uCastRect.z;
+  float c = 0.25 * (textureLod(uCast, uv + e, lod).r + textureLod(uCast, uv - e, lod).r + textureLod(uCast, uv + vec2(-e.y, e.x), lod).r + textureLod(uCast, uv + vec2(e.y, -e.x), lod).r);
+  return mix(far, smoothstep(C0, 0.8, c) * mix(1.0, 0.72, smoothstep(0.25, 1.0, h)), k);
+}
+// and how far a point of a plant, h m over the ground, lies in the shadow of the ones between it and the light
+float castOver(vec2 xz, float h, vec3 n) {
+  if (uCastK.y <= 0.0 || uCastRect.z <= 0.0) return 0.0;
+  vec2 uv = rectUv(castTo(xz, h, n), uCastRect), c = textureLod(uCast, uv, 2.5).rg;
+  return c.r * smoothstep(0.0, 0.16, c.g / max(c.r, 0.01) * CAST_H - h) * inside(uv, 0.05);
+}
 // ---- species (species.js) ----
 vec4 spRow(float id, int c) { return texelFetch(uSpTab, ivec2(c, int(id + 0.5)), 0); }
 float lutY(float row) { return (row + 0.5) / uSpK.w; }
@@ -1102,6 +1170,11 @@ float spNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(spHash(i), spHash(i + vec2(1, 0)), u.x), mix(spHash(i + vec2(0, 1)), spHash(i + vec2(1, 1)), u.x), u.y);
+}
+// how unevenly tall the grass stands (-1 .. 1), in tufts a stride across and smaller ones between
+float tuftRise(vec2 p) {
+  p = mat2(0.8, -0.6, 0.6, 0.8) * p;
+  return (spNoise(p * 1.15 + 3.1) * 0.7 + spNoise(mat2(0.6, 0.8, -0.8, 0.6) * p * 2.6 + 17.3) * 0.3 - 0.5) * 2.0;
 }
 // three octaves of it, turned against each other (the sand's masses, streaks and ripples)
 float sfbm(vec2 p) {
@@ -1156,6 +1229,9 @@ vec4 pushAt(vec2 xz) {
   return mix(vec4(0.0), texture(uPush, uv), inside(uv, 0.02));
 }
 vec2 camDirXZ(vec2 xz) {
+#ifdef CAST
+  return normalize(uSunDir.xz + vec2(1e-5)); // (a card faces the light it casts in: so its shadow stays as it is while the camera turns)
+#endif
   vec2 d = uCamPos.xz - xz;
   float l = length(d);
   return l > 1e-4 ? d / l : vec2(0.0, 1.0);
@@ -1539,6 +1615,7 @@ void main() {
   if (lf <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
   float sink = 1.0 - mix(0.55, 1.0, pl.cut) * pl.wither; // an old plant's stubble sinks away
   float tuft = 1.0 + s3.z * (vnoise(cpos * 1.1) - 0.5) * 2.0;
+  if (uGrassK.z > 0.0) tuft += uGrassK.z * tuftRise(cpos);
 
   vec4 ter = terrainAt(r);
   // on the Marsh nothing grows in the pools that never dry (the clump goes as one)
@@ -1629,6 +1706,10 @@ void main() {
   // (at the water the grass's feet are seen, not hidden in the sward: a blade comes out of the ground narrow)
   if (uMarsh.x > 0.0 && uSand.x <= 0.0) w *= mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 0.45, t)), 1.0 - smoothstep(0.05, 0.22, ter.x - uMarsh.y));
   p.xz += side * position.x * w * 0.5;
+#ifdef CAST
+  gl_Position = castPos(p, ter, coverDip); // (its shadow has no colour)
+}
+#else
 
   // tone: one value per blade from its root, then a base-to-tip gradient
   float tone = baseTone(pf.r, ter.yzw, dyn) + (aSeed.w - 0.5) * uLight2.y;
@@ -1643,6 +1724,10 @@ void main() {
   tone += brushRing(r) * 0.22 + rl;
   vTone = tone + t * uLight.z * mix(0.5, 1.0, dyn.g) + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
   vTone -= 0.13 * (1.0 - smoothstep(0.0, 0.2, rd)) * (1.0 - t); // (its foot in the rock's shade)
+  float gsh = grassShade(r, rise, uBlade.x * s0.x * hf, dyn) * mix(0.55, 1.0, grow); // (light off the sunlit grass beside it reaches into a mown path)
+  vTone -= uGrassK.x * gsh;
+  float csh = castOver(p.xz, rise - sd, ter.yzw) * mix(0.3, 1.0, dyn.g);
+  vTone -= uCastK.y * csh;
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * mix(0.85, 0.4, pl.cut);
   // by the Dunes' puddles the dune grass turns lush (toward the summer meadow's own green): in them and
@@ -1669,10 +1754,11 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   // (a blade faces the way it is turned, over the lie of the land; the light comes through its thin tip)
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t));
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh)));
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
 }
+#endif
 `
 
 // ---- seed stalks: a tuft left to grow sends a few up (75-100% of its grow time) -------------------------
@@ -1767,6 +1853,10 @@ void main() {
   float size = s2.z > 1.5 && s2.z < 2.5 ? 0.03 : 0.045;
   float w = max(stemW, headW(s2.z, u) * size * zig * head * (t > HEAD0 ? 1.0 : 0.0)) * inversesqrt(keep) * mix(0.4, 1.0, vis);
   p.xz += side * position.x * w;
+#ifdef CAST
+  gl_Position = castPos(p, ter, coverDip); // (its shadow has no colour)
+}
+#else
 
   float sun = mix(0.2, 1.0, dyn.g);
   float tone = baseTone(pf.r, ter.yzw, dyn) + (h2 - 0.5) * uLight2.y;
@@ -1776,7 +1866,7 @@ void main() {
   tone += rayLift(vec3(r.x, ter.x, r.y), dyn);
   // the head stands above the canopy in the open light: lighter than the leaves below it
   tone += t * uLight.z * mix(0.5, 1.0, dyn.g) * 1.3 + t * dyn.r * uLight2.x * sun - (1.0 - t) * (1.0 - t) * uLight.w * s3.w;
-  vTone = tone;
+  vTone = tone - uGrassK.x * grassShade(r, rise, uBlade.x * s0.x, dyn) - uCastK.y * castOver(p.xz, rise - sd, ter.yzw) * mix(0.3, 1.0, dyn.g);
   vRows = vec2(s2.x, s2.w);
   vMix = step(HEAD0 - 0.001, t) * mix(0.15, 0.8, ripe);
   vSnow = 0.0;
@@ -1791,6 +1881,7 @@ void main() {
   vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
+#endif
 `
 
 // ---- clover: trefoil leaves on runners --------------------------------------------------------------
@@ -1914,7 +2005,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   float rl = rayLift(base, dyn);
   tone -= near;
   tone += rl + brushRing(c) * 0.22;
-  vTone = tone;
+  vTone = tone - 0.6 * uGrassK.x * grassShade(c, p.y - ter.x, uBlade.x * s0.x, dyn);
   vSnow = 0.0;
   vSnowTone = 0.0;
   if (uSnow.x > 0.0) {
@@ -1928,6 +2019,9 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   vFog = fogAt(wp.xyz); // (the flower)
   vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
+#ifdef CAST
+  gl_Position = castPos(p, ter, 0.0);
+#endif
 }
 void main() {
   // only the centre leaf's instance carries the plant's flower
@@ -2013,6 +2107,10 @@ void main() {
     band = position.y - 0.55;
   }
 
+#ifdef CAST
+  gl_Position = castPos(p, ter, -sd);
+}
+#else
   // tone: the painted field's where the leaf stands, as for a blade; then its light: higher on the
   // ramp the more it faces the sun (and only in sunlight), the field's sheen, the low leaves darker
   // than the high ones as a blade's root is darker than its tip, each leaflet a touch lighter toward
@@ -2033,7 +2131,7 @@ void main() {
   tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
   float rl = rayLift(vec3(r.x, ter.x, r.y), dyn);
   tone += brushRing(r) * 0.22 + rl;
-  vTone = tone;
+  vTone = tone - uGrassK.x * grassShade(r, p.y - ter.x, uBlade.x * s0.x, dyn) - uCastK.y * castOver(p.xz, p.y - ter.x, ter.yzw) * mix(0.3, 1.0, dyn.g);
   vRows = vec2(s2.x, uWitherRow);
   vMix = pl.wither * 0.85;
   vSnow = 0.0;
@@ -2052,6 +2150,7 @@ void main() {
   vSky = skyLit(normalize(ter.yzw), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
+#endif
 `
 
 // ---- the Marsh's reeds: beds of reed-mace (cattails) along the water's edge ------------------------
@@ -2135,6 +2234,10 @@ void main() {
   // a leaf turns its face partly to the camera (a strap, not a sliver), partly across its own arch
   if (leaf) side = normalize(mix(side, vec2(-outD.y, outD.x), 0.35));
   p.xz += side * position.x * w * 0.5;
+#ifdef CAST
+  gl_Position = castPos(p, ter, 0.0); // (its shadow has no colour)
+}
+#else
   // tone: darker low down, lighter up the leaf; cloud shade, gust glints, the godrays, the rain's wet
   float sun = mix(0.2, 1.0, dyn.g);
   float tone = 0.3 + 0.42 * u + 0.14 * sun + (rh(ph + 10.0) - 0.5) * 0.14 + ((dot(normalize(vec3(outD.x, 1.5, outD.y)), uSunDir) - 0.83 * uSunDir.y) * uKey.x + 0.83 * uKey.y - 0.6) * 0.25 * sun;
@@ -2158,6 +2261,7 @@ void main() {
   vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(camDirXZ(base), 0.0).xzy), dyn.g);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
+#endif
 `
 
 // ---- rocks (rocks.js) ----------------------------------------------------------------------------------
@@ -2735,7 +2839,7 @@ void main() {
   // some sky light in the shade
   float tone = baseTone(pf.r, ter.yzw, dyn) + rayLift(top, dyn);
   float camDist = length(top - uCamPos);
-  tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist));
+  tone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist)) + 0.6 * uGrassK.x * grassShade(r, p.y - ter.x, uBlade.x * s0.x, dyn);
   float petal = kind < 0.5 ? uPetalRows.x : kind < 1.5 ? uPetalRows.y : kind < 2.5 ? uPetalRows.z : kind < 3.5 ? uPetalRows.w : uGoldRow;
   float eye = kind > 2.5 && kind < 3.5 ? uPetalRows.x : kind > 1.5 && kind < 2.5 ? uPetalRows.z : uGoldRow;
   if (head > 0.5) {
@@ -2849,7 +2953,7 @@ void main() {
   vec3 n = qrot(iQuat, vec3(0.0, 0.0, 1.0));
   tone += (abs(dot(n, uSunDir)) - 0.5) * (top ? 0.04 : 0.1) * sun * uKey.x;
   float rl = rayLift(iPos, dyn);
-  vTone = tone + rl;
+  vTone = tone + rl - 0.5 * uGrassK.x * grassShade(xz, iPos.y - ter.x, 0.0, dyn);
   vRows = vec2(iExtra.z, 0.0);
   vMix = 0.0;
   // snow the mower threw up: lit as the snow it came from, a touch lighter in the air
@@ -2866,6 +2970,15 @@ void main() {
 `
 
 // colour from the ramp
+// (laid down along the light: castPos. Drawn so that the higher of two stays)
+export const castFrag = /* glsl */ `
+in float vCast;
+out vec4 o;
+void main() {
+  if (vCast < 0.0) discard; // (what is under the sand or the snow)
+  o = vec4(1.0, vCast / 2.0, 0.0, 1.0);
+}
+`
 export const toneFrag = /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
@@ -2917,6 +3030,60 @@ void main() {
   vec4 calm = vec4(0.3, 1.0, 0.0, 1.0);
   float tone = canopyTone(pf, ter, dyn, xz, t);
   o = vec4(tone, dyn.g, canopyTone(pf, ter, calm, xz, t), 1.0);
+}
+`
+
+// ---- the shadows the grass throws -----------------------------------------------------------------
+// Two passes a frame over a window round the near blades. The first draws how tall the grass stands there (r, m): its
+// tufts, where the blades have them (uTops: clumpTops), as cut, sown or pressed down as they are.
+export const grassTopFrag = NOISE + FIELDS + /* glsl */ `
+uniform sampler2D uTops;
+uniform float uTopTile; // the tile's size (m)
+uniform vec4 uBlade, uBlade2, uPushK;
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 p = uGrassShRect.xy + vUv * uGrassShRect.zw;
+  Plant pl = plantAt(p);
+  vec4 s0 = spRow(pl.id, 0), s1 = spRow(pl.id, 1), s3 = spRow(pl.id, 3);
+  float grow = mowAt(p, s1.x * (1.0 - s1.y)).x * (1.0 - pl.cut);
+  float h = uBlade.x * s0.x * mix(uMowP.x / s0.x, 1.0, grow);
+  // (the wind leans the tufts over, so in a gust their shadows go with them: these are the tops over p now, not its roots)
+  vec2 q = p - uWindDir * uWind.x * s1.w * (0.2 + 0.9 * dynAt(p).r) * h * 0.8;
+  h *= 1.0 + (texture(uTops, q / uTopTile).r - 0.5) * 2.0 * uBlade2.y * s3.x;
+  h *= 1.0 + s3.z * (vnoise(q * 1.1) - 0.5) * 2.0 + uGrassK.z * tuftRise(q);
+  h *= smoothstep(0.05, 0.75, pl.age / s1.x) * (1.0 - mix(0.55, 1.0, pl.cut) * pl.wither);
+  vec2 lean = pushAt(p).xy * uPushK.x;
+  h *= 1.0 - smoothstep(0.0, 1.3, dot(lean, lean));
+  float rd = 0.6 - rockField(p).r;
+  h *= smoothstep(0.0, 0.04, rd) * (1.0 - 0.42 * (1.0 - smoothstep(0.03, 0.42, rd)));
+  if (uMarsh.x > 0.0) h *= smoothstep(uMarsh.z - 0.03, uMarsh.z + 0.06, terrainAt(p).x);
+  o = vec4(h, 0.0, 0.0, 1.0);
+}
+`
+// The second walks from each spot toward the sun over those tops, and keeps how high above the ground the shadow of
+// the tallest thing on the way passes. Whatever stands there compares its own height with that (grassShade). The steps
+// lengthen, and read the tops that much softer, so a shadow softens as it falls further
+export const grassShadeFrag = FIELDS + /* glsl */ `
+uniform sampler2D uTop;
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 p = uGrassShRect.xy + vUv * uGrassShRect.zw;
+  vec2 s = normalize(uSunDir.xz + vec2(1e-5));
+  vec3 n = terrainAt(p).yzw;
+  // (over the lie of the land: on a slope turned from the sun they fall further)
+  float tanEl = max(uSunDir.y / max(length(uSunDir.xz), 1e-3) + dot(n.xz, s) / max(n.y, 0.2), 0.14);
+  float own = textureLod(uTop, vUv, 0.0).r, S = 0.0, px = uGrassShRect.z / float(textureSize(uTop, 0).x);
+  float far = min(0.85 / tanEl, 3.2);
+  const float N = 14.0;
+  int steps = LOOP_N(uTop, 14);
+  for (int i = 0; i < steps; i++) {
+    float u = (float(i) + 0.5) / N, t = 0.02 + far * u * (0.3 + 0.7 * u);
+    float lod = max(log2(far / N * (0.3 + 1.4 * u) / px) - 0.5, 0.0);
+    S = max(S, textureLod(uTop, vUv + s * t / uGrassShRect.zw, lod).r - t * tanEl);
+  }
+  o = vec4(S, own, 0.0, 1.0);
 }
 `
 
@@ -3205,6 +3372,7 @@ vec3 bedAt(vec3 P, vec3 vn, float sun, vec4 k, vec2 along, vec2 dx, vec2 dy, out
   vec3 hour = uBed / max(dot(uBed, vec3(0.3333)), 1e-3);
   float bright = dot(uBed, vec3(0.3333)) / 0.257;
   float nl = max(dot(n, uSunDir), 0.0);
+  c = mix(dot(c, vec3(0.3, 0.55, 0.15)) * vec3(0.72, 1.06, 1.16), c, mix(0.35, 1.0, smoothstep(0.45, 0.9, bright))); // (moonlight: colours pale to its blue-green)
   return c * mix(vec3(1.0), hour, 0.35) * bright * ((0.38 + 0.2 * n.y) * mix(vec3(0.86, 0.95, 1.08), vec3(1.0), 0.5 + 0.5 * sun) * ao + (0.06 + 0.4 * nl) * sun * (0.55 + 0.45 * ao));
 }
 #endif
@@ -3221,10 +3389,27 @@ void main() {
 #endif
   vec4 pf = paintAt(vXZ);
   vec3 mw = mowAt(vXZ, uMowP.y);
+#if COVER != 1
+  // the plants' shadows on it: where it lies open (mown, or while a sowing comes up; under a standing sward it is dark
+  // already), and on the snow and the bare banks
+  float csh = castShade(vXZ, 0.0) * uCastK.x, sunny = dyn.g * (1.0 - csh);
+  Plant hp0 = plantAt(vXZ);
+  float young = max(hp0.cut, 1.0 - smoothstep(0.3, 0.9, hp0.age / spRow(hp0.id, 1).x));
+  float bare = max(1.0 - mw.x, young);
+  dyn.g *= 1.0 - 0.6 * csh * bare; // (the ground there is its dark root layer already)
+#else
+  const float bare = 0.0;
+#endif
   float base = baseTone(pf.r, vN, dyn);
   float root = base - uLight.w * 0.9 + (1.0 - mw.x) * uMowP.z * 1.5;
   float sun = mix(0.2, 1.0, dyn.g);
   float canopy = base + uLight.z * 0.6 + sheenAt(pf, dyn, camDirXZ(vXZ)) * 0.7 * sun + dyn.r * uLight2.x * 0.5 * sun;
+  // the grass's shadows: where it is mown (its roots are dark enough where it stands), and on the canopy it stands in for
+  if (uGrassK.x > 0.0) {
+    vec2 gs = grassShAt(vXZ);
+    root -= 0.55 * (1.0 - bare * step(0.001, uCastK.x)) * uGrassK.x * mix(0.3, 1.0, dyn.g) * shadeUnder(gs.r - gs.g * 1.12);
+    canopy -= uGrassK.x * grassShade(vXZ, gs.g * 0.75, gs.g, dyn);
+  }
   float nz = nearZone(vXZ) * mix(0.35, 1.0, keepAt(vXZ));
   float k = mix(0.65, 1.0, 1.0 - farZone(vXZ)) * (1.0 - nz);
   // the ground under a fresh sowing keeps the old grass's colour and turns to the new species' as
@@ -3308,6 +3493,7 @@ void main() {
     // snow on the ground, with the painter's darker foreground as the grass has; where a mower stroke
     // has just cleared it, it lies thin and the cut straw shows through; a mown path's walls tip the
     // light, and its floor sits a touch into the shade
+    dyn.g = sunny;
     vec3 sn = normalize(mix(normalize(vN), vec3(0.0, 1.0, 0.0), 0.65 * uSnowW.z)); // the land, smoothed by the blanket
     float cl = 0.0;
     if (cut) {
@@ -3343,8 +3529,8 @@ void main() {
       vec3 bn;
       vec2 along;
       vec4 bk = bedLay(xz, h, along);
-      if (uLook > 0.5) silt = bedPaint(vWP, normalize(vN), mix(0.2, 1.0, dyn.g), bk, bdx, bdy, bn);
-      else silt = bedAt(vWP, normalize(vN), mix(0.2, 1.0, dyn.g), bk, along, bdx, bdy, bn);
+      if (uLook > 0.5) silt = bedPaint(vWP, normalize(vN), mix(0.2, 1.0, sunny), bk, bdx, bdy, bn);
+      else silt = bedAt(vWP, normalize(vN), mix(0.2, 1.0, sunny), bk, along, bdx, bdy, bn);
       face = normalize(mix(face, bn, 0.5 * bed));
     }
     // at a rock's foot the soil lies bare, with gravel washed up against it, out to a ragged edge a hand's breadth off

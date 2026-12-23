@@ -226,7 +226,7 @@ export function createClippings(material, world, max = 4096) {
         q.due -= n
         q.wants = 1 + Math.floor(rnd() * rnd() * (5 + 4 * o.wet))
       }
-      if (q.due > 6) q.due = 6
+      q.due = Math.min(q.due, Math.max(6, q.wants)) // (never under what the next ones wait for, or none would come again)
     }
   }
   // what stood of one blade or stalk over the cut, in lengths. Returns how many

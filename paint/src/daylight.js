@@ -175,6 +175,16 @@ export const RAIN = [
   { key: 'downpour', name: 'downpour', level: 0.6, sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, mist: 0.2 },
 ]
 
+// The Meadow's weather: the summer day as it is, and summer rain in four strengths, from a drizzle to a downpour. As
+// the Marsh's (RAIN), without its water: wet is how wet the grass gets, which dries again over P.meadow.dries s
+export const SHOWERS = [
+  { key: 'clear', name: 'clear', sun: 1, haze: 0, wind: 1, rays: 1, rain: 0, wet: 0, mist: 0 },
+  { key: 'drizzle', name: 'drizzle', sun: 0.74, haze: 0.1, wind: 0.75, rays: 0.35, rain: 0.13, wet: 0.45, mist: 0 },
+  { key: 'light', name: 'light rain', sun: 0.56, haze: 0.22, wind: 0.8, rays: 0.15, rain: 0.32, wet: 0.65, mist: 0 },
+  { key: 'rain', name: 'steady rain', sun: 0.4, haze: 0.38, wind: 1, rays: 0.05, rain: 0.62, wet: 0.85, mist: 0 },
+  { key: 'downpour', name: 'downpour', sun: 0.22, haze: 0.8, wind: 1.6, rays: 0, rain: 1.2, wet: 1, mist: 0 },
+]
+
 // The Snowfield's weather. cover: the snow it leaves (0.58 patchy, half the straw showing .. 1 a blanket
 // with tufts .. 1.35 deep, nearly all buried), which the cover settles to within about 10 s (× P.snow
 // .change). The look: fall (flakes, share of P.snow
@@ -417,6 +427,23 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     mist: extra('mist'),
     film: wa.lift ? { ...Object.fromEntries(['glow', 'corner', 'lift', 'gain'].map((k) => [k, extra(k)])), ...Object.fromEntries(['bloom', 'thresh', 'sat', 'fog', 'haze', 'split', 'leak', 'drift', 'sparkle'].map((k) => [k, num(k)])) } : null,
   }
+}
+
+// a ramp under rain cloud (k: 0 none .. 1 all sky hidden): without the sun its lights come down the most (less at night, dark as it is), and its
+// colours are quieter and a little cooler, a sunset's reds the most: the cloud hides what they come from
+export function overcast(ramp, k) {
+  const dim = k * Math.min(1, oklab(ramp.at(-1))[0] / 0.85)
+  return ramp.map((c, j) => {
+    const [L, a, b] = oklab(c), u = j / (ramp.length - 1)
+    return fromOklab([L * (1 - dim * (0.08 + 0.2 * u)), a * (1 - (a > 0 ? 0.6 : 0.18) * k), b * (1 - 0.34 * k) - 0.006 * k])
+  })
+}
+
+// the light on the Meadow's raindrops, from the Marsh's snow-row ramp: lifted by night, where it is no lighter than
+// the grass behind them and the rain could not be seen
+export function dropLight(cover) {
+  const lift = 0.45 * Math.max(0, 1 - oklab(cover.at(-1))[0] / 0.85)
+  return cover.map((c) => { const [L, a, b] = oklab(c); return fromOklab([Math.min(1, L + lift), a, b]) })
 }
 
 // The lush grass by the Dunes' puddles: the summer meadow's ramp at this hour, but no darker than the dune grass

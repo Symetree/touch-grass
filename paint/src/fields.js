@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
@@ -15,19 +15,41 @@ function tnoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 const tfbm = (x, y) => tnoise(x, y) * 0.55 + tnoise(x * 2.03 + 13.1, y * 2.03 + 5.2) * 0.28 + tnoise(x * 4.1 + 7.7, y * 4.1 + 1.3) * 0.17
-// the Dunes: as duneH() in shaders.js (the same integer-hash noise; the rest in doubles, so within a
+// the Dunes: as duneAt() in shaders.js (the same integer-hash noise; the rest in doubles, so within a
 // hair of the GPU's). [height, share of the dune's height, the dune's height]
-const DW = [0.9063078, 0.4226183], CREST = 0.75
+const DW = [0.9063078, 0.4226183], REPOSE = 0.63
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+function duneRidge(i, v) {
+  const TAU = 6.2832, p1 = TAU * ihash(i, 5), p2 = TAU * ihash(i, 23), p3 = TAU * ihash(i, 71), { HF, SF } = DUNE
+  const n = 0.5 + 0.3 * Math.sin(v * HF + p1) + 0.24 * Math.sin(v * HF * 1.73 + p2) + 0.3 * (tnoise(v * HF * 0.45 + 31.7 * ihash(i, 9), i * 7.31 + 0.5) - 0.5)
+  const tall = sstep(DUNE.LO, DUNE.HI, n)
+  const f = sstep(0.12, 0.92, 0.5 + 0.5 * Math.sin(v * 0.135 + p2 + 1.7)), fork = DUNE.FORK * DUNE.A * (i & 1) * (ihash(i, 131) < 0.5 ? -1 : 1) * f
+  return [fork + DUNE.SWEEP * (0.62 * Math.sin(v * SF + p3 + 0.9 * i) + 0.38 * Math.sin(v * SF * 1.9 + p1 + 2.1)) + DUNE.BOW * (1 - tall) * (1 - tall), tall]
+}
+const duneUp = (t) => 0.5 + 0.5 * Math.cos(Math.PI * Math.min(t, 1))
+const duneDown = (d, hz, tall) => {
+  const soft = hz * Math.pow(duneUp(d / (DUNE.LL * (0.5 + 0.5 * tall))), DUNE.LEE)
+  const g = REPOSE * (0.35 + 0.65 * sstep(0.06, 0.4, tall)), rr = 0.05 + 1.1 * (1 - sstep(0.1, 0.5, tall))
+  const s = hz - g * (d < rr ? (0.5 * d * d) / rr : d - 0.5 * rr), ft = DUNE.FOOT * hz + 1e-4, o = Math.max(ft - Math.abs(s), 0)
+  return soft + (Math.min(hz, Math.max(s, 0) + (o * o) / (4 * ft)) - soft) * DUNE.SLIP
+}
 function duneH(x, y) {
-  const qx = x * DW[0] + y * DW[1], qy = -x * DW[1] + y * DW[0]
-  const warp = (tfbm(qx * 0.021 + 3, qy * 0.057 + 7) - 0.5) * 13.5 + (tfbm(qx * 0.057 + 8, qy * 0.14 + 1) - 0.5) * 4.5
-  const u = (qx + warp) / 9, f = u - Math.floor(u)
-  const amp = 0.4 + 1.2 * sstep(0.28, 0.68, tfbm(qx * 0.047 + 11, qy * 0.11 + 2))
-  let hn
-  if (f < CREST) { const s = f / CREST; hn = s + (0.5 - 0.5 * Math.cos(Math.PI * s) - s) * 0.55 }
-  else hn = Math.pow(1 - (f - CREST) / (1 - CREST), 1.15)
-  return [amp * hn + (tfbm(x * 0.035 + 5, y * 0.035 + 1) - 0.5) * 1.1 + (tfbm(x * 0.5 + 2, y * 0.5 + 8) - 0.5) * 0.05, hn, amp]
+  let u = x * DW[0] + y * DW[1], v = -x * DW[1] + y * DW[0], best = 0, amp = 0, sum = 0
+  u += DUNE.WARP * (tnoise(u * 0.17 + 7.3, v * 0.17 + 2.9) - 0.5)
+  v += 2 * DUNE.WARP * (tnoise(u * 0.11 + 41.7, v * 0.11 + 19.1) - 0.5)
+  const row = Math.floor(u / DUNE.A)
+  for (let i = row - 2; i <= row + 2; i++) {
+    const [c, tall] = duneRidge(i, v)
+    if (tall <= 0) { sum += 1; continue }
+    const hz = DUNE.H * tall, d = u - (i + 0.5) * DUNE.A - c, skew = (duneRidge(i, v + 0.1)[0] - c) / 0.1
+    const e = d <= 0 ? hz * duneUp(-d / (DUNE.LW * (0.5 + 0.5 * tall))) : duneDown(d / Math.sqrt(1 + skew * skew), hz, tall)
+    if (e > best) { best = e; amp = hz }
+    sum += Math.exp(e / DUNE.MELT)
+  }
+  const h = DUNE.MELT * Math.log(sum / 5)
+  const rx = 0.8 * x + 0.6 * y, ry = 0.8 * y - 0.6 * x
+  const hollow = 1 - sstep(0, 0.3, h)
+  return [h + hollow * (DUNE.BAYS * (tnoise(rx * 0.75 + 3, ry * 0.75 + 61) - 0.5) - DUNE.DIP) + (tfbm(x * 0.035 + 5, y * 0.035 + 1) - 0.5) * DUNE.SWELL + (0.6 * tnoise(x * 0.14 + 31, y * 0.14 + 3) + 0.6 * tnoise(rx * 0.31 + 12, ry * 0.31 + 47) - 0.6) * DUNE.ROLL, h / Math.max(amp, 0.01), amp]
 }
 // the Marsh: as marshH() in shaders.js. Low, nearly flat land with broad hollows (pools ~10-15 m across)
 // that run into each other, gentler rises between them, and a little hummocky detail on the banks
@@ -54,29 +76,14 @@ function streamH(wx, wz, px, pz) {
   const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 2.2 * sstep(1.5, 7, e)
   return (e < 0 ? bed : bank) + hills
 }
-// the Dunes' pans: as oasisR() and panH() in shaders.js (o: x, z in the map's noise, d across, depth)
-function oasisR(px, pz, o) {
-  const dx = px - o.x, dz = pz - o.z
-  const qx = (0.76 * dx - 0.65 * dz) / 1.3, qz = (0.65 * dx + 0.76 * dz) / 0.78
-  const l = Math.hypot(qx, qz), il = 1 / Math.max(l, 1e-4)
-  const edge = 1 + 1.2 * (tfbm(qx * il * 0.95 + 31, qz * il * 0.95 + 7) - 0.5) + 0.3 * (tfbm(px * 0.7 + 13, pz * 0.7 + 29) - 0.5)
-  return l / (0.5 * o.d * edge)
-}
-function panH(px, pz, h, hn, o) {
-  const k = Math.max(1 - Math.pow(oasisR(px, pz, o), 2), 0)
-  const low = 1 - sstep(0.05, 0.35, hn)
-  return h - o.depth * k * k + low * 0.24 * (tfbm(px * 0.33 + 41, pz * 0.33 + 9) - 0.5)
-}
-const panBare = (px, pz, o) => sstep(0.3, 0.7, oasisR(px, pz, o)) * sstep(0.3, 0.44, tfbm(px * 0.33 + 41, pz * 0.33 + 9))
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream); oasis: the Dunes' (or null)
-export const land = { x: 0, z: 0, kind: 0, oasis: null }
-// the land without the oasis (where to put it)
-export function duneHeight(x, z) { return duneH(x + land.x, z + land.z)[0] }
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream); bare: on the Dunes, the heights between which the grass thins out to
+// the lowest ground, where the rain stands
+export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
 export function terrainHeight(x, z) {
   const wx = x, wz = z
   x += land.x; z += land.z
-  if (land.kind === 1) { const [h, hn] = duneH(x, z); return land.oasis ? panH(x, z, h, hn, land.oasis) : h }
+  if (land.kind === 1) return duneH(x, z)[0]
   if (land.kind === 2) return marshH(x, z)
   if (land.kind === 3) return streamH(wx, wz, x, z)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
@@ -93,11 +100,11 @@ export function landShares(shares, xz) {
 // where dune grass can grow at (x, z) (0..1), as duneVeg() in shaders.js
 export function duneVeg(x, z) {
   x += land.x; z += land.z
-  const [, hn, amp] = duneH(x, z)
-  const low = Math.max(1 - sstep(0.02, 0.45, hn), 0.6 * (1 - sstep(0.5, 0.95, amp)) * (1 - sstep(0.15, 0.55, hn)))
-  const dens = low * sstep(0.3, 0.62, tfbm(x * 0.22 + 17, z * 0.22 + 3))
+  const [h, hn, amp] = duneH(x, z)
+  const low = (1 - sstep(0.04, 0.24, (hn * amp) / DUNE.H)) * sstep(land.bare[0], land.bare[1], h)
+  const dens = low * sstep(0.5, 0.78, tfbm(x * 0.22 + 17, z * 0.22 + 3))
   const t0 = 0.73 - 0.36 * dens
-  return sstep(t0, t0 + 0.07, tfbm(x * 1.25 + 5, z * 1.25 + 11)) * sstep(0.04, 0.2, dens) * (land.oasis ? panBare(x, z, land.oasis) : 1)
+  return sstep(t0, t0 + 0.07, tfbm(x * 1.25 + 5, z * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 
 // ---- colour ramp ---------------------------------------------------------------------------------
@@ -128,9 +135,9 @@ export function createLut() {
       data[o + i * 4 + 3] = 255
     }
   }
-  function set(stops, snow, st = steps, water = null, lush = null) {
+  function set(stops, snow, st = steps, water = null, lush = null, dry = null) {
     steps = st
-    rowStops = rows(stops, snow, water, lush)
+    rowStops = rows(stops, snow, water, lush, dry)
     rowStops.forEach((st, r) => fillRow(r, st))
     tex.needsUpdate = true
   }
@@ -222,6 +229,7 @@ export function createFields(renderer, rock) {
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
+    cover: fieldWindow(56, 1024), // 5.5 cm: the Dunes' sand's relief, and the tussocks in it
     dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
     edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
     push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
@@ -230,6 +238,8 @@ export function createFields(renderer, rock) {
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
   const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
+  // (nothing is kept on the card for it until the Dunes are first opened)
+  const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
@@ -250,12 +260,12 @@ export function createFields(renderer, rock) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const uLand = { value: new THREE.Vector2() }, uOasis = { value: new THREE.Vector4() }
+  const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
-  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uOasis }
+  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand }
   const terrainMats = [0, 1, 2, 3].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
-    uLand, uOasis,
+    uLand, uBare,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -266,8 +276,15 @@ export function createFields(renderer, rock) {
     uHand: { value: handRT[0].texture },
   }
   const paintMats = [0, 1].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (1: the Dunes', with where their grass grows)
+  const coverMat = mat(coverBakeFrag, {
+    uLand,
+    uRect: { value: W.cover.rect },
+    uPaint: { value: paintRT.texture },
+    uPaintRect: { value: W.paint.rect },
+    uWindDir: { value: new THREE.Vector2(1, 0) },
+  }, bakeVert, { defines: { LAND: 1 } })
   const woods = forest()
-  const dynMat = mat(dynBakeFrag, {
+  const dynU = {
     uRect: { value: W.dyn.rect },
     uTime: { value: 0 },
     uWindDir: { value: new THREE.Vector2(1, 0) },
@@ -289,7 +306,18 @@ export function createFields(renderer, rock) {
     uDesert: { value: new THREE.Vector4() },
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
-  })
+    // (the Dunes' tussocks and their shadows)
+    uCover: { value: coverRT.texture },
+    uCoverRect: { value: W.cover.rect },
+    uStand: { value: new THREE.Vector4() },
+    uCut: { value: new THREE.Vector2() },
+    uSown: { value: new THREE.Vector3() },
+    uMow: { value: null },
+    uSpField: { value: null },
+    uSpTab: { value: null },
+    uEditRect: { value: W.edit.rect },
+  }
+  const dynMats = [mat(dynBakeFrag, dynU), mat(dynBakeFrag, dynU, bakeVert, { defines: { TUFTS: 1 } })] // (1: the Dunes')
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
   const mowStamp = mat(mowStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() } }, stampVert, {
@@ -297,6 +325,10 @@ export function createFields(renderer, rock) {
     blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
     blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
   })
+  const rakeStamp = mat(rakeStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() }, uLean: { value: new THREE.Vector3() }, uPack: { value: new THREE.Vector4() } }, stampVert, {
+    blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  })
+  const slumpMat = mat(slumpFrag, { uSrc: { value: null }, uNear: { value: new THREE.Vector4() }, uSlump: { value: new THREE.Vector4() } })
   const handStamp = mat(handStampFrag, { uStamp: { value: stamp }, uAmount: { value: 0 } }, stampVert, {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
@@ -321,6 +353,7 @@ export function createFields(renderer, rock) {
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
     uRock: rock.uRock, uRockRect: rock.uRockRect,
+    uMow: { value: null }, uEditRect: { value: W.edit.rect }, uDug: { value: new THREE.Vector4() }, // (sand dug out by a pool, that its water stands in)
   })
   const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
   const shift = mat(/* glsl */ `
@@ -346,33 +379,51 @@ export function createFields(renderer, rock) {
     renderer.setRenderTarget(prev)
   }
 
-  // start compiling what a kind of land is baked with, without waiting for it (compileAhead in main.js)
+  // start compiling what a kind of land is baked with, and the passes drawn only at an edit or a long move (so the
+  // first of those doesn't hold up a frame), without waiting for any of it (compileAhead in main.js)
   function compileAhead(kind) {
     const prev = renderer.getRenderTarget()
-    for (const [m, rt] of [[dynMat, dynRT], [terrainMats[kind], terrainRT], [paintMats[kind === 1 ? 1 : 0], paintRT]]) {
+    const sandy = kind === 1 ? 1 : 0, all = [[dynMats[sandy], dynRT], [terrainMats[kind], terrainRT], [paintMats[sandy], paintRT]]
+    if (sandy) all.push([coverMat, coverRT])
+    for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
+    for (const [m, rt] of all) {
       quad.material = m
       renderer.setRenderTarget(rt)
       renderer.compile(scene, cam)
     }
     renderer.setRenderTarget(prev)
+    return all.map(([m]) => m)
   }
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMats[land.kind], terrainRT)
+  // the Dunes' ground cover: as they open, and as its window follows the focus (after the paint, which says where
+  // grass grows)
+  let coverDir = NaN
+  function bakeCover() {
+    if (land.kind !== 1) return
+    coverDir = lastP ? lastP.wind.dirDeg : 25
+    coverMat.uniforms.uWindDir.value.set(Math.cos((coverDir * Math.PI) / 180), Math.sin((coverDir * Math.PI) / 180))
+    bake(coverMat, coverRT)
+  }
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
-    land.x = x; land.z = z; land.kind = kind; land.oasis = null
+    land.x = x; land.z = z; land.kind = kind; land.bare = [-100, -99]
     uLand.value.set(x, z)
-    uOasis.value.set(0, 0, 0, 0)
+    uBare.value.set(-100, -99)
+    // (the Dunes' twice as fine, 12.5 cm: a brink that crosses the texels at a slant would bead, and its shadow scallop)
+    const n = kind === 1 ? 1024 : 512
+    if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
     bakePaint(P)
+    bakeCover()
   }
-  // the Dunes' pans (o: x, z in the map's noise, d across, depth), or null for none
-  function setOasis(o) {
-    land.oasis = o
-    uOasis.value.set(o ? o.x : 0, o ? o.z : 0, o ? o.d : 0, o ? o.depth : 0)
-    bakeTerrain()
+  // the Dunes: no grass on ground lower than lo, thinning out to it from hi (m)
+  function setBare(lo, hi) {
+    land.bare = [lo, hi]
+    uBare.value.set(lo, hi)
     if (lastP) bakePaint(lastP)
+    bakeCover()
   }
   let lastP = null
   // worldBox [x0, z0, x1, z1]: rebake only the texels a brush stroke touched
@@ -408,8 +459,19 @@ export function createFields(renderer, rock) {
   // direction; how dark the shadows fall (0 = none) of the snow's forest and mountains, and of the
   // Dunes' own dunes on each other, the mesa and the tall dunes beyond; clouds false: a clear sky)
   // sun: the light's direction (leaf shade); canopy: leaf shade overhead (the Meadow) or clouds
-  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true, direct = 1) {
-    const u = dynMat.uniforms
+  // stand: the Dunes' tussocks, which throw shadows on the sand ({ at: the threshold they show at, h: how tall they
+  // stand (m), cut, sown: the mower's clock and the sowing's (uCut, uSown in dynBakeFrag), species: the species'
+  // table }), or null
+  function bakeDyn(P, time, windDir, cloudTime = time, woods = null, sun = null, canopy = true, direct = 1, stand = null) {
+    const u = dynU
+    if (stand) {
+      u.uStand.value.set(stand.at, stand.h, W.dyn.cx, W.dyn.cz)
+      u.uCut.value.fromArray(stand.cut)
+      u.uSown.value.fromArray(stand.sown)
+      u.uSpTab.value = stand.species
+      u.uMow.value = mowRT[cur.mow].texture
+      u.uSpField.value = spRT[cur.sp].texture
+    }
     u.uDirect.value = direct // how strong the sun's or the moon's own light is: at 0 (the blue hours) nothing casts a shadow
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
     u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
@@ -443,7 +505,7 @@ export function createFields(renderer, rock) {
       const sm = (reach * d) / Math.max(k.size, 0.5)
       u.uCanGain.value = 1 + CAN_GAIN * sm * sm
     }
-    bake(dynMat, dynRT)
+    bake(dynMats[stand ? 1 : 0], dynRT)
   }
 
   // One step of the push spring around (x, z). c = { ax, az, bx, bz (this frame's cursor segment),
@@ -465,12 +527,14 @@ export function createFields(renderer, rock) {
   }
 
   // The stirred water around (x, z): steps of at most 1/60 s over this frame. c = { ax, az, bx, bz (the
-  // cursor's path this frame), radius, push (m/s) }; k = { speed, damping, level, pull }
+  // cursor's path this frame), radius, push (m/s) }; k = { speed, damping, level, pull, dug }
   function stepWave(x, z, dt, c, k) {
     const w = W.wave, t = w.texel, u = waveMat.uniforms
     const n = Math.min(3, Math.max(1, Math.ceil(dt * 60))), h = Math.min(dt, 1 / 20) / n
     u.uWaveK.value.set(k.speed, k.damping, k.level, k.pull)
     u.uFlow.value.x = k.flow ?? 0
+    u.uMow.value = mowRT[cur.mow].texture
+    if (k.dug) u.uDug.value.copy(k.dug)
     for (let i = 0; i < n; i++) {
       w.prev.copy(w.rect)
       if (i === 0) {
@@ -502,6 +566,7 @@ export function createFields(renderer, rock) {
     if (W.terrain.follow(x, z, 16, 20)) { bakeTerrain(); moved.terrain = true }
     if (W.edit.follow(x, z, 6, 8)) { shiftEdit(mowRT, 'mow'); shiftEdit(handRT, 'hand'); shiftEdit(spRT, 'sp'); moved.edit = true }
     if (W.paint.follow(x, z, 8, 14) || moved.edit) { if (lastP) bakePaint(lastP); moved.paint = true }
+    if (land.kind === 1 && (W.cover.follow(x, z, 7, 9) || (lastP && lastP.wind.dirDeg !== coverDir))) bakeCover()
     const t = W.dyn.texel // the dyn window snaps to its own texels every frame
     W.dyn.cx = Math.round(x / t) * t
     W.dyn.cz = Math.round(z / t) * t
@@ -521,6 +586,27 @@ export function createFields(renderer, rock) {
   function mowAt(x, z, radius, now, dx, dz, regrow, cleared = now) {
     mowStamp.uniforms.uVal.value.set(dx * 0.55, dz * 0.55, cleared, now + regrow)
     stampAt(mowStamp, mowRT[cur.mow], x, z, radius)
+  }
+  // and the Dunes' rake: a bowl of sand scooped out, radius to its rim (fills: how long the wind takes to fill it in, s)
+  // (the grass is cut only as far out as the brush, `cut`)
+  // (gx, gz: how the land rises there, which the bowl is fitted to)
+  function rakeAt(x, z, radius, cut, now, regrow, cleared, fills, gx, gz, snow) {
+    // (snow holds together: it doesn't run down a slope into the hole)
+    const g = Math.hypot(gx, gz), k = snow ? 0 : Math.min(g / 0.6, 1), reach = 1 + 0.8 * k
+    rakeStamp.uniforms.uLean.value.set(g ? (gx / g) * k : 0, g ? (gz / g) * k : 0, reach)
+    rakeStamp.uniforms.uPack.value.set(x, z, radius, snow ? 1 : 0)
+    rakeStamp.uniforms.uVal.value.set(cut / radius, fills, cleared, now + regrow)
+    stampAt(rakeStamp, mowRT[cur.mow], x, z, radius * reach)
+  }
+  // the ridges left between strokes slump (slumpFrag), within the box b (world: x0, z0, x1, z1); k: how far this step;
+  // broad: how broad a ridge falls (1: sand's)
+  function slump(b, k, fills, clock, broad = 1) {
+    const r = W.edit.rect
+    slumpMat.uniforms.uSrc.value = mowRT[cur.mow].texture
+    slumpMat.uniforms.uNear.value.set((b[0] - r.x) / r.z, (b[1] - r.y) / r.w, (b[2] - r.x) / r.z, (b[3] - r.y) / r.w)
+    slumpMat.uniforms.uSlump.value.set(k, fills, clock, broad)
+    cur.mow = 1 - cur.mow
+    bake(slumpMat, mowRT[cur.mow])
   }
   // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
   // species, and when a sowing counts as come in (`settle`), which decide what already stands there
@@ -562,7 +648,7 @@ export function createFields(renderer, rock) {
 
   return {
     W, dynRT, paintRT, setDynRes,
-    terrainTex: terrainRT.texture, paintTex: paintRT.texture, dynTex: dynRT.texture,
+    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],
@@ -573,6 +659,6 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setOasis, follow, mowAt, paintAt, clearHand, clearMow,
+    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, rakeAt, slump, paintAt, clearHand, clearMow,
   }
 }

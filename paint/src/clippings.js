@@ -46,7 +46,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
   //   H: full blade height; was, now: the blade's height before and after, as fractions of H;
   //   width, heightVar: blade params; camX, camZ: the camera, which standing tops face as blades do;
 //   row: the cut species' ramp row; snow: on snow (the stubble is under it, so they come to rest on its
-//   surface, or a mown path's floor; the Dunes' sand too); melt: snow or sand thrown up, which sinks into it as it lands }
+//   surface, or a mown path's floor; the Dunes' sand too); part: how much of a top there is to fly (what stood over the snow) }
   function emit(cx, cz, cell, o, p) {
     const f = p.fling
     for (let k = 0; k < o.tops + o.flecks; k++) {
@@ -60,15 +60,14 @@ export function createClippings(material, terrainHeight, max = 8000) {
       const stub = h * o.now
       b.rest = o.snow ? ground + 0.005 + 0.01 * rnd() : ground + stub * (0.6 + 0.3 * rnd())
       common(b, p)
-      if (o.melt) b.stay = 0.25 + 0.2 * rnd()
       // tossed back along the stroke and out to a side
       const side = rnd() < 0.5 ? -1 : 1
       const sx = -o.dz * side, sz = o.dx * side
       if (top) {
         b.top = 1
         b.t0 = o.now / Math.max(o.was, 1e-3) // where along the blade the cut is
-        b.len = h * Math.max(0.02, o.was - o.now)
-        b.wid = o.width * 0.8 * (0.7 + 0.6 * rnd()) * p.size
+        b.len = h * Math.max(0.02, o.was - o.now) * (o.part ?? 1)
+        b.wid = o.width * 0.8 * (0.7 + 0.6 * rnd()) * p.size * (o.part ?? 1)
         b.tone = (rnd() - 0.5) * 0.06
         // standing as the blade stood, facing the camera, a little tilted
         const yaw = Math.atan2(o.camX - b.x, o.camZ - b.z)
@@ -90,7 +89,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
         b.top = 0
         b.t0 = 0.6
         b.wid = (0.03 + 0.02 * rnd()) * p.size
-        b.len = o.melt ? b.wid * (1 + 0.3 * rnd()) : (0.06 + 0.07 * rnd()) * p.size // snow flies as lumps
+        b.len = (0.06 + 0.07 * rnd()) * p.size
         b.tone = 0.03 + (rnd() - 0.5) * 0.08
         b.y = ground + stub + h * (o.was - o.now) * rnd()
         b.q.setFromAxisAngle(_v.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), rnd() * 6.283)

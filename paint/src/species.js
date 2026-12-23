@@ -101,8 +101,8 @@ export const ROW = { base: 0 }
 SPECIES.forEach((s, i) => (ROW[s.key] = 1 + i))
 Object.keys(ACCENTS).forEach((k, i) => (ROW[k] = 1 + SPECIES.length + i))
 ROW.snow = 1 + SPECIES.length + Object.keys(ACCENTS).length
-// the water's own ramp (the Marsh's and the Stream's cover; the Dunes' oasis), and a lush summer green
-// (the meadow's own ramp: the grass by the oasis)
+// the water's own ramp (the Marsh's and the Stream's cover; the Dunes' puddles), and a lush summer green
+// (the meadow's own ramp: the grass by the puddles)
 ROW.water = ROW.snow + 1
 ROW.lush = ROW.water + 1
 export const LUT_ROWS = ROW.lush + 1
@@ -144,10 +144,11 @@ export function hold(stops, { hue, chroma, light, keep }) {
   })
 }
 // every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
-export function rows(stops, snow, water = null, lush = null) {
+// (dry: a turn of its own for straw, on a map whose grass is already half way there: the Dunes')
+export function rows(stops, snow, water = null, lush = null, dry = null) {
   const out = [stops.slice()]
   for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
-  for (const a of Object.values(ACCENTS)) out.push(Array.isArray(a) ? turn(stops, a) : hold(stops, a))
+  for (const [k, a] of Object.entries(ACCENTS)) out.push(Array.isArray(a) ? turn(stops, (k === 'straw' && dry) || a) : hold(stops, a))
   out.push((snow || stops).slice())
   out.push((water || snow || stops).slice())
   out.push((lush || stops).slice())

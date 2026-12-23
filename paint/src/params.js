@@ -108,23 +108,26 @@ export const DEFAULTS = {
   // each leaves, from patchy to deep, `change` times as fast. depth: the drifts (m) in steady snowfall (less in lighter weather, more in a blizzard);
   // in the drifts' hollows tufts (about `tufts` of the field) stand through it. A mower stroke clears
   // the snow it cuts and throws it up, leaving a trench `groove` of the snow's depth deep (as the rake does in the sand); hold: as the Dunes' sand.hold;
+  // spray: how much snow a stroke or a tap throws up; sparkle: how much its crystals glint;
   // falling snow fills the path back in over `refill` s of
   // steady snowfall. relief: how much the drifts shape the light; shade: how far the shadows on it
   // fall along the snow's ramp. flakes: carried on the wind in a blizzard (fewer in lighter weather,
   // and in any weather some lifted off the surface and skimming low).
   // trees / mountains: how dark their shadows (0 = none); sunLow: the sun's height in winter as a
   // share of summer's.
-  snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
+  snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, spray: 1, sparkle: 1, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
   // the Dunes map (Map list, M): low rolling dunes under desert light (DESERT keys in daylight.js),
   // no clouds. weather (Weather list, W): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
-  // grass: how much of the hollows dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
-  // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in lavender);
+  // soak: how long a downpour sinks into the sand before puddles start (s; twice as long in rain); fills, dries: how
+  // long they take to fill, and to dry in the sun (s).
+  // grass: how much of the low ground dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
+  // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in umber);
   // shade: how far the shadows on it fall along the ramp. ripples: the wind ripples' strength. A left-drag
-  // rakes a groove `groove` m deep (and cuts the grass); hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
+  // rakes a groove `groove` m deep (and cuts the grass); spray: how much sand it, or a tap, throws up; hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
   // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
-  sand: { oasis: 13, fills: 30, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 1, groove: 0.12, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  sand: { soak: 20, fills: 45, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 0.35, groove: 0.17, spray: 1, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
@@ -176,10 +179,23 @@ export const DEFAULTS = {
   // glade: the path of light the sun and the moon lay on the water toward the eye
   // light: how much the grass, ground, snow and sand take the colour of the sky's light on them
   sky: { light: 1, glow: 1, wisps: 1, haze: 1, back: 1, glade: 1 },
+  // the light in the air on the Dunes (shaders: airFrag): haze lying low over the sand, lit by the sun between the
+  // shadows, so its pools of light rise off the ground; the sunlight on the land itself is not changed by it.
+  // haze: how much (0 none; each hour brings its own share: daylight.js DESERT); height: it thins over this height
+  // (m); toward: how much more it glows looking into the sun; banks: how unevenly it hangs; sky: how much light
+  // the shaded air still has, from the sky; drift: how fast the wind carries it (m/s)
+  air: { haze: 0.2, height: 2.2, toward: 1, banks: 0.5, sky: 0.04, drift: 0.25 },
   // the painter's finish (compositeFrag): the sunlit grass glows into the shade around it (bloom above
   // `threshold`, warm `glow` colour), colour `saturation`, the corners settle toward `cornerTint`, and a
   // fine canvas grain
   grade: { bloom: 0.55, threshold: 0.6, glow: '#fff2a8', saturation: 1.06, corners: 0.38, cornerTint: '#5d8a86', grain: 0.022 },
+  // on the Dunes it is graded as a film is (shaders: film), each hour in its own colours (daylight.js DESERT): split,
+  // how far the darks lean toward the hour's shade colour and the lights toward its light; contrast, a gentle S;
+  // shoulder, where the lights start to roll off into cream; drift, how far the painter's colour drift over the land
+  // turns the hue (radians, either way); leak, the glow on the side of the frame toward the sun (or the moon)
+  film: { on: true, split: 0.3, contrast: 0.18, shoulder: 0.82, drift: 0.26, leak: 0.32 },
+  // fireflies over the Meadow from dusk to dawn (0 none .. 1)
+  fireflies: 1,
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does

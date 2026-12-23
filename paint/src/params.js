@@ -51,14 +51,20 @@ export const DEFAULTS = {
     fog: 0.012,
     fogStart: 16, // metres from the camera before haze begins
   },
+  // the shadows the grass throws on itself, on what is mown beside it and into the hollow the cursor parts (shaders:
+  // grassShadeFrag; the Meadow, the Marsh and the Stream). amount: how far they drop the tone; depth: how far under
+  // the shadow's edge it is about two thirds dark (m); tufts: how unevenly tall the grass stands, in tufts a
+  // stride across, so it has something to throw shadows with (0 level)
+  grassShade: { amount: 0.5, depth: 0.14, tufts: 0.28, cast: 0.8, over: 0.4, blur: 0.05 },
   // what casts the Meadow's shade: 'clouds' (drifting cumulus, as on the other maps) or 'leaves' (a canopy
   // overhead, see `canopy`)
-  // the clouds' shadows, drifting with the wind. cover: share of the ground in shade; size: the room each
-  // cloud has (m; the biggest fill it, most are smaller); soft: how far the edge fades (m); ragged: how
-  // heaped and torn the outline is; change: how fast they change shape; density: how much sun they stop
+  // the clouds' shadows, drifting with the wind. cover: share of the ground in shade; size: how big their masses are (m);
+  // soft: how far in from an edge the shade deepens to two thirds (m; twice that where the edge trails off); ragged:
+  // how broken up they are; tufts: how much the edge catches on the grass's tufts; change: how fast they change
+  // shape; density: how much of the sun their thickest parts stop
   // perHour: seconds of drift each hour of the day adds, so the clouds move along as the day runs or the
   // hour is dragged: a day at 2 h/min drifts them 1.7x as fast (at 90 s it was 4x, and their shadows raced)
-  clouds: { mode: 'clouds', cover: 0.36, size: 13, stretch: 1.35, speed: 0.22, density: 0.6, soft: 1, ragged: 0.6, change: 1, perHour: 20 },
+  clouds: { mode: 'clouds', cover: 0.16, size: 8, stretch: 1.6, speed: 0.22, density: 0.5, soft: 2.2, ragged: 0.6, tufts: 0.6, change: 1, perHour: 20 },
   // leaf shade: the canopy overhead throws big shade masses with leafy outlines, and sunflecks (the sun's
   // pinhole images through gaps in the leaves, ellipses stretched along its azimuth) inside them. The
   // canopy stands `height` m up and is `deep` m thick, so its shadow lies away from the sun, swings round
@@ -90,7 +96,15 @@ export const DEFAULTS = {
   },
   wind: { strength: 0.5, dirDeg: 25, gustScale: 0.16, gustSpeed: 0.55, flutter: 0.12 },
   // a mown plant regrows on its species' clock (species.js: grow time x (1 - its regrow stage))
-  mow: { height: 0.16, lift: 0.07, stripe: 0.1, radius: 0.5 },
+  mow: { height: 0.22, lift: 0.07, stripe: 0.1, radius: 0.5 },
+  // what the mower leaves standing: blades cut off, not small whole ones (shaders: bladeVert). width: a stub's (m; a
+  // standing blade is painted several times as wide as a real one, and cut short at that width it would be a square
+  // chip); slant: how far the cut runs up across it (x its width); uneven: how far their tops stray from one level (share
+  // of the cut's height); sway: how much of the wind's and the cursor's push they still feel, short and stiff as they
+  // are; foot: how much of a whole blade's dark foot they lose, now that light gets down to it, and ground: how much
+  // lighter the ground between them is; splay: how far each leans its own way; lay: how much of the mower's lean they
+  // keep; tuft: how close together those of one tuft stand (0 where the blades grew .. 1 in one spot)
+  stubble: { width: 0.021, slant: 0.4, uneven: 0.16, sway: 0.3, foot: 0.35, ground: 0.28, splay: 0.35, lay: 0.6, tuft: 0.2 },
   // species (species.js). field: what grows everywhere nothing was sown; sow: what the sow brush
   // plants. Sowing cuts what grows there to stubble (with clippings); the stubble sinks away and the
   // new plants come up together from seed, each starting up to `jitter` s apart.
@@ -111,7 +125,9 @@ export const DEFAULTS = {
   // clear / flurries / snowfall / blizzard (WEATHER in daylight.js); the snow cover eases toward what
   // each leaves, from patchy to deep, `change` times as fast. depth: the drifts (m) in steady snowfall (less in lighter weather, more in a blizzard);
   // in the drifts' hollows tufts (about `tufts` of the field) stand through it. A mower stroke clears
-  // the snow it cuts and throws it up, leaving a trench `groove` of the snow's depth deep (as the rake does in the sand); hold: as the Dunes' sand.hold;
+  // the snow it cuts and throws it up, leaving a trench `groove` of the snow's depth deep (as the rake does in the sand). `floor` of the snow stays on
+  // the trench's floor: where it lay deep that covers what was cut, and where a tuft stood its stubs show. stubble: how
+  // those differ from the rest (as `stubble` above; height: x mow.height); hold: as the Dunes' sand.hold;
   // spray: how much snow a stroke or a tap throws up; sparkle: how much its crystals glint;
   // falling snow fills the path back in over `refill` s of
   // steady snowfall. relief: how much the drifts shape the light; shade: how far the shadows on it
@@ -119,7 +135,7 @@ export const DEFAULTS = {
   // and in any weather some lifted off the surface and skimming low).
   // trees / mountains: how dark their shadows (0 = none); sunLow: the sun's height in winter as a
   // share of summer's.
-  snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, spray: 1, sparkle: 1, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
+  snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, floor: 0.22, stubble: { height: 1.1, width: 0.018, foot: 0, tuft: 0.55 }, spray: 1, sparkle: 1, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
   // the Dunes map (Map list, M): low rolling dunes under desert light (DESERT keys in daylight.js),
   // no clouds. weather (Weather list, W): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
   // soak: how long a downpour sinks into the sand before puddles start (s; twice as long in rain); fills, dries: how
@@ -127,11 +143,12 @@ export const DEFAULTS = {
   // grass: how much of the low ground dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
   // ramp; slope: how much the sun's angle on the land moves it (so the slip faces sit in umber);
   // shade: how far the shadows on it fall along the ramp. ripples: the wind ripples' strength. A left-drag
-  // rakes a groove `groove` m deep (and cuts the grass); spray: how much sand it, or a tap, throws up; hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
+  // rakes a groove `groove` m deep (and cuts the grass: stubble, as the snow's; higher, as it stands in a mound of sand
+  // that the rake digs out round it); spray: how much sand it, or a tap, throws up; hold: how firmly the sand holds the grass standing in it (its sway, wind and cursor, shrinks with the share of it buried); the wind fills it back in over `refill` s of a
   // breeze (sooner in a storm, hardly at all in calm air). grains: flying sand in a sandstorm (fewer in
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
-  sand: { soak: 20, fills: 45, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 0.35, groove: 0.17, spray: 1, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  sand: { soak: 20, fills: 45, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 0.35, groove: 0.17, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
@@ -160,7 +177,8 @@ export const DEFAULTS = {
   // (each face a clean tone, warm with blue-lilac shade; a few large soft stones on smooth sand)
   marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 4800, splashes: 1800, rings: 1, veils: 1, mist: 1, wet: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
-    stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1 },
+    stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1,
+    margin: 1, under: 0.8, moss: 1 }, // where the grass meets the water: how far it steps down to it, the shade under its edge, moss on the bank
   // the Stream map (Map list, M): a winding creek through meadow, in the Marsh's weather and with its
   // water (P.marsh). flow, how fast it runs (× its current: ~0.75 m/s in its middle, faster in the
   // narrows); riffles, white water where it meets its rocks; foam, how much its rocks churn up for the
@@ -172,10 +190,10 @@ export const DEFAULTS = {
   // its motion), then spring back with a little overshoot once it passes. spring = how fast they
   // return (rad/s), damping < 1 overshoots, grab = how fast they give way under the cursor (rad/s)
   push: { strength: 1, radius: 0.7, sweep: 0.6, spring: 4.5, damping: 0.62, grab: 16, variety: 0.4 },
-  // clippings: what the mower cuts off, tossed back behind the stroke; they fall, lie on the cut
-  // grass and fade. tops = cut blade tops per m² of full-height grass cut (of 650 blades), flecks =
-  // small chopped bits per m²
-  clip: { tops: 160, flecks: 30, fling: 1, size: 1, settle: 15 },
+  // the cuttings (clippings.js), each species' and each part's its own (cut.js). amount: how many come off (x); fling:
+  // how hard they are thrown (x); size (x): how broad, and how large the loose parts; settle: how long they lie (s) before
+  // they have wilted into the ground; stir: how readily the cursor sweeps up what lies about (0 not at all)
+  clip: { amount: 1, fling: 1, size: 1, settle: 15, stir: 1 },
   // the sky (daylight.js SKY; shaders: SKY). The game camera never looks up at it: it shows in the water's
   // mirror and in the light. glow: how strongly it gathers toward the sun; wisps: its few thin clouds; haze: how
   // far the distance takes the sky's colour on the side the view faces (warm toward a low sun, dusky

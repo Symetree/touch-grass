@@ -369,5 +369,31 @@ export function createRocks(renderer, mat, U) {
     renderer.setClearColor(c, a)
     renderer.setRenderTarget(was)
   }
-  return { group, own, update, draw, along, build, rt, fieldScene, fieldCam, parts, get list() { return list } }
+  // The top of the highest rock over (x, z), where it stands higher than o.y: how high (o.y) and how it slopes there
+  // (o.gx, o.gz). False: there is none (clippings.js lands on them)
+  function topAt(x, z, o) {
+    if (!group.visible) return false
+    let found = false
+    for (const rk of list) {
+      const dx = x - rk.x, dz = z - rk.z, m = 1.3 * Math.max(rk.sx, rk.sz)
+      if (rk.top < o.y || dx * dx + dz * dz > m * m) continue
+      const lx = (rk.cr * dx - rk.sr * dz) / rk.sx, lz = (rk.sr * dx + rk.cr * dz) / rk.sz, sh = shapeOf(rk), k = softOf(rk)
+      // straight down from over it to its face
+      let y = sh.top + 0.05, hit = false
+      for (let it = 0; it < 14 && y > -0.4; it++) {
+        const f = rockF(sh, lx, y, lz, k)
+        if (f < 0.01) { hit = true; break }
+        y -= f / Math.max(G[1], 0.4)
+      }
+      const h = rk.y + y * rk.sy
+      if (!hit || h <= o.y) continue
+      const q = rk.sy / Math.max(G[1], 0.12), a = (-G[0] * q) / rk.sx, b = (-G[2] * q) / rk.sz
+      o.y = h
+      o.gx = a * rk.cr + b * rk.sr
+      o.gz = -a * rk.sr + b * rk.cr
+      found = true
+    }
+    return found
+  }
+  return { group, own, update, draw, along, build, topAt, rt, fieldScene, fieldCam, parts, get list() { return list } }
 }

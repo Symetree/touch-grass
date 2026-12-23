@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
-import { createLut, createFields, createSpeciesTable, terrainHeight, duneVeg, landShares, land, STREAM_LAND } from './fields.js'
-import { buildBlades, buildMirrorBlades, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
-import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
-import { createClippings } from './clippings.js'
-import { createCurrent } from './flow.js'
+import { createLut, createFields, createSpeciesTable, terrainHeight, tfbm, duneVeg, landShares, land, STREAM_LAND } from './fields.js'
+import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
+import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS, quickS } from './species.js'
+import { createClippings, ON } from './clippings.js'
+import { shedOf, petalOff, heartOff, reedOff, cattailOff } from './cut.js'
+import { createCurrent, noiseD } from './flow.js'
 import { createRocks } from './rocks.js'
 import { createSplash } from './splash.js'
 import { createSandSplash } from './sandsplash.js'
@@ -87,7 +88,7 @@ const U = {
   uKey: { value: new THREE.Vector4(1, 0.64, 0, 0) }, // how strong its light is, the sine of its height (skyAt), how much a surface's facing tells (setSky)
   uLight: { value: new THREE.Vector4() },
   uLight2: { value: new THREE.Vector4() },
-  uMowP: { value: new THREE.Vector4() },
+  uMowP: { value: new THREE.Vector4() }, uStub: { value: new THREE.Vector4() }, uStub2: { value: new THREE.Vector4() }, uStub3: { value: new THREE.Vector4() },
   uCamPos: { value: new THREE.Vector3() },
   uCamRight: { value: new THREE.Vector2(1, 0) },
   uCamFwd: { value: new THREE.Vector2(0, -1) },
@@ -134,12 +135,17 @@ const U = {
   uDamp: { value: new THREE.Vector4() }, uDrop: { value: new THREE.Vector4(0, 0, 0, PIT_TILE) },
   // the water's edge: the glint along its waterline, how wet the ground at it is, 1 on the Dunes
   uEdgeK: { value: new THREE.Vector4(1, 1, 0, 0) },
+  uTurf: { value: new THREE.Vector4() },
   // its rain: how wet everything is, -, rain, mist (applyDay)
   uRain: { value: new THREE.Vector4() },
   uBed: { value: new THREE.Vector3() },
   // the bed under the water: its tile of stones (bed.js), and what it is (1 the Stream's, 0 the Marsh's; algae)
   uBedN: { value: null }, uBedC: { value: null }, uBedK: { value: new THREE.Vector4() },
   uBedP: { value: null }, uLook: { value: 0 }, // (the painted look of the bed and the rocks: P.marsh.look)
+  // the shadows the grass throws (drawGrassShade)
+  uGrassSh: { value: null }, uGrassShRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGrassK: { value: new THREE.Vector4(0, 0.14, 0, 0) },
+  // and those each plant casts (drawCast)
+  uCast: { value: null }, uCastRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uCastK: { value: new THREE.Vector4() }, uCastL: { value: 1 },
   ...ROCKU,
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
@@ -180,9 +186,9 @@ function compileAhead(map) {
   for (const m of fields.compileAhead(MAPS[map].kind ?? 0)) asked.add(m)
   const ask = (o, target, cam = camera(), sc = scene) => { renderer.setRenderTarget(target); renderer.compile(o, cam, sc).forEach((m) => asked.add(m)) }
   const askPass = (m, target) => { postQuad.material = m; ask(postQuad, target, postCam, postScene) }
-  if (wet || sandy) askPass(map === 'stream' ? streamMat : waterMat, waterRT) // (the slowest first)
+  if (wet || sandy) askPass(waterOf(map), waterRT) // (the slowest first)
   ground.material = groundMats[map]
-  const drawn = [ground, near, far, stalks, trefoils, flowers, clippings.mesh]
+  const drawn = [ground, near, far, stalks, trefoils, flowers]
   if (wet) {
     rocks.build()
     drawn.push(reeds)
@@ -193,10 +199,15 @@ function compileAhead(map) {
   if (map === 'snow' || sandy) drawn.push(sandSplash.mesh)
   if (map === 'meadow') { drawn.push(fireflies); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
   for (const o of drawn) ask(o, sceneRT)
+  if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
+  for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || wet)) ask(m, castRT, castCam, castScene)
   ground.material = was
   if (wet || sandy) for (const o of sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
   if (sandy) for (const [i, m] of [airMat, airBlurMat].entries()) askPass(m, airRT[i])
   for (const [m, target] of [[cocMat, halfRT], [gatherMat, blurRT], [brightMat, bloomRT[0]], [blurMat, bloomRT[0]], [compMat, null]]) askPass(m, target)
+  // (what the first frame doesn't draw comes after what it waits for: there is nothing cut yet)
+  ask(clippings.mesh, sceneRT)
+  ask(casters.find((c) => c.of === clippings.mesh).m, castRT, castCam, castScene)
   renderer.setRenderTarget(rt)
   if (wet) bed.build(P.marsh.look === 'painted') // (last: it draws at once, so whatever is asked for after it would wait for its shader)
 }
@@ -284,8 +295,13 @@ const flowers = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.flowerVert, S.f
 }))
 flowers.frustumCulled = false
 scene.add(flowers)
-// (on the Marsh what lands on the water floats on it)
-const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }), (x, z) => groundY(x, z))
+// what comes off the grass as it is cut (clippings.js), and what it finds under it as it falls
+const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }, { uKinds: { value: null }, ...WAVEU }), {
+  under: (x, z, o, slope) => underAt(x, z, o, slope),
+  water: (x, z, o) => waterAt(x, z, o),
+  keep: (p, i) => { if (world.map === 'stream') current.keep(p, i) },
+  level: () => (hasWater() ? marsh.level : -Infinity),
+})
 scene.add(clippings.mesh)
 // snowflakes and flying sand: a quad each, as many as P.snow.flakes or P.sand.grains can ask for; each
 // is out or not by its own threshold against its part's share (uFlake2.w, uGrain.w). Rain takes the
@@ -341,6 +357,69 @@ function mirrorOf(blades) {
   if (!mirrored.has(blades)) mirrored.set(blades, buildMirrorBlades(blades, blades === near.geometry ? 3 : 2))
   return mirrored.get(blades)
 }
+// ---- the shadows the grass throws (shaders: grassTopFrag, grassShadeFrag) -------------------------------
+// how high its tufts stand over the near tile (clumpTops); what stands round the focus now; and how high the
+// shadows reach there. The window holds the near tile and moves by 75 cm at a time, whole texels of both and of the softer copies the
+// shadows are read from, so nothing in it crawls as the view turns
+const TOPS = 1024, SHADE_WIN = 24, SHADE_SNAP = SHADE_WIN / 32
+const tops = { value: new THREE.DataTexture(new Uint8Array(TOPS * TOPS), TOPS, TOPS, THREE.RedFormat, THREE.UnsignedByteType) }, topTile = { value: 21 }
+Object.assign(tops.value, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
+const shadeOpts = { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }
+const topRT = new THREE.WebGLRenderTarget(1024, 1024, { ...shadeOpts, format: THREE.RedFormat })
+const shadeRT = new THREE.WebGLRenderTarget(768, 768, shadeOpts)
+const flat = { depthTest: false, depthWrite: false }, noShade = { uGrassSh: { value: null } } // (it can't read what it draws)
+const topMat = mat(S.bakeVert, S.grassTopFrag, flat, { ...noShade, uTops: tops, uTopTile: topTile })
+const shadeMat = mat(S.bakeVert, S.grassShadeFrag, flat, { ...noShade, uTop: { value: topRT.texture } })
+U.uGrassSh.value = shadeRT.texture
+// (the snow and the sand have shadows of their own: the straw and the tussocks stand apart there)
+const shadesGrass = (map = world.map) => map === 'meadow' || rainy(map)
+function drawGrassShade() {
+  if (U.uGrassK.value.x <= 0) return
+  const c = U.uNearC.value, s = SHADE_SNAP, d = U.uSunDir.value
+  U.uGrassK.value.w = 1.18 - 0.075 * Math.min(1.5, d.y / Math.max(Math.hypot(d.x, d.z), 1e-3)) // (measured: the mean of shadeRT.r over its grass's height)
+  U.uGrassShRect.value.set(Math.round(c.x / s) * s - SHADE_WIN / 2, Math.round(c.y / s) * s - SHADE_WIN / 2, SHADE_WIN, SHADE_WIN)
+  pass(topMat, topRT)
+  pass(shadeMat, shadeRT)
+}
+// ---- the shadows the plants cast (shaders: CAST) -------------------------------------------------------------
+// The near plants drawn again, laid down along the light onto the ground round the focus (seen from straight above). The
+// window moves by whole texels of its softer copies too, so nothing in it crawls
+const CAST = 2048, CAST_WIN = 22, CAST_SNAP = (CAST_WIN / CAST) * 32
+const castRT = new THREE.WebGLRenderTarget(CAST, CAST, { type: THREE.UnsignedByteType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
+const castScene = new THREE.Scene(), castCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+const casters = [near, stalks, trefoils, reeds, clippings.mesh].map((of) => {
+  const vert = { [near.uuid]: S.bladeVert, [stalks.uuid]: S.stalkVert, [trefoils.uuid]: S.trefoilVert, [reeds.uuid]: S.reedVert, [clippings.mesh.uuid]: S.clipVert }[of.uuid]
+  const m = new THREE.Mesh(of.geometry, new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: S.castFrag, defines: { CAST: 1 }, uniforms: { ...of.material.uniforms, uCast: { value: null } }, // (it can't read what it draws)
+    side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  }))
+  m.frustumCulled = false
+  castScene.add(m)
+  return { of, m }
+})
+U.uCast.value = castRT.texture
+let castOf = null
+function drawCast() {
+  const K = U.uCastK.value
+  // (an untouched Meadow shows no open ground for them to fall on)
+  if ((K.x <= 0 && K.y <= 0) || (world.map === 'meadow' && !sown.size && state.now > cutUntil)) { U.uCastRect.value.z = 0; return }
+  const c = U.uNearC.value, s = CAST_SNAP
+  U.uCastRect.value.set(Math.round(c.x / s) * s - CAST_WIN / 2, Math.round(c.y / s) * s - CAST_WIN / 2, CAST_WIN, CAST_WIN)
+  if (castOf !== near.geometry) {
+    castOf = near.geometry
+    casters[0].m.geometry = buildCastBlades(castOf, 3)
+  }
+  for (const { of, m } of casters) { if (of !== near) m.geometry = of.geometry; m.visible = of.visible }
+  castCam.position.copy(U.uSunDir.value)
+  castCam.lookAt(0, 0, 0)
+  renderer.getClearColor(_mClear)
+  const alpha = renderer.getClearAlpha()
+  renderer.setClearColor(0x000000, 0)
+  renderer.setRenderTarget(castRT)
+  renderer.clear()
+  renderer.render(castScene, castCam)
+  renderer.setClearColor(_mClear, alpha)
+}
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   for (const g of mirrored.values()) g.dispose()
@@ -348,6 +427,9 @@ function rebuildBlades() {
   near.geometry.dispose()
   near.geometry = buildBlades({ tile: L.nearTile, density: B.density, perClump: B.perClump, clumpR: B.clumpR, rows: 5 })
   near.material.uniforms.uTile.value.z = L.nearTile
+  topTile.value = L.nearTile
+  tops.value.image.data = clumpTops(near.geometry.userData.clumps, L.nearTile, TOPS)
+  tops.value.needsUpdate = true
   stalks.geometry.dispose()
   stalks.geometry = buildStalks(near.geometry.userData.clumps)
   trefoils.geometry.dispose()
@@ -463,11 +545,21 @@ const WATERU = {
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
 }
-// still water, and the Stream's (FLOWING): each compiled when a map first needs it
+// still water, the Stream's (FLOWING) and the Dunes' puddles (SANDY): each compiled when a map first needs it
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 const streamMat = post(S.waterFrag, waterMat.uniforms)
 streamMat.defines = { FLOWING: 1 }
 const showerMat = post(S.showerFrag, waterMat.uniforms) // (rain with no water under it: the Meadow's)
+const puddleMat = post(S.waterFrag, waterMat.uniforms)
+puddleMat.defines = { SANDY: 1 }
+const waterOf = (map) => (map === 'stream' ? streamMat : map === 'desert' ? puddleMat : waterMat)
+// The Marsh's and the Dunes' are the same but for the grooves: coming from one to the other for the first time, the
+// other's draws the water till its own has compiled, so the game doesn't wait for it
+const compiled = (m) => !!renderer.properties.get(m).currentProgram?.isReady()
+function waterNow(map) {
+  const own = waterOf(map), other = own === waterMat ? puddleMat : own === puddleMat ? waterMat : own
+  return own !== other && !compiled(own) && compiled(other) ? other : own
+}
 // its rain: the snowflakes' quads and settings, drawn over the water once its pass is done (see rainFrag)
 const rainScene = new THREE.Scene()
 const rain = new THREE.Mesh(flakes.geometry, mat(S.flakeVert, S.rainFrag, { transparent: true, depthTest: false, depthWrite: false },
@@ -675,8 +767,16 @@ function syncUniforms() {
   U.uLight.value.set(L.slopeK, L.cloudShadow, L.tipLift, L.rootDark)
   U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart)
   // the ground regrows on the field species' clock (each plant on its own species')
-  U.uMowP.value.set(M.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
+  const St = { height: 1, ...P.stubble, ...(world.map === 'snow' ? P.snow.stubble : world.map === 'desert' ? P.sand.stubble : {}) }
+  U.uMowP.value.set(M.height * St.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
+  U.uStub.value.set(St.width, St.slant, St.uneven, St.sway)
+  U.uStub2.value.set(St.foot, St.ground, St.splay, St.lay)
+  U.uStub3.value.set(St.tuft, world.map === 'snow' ? P.snow.floor : 0, quickS(P), 0)
   U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
+  const gs = P.grassShade, shades = shadesGrass()
+  U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, CAST_WIN / CAST)
+  U.uCastL.value = 1
+  U.uGrassK.value.set(shades ? gs.amount : 0, gs.depth, shades ? gs.tufts : 0, 1.1)
   spTable.set(P)
   const wd = W.dirDeg * D2R
   U.uWindDir.value.set(Math.cos(wd), Math.sin(wd))
@@ -832,6 +932,15 @@ function applyDay() {
   setSun(hour, desert || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
+  U.uGrassK.value.x *= Math.min(1, k.shade) * sky.k
+  U.uCastK.value.x *= sky.k
+  U.uCastK.value.y *= sky.k * (desert ? sand.wx.sun : 1)
+  if (snow.w > 0) { U.uCastK.value.x *= snow.wx.sun; U.uCastK.value.y *= snow.wx.sun }
+  // (with only the sky's light, a soft shade right under them, so they still stand on the ground. The light passes from
+  // the sun to the moon while there is no reach at all, so nothing is seen to turn)
+  U.uCastL.value = smooth(0, 0.3, sky.k)
+  U.uCastK.value.x = Math.max(U.uCastK.value.x, 0.55 * P.grassShade.cast * (1 - smooth(0, 0.5, sky.k)))
+  U.uCastK.value.z *= 1 + 1.5 * (1 - U.uCastL.value)
   U.uSheen.value.x *= k.shade * sky.k
   hexVec(k.bg, U.uBg.value)
   U.uRayP.value.x *= k.rays * sky.k
@@ -872,6 +981,8 @@ function applyDay() {
     // the distance with the hour's mist, and the wind roughens the water; the water itself takes the hour's
     // silt, sky and ramp (its row of the LUT) and greys toward steel as the sun goes
     const x = marsh.wx, M = P.marsh
+    U.uGrassK.value.x *= x.sun
+    U.uCastK.value.x *= x.sun
     U.uLight.value.x *= 0.35 + 0.65 * x.sun
     U.uLight.value.y *= 0.2 + 0.8 * x.sun
     U.uSheen.value.x *= x.sun
@@ -911,6 +1022,8 @@ function applyDay() {
     // here: the open field is all light and shade, and a downpour leaves only a trace of it), and rain fills the
     // distance with the hour's mist
     const x = shower
+    U.uGrassK.value.x *= x.sun
+    U.uCastK.value.x *= x.sun
     U.uLight.value.x *= 0.35 + 0.65 * x.sun
     U.uLight.value.y *= Math.pow(x.sun, 1.4)
     U.uSheen.value.x *= x.sun
@@ -969,7 +1082,7 @@ function sandTiles() {
 }
 // (cloud: the clouds' head start on the wind's clock, so the Meadow opens with a cloud's edge crossing the view)
 // rained: the ramp is one under rain cloud
-const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 730, rained: false }
+const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 2150, rained: false }
 const _bg = new THREE.Vector3()
 
 // ---- maps, and the Snowfield's and the Dunes' weather ------------------------------------------------
@@ -1235,7 +1348,7 @@ function snowUniforms() {
 }
 function clearField() {
   fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
-  clippings.clear(); splash.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = stirKick = null; cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
+  clippings.clear(); splash.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = stirKick = null; cutAt.clear(); dugAt.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
   ground.material = groundMat(false)
 }
@@ -1583,12 +1696,13 @@ const pointer = { over: false, down: false, last: null, x: 0, z: 0, turnX: null,
 // mow texture, so clippings fly only where there was standing grass to cut.
 const CELL = 0.125
 const cutAt = new Map()
+const dugAt = new Map() // and in the snow when, by the snowfall's clock: what was cut there comes back only as that fills in
 const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768)
-function grownAt(key, R) {
-  const a = cutAt.get(key)
-  if (a === undefined) return 1
-  const c = Math.min(1, Math.max(0, (a - state.now) / Math.max(R, 1e-3)))
-  return smooth(0, 1, 1 - c)
+// how far a plant of species id has grown back on a cell since it was last cut (0 the stubble .. 1), as mowHeld has it
+function grownAt(key, id) {
+  const a = cutAt.get(key), dug = world.map === 'snow' ? dugAt.get(key) : undefined
+  const back = a === undefined ? 1 : smooth(0, 1, 1 - (a - state.now) / Math.max(regrowS(P, id), 1e-3))
+  return dug === undefined ? back : back * smooth(0, P.snow.refill, snow.clock - dug)
 }
 // What was sown where, on the same grid, beside the GPU's species field: the clippings and the
 // mower's regrow time read the species from it. { old, id, at }: old -1 = the field's species.
@@ -1648,15 +1762,14 @@ function speciesAt(key) {
   const cur = state.now > c.at + SOW_CUT + P.species.jitter * 0.5 ? c.id : c.old
   return cur < 0 ? field : cur
 }
-// how grown the plants on a cell are, from seed (for how much there is to cut): nothing while it is
-// stubble, then the new plants as they come up and grow
-function seedGrownAt(key) {
+// how the plants on a cell stand that were sown there. age: how far they have come from seed, x their grow time (1 and over:
+// grown, as what was never sown is), share: how many of them are up (none while it is still stubble)
+const GROWN = { age: 1, share: 1 }
+function seedAt(key) {
   const c = sown.get(key)
-  if (!c) return 1
+  if (!c) return GROWN
   const S = P.species, age = state.now - c.at - SOW_CUT
-  const inShare = Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) // plants of the new species so far
-  const g = Math.min(1, Math.max(0, (age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed)))
-  return inShare * g
+  return { age: Math.max(0, age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed), share: Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) }
 }
 function sowStamp(x, z, R, dx = 0, dz = 0) {
   const S = P.species, id = SP[S.sow]
@@ -1685,6 +1798,123 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
     }
   }
 }
+// ---- the cuttings: what they come off, and what they come down on (clippings.js; what each plant sheds: cut.js) ----
+// What lies under (x, z), into o: y how high, on what (on), how tall the grass stands there (h, m), floor the land's
+// own height; slope: and how what is there rises (gx, gz)
+function underAt(x, z, o, slope) {
+  const g = (o.floor = terrainHeight(x, z))
+  o.h = o.gx = o.gz = 0
+  o.y = g
+  if (hasWater() && marsh.level > g + 0.004) { o.y = marsh.level; o.on = ON.WATER }
+  else if ((world.map === 'desert' && !sown.has(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)))) || (world.map === 'snow' && snow.s > 0.05)) o.on = ON.COVER
+  else {
+    const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), id = speciesAt(key), s = SPECIES[id], low = Math.min(1, U.uMowP.value.x / s.h)
+    const seed = seedAt(key), grown = grownAt(key, id) * seed.share * Math.min(1, seed.age)
+    o.h = rainy() && g < U.uMarsh.value.z ? 0 : P.blades.height * s.h * (low + (1 - low) * grown) // (the pools' beds are bare)
+    o.on = grown > 0.3 && o.h > 0.13 ? ON.GRASS : ON.TURF
+  }
+  if (rocks.topAt(x, z, o)) { o.on = ON.ROCK; o.h = 0 }
+  else if (slope && o.on !== ON.WATER) [o.gx, o.gz] = landRise(x, z, 0.1)
+}
+// how the water at (x, z) carries what floats on it, into o: x, z (m/s), turn (rad/s), level
+function waterAt(x, z, o) {
+  o.level = marsh.level
+  if (world.map === 'stream') { current.carry(x, z, o); return }
+  const w = U.uWind.value.x * 0.16, d = U.uWindDir.value // (still water: the wind moves it, slowly)
+  o.x = d.x * w; o.z = d.y * w
+  o.turn = 0.2 * Math.sin(x * 1.7 + z * 2.3)
+}
+// a stroke at (x, z), R to either side, along (dx, dz) at v m/s, as clippings.js wants it
+function cutBy(x, z, R, dx, dz, v) {
+  const C = P.clip, cam = camera().position, r = U.uRain.value
+  const wet = rainy() || world.map === 'meadow' ? Math.min(1, 0.6 * r.x + 0.4 * Math.min(1, r.z)) : world.map === 'desert' ? dampNow() : 0
+  return { x, z, R, dx, dz, v, fling: C.fling, size: C.size, settle: C.settle, wet, camX: cam.x, camZ: cam.z, dry: ROW.wither }
+}
+// and a plant of species id under it (how it stood, back .. age, is each cell's own: mowStamp)
+function plantCut(stroke, id) {
+  const s = SPECIES[id], B = P.blades
+  return { ...stroke, H: B.height * s.h, cut: B.height * U.uMowP.value.x, back: 1, after: 0, age: 1, width: B.width * (s.w ?? 1), stub: U.uStub.value.x * (s.w ?? 1), taper: B.taper * (s.taper ?? 1), heightVar: B.heightVar * (s.hVar ?? 1),
+    scale: s.form === 'runner' ? s.w : Math.sqrt(s.h), sunk: 0, row: ROW[s.key], sheds: shedOf(s) }
+}
+// What stands on the near tile (the stalks' clumps; the wildflowers), by the cell of the cuts' grid it is in: the tile
+// is a whole number of cells across, so each cell of the world is one of them. a: its instances, four numbers each, x and z first
+const inCells = new WeakMap()
+function standing(attr, i, j) {
+  const n = Math.round(P.lod.nearTile / CELL), a = attr.array
+  let m = inCells.get(attr)
+  if (!m) {
+    inCells.set(attr, (m = new Map()))
+    const w = (v) => ((Math.floor(v / CELL) % n) + n) % n
+    for (let c = 0; c < a.length; c += 4) { const key = w(a[c]) * n + w(a[c + 1]); m.has(key) ? m.get(key).push(c) : m.set(key, [c]) }
+  }
+  return m.get((((i % n) + n) % n) * n + (((j % n) + n) % n)) ?? none_
+}
+const none_ = []
+const frac = (x) => x - Math.floor(x)
+// where instance c of a stands, of all the places the tile puts it: the one in cell i, j
+const placed = (v, i) => { const L = P.lod.nearTile, m = (i + 0.5) * CELL; return m + ((((v - m + L / 2) % L) + L) % L) - L / 2 }
+// what stood in the cell (i, j) over the leaves: a species' seed heads (stalkVert and flowerAt say where), the wildflowers
+// (flowerVert), as far as they had come up and opened by now
+function shedOwn(i, j, id, o) {
+  const s = SPECIES[id], st = s.stalk, share = st ? (s.key === 'fescue' ? P.species.fescueStalks : st.share) : 0
+  const e = Math.min(o.age, (s.regrow ?? 0.1) + (1 - (s.regrow ?? 0.1)) * o.back)
+  const head = s.form === 'runner' // (clover's, on its stem; none in winter, nor in the desert)
+  const up = smooth(0.75, 0.86, e), full = smooth(0.84, head ? 0.97 : 0.93, e) // (its stalk rises first, then its head fills out)
+  if (share > 0 && up > 0.3 && built(s) && !(head && (world.map === 'snow' || world.map === 'desert'))) {
+    const a = stalks.geometry.attributes.aClump
+    for (const c of standing(a, i, j)) {
+      const h = a.array[c + 2]
+      if (h >= share) continue
+      const x = placed(a.array[c], i), z = placed(a.array[c + 1], j), H = P.blades.height * s.h * st.h * (0.88 + 0.24 * frac(h * 17.31 + 0.7)) * up, ripe = smooth(0.92, 1, e)
+      const own = head ? { ...o, row: ROW[st.accent], row2: ROW[st.aged], mix: 0.12 + 0.18 * ripe, stem: ROW[s.key], scale: 0.23 * H * (0.4 + 0.6 * full) }
+        : { ...o, row2: ROW[st.accent], mix: 0.15 + 0.65 * ripe, stem: ROW[s.key], scale: 0.34 * H * (0.4 + 0.6 * full), bare: full < 0.1 }
+      clippings.drop(o.sheds.stalk, x, z, H * (head ? 0.95 : 0.74) - o.sunk, H * (head ? 1 : 0.9) - o.sunk, own)
+    }
+  }
+  if (flowers.visible && s.form !== 'runner' && e > 0.62) {
+    const bloom = smooth(0.55, 0.72, e), open = 0.4 + 0.6 * smooth(0.7, 0.9, e), F = P.flowers, a = flowers.geometry.attributes.aFlower, jit = flowers.geometry.attributes.aJit.array
+    for (const c of standing(a, i, j)) {
+      const x = placed(a.array[c], i), z = placed(a.array[c + 1], j), drift = smooth(0.36, 0.66, tfbm(x * 0.33 + 17, z * 0.33 + 31))
+      if (a.array[c + 2] > F.share * (1 - F.patchy * 0.85 + (F.patchy * 2.45) * drift)) continue
+      const pick = a.array[c + 3], u = pick < 0.33 ? frac(pick * 3.37 + 0.13) : frac(tfbm(x * 0.21 + 51, z * 0.21 + 7) * 3.1 + tfbm(x * 0.47 + 3, z * 0.47 + 77) * 0.7)
+      // (its row, its eye's, how far across it is from its middle (m), how many petals: a daisy's, a forget-me-not's ..)
+      const [row, eye, r, petals] = WILD[u < 0.45 ? 0 : u < 0.67 ? 1 : u < 0.82 ? 2 : u < 0.92 ? 4 : 3], H = P.blades.height * s.h * (0.66 + 0.42 * jit[c + 1]) * F.height * bloom
+      const own = { ...o, row: ROW[row], row2: ROW[row], mix: 0, scale: r * (0.8 + 0.4 * jit[c]) * F.size * open }
+      clippings.drop(petalOff, x, z, H * 0.94, H, { ...own, count: petals })
+      clippings.drop(heartOff, x, z, H * 0.94, H, { ...own, row: ROW[eye], row2: ROW[eye] })
+    }
+  }
+}
+const WILD = [['cloverWhite', 'petalGold', 0.042, 7], ['petalBlue', 'petalGold', 0.027, 4], ['petalOrange', 'petalOrange', 0.04, 4], ['petalPink', 'cloverWhite', 0.031, 5], ['petalGold', 'petalGold', 0.03, 4]]
+// The Marsh's reeds that a stroke passes through (reedVert says where they stand): lengths of their long leaves, and the
+// cattails off their stems. They have grown back when the grass there has (end), over the last quickS of it
+const reedCut = new Map(), REED_BIN = 0.5
+let reedBins = null
+function shedReeds(x, z, R, stroke, end) {
+  const a = reeds.geometry.attributes.aClump.array, L = 40, n = L / REED_BIN, w = (v) => ((v % n) + n) % n, low = U.uMarsh.value.z, V = reeds.material.uniforms.uReed.value
+  if (!reedBins) { reedBins = new Map(); for (let c = 0; c < a.length; c += 4) { const key = w(Math.floor(a[c] / REED_BIN)) * n + w(Math.floor(a[c + 1] / REED_BIN)); reedBins.has(key) ? reedBins.get(key).push(c) : reedBins.set(key, [c]) } }
+  for (let i = Math.floor((x - R) / REED_BIN); i <= Math.floor((x + R) / REED_BIN); i++) for (let j = Math.floor((z - R) / REED_BIN); j <= Math.floor((z + R) / REED_BIN); j++) {
+    for (const c of reedBins.get(w(i) * n + w(j)) ?? none_) {
+      const rx = a[c] + L * Math.round((x - a[c]) / L), rz = a[c + 1] + L * Math.round((z - a[c + 1]) / L)
+      if ((rx - x) ** 2 + (rz - z) ** 2 > R * R) continue
+      const h = a[c + 2], g = terrainHeight(rx, rz), band = smooth(low - 0.17, low - 0.11, g) * (1 - smooth(low, low + 0.05, g)), cut = frac(h * 7.31) * 0.7 + 0.1
+      if (band <= cut) continue
+      const bed = smooth(1 - V.z, 1.15 - V.z, noiseD(rx * 0.08 + 3.7, rz * 0.08 + 3.7, _g2) * 0.7 + noiseD(rx * 0.29 + 1.1, rz * 0.29 + 1.1, _g2) * 0.3)
+      if (band * bed <= cut) continue
+      const key = `${c},${Math.round(rx - a[c])},${Math.round(rz - a[c + 1])}`, back = reedCut.get(key) ?? 0
+      reedCut.set(key, end)
+      const grown = smooth(0, 1, 1 - (back - state.now) / quickS(P))
+      if (grown < 0.08) continue
+      const H = V.x * (0.75 + 0.5 * frac(h * 3.7)) * (0.5 + 0.5 * smooth(cut, cut + 0.3, band * bed)), rh = (v) => frac(Math.sin(v * 91.345 + 3.1) * 43758.5453)
+      // (what stood over the cut, and no more: it may have been cut a moment ago)
+      const from = Math.min(Math.max(1.3 * P.blades.height * U.uMowP.value.x, U.uMarsh.value.y - g + 0.07), 0.8 * H), most = (0.95 * H - from) * grown
+      const o = { ...stroke, scale: 1, most, reach: 0.6 + 0.4 * grown, row: ROW.rainreed, count: P.clip.amount * Math.pow(grown, 0.6) }
+      clippings.drop(reedOff, rx, rz, from, from + 0.85 * most, o)
+      if (grown > 0.85) for (let q = 0; q < 2; q++) if (rh(h * 37 + q * 1.618 + 100) <= V.w * (q ? 0.45 : 1)) clippings.drop(cattailOff, rx, rz, H * 0.77, H * 0.97, { ...o, count: 1, scale: 0.2 * H * (0.5 + 0.5 * smooth(0.85, 1, grown)), row: ROW.wither, row2: ROW.petalOrange, mix: 0.45, tone: -0.32 })
+    }
+  }
+}
+const _g2 = [0, 0]
 // where the mow field was last stamped in this stroke (null: a new stroke)
 let fieldLast = null
 let cutUntil = 0 // when the last of what the mower has cut will have grown back
@@ -1700,8 +1930,11 @@ let stirKick = null // a tap on the water: where, and how hard it is still pushe
 const landRise = (x, z, e = 0.4) => [(terrainHeight(x + e, z) - terrainHeight(x - e, z)) / (2 * e), (terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e)]
 function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const M = P.mow
-  // the grass under the stroke's centre sets its regrow time (each plant then regrows on its own clock)
-  const here = speciesAt(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))), RG = regrowS(P, here)
+  // The slowest plant under the stroke sets when it will all have grown back. Each comes back over the last of that, on its own
+  // clock: a quicker one stays cut a while first (a slower one's clock would have started part grown, and it was never cut down)
+  const regrowAt = (px, pz) => regrowS(P, speciesAt(cellKey(Math.floor(px / CELL), Math.floor(pz / CELL))))
+  let RG = regrowAt(x, z)
+  if (sown.size) for (let a = 0; a < 6.28; a += 0.785) RG = Math.max(RG, regrowAt(x + 0.85 * R * Math.cos(a), z + 0.85 * R * Math.sin(a)))
   // in snow the stroke clears it, stamped with the snowfall's clock (a weaker stroke as if a little
   // while ago, so less)
   // (on the Dunes it rakes a groove, stamped with the wind's clock, that the wind fills back in)
@@ -1728,11 +1961,10 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     slumps = { box: [Math.min(b[0], x - a), Math.min(b[1], z - a), Math.max(b[2], x + a), Math.max(b[3], z + a)], until: state.time + SLUMPS }
   }
   const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), after = smooth(0, 1, 1 - k)
-  const C = P.clip, B = P.blades, cam = camera().position, area = CELL * CELL
-  const sp = SPECIES[here]
-  const cutH = Math.min(1, M.height / sp.h) // the mower cuts at one height whatever grows there
-  const now = cutH + (1 - cutH) * after // blade height left, as a fraction
-  const o = { tops: 0, flecks: 0, dx, dz, H: B.height * sp.h, was: 1, now, width: B.width * (sp.w ?? 1), heightVar: B.heightVar, camX: cam.x, camZ: cam.z, row: ROW[sp.key], part: world.map === 'snow' ? 1 - 0.45 * smooth(0.2, 0.8, snow.s) : 1, snow: desert || (world.map === 'snow' && snow.s > 0.05) }
+  // what lies about there already is chopped as it is swept up again, and what is cut now comes off it
+  const swift = pointer.down ? Math.min(6, Math.hypot(trail.vx, trail.vz)) : 2.2 // (m/s)
+  if (dx || dz) clippings.stir(x, z, R, dx * swift, dz * swift, k * P.clip.stir, k > 0.3)
+  const stroke = cutBy(x, z, R, dx, dz, swift), plants = new Map()
   // under snow only the tufts standing through it have tops to lose; on the Dunes only the low ground's
   // grass (roughly: where it can grow against the threshold the shaders use)
   const above = 1 - 0.85 * smooth(0.2, 0.9, snow.s), th = 0.85 - 0.6 * P.sand.grass
@@ -1742,24 +1974,28 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     for (let j = j0; j <= j1; j++) {
       const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
       if (cx * cx + cz * cz > R * R) continue
-      const key = cellKey(i, j), g = grownAt(key, RG) * seedGrownAt(key)
+      // how what grows here stood: how far it had grown back since it was last cut, how far it had come from seed
+      const key = cellKey(i, j), id = speciesAt(key), last = cutAt.get(key) ?? -Infinity, back = grownAt(key, id), seed = seedAt(key)
       const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * duneVeg((i + 0.5) * CELL, (j + 0.5) * CELL))) : rainy()
         ? smooth(U.uMarsh.value.z - 0.03, U.uMarsh.value.z + 0.06, terrainHeight((i + 0.5) * CELL, (j + 0.5) * CELL)) // the pools' beds are bare
         : above
-      if (sowId >= 0 && speciesAt(key) === sowId) continue
-      if ((cutAt.get(key) ?? -Infinity) >= until) continue
-      cutAt.set(key, until)
+      if (sowId >= 0 ? id === sowId : last >= until) continue
+      cutAt.set(key, Math.max(last, until))
+      if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
       // the grass cut here flies off from this very cell, as tall as it stood
-      const lost = g - after
-      if (lost <= 0.02) continue
-      o.was = cutH + (1 - cutH) * g
-      // clover's cut leaves fly as small bits, not as blade tops
-      const runner = sp.form === 'runner'
-      o.tops = runner ? 0 : Math.floor(lost * area * C.tops * has + Math.random())
-      o.flecks = Math.floor(lost * area * C.flecks * (runner ? 1.6 : 1) * has + Math.random())
-      if (o.tops + o.flecks) clippings.emit((i + 0.5) * CELL, (j + 0.5) * CELL, CELL, o, C)
+      if (back - after <= 0.02 || has * seed.share < 0.02 || P.clip.amount <= 0) continue
+      let o = plants.get(id)
+      if (!o) plants.set(id, (o = plantCut(stroke, id)))
+      o.back = back
+      o.after = after
+      o.age = seed.age
+      o.tone = (1 - back) * M.lift // (what was cut a while ago is still a little lighter)
+      o.sunk = desert ? (sown.has(key) ? 0.03 : U.uSandK.value.y) : world.map === 'snow' ? 0.45 * o.H * smooth(0.2, 0.8, snow.s) : 0
+      clippings.shed(o.sheds.plant, (i + 0.5) * CELL, (j + 0.5) * CELL, CELL, has * seed.share * P.clip.amount, o)
+      if (k > 0.5 && has > 0.5) shedOwn(i, j, id, o)
     }
   }
+  if (rainy() && reeds.visible && k > 0.5 && sowId < 0) shedReeds(x, z, R, stroke, until)
   // the snow or the sand it cuts through splashes (sandsplash.js): the sand not where the rain stands, and lower and in
   // crumbs where it has wetted it; the snow by how much of it lies there
   const depth = hasWater() ? marsh.level - terrainHeight(x, z) : -1
@@ -1789,6 +2025,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     }
   } else splashAt = null
   if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
+  if (dugAt.size > 200000) for (const [key, a] of dugAt) if (a < snow.clock - P.snow.refill) dugAt.delete(key)
 }
 const brushR = (tool) => (tool === 'sow' ? P.species.radius : tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6)
 // a stroke of the left-drag tool from the last point to h
@@ -1884,6 +2121,7 @@ function stepPush(dt) {
   trail.x = pointer.x
   trail.z = pointer.z
   const speed = Math.hypot(trail.vx, trail.vz)
+  if (trail.has && !pointer.down && speed > 0.7) clippings.stir(pointer.x, pointer.z, 0.28, trail.vx, trail.vz, 0.55 * k * P.clip.stir)
   const Pp = P.push
   fields.stepPush(_f.x, _f.z, dt, {
     ax, az, bx: pointer.x, bz: pointer.z,
@@ -2180,6 +2418,7 @@ function frameUniforms() {
     // (the Dunes' rain puddles gather little foam)
     WATERU.uReflK.value.set(1, desert ? 0 : M.foam, P.sky.glade * (desert ? 0.25 : 1), sky.night)
     U.uEdgeK.value.set(M.edge * (desert ? 0.3 : 1), M.wetBank, desert ? 1 : 0, M.lap)
+    U.uTurf.value.set(M.margin, M.under, M.moss, 0)
     WATERU.uFlow.value.set(world.map === 'stream' ? 1 : 0, streamFlow(), P.stream.riffles, P.stream.foam)
     // the current's clock: its speed summed over the time that passes, so what it carries moves on
     // smoothly as the speed changes (time × speed would jump it all at every change, by as much as the
@@ -2214,6 +2453,8 @@ function frameUniforms() {
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, sky.sun.y) : 0, state.time, 0, 0)
   // the sun glinting in the water's highlights (where the water pass marks them: compositeFrag's sunStars)
   compMat.uniforms.uStars.value.set(hasWater() && world.map !== 'desert' ? P.marsh.sparkle : 0, state.time, 0, 0) // (none at the Dunes' puddles)
+  drawGrassShade()
+  drawCast()
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
   fireflies.material.uniforms.uFlyC.value.set(_f.x, _f.z, 9, 0.17)
   AIRU.uAir2.value.set(_f.y, state.time * P.air.drift, P.air.banks, P.air.sky)
@@ -2237,7 +2478,7 @@ function render() {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
-    pass(world.map === 'stream' ? streamMat : world.map === 'meadow' ? showerMat : waterMat, waterRT)
+    pass(world.map === 'meadow' ? showerMat : waterNow(world.map), waterRT)
     if (floats.visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
@@ -2338,8 +2579,8 @@ function frame(now) {
     stepMarsh(worldDt)
     stepMeadow(worldDt)
   }
-  const wd = P.wind.strength * 0.9
-  clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
+  const wd = U.uWind.value.x * 0.9 // (as the weather has it: a sandstorm carries them off)
+  clippings.update(worldDt, state.now, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
   if (P.view.camera === 'low') controls.update()
   else placeGame(dt)
@@ -2404,8 +2645,9 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
+  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
   setMap,
+  clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
     if (rainy()) {
@@ -2479,7 +2721,7 @@ window.__paint = {
       stepSand(dt)
       stepMarsh(dt)
       stepMeadow(dt)
-      clippings.update(dt, U.uWindDir.value.x * P.wind.strength * 0.9, U.uWindDir.value.y * P.wind.strength * 0.9)
+      clippings.update(dt, state.now, U.uWindDir.value.x * U.uWind.value.x * 0.9, U.uWindDir.value.y * U.uWind.value.x * 0.9)
       keyMove(dt)
       if (P.view.camera === 'game') placeGame(dt)
       followCursor(dt)

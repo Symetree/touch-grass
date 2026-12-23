@@ -10,14 +10,15 @@ function mulberry32(a) {
   }
 }
 
-// One blade: a tapered card in `rows` rows ending in a point. x: -1..1 across, y: 0..1 up.
+// One blade: a tapered card in `rows` rows ending in a point. x: -1..1 across, y: 0..1 up; z: 1 for its end (the last
+// row and the point), which the mower's cut snips off square (shaders: bladeVert)
 function bladeGeometry(rows) {
   const pos = []
   for (let i = 0; i < rows; i++) {
-    const t = i / rows
-    pos.push(-1, t, 0, 1, t, 0)
+    const t = i / rows, end = i === rows - 1 ? 1 : 0
+    pos.push(-1, t, end, 1, t, end)
   }
-  pos.push(0, 1, 0)
+  pos.push(0, 1, 1)
   const idx = []
   for (let i = 0; i < rows - 1; i++) {
     const a = i * 2
@@ -47,7 +48,7 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
       const n = Math.max(2, Math.round(perClump * (0.6 + rand() * 0.8)))
       // the clump's own hash (not from `rand`, so every other attribute stays as it was)
       const ch = hash2(i, j, seed)
-      clumps.push(cx, cz, ch, 0)
+      clumps.push(cx, cz, ch, clumpH * 0.65 + 0.3)
       for (let b = 0; b < n; b++) {
         if ((i + j) % 2 === 0) half.push(clumpOf.length / 4)
         clumpOf.push(cx, cz, b / n, ch)
@@ -74,6 +75,31 @@ export function buildBlades({ tile, density, perClump, clumpR, rows = 5, seed = 
   g.instanceCount = count
   g.userData.clumps = clumps
   g.userData.half = half
+  return g
+}
+
+// How high the tuft tops stand over the tile, for the shadows the grass throws (shaders: grassTopFrag): each clump a
+// low dome round its centre, the higher where two meet. In the terms of a blade's height seed (aSeed.x), so the
+// shader makes metres of it as it does for the blades. n texels across; the tile repeats
+export function clumpTops(clumps, tile, n = 1024, R = 0.15) {
+  const out = new Uint8Array(n * n), px = n / tile, r = Math.ceil(R * px)
+  for (let i = 0; i < clumps.length; i += 4) {
+    const x = clumps[i] * px - 0.5, y = clumps[i + 1] * px - 0.5, x0 = Math.round(x), y0 = Math.round(y)
+    for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) {
+      const d2 = ((x0 + a - x) ** 2 + (y0 + b - y) ** 2) / (R * px) ** 2
+      if (d2 >= 1) continue
+      const at = ((y0 + b + n) % n) * n + ((x0 + a + n) % n), v = Math.max(0, clumps[i + 3] - 0.5 * d2) * 255
+      if (v > out[at]) out[at] = v
+    }
+  }
+  return out
+}
+
+// The same blades in fewer rows (their shadows: main.js drawCast), sharing what they are drawn from
+export function buildCastBlades(blades, rows) {
+  const g = bladeGeometry(rows)
+  for (const k of ['aRoot', 'aSeed', 'aClump']) g.setAttribute(k, blades.getAttribute(k))
+  g.instanceCount = blades.instanceCount
   return g
 }
 

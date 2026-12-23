@@ -33,7 +33,7 @@ test('every setting is in the panel once, but for those the HUD has', async () =
   const { twice, unknown, missing, off } = await page.evaluate(async () => {
     const [{ TABS, VOLUME }, { DEFAULTS }] = await Promise.all([import('/src/settings.js'), import('/src/params.js')])
     const rows = [...TABS.flatMap((t) => t.sections.flatMap((s) => s.rows.filter((r) => r.key))), VOLUME], keys = rows.map((r) => r.key)
-    const all = Object.entries(DEFAULTS).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).map((j) => `${k}.${j}`) : [k]))
+    const under = (o, at = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? under(v, `${at}${k}.`) : [at + k])), all = under(DEFAULTS)
     const value = (r) => r.key.split('.').reduce((o, k) => o[k], DEFAULTS)
     return {
       twice: keys.filter((k, i) => keys.indexOf(k) !== i), unknown: keys.filter((k) => !all.includes(k)), missing: all.filter((k) => !keys.includes(k)),
@@ -41,7 +41,9 @@ test('every setting is in the panel once, but for those the HUD has', async () =
     }
   })
   assert.deepEqual([twice, unknown, off], [[], [], []])
-  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera'])
+  // (and what the cut blades of the Snowfield and the Dunes have of their own, but for their height)
+  const own = ['sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
+  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', ...own].sort())
 })
 
 test('it is shut at first; its chip and ` open and shut it', async () => {

@@ -40,7 +40,7 @@ function hash12(x, y) {
   return fract((a + b + 2 * d) * (a + d))
 }
 // value noise and its gradient (g), for the eddying
-function noiseD(x, y, g) {
+export function noiseD(x, y, g) {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy
   const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10), uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
   const dux = 30 * fx * fx * (fx * (fx - 2) + 1), duy = 30 * fy * fy * (fy * (fy - 2) + 1)
@@ -635,7 +635,22 @@ export function createCurrent() {
     for (let i = 0; i < leaf.n; i++) { ctx.beginPath(); ctx.ellipse(X(leaf.x[i]), Y(leaf.z[i]), leaf.size[i] * 1.5 * ppm, leaf.size[i] / 1.5 * ppm, leaf.ang[i], 0, TAU); ctx.fill() }
   }
 
+  // for what else floats on it (clippings.js): the current at (x, z), into o: x, z (m/s), turn (rad/s, half the water's
+  // own, as a leaf turns); caught at a bank it barely moves. keep: p.x[i], p.z[i] moved off the rocks and the banks
+  function carry(x, z, o) {
+    flowAt(x, z, S.t, F1)
+    const hold = 1 - 0.8 * sstep(F1.edge - 0.1, F1.edge - 0.02, Math.abs(F1.ac)), e = 0.03
+    o.x = F1.x * hold; o.z = F1.z * hold
+    flowAt(x + e, z, S.t, F3); let w = F3.z
+    flowAt(x - e, z, S.t, F3); w -= F3.z
+    flowAt(x, z + e, S.t, F3); w -= F3.x
+    flowAt(x, z - e, S.t, F3); w += F3.x
+    o.turn = Math.max(-4, Math.min(4, (0.5 * w * hold) / (2 * e)))
+  }
+  const keep = (p, i) => confine(p, i, 0.03, F1)
+
   return {
+    carry, keep,
     K, geo, update, off, drawDebug, drawMap, flowAt: (x, z, t = S.t) => ({ ...flowAt(x, z, t, { ...F1 }) }),
     get count() { return foam.n + leaf.n },
     get foam() { return foam.n },

@@ -17,10 +17,11 @@
 // (fire: how many of the Meadow's fireflies are out: FIRE below)
 
 export const KEYS = [
-  { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#122238',
-    palette: ['#0a1522', '#0f202f', '#152c3b', '#1c3946', '#244750', '#2e5459', '#3b6262', '#4a716c'] },
+  { h: 0, name: 'night', shade: 0.9, rays: 0, rayCol: '#cfe6e4', bg: '#1a3a4c',
+    palette: ['#06131d', '#09202c', '#0d2f38', '#143f43', '#205250', '#33675d', '#53806c', '#86a287'] },
   { h: 4.8, name: 'night', same: 0 },
-  { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c8e0', bg: '#465a82', palette: ['#121630', '#1a2444', '#233352', '#2d455c', '#3a5664', '#4c676c', '#657975', '#838b82'] },
+  { h: 5.6, name: 'blue hour', shade: 0.55, rays: 0.2, rayCol: '#e0d0dc', bg: '#6a7ba0',
+    palette: ['#0f1d3a', '#152f4b', '#1c4658', '#295d61', '#43786b', '#6e9478', '#a1ac89', '#d0c3a2'] },
   { h: 6.7, name: 'morning gold', shade: 1.1, rays: 1.4, rayCol: '#f6d68e', bg: '#9fb0b0',
     palette: ['#122a38', '#1a4038', '#2a5a3a', '#4c7a36', '#86a03e', '#bdc054', '#e2d26c', '#f8e49a'] },
   { h: 10, name: 'midday', day: true },
@@ -29,7 +30,8 @@ export const KEYS = [
     palette: ['#142838', '#1d4040', '#2f5a40', '#557636', '#8c943c', '#c4a748', '#e8bc5c', '#fcd488'] },
   { h: 18.5, name: 'sunset', shade: 1.1, rays: 0.6, rayCol: '#ffb08a', bg: '#b07a78',
     palette: ['#1a1a35', '#2a2c48', '#44454f', '#62604e', '#8a7a4e', '#b98d58', '#e2a062', '#f8bf86'] },
-  { h: 19.4, name: 'blue hour', shade: 0.45, rays: 0.15, rayCol: '#d8a8b8', bg: '#3f4a78', palette: ['#121630', '#1a2444', '#233352', '#2d455c', '#3a5664', '#4c676c', '#657975', '#838b82'] },
+  { h: 19.4, name: 'blue hour', shade: 0.55, rays: 0.15, rayCol: '#d8a8b8', bg: '#565c8c',
+    palette: ['#101a3a', '#162b4c', '#1d4259', '#295862', '#3d6d6a', '#5f8573', '#8f9b83', '#c2b097'] },
   { h: 20.6, name: 'night', same: 0 },
   { h: 24, name: 'night', same: 0 },
 ]
@@ -59,13 +61,13 @@ function along(table, hour) {
 // dry straw-tan in the light (ref 1's tufts), cooling to the snow's blue in the shade. Midday is keyed
 // here too, as snow has no tuned look of its own.
 export const WINTER = [
-  { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#16243a',
-    cover: ['#17233a', '#1f2d47', '#293a56', '#344866', '#405775', '#4e6783', '#5e7890', '#70899d'],
-    grass: ['#0d1422', '#131c2c', '#1b2535', '#252f3e', '#303947', '#3c4450', '#494f58', '#575b61'] },
+  { h: 0, name: 'night', shade: 0.9, rays: 0, rayCol: '#cfe2ea', bg: '#213c5a',
+    cover: ['#0e1d37', '#152b49', '#1f3d5d', '#2d5270', '#406883', '#5a8196', '#7b9ba9', '#a8bebf'],
+    grass: ['#0b1525', '#132135', '#1d2f42', '#2d3f4d', '#415157', '#5a645f', '#777a69', '#9a967a'] },
   { h: 4.8, name: 'night', same: 0 },
-  { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c0e0', bg: '#4a5788',
-    cover: ['#2b3468', '#37427b', '#45528d', '#56639b', '#6a75a7', '#7f88b1', '#959bb8', '#aaadbf'],
-    grass: ['#161b35', '#222943', '#30364f', '#3f4359', '#504f61', '#625c69', '#756b71', '#887a7a'] },
+  { h: 5.6, name: 'blue hour', shade: 0.55, rays: 0.2, rayCol: '#e4cddc', bg: '#7180aa',
+    cover: ['#233468', '#30477d', '#425e92', '#5a77a3', '#7891b2', '#99aabf', '#bbbfca', '#e2d5cd'],
+    grass: ['#1b2348', '#2d3558', '#454a66', '#625f6f', '#837573', '#a58e78', '#c5a882', '#dcc295'] },
   { h: 6.7, name: 'morning gold', shade: 1.0, rays: 1.3, rayCol: '#ffe2a8', bg: '#8f98d0',
     cover: ['#33449e', '#4054bd', '#5165cf', '#6c7bd2', '#9799cc', '#c4b8c4', '#e8d6bd', '#f8ebca'],
     grass: ['#3a4280', '#544f8c', '#73618f', '#957589', '#b48b84', '#cda383', '#e3b986', '#f1cd97'] },
@@ -122,7 +124,7 @@ export const DESERT = [
     cover: ['#381e19', '#523127', '#6f4535', '#8d5b42', '#ac724f', '#c78d5f', '#deaa78', '#edc99a'],
     grass: ['#012021', '#0a312d', '#164235', '#28533a', '#41633d', '#61743f', '#8c8342', '#b69658'] },
   { h: 19.4, name: 'blue hour', shade: 0.4, rays: 0, rayCol: '#b9decd', bg: '#31606a', dust: '#486558', glow: '#cfe6c9', bloom: 0.85, thresh: 1.25, corner: '#0e3b49', sat: 1.04, fog: 1.05, haze: 0.2, sparkle: 0.4, lift: '#052932', gain: '#d9d7b1', split: 0.9, leak: 0.95, drift: 0.3,
-    cover: ['#021b26', '#072b36', '#163b43', '#2c4e51', '#43625e', '#61786b', '#878d73', '#b4a787'],
+    cover: ['#03192c', '#082a3e', '#143c4e', '#27525f', '#3f6a70', '#61847f', '#90998a', '#cbb797'],
     grass: ['#00181f', '#022629', '#0a3433', '#14413a', '#214e40', '#345b47', '#49684f', '#61775a'] },
   { h: 20.6, name: 'night', same: 0 },
   { h: 24, name: 'night', same: 0 },
@@ -137,11 +139,11 @@ for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k
 // rain fills the distance with (grey-blue, warming at the golden hours). The grass has no ramp of its own
 // here: it is the Meadow's at every hour, turned a little cooler and richer (marshGrass below).
 export const MARSH = [
-  { h: 0, name: 'night', shade: 0.55, rays: 0, rayCol: '#a8c0d0', bg: '#13233a', bed: '#151b1e', sky: '#283b56', mist: '#2a3446',
-    cover: ['#0a1420', '#0e1b2a', '#132434', '#192e3e', '#203948', '#294452', '#34505c', '#415d68'] },
+  { h: 0, name: 'night', shade: 0.9, rays: 0, rayCol: '#cfe6e4', bg: '#1a3a4c', bed: '#0f2327', sky: '#547c8a', mist: '#2f4653',
+    cover: ['#05131d', '#08202d', '#0c303d', '#13444f', '#1d5961', '#337273', '#5b9089', '#94b5a8'] },
   { h: 4.8, name: 'night', same: 0 },
-  { h: 5.6, name: 'blue hour', shade: 0.4, rays: 0.2, rayCol: '#c8c8e0', bg: '#48608a', bed: '#2b2c3a', sky: '#6a7aa8', mist: '#5e6a8a',
-    cover: ['#141a36', '#1b2645', '#233352', '#2c425f', '#38526b', '#486377', '#5c7584', '#748892'] },
+  { h: 5.6, name: 'blue hour', shade: 0.55, rays: 0.2, rayCol: '#e0d0dc', bg: '#667aa0', bed: '#2a3140', sky: '#a3a5c4', mist: '#6a7694',
+    cover: ['#121c3e', '#183052', '#1f4a64', '#2d6675', '#4a8288', '#7a9f9f', '#aeb6b0', '#d9cab8'] },
   { h: 6.7, name: 'morning gold', shade: 1.1, rays: 1.4, rayCol: '#f6d68e', bg: '#a6b4b2', bed: '#4a4630', sky: '#e8cc92', mist: '#b8b4a6',
     cover: ['#10293a', '#133c4a', '#175258', '#1f6a68', '#3a8478', '#6e9a80', '#a8aa80', '#d8c08e'] },
   { h: 10, name: 'midday', shade: 1, rays: 1, rayCol: '#f7e98a', bg: '#a3c2bc', bed: '#4b4a30', sky: '#86bcd4', mist: '#a7b4b8',
@@ -292,14 +294,17 @@ export function skyAt(P, hour, out, low = 1) {
   const [mEl, mAz] = onCircle(lat, L.moonEl - (90 - lat), since(hour - NOON - 12))
   dirTo(sEl, az0 + sAz, out.sun)
   dirTo(mEl, az0 + mAz, out.moon)
-  const kSun = step(-1.5, 4.5, sEl), kMoon = step(4, 11, mEl) * step(-4.5, -9, sEl)
+  const kSun = step(-1.5, 4.5, sEl), kMoon = step(2, 8, mEl) * step(-4.5, -9, sEl)
   const moon = sEl < -2.5
-  dirTo(Math.max(4, moon ? mEl : sEl), az0 + (moon ? mAz : sAz), out.light)
+  // (the moon's light falls from a little higher than a low moon stands: at 4 degrees it lay so flat that early and late
+  // in the night all the land but its crests was in one even shade)
+  dirTo(Math.max(4, moon ? L.moonEl + 0.45 * (mEl - L.moonEl) : sEl), az0 + (moon ? mAz : sAz), out.light)
   const w = step(-0.5, -9, sEl), y = (el) => Math.sin(Math.max(4, el) * D2R)
   out.sunEl = sEl
   out.moonEl = mEl
   out.k = moon ? kMoon : kSun
-  out.lvl = y(sEl) * (1 - w) + y(mEl) * w
+  // (a low moon lights the land less than a high one, but the eye has opened to it: a night's tones move half as far)
+  out.lvl = y(sEl) * (1 - w) + (0.5 * y(mEl) + 0.5 * Math.sin(L.moonEl * D2R)) * w
   out.night = moon ? 1 : 0
   return out
 }
@@ -313,7 +318,7 @@ export function skyAt(P, hour, out, low = 1) {
 //    belt of Venus over the Earth's own shadow), as strong as antiK
 // stars come out with the night.
 export const SKY = [
-  { h: 0, zen: '#0e1930', hor: '#25364f', glow: '#2c4058', anti: '#25364f', glowK: 0, antiK: 0, stars: 1 },
+  { h: 0, zen: '#10273a', hor: '#2a4757', glow: '#31515f', anti: '#2a4757', glowK: 0, antiK: 0, stars: 1 },
   { h: 4.8, same: 0 },
   { h: 5.6, zen: '#3d4c7c', hor: '#8f8cae', glow: '#f2ac8c', anti: '#a78bab', glowK: 0.8, antiK: 0.7, stars: 0.15 },
   { h: 6.7, zen: '#7ca4c8', hor: '#dcd4bc', glow: '#ffdf9c', anti: '#bdb4c8', glowK: 0.9, antiK: 0.4, stars: 0 },
@@ -321,7 +326,7 @@ export const SKY = [
   { h: 15, same: 4 },
   { h: 17.5, zen: '#7f9cb8', hor: '#e4c6a0', glow: '#ffcc80', anti: '#b2a6b8', glowK: 0.9, antiK: 0.35, stars: 0 },
   { h: 18.5, zen: '#686a9c', hor: '#d89a8e', glow: '#ffa462', anti: '#ae86a8', glowK: 1, antiK: 0.7, stars: 0 },
-  { h: 19.4, zen: '#303c6a', hor: '#6c648e', glow: '#e88c74', anti: '#7a6490', glowK: 0.8, antiK: 0.6, stars: 0.3 },
+  { h: 19.4, zen: '#33496b', hor: '#6e6c8e', glow: '#e88c74', anti: '#7a6490', glowK: 0.8, antiK: 0.6, stars: 0.3 },
   { h: 20.6, same: 0 },
   { h: 24, same: 0 },
 ]

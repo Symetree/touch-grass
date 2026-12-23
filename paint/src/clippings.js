@@ -46,8 +46,7 @@ export function createClippings(material, terrainHeight, max = 8000) {
   //   H: full blade height; was, now: the blade's height before and after, as fractions of H;
   //   width, heightVar: blade params; camX, camZ: the camera, which standing tops face as blades do;
 //   row: the cut species' ramp row; snow: on snow (the stubble is under it, so they come to rest on its
-//   surface, or a mown path's floor; the Dunes' sand too); melt: snow or sand thrown up, which sinks into it as it lands;
-//   drop: water thrown up (the Marsh), gone as it lands }
+//   surface, or a mown path's floor; the Dunes' sand too); melt: snow or sand thrown up, which sinks into it as it lands }
   function emit(cx, cz, cell, o, p) {
     const f = p.fling
     for (let k = 0; k < o.tops + o.flecks; k++) {
@@ -62,7 +61,6 @@ export function createClippings(material, terrainHeight, max = 8000) {
       b.rest = o.snow ? ground + 0.005 + 0.01 * rnd() : ground + stub * (0.6 + 0.3 * rnd())
       common(b, p)
       if (o.melt) b.stay = 0.25 + 0.2 * rnd()
-      if (o.drop) b.stay = 0.04 // a drop of water is gone into the water as it lands
       // tossed back along the stroke and out to a side
       const side = rnd() < 0.5 ? -1 : 1
       const sx = -o.dz * side, sz = o.dx * side

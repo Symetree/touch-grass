@@ -2519,11 +2519,7 @@ void main() {
   // snow the mower threw up: lit as the snow it came from, a touch lighter in the air
   vSnow = 0.0;
   vSnowTone = 0.0;
-  if (uMarsh.x > 0.0 && uSand.x <= 0.0 && abs(iExtra.z - uSnowC.y) < 0.5) {
-    // on the Marsh that row is the water's: a splash's drops, lit pale as the water's light
-    vSnow = 1.0;
-    vSnowTone = 0.82 + 0.12 * sun + iShape.w + rl;
-  } else if (abs(iExtra.z - uSnowC.y) < 0.5) {
+  if (abs(iExtra.z - uSnowC.y) < 0.5) {
     vSnow = 1.0;
     vSnowTone = coverTone(xz, ter.yzw, dyn, pf) + 0.05 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(iPos - uCamPos))) + rl;
   }
@@ -3247,9 +3243,120 @@ void main() {
 }
 `
 
+// ---- drops of water in the air (the rain's splashes, a stroke's: splash.js) ----
+// A drop has no colour of its own. It is a little lens: its lower half shows what lies behind it, its upper gathers
+// the sky, and the sun or the moon stands in it as one small glint. So by day it is pale and at dusk rosy, and at night
+// barely lighter than the water it left. (It was nearly white at every hour.)
+const BEAD = /* glsl */ `
+uniform vec3 uSkyZen, uSkyHor;
+uniform vec4 uSkyC; // the colour of the sun's (the moon's) light, and how clear the sky is
+uniform vec3 uBed;
+float beadDay() { return smoothstep(0.42, 0.95, dot(uBed, vec3(0.3333)) / 0.257); }
+// the light the water throws back there: k of the sky's over what is behind, and the sun's or the moon's on top
+vec3 beadLight(vec3 behind, float k, float glint) {
+  float day = beadDay();
+  vec3 key = mix(vec3(dot(uSkyC.rgb, vec3(0.3333))), uSkyC.rgb, uSkyC.w) * mix(vec3(0.66, 1.0, 1.08), vec3(1.0), day); // (moonlight is blue)
+  return mix(behind, mix(uSkyHor, uSkyZen, 0.45), k) + key * glint * mix(0.62, 1.0, day) * mix(0.75, 1.0, uSkyC.w);
+}
+// one drop, uv across it (-1..1, y up along its flight)
+vec3 bead(vec2 uv, vec3 behind) {
+  return beadLight(behind, 0.48 + 0.22 * uv.y, 0.07 + 0.27 * (1.0 - smoothstep(0.1, 0.65, length(uv - vec2(-0.15, 0.25)))));
+}
+`
+// a stroke's splash (splash.js): each drop flies as it was thrown, and where it comes down on the water a small ring
+// runs out from it
+export const splashVert = /* glsl */ `
+in vec4 iA; // where it left the water (x, z), when, its radius (m; < 0: a sheet, half its width)
+in vec4 iB; // its velocity (m/s), how long it flies (s; < 0: it comes down on the land)
+uniform float uSplashT; // now
+uniform vec4 uMarsh, uLight2;
+uniform vec3 uCamPos;
+out vec2 vUv;
+out float vAlpha, vFog;
+out float vRing; // -1 a drop in the air, -2 a sheet; 0..1 how far on its ring is
+out vec2 vSheet; // a sheet: how far through its rise and fall (0..1), a number of its own
+out float vPx;   // a pixel, across the ring's quad
+const float RING_S = 0.75;
+void main() {
+  vUv = position.xy;
+  vRing = -1.0;
+  vPx = 0.0;
+  vSheet = vec2(0.0);
+  float age = uSplashT - iA.z, T = abs(iB.w);
+  if (iA.w < 0.0 && age >= T) age = -1.0;
+  if (age <= 0.0 || age >= T + RING_S || (age >= T && (iB.w < 0.0 || iA.w < 0.0055))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p;
+  if (iA.w < 0.0) {
+    // a sheet stands on the water across the way it is thrown; its foot creeps outward, its top flies as a drop would
+    vec2 v = iB.xz, across = normalize(vec2(-v.y, v.x) + 1e-5);
+    float y = position.y * 0.5 + 0.5, f = age / T;
+    vec2 at = iA.xy + v * age * mix(0.35, 1.0, y) + across * position.x * -iA.w * (1.0 + 0.5 * f) * mix(0.85, 1.1, y);
+    p = vec3(at.x, uMarsh.y + max(iB.y * age - 4.905 * age * age, 0.0) * y, at.y);
+    vRing = -2.0;
+    vSheet = vec2(f, fract(iA.x * 7.13 + iA.y * 3.71 + iA.z * 1.9));
+    vAlpha = smoothstep(0.0, 0.03, age);
+  } else if (age < T) {
+    vec3 c = vec3(iA.x, uMarsh.y, iA.y) + vec3(iB.x, iB.y - 4.905 * age, iB.z) * age, vel = vec3(iB.x, iB.y - 9.81 * age, iB.z);
+    vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    // (never under a pixel or so, and smeared along its flight as the eye smears it, the small ones most)
+    float d = length(c - uCamPos), w = iA.w + 0.00022 * d;
+    vec2 sv = vec2(dot(vel, camR), dot(vel, camU)), dir = dot(sv, sv) > 1e-6 ? normalize(sv) : vec2(0.0, 1.0);
+    if (dir.y < 0.0) dir = -dir;
+    vec2 q = dir * position.y * (w + length(sv) * 0.007) + vec2(dir.y, -dir.x) * position.x * w;
+    p = c + camR * q.x + camU * q.y;
+    vAlpha = smoothstep(0.0, 0.02, age) * mix(0.75, 1.0, smoothstep(0.005, 0.012, iA.w));
+  } else {
+    vRing = (age - T) / RING_S;
+    float r = (0.02 + iA.w * 9.0) * (0.25 + 0.75 * sqrt(vRing));
+    vec2 at = iA.xy + iB.xz * T;
+    p = vec3(at.x + position.x * r, uMarsh.y + 0.002, at.y + position.y * r);
+    vPx = length(p - uCamPos) * 0.0008 / r;
+    vAlpha = (1.0 - vRing) * (1.0 - vRing) * mix(0.5, 1.0, smoothstep(0.0055, 0.011, iA.w));
+  }
+  vFog = 0.75 * (1.0 - exp(-max(length(p - uCamPos) - uLight2.w, 0.0) * uLight2.z));
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+export const splashFrag = BEAD + /* glsl */ `
+uniform sampler2D uDepth, uScene;
+uniform vec3 uBg;
+in vec2 vUv;
+in float vAlpha, vFog, vRing, vPx;
+in vec2 vSheet;
+out vec4 o;
+float h11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+float n11(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+void main() {
+  if (gl_FragCoord.z > texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r + (vRing < 0.0 ? 0.0 : 1e-5)) discard;
+  vec3 behind = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb, c;
+  float r = length(vUv), a;
+  if (vRing < -1.5) {
+    // the sheet: clear, so mostly what is behind it, a little lighter; its torn top edge, where it is thickest, catches
+    // the light. It tears down from there, and thins to nothing as it falls
+    float x = vUv.x, y = vUv.y * 0.5 + 0.5, s = vSheet.y * 57.0, f = vSheet.x;
+    float lobes = 0.72 * n11(x * 1.7 + s) + 0.28 * n11(x * 3.9 + s * 1.7);
+    float top = sqrt(max(1.0 - x * x, 0.0)) * mix(0.72 + 0.28 * lobes, 0.25 + 0.75 * lobes * lobes, smoothstep(0.15, 0.9, f));
+    float e = top - y, w = fwidth(y) * 1.2 + 0.02;
+    float body = smoothstep(-w, w, e), rim = body * (1.0 - smoothstep(0.0, 0.42 + w, e)) * smoothstep(0.05, 0.3, top);
+    a = body * (0.38 * smoothstep(0.0, 0.4, y) + 0.38 * rim) * smoothstep(1.0, 0.55, abs(x)) * vAlpha * (1.0 - smoothstep(0.5, 1.0, f));
+    c = beadLight(behind, 0.42 + 0.2 * rim, 0.06 + 0.2 * rim * rim);
+  } else if (vRing < 0.0) {
+    a = (1.0 - smoothstep(0.62, 1.0, r)) * vAlpha;
+    c = bead(vUv, behind);
+  } else {
+    // its crest catches the sky; inside it a trough, a shade darker
+    float w = max(0.1, vPx), x = r - 0.86 + w * 0.5, crest = exp(-x * x / (w * w)), y = r - 0.86 + w * 2.4, dip = exp(-y * y / (w * w * 1.6));
+    a = max(crest * 0.52, dip * 0.28) * vAlpha;
+    c = mix(behind * 0.72, beadLight(behind, 0.6, 0.14), crest / max(crest + dip * 0.6, 1e-3));
+  }
+  if (a <= 0.004) discard;
+  o = vec4(mix(c, uBg, vFog), a);
+}
+`
+
 // the Marsh's rain: the same quads, drawn after the water's pass (so a streak over a pool shows the
 // water behind it, not the bare bed), see-through, and hidden by hand where the scene stands in front
-export const rainFrag = /* glsl */ `
+export const rainFrag = BEAD + /* glsl */ `
 uniform sampler2D uLut;
 uniform sampler2D uDepth;
 uniform sampler2D uScene; // the scene before the water (over land, what the eye sees behind a streak)
@@ -3273,11 +3380,10 @@ void main() {
   vec3 behind = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
   float bl = dot(behind, vec3(0.2126, 0.7152, 0.0722));
   if (vTone > 1.5) {
-    // a splash's droplet: a bead of water catching the light, round (a little drawn out along its
-    // flight), pale over whatever is behind it
+    // a splash's droplet: a bead of water, round (a little drawn out along its flight), in the light of the hour
     float ad = (1.0 - smoothstep(0.45, 1.0, length(vUv))) * vAlpha;
     if (ad <= 0.004) discard;
-    vec3 cd = mix(mix(uBg, vec3(1.0), 0.85), behind, 0.15);
+    vec3 cd = bead(vUv, behind);
     if (uSand.x > 0.0) cd = mix(cd, behind * vec3(0.8, 0.84, 0.92), smoothstep(0.55, 0.75, bl));
     o = vec4(mix(cd, uBg, vFog), ad);
     return;
@@ -3927,7 +4033,9 @@ vec3 marshAir(vec3 col, vec3 v, float d) {
     inL *= smoothstep(0.25, 0.9, wisp) * smoothstep(4.0, 14.0, tm);
   }
   float mist = (1.0 - exp(-inL * 0.06 * uRain.w)) * uDrops.z;
-  col = mix(col, mix(uBg, vec3(1.0), 0.12), mist);
+  // (both take their paleness from the sky's light: at night they are no whiter than it)
+  float pale = mix(0.2, 1.0, smoothstep(0.15, 0.6, dot(uBg, vec3(0.3333))));
+  col = mix(col, mix(uBg, vec3(1.0), 0.12 * pale), mist);
   // rain veils: fine slanting streaks in screen space, moving down, only far off and in the rain
   if (uRain.z > 0.0) {
     vec2 sp = vUv * vec2(textureSize(uScene, 0)) / float(textureSize(uScene, 0).y);
@@ -3937,7 +4045,7 @@ vec3 marshAir(vec3 col, vec3 v, float d) {
     vec2 g2 = vec2((sp.x + sp.y * slant) * 90.0 + 50.0, sp.y * 2.0 + uTime * 1.8);
     st += 0.7 * smoothstep(0.6, 0.95, wNoise(g2)) * wNoise(g2 * vec2(0.11, 0.4) + 8.0);
     float far = smoothstep(9.0, 40.0, d);
-    col = mix(col, mix(uBg, vec3(1.0), 0.25), st * far * min(uRain.z, 1.2) * 0.35 * uDrops.y);
+    col = mix(col, mix(uBg, vec3(1.0), 0.25 * pale), st * far * min(uRain.z, 1.2) * 0.35 * uDrops.y);
   }
   return col;
 }
@@ -4377,11 +4485,13 @@ void main() {
     col = mix(col, gc, min(gK * smoothstep(th, th + 0.1, seg) * shine * run * var, 1.0) * 0.33);
   }
   // the rings' crests catch the sky, and where a drop has just struck, a bright dot
-  col = mix(col, mix(sky, ramp(0.97), 0.4), min(dr.z * 0.35, 0.5) * rf);
-  col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3), min(dr.w, 1.0) * 0.8 * rf);
+  // (over the Dunes' sandy water the sky's colour alone: the water's own light tone stood out on it as cyan)
+  vec3 crest = mix(sky, ramp(0.97), uEdgeK.z > 0.5 ? 0.08 : 0.4);
+  col = mix(col, crest, min(dr.z * 0.35, 0.5) * rf);
+  col = mix(col, mix(ramp(0.98), vec3(1.0), 0.3 * dayK), min(dr.w, 1.0) * mix(0.5, 0.8, dayK) * rf);
   // the stirred water's steep faces catch the sky
   float wc = length(wv.xy) * uWaveK2.y;
-  col = mix(col, mix(sky, ramp(0.97), 0.4), clamp(wc * 0.5, 0.0, 0.4));
+  col = mix(col, crest, clamp(wc * 0.5, 0.0, 0.4) * (uEdgeK.z > 0.5 ? 0.7 : 1.0));
   if (flowing) {
     // the Stream's white water at its rocks (lit as the hour and the weather light the water). (What floats
     // down it, its foam and leaves, is drawn over the water after this pass: flow.js)

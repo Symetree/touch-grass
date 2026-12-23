@@ -858,8 +858,12 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
   rings show (on the Dunes' bare sand, low sprays). Each flies as a thrown thing does, falling at g. The
   harder it rains the bigger the drops, so the higher and wider they throw: in drizzle hardly a hop and only
   a few, in a downpour a jet up to 17 cm, a crown reaching 17 cm out, and a hundred or so splashing at once.
-  They are painted larger than real ones (two pixels or so across and smeared along their flight, pale), so
-  a splash reads as a little burst of dashes from the game camera. (They were single droplets hopping a few
+  They are painted larger than real ones (two pixels or so across and smeared along their flight), so
+  a splash reads as a little burst of dashes from the game camera. Each is a clear bead (`bead`, shaders.js):
+  what is behind it, some of the sky's own light, and a glint of the sun or moon on it, so it is pale by day,
+  rosy at sunset and a dim blue at night. (They were mixed 85% to white at every hour, so on a misty night
+  they stood out as white dashes. The flash where a drop strikes, the mist and the far veils of rain had a
+  share of white too, which now goes down with the light.) (They were single droplets hopping a few
   centimetres where no drop had struck, each at a new spot every half second or so, the same in drizzle as
   in a downpour, and on land under the grass tops, where the blades hid them.)
 - *Rings on the water* (`dropRings` in waterFrag): in each cell of three offset grids (1.2 m cells) a drop
@@ -913,9 +917,17 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   The water pass tilts its surface by their slopes (so they bend the reflections) and lights their
   steep faces (*rings and wake show*). Lily pads ride them, and the cursor pushes pads aside as it parts
   the grass.
-- *Splash spray:* a stroke through the water throws up drops in the water's light (*splash spray*), more
-  where it is deeper (up to 10 cm). They are the mower's clippings (as snow and sand are thrown up on the
-  other maps), and are gone as they land on the water. Mowing over the pools' bare beds no longer throws
+- *Splashes of a stroke* (`splash.js`, `splashVert` / `splashFrag`): drawn through the water, the mower throws
+  up thin sheets of it along its front and sides, which rise leaning outward, tear from the top and fall back,
+  each shedding a few fine drops and now and then a large one; a tap throws up a crown all round, a few drops
+  straight up from its middle and rings that run out. Where a drop lands on the water a small ring opens.
+  There is more of it where the water is deeper (up to 10 cm) and the faster the stroke (*splash spray*), and
+  it goes by how far the stroke has come, so holding still does nothing. All of a drop's flight is known as it
+  leaves, so it is written once and the shader flies it (up to 1200 at a time, drawn with the rain after the
+  water's pass). They take the hour's light as the rain's drops do. (The spray was the mower's clippings in a
+  pale colour, so a stroke threw angular shards over the water; and on the Dunes a stroke through the rain's
+  pools threw up dry sand. Now none comes off the water or the wet sand by it, and less anywhere while it
+  rains.) Mowing over the pools' bare beds no longer throws
   up grass clippings, and what is cut on the banks floats on the water where it lands.
 - *Cutting the reeds:* the mower cuts a clump down to a stubble of leaves and takes its stems and heads;
   it grows back over 20 s.

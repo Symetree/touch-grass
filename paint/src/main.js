@@ -7,6 +7,7 @@ import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS } from './species.js'
 import { createClippings } from './clippings.js'
 import { createCurrent } from './flow.js'
 import { createRocks } from './rocks.js'
+import { createSplash } from './splash.js'
 import { createBed } from './bed.js'
 import { skyAt, skyKeyAt, skyLight, keyAt, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN } from './daylight.js'
 import * as S from './shaders.js'
@@ -174,7 +175,7 @@ function compileAhead(map) {
   if (map === 'snow' || sandy) drawn.push(flakes)
   for (const o of drawn) ask(o, sceneRT)
   ground.material = was
-  if (wet || sandy) ask(rain, waterRT, camera(), rainScene)
+  if (wet || sandy) for (const o of [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
   for (const [m, target] of [[cocMat, halfRT], [gatherMat, blurRT], [brightMat, bloomRT[0]], [blurMat, bloomRT[0]], [compMat, null]]) askPass(m, target)
   renderer.setRenderTarget(rt)
   if (wet) bed.build(P.marsh.look === 'painted') // (last: it draws at once, so whatever is asked for after it would wait for its shader)
@@ -390,7 +391,12 @@ const rain = new THREE.Mesh(flakes.geometry, mat(S.flakeVert, S.rainFrag, { tran
   { ...flakes.material.uniforms, uDepth: { value: sceneRT.depthTexture }, uScene: { value: sceneRT.texture } }))
 rain.frustumCulled = false
 rain.visible = false
+Object.assign(rain.material.uniforms, SKYU) // (its drops take the sky's light)
 rainScene.add(rain)
+// and what a stroke through the water throws up (splash.js)
+const splash = createSplash(mat(S.splashVert, S.splashFrag, { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide },
+  { ...SKYU, uSplashT: { value: 0 }, uDepth: { value: sceneRT.depthTexture }, uScene: { value: sceneRT.texture } }), (x, z) => terrainHeight(x, z))
+rainScene.add(splash.mesh)
 // what floats down the Stream, its foam and leaves (flow.js): carried round its rocks by its current,
 // drawn over the water after its pass and before the rain, hidden by hand where the scene stands in front
 const current = createCurrent()
@@ -986,7 +992,7 @@ function snowUniforms() {
 }
 function clearField() {
   fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
-  clippings.clear(); cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
+  clippings.clear(); splash.clear(); splashAt = stirKick = null; cutAt.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
   ground.material = groundMat(false)
 }
@@ -1452,6 +1458,8 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
 }
 // where the mow field was last stamped in this stroke (null: a new stroke)
 let fieldLast = null
+let splashAt = null // where a stroke through water last splashed (null: it comes down into it afresh)
+let stirKick = null // a tap on the water: where, and how hard it is still pushed down there (m/s)
 // one pass of the mower at (x, z) along (dx, dz) at strength k (it fades into the blur)
 // sowId: this is the sow brush cutting before it sows (species sowId): no mow mark is left (the stubble
 // is the sowing's, in the species field), and cells already growing that species aren't cut
@@ -1509,18 +1517,25 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   }
   // the snow it cuts through is thrown up with the clippings: small bits in the snow's colour (on the
   // Dunes, a puff of sand)
-  const cover = desert ? 0.8 : smooth(0.05, 0.5, snow.s)
+  // (none where the Dunes' rain stands, nor off the wet sand round it, and little anywhere while it rains: it sticks)
+  const depth = hasWater() ? marsh.level - terrainHeight(x, z) : -1
+  const cover = desert ? 0.8 * (1 - (hasWater() ? smooth(-0.14, 0, depth) : 0)) * (1 - 0.7 * Math.min(1, sand.wx.rain)) : smooth(0.05, 0.5, snow.s)
   if (sowId < 0 && (desert || snow.s > 0.05)) {
     const n = Math.floor(Math.PI * R * R * C.flecks * 2.5 * k * cover * 0.2 + Math.random())
     if (n) clippings.emit(x, z, R * 1.4, { ...o, tops: 0, flecks: n, now: 0.05, row: ROW.snow, melt: true }, C)
   }
-  // on the Marsh a stroke through the water throws up spray: small drops in the water's light, more where
-  // it is deeper (up to 10 cm), that fall back and are gone as they land on the water
-  if (rainy() && P.marsh.spray > 0) {
-    const depth = marsh.level - terrainHeight(x, z)
-    const n = Math.floor(Math.PI * R * R * 14 * P.marsh.spray * k * smooth(0.005, 0.1, depth) + Math.random())
-    if (n) clippings.emit(x, z, R * 1.2, { ...o, tops: 0, flecks: n, now: 0.02, was: 0.3, H: 0.25, row: ROW.snow, melt: true, drop: true, snow: true }, { ...C, fling: C.fling * 1.15, size: C.size * 0.7 })
-  }
+  // a stroke through water splashes (splash.js), more where it is deeper (up to 10 cm) and the faster it is drawn; by
+  // how far it has come since it last did, so holding still in it does nothing; a tap throws up a crown
+  if (depth > 0.005 && P.marsh.spray > 0) {
+    const far = splashAt ? Math.hypot(x - splashAt[0], z - splashAt[1]) : Infinity, tap = far === Infinity
+    if (far > R * 0.28) {
+      const hard = pointer.down ? Math.min(1.15, 0.6 + 0.2 * Math.hypot(trail.vx, trail.vz)) : 0.9, w = P.marsh.spray * k * smooth(0.005, 0.1, depth)
+      const n = Math.floor((tap ? 13 : 3.2 * hard) * w + Math.random())
+      if (n) splash.emit(x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, state.time, marsh.level)
+      if (tap) stirKick = { x, z, k: 0.17 * w } // (and rings run out from it: stepWave)
+      splashAt = [x, z]
+    }
+  } else splashAt = null
   if (cutAt.size > 200000) for (const [key, a] of cutAt) if (a < state.now) cutAt.delete(key)
 }
 const brushR = (tool) => (tool === 'sow' ? P.species.radius : tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6)
@@ -1554,8 +1569,8 @@ function onPointer(e) {
   pointer.over = !!h
   if (h) { pointer.x = h.x; pointer.z = h.z }
   const left = (e.buttons & 1) !== 0, right = (e.buttons & 2) !== 0
-  if (left && !pointer.down) { pointer.down = true; pointer.last = null; fieldLast = null }
-  if (!left && pointer.down) { pointer.down = false; pointer.last = null; fieldLast = null }
+  if (left && !pointer.down) { pointer.down = true; pointer.last = null; fieldLast = splashAt = null }
+  if (!left && pointer.down) { pointer.down = false; pointer.last = null; fieldLast = splashAt = null }
   if (pointer.down && h) strokeTo(h)
   document.body.classList.toggle('turning', right)
   if (right && P.view.camera === 'game') {
@@ -1629,7 +1644,11 @@ function stepPush(dt) {
   if (hasWater()) {
     const M = P.marsh, push = k * M.stir * Math.min(speed, 3) * 0.12 * (pointer.down ? 2.5 : 1)
     // (on the Stream its current carries them off downstream)
-    fields.stepWave(_f.x, _f.z, dt, { ax, az, bx: pointer.x, bz: pointer.z, radius: 0.09 + 0.07 * (pointer.down ? 1 : 0), push: trail.has || pointer.down ? push : 0 },
+    // (a tap pushes it down where it struck, for a tenth of a second or so)
+    const tap = stirKick && stirKick.k > 0.01 ? stirKick : null
+    if (tap) tap.k *= Math.exp(-dt * 14)
+    fields.stepWave(_f.x, _f.z, dt, tap ? { ax: tap.x, az: tap.z, bx: tap.x, bz: tap.z, radius: 0.15, push: M.stir * tap.k * 2.5 }
+      : { ax, az, bx: pointer.x, bz: pointer.z, radius: 0.09 + 0.07 * (pointer.down ? 1 : 0), push: trail.has || pointer.down ? push : 0 },
       { speed: 0.6, damping: 2.5, level: marsh.level, pull: 40, flow: world.map === 'stream' ? streamFlow() : 0 }) // (damped well, so its rings die out before they fill a pool with chop)
     WAVEU.uWave.value = fields.waveTex()
     WATERU.uWaveK2.value.set(M.wake, M.wake * 0.9, fields.W.wave.texel, 0)
@@ -1858,6 +1877,8 @@ function frameUniforms() {
   })
   // what floats down the Stream, carried on round its rocks (flow.js; afresh on arriving)
   const floating = world.map === 'stream'
+  splash.mesh.material.uniforms.uSplashT.value = state.time
+  splash.update(state.time)
   if (floating) current.update(state.time, _f.x, marsh.level, streamFlow(), P.stream, rocks.along)
   else if (current.state.on) current.off()
   floats.visible = floating && current.count > 0
@@ -1893,7 +1914,7 @@ function render() {
       renderer.render(floatScene, cam)
       renderer.autoClear = true
     }
-    if (rain.visible) {
+    if (rain.visible || splash.mesh.visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
       renderer.render(rainScene, cam)
@@ -2047,7 +2068,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent,
+  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

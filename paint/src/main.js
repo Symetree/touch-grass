@@ -10,6 +10,7 @@ import { createCurrent, noiseD } from './flow.js'
 import { createRocks } from './rocks.js'
 import { createSplash } from './splash.js'
 import { createSandSplash } from './sandsplash.js'
+import { createFireflies, FLY_R } from './fireflies.js'
 import { createBed } from './bed.js'
 import { createGrain, createRipple, createPits, PIT_TILE } from './grain.js'
 import { skyAt, skyKeyAt, skyLight, keyAt, lush, overcast, dropLight, firefliesAt, snowSparkle, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN, SHOWERS } from './daylight.js'
@@ -146,6 +147,8 @@ const U = {
   uGrassSh: { value: null }, uGrassShRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGrassK: { value: new THREE.Vector4(0, 0.14, 0, 0) },
   // and those each plant casts (drawCast)
   uCast: { value: null }, uCastRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uCastK: { value: new THREE.Vector4() }, uCastL: { value: 1 },
+  // and the light the fireflies shed on it (drawFlyLight)
+  uFlyL: { value: null }, uFlyR: { value: new THREE.Vector4(0, 0, 1, 1) }, uFlyK: { value: new THREE.Vector4() },
   ...ROCKU,
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
@@ -197,7 +200,7 @@ function compileAhead(map) {
   }
   if (map === 'snow' || sandy) drawn.push(flakes)
   if (map === 'snow' || sandy) drawn.push(sandSplash.mesh)
-  if (map === 'meadow') { drawn.push(fireflies); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
+  if (map === 'meadow') { drawn.push(fireflies.mesh); ask(fireflies.scene, flyRT, postCam, fireflies.scene); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
   for (const o of drawn) ask(o, sceneRT)
   if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
   for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || wet)) ask(m, castRT, castCam, castScene)
@@ -330,27 +333,47 @@ const flakes = (() => {
   scene.add(m)
   return m
 })()
-// fireflies over the Meadow at night: a card each, added onto the scene (shaders: fireflyVert)
-const FIREFLIES = 190
-const fireflies = (() => {
-  const g = new THREE.InstancedBufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
-  g.setIndex([0, 1, 2, 2, 1, 3])
-  const a = new Float32Array(FIREFLIES * 4)
-  let seed = 4421
-  for (let i = 0; i < a.length; i++) a[i] = (seed = (seed * 16807) % 2147483647) / 2147483647
-  g.setAttribute('aFly', new THREE.InstancedBufferAttribute(a, 4))
-  g.instanceCount = FIREFLIES
-  const m = new THREE.Mesh(g, mat(S.fireflyVert, S.fireflyFrag, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }, {
-    uFire: { value: 0 },
-    uFlyC: { value: new THREE.Vector4(0, 0, 9, 0.17) },
-  }))
-  m.frustumCulled = false
-  m.visible = false
-  m.renderOrder = 2
-  scene.add(m)
-  return m
-})()
+// fireflies over the Meadow at night (fireflies.js), and the picture their light is gathered in
+const FLYL = 2 * FLY_R + 3, flyRT = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false })
+const FLY_LIT = [0.51, 0.71, 0.3] // the colour of the grass they light
+const FLYU = { uFlySize: { value: 0.27 }, uFlyReach: { value: 1.7 } }
+const fireflies = createFireflies(
+  mat(S.fireflyVert, S.fireflyFrag, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, FLYU),
+  mat(S.flyLightVert, S.flyLightFrag, { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, { ...FLYU, uFlyL: { value: null } }), // (it can't read what it draws)
+  { under: (x, z, o) => underAt(x, z, o), ground: terrainHeight })
+scene.add(fireflies.mesh)
+U.uFlyL.value = flyRT.texture
+const night = { out: 0 } // how many of them the hour and the weather have out (0..1): applyDay
+function stepFireflies() {
+  U.uFlyK.value.x = 0
+  if (world.map !== 'meadow') return
+  const W = U.uWind.value.x, blow = smooth(0.6, 1.5, W), d = U.uWindDir.value
+  const h = (P.tod.hour + 12) % 24 // (12 at midnight)
+  fireflies.update(state.time, {
+    n: night.out * (1 - 0.6 * blow), cx: _f.x, cz: _f.z, x: pointer.x, z: pointer.z, k: state.cursorK * (pointer.over ? 1 : 0),
+    wx: d.x * W * 0.22, wz: d.y * W * 0.22, lower: 1 - 0.55 * blow, slow: 1 + 0.25 * smooth(8.5, 16, h), // (the cooler the night, the slower)
+  }, Math.min(1, 2 / state.speed)) // (a fast world would have them flicker)
+  if (!fireflies.mesh.visible) return
+  drawFlyLight(h)
+}
+function drawFlyLight(h) {
+  if (P.fireflyLight <= 0) return
+  U.uFlyR.value.set(_f.x - FLYL / 2, _f.z - FLYL / 2, FLYL, FLYL)
+  // (in the half-light of dusk it tells less)
+  const k = P.fireflyLight * (0.5 + 0.5 * smooth(7.2, 8.6, h) * (1 - smooth(16.8, 17.6, h)))
+  // What turns the hour's grass, where this light would lift it to, into its own warm green, no lighter: so it is the same
+  // light over a blue-green night and a mauve dusk
+  const { data, width } = lut.tex.image, i = (ROW.base * width + Math.round(0.82 * (width - 1))) * 4
+  const luma = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, l = luma(data[i], data[i + 1], data[i + 2]) / luma(...FLY_LIT), t = Math.min(1, 0.8 * k)
+  U.uFlyK.value.set(0.28 * k, ...FLY_LIT.map((c, j) => 1 + (Math.min(2, (c * l) / Math.max(data[i + j], 1)) - 1) * t))
+  renderer.getClearColor(_mClear)
+  const alpha = renderer.getClearAlpha()
+  renderer.setClearColor(0x000000, 0)
+  renderer.setRenderTarget(flyRT)
+  renderer.clear()
+  renderer.render(fireflies.scene, postCam)
+  renderer.setClearColor(_mClear, alpha)
+}
 // the field as the water mirrors it (renderReflection), made when there is first water to show it
 const mirrored = new Map()
 function mirrorOf(blades) {
@@ -830,7 +853,7 @@ function syncUniforms() {
   GRADEU.uFilm.value.set(0, P.film.contrast, P.film.shoulder, 0)
   GRADEU.uFilm2.value.set(0, 0, 0)
   AIRU.uAir.value.set(0, P.air.height, P.air.toward, 1)
-  fireflies.visible = false
+  fireflies.mesh.visible = false
   clampGoal()
   applyDay()
   lightBase.bg.copy(U.uBg.value)
@@ -1038,9 +1061,8 @@ function applyDay() {
     WATERU.uDrops.value.set(0, P.marsh.veils, 0, 0)
   }
   if (world.map === 'meadow') {
-    const n = P.tod.on ? P.fireflies * firefliesAt(hour) * (1 - smooth(0.02, 0.3, meadow.wx.rain)) : 0 // (they sit the rain out)
-    fireflies.material.uniforms.uFire.value = n
-    fireflies.visible = n > 0.001
+    // (they sit the rain out, and come up again as the grass dries)
+    night.out = P.tod.on ? P.fireflies * firefliesAt(hour) * (1 - smooth(0.02, 0.3, meadow.wx.rain)) * (1 - 0.75 * smooth(0.1, 0.5, meadow.wx.wet)) : 0
   }
   const wx = desert ? sand.wx : wet ? marsh.wx : shower
   setSky(hour, wx ? Math.max(0, Math.min(1, wx.sun - 0.5 * wx.haze)) : 1 - snow.w * (1 - snow.wx.sun), k.rayCol,
@@ -1930,6 +1952,7 @@ let stirKick = null // a tap on the water: where, and how hard it is still pushe
 const landRise = (x, z, e = 0.4) => [(terrainHeight(x + e, z) - terrainHeight(x - e, z)) / (2 * e), (terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e)]
 function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const M = P.mow
+  if (world.map === 'meadow') fireflies.startle(x, z, R)
   // The slowest plant under the stroke sets when it will all have grown back. Each comes back over the last of that, on its own
   // clock: a quicker one stays cut a while first (a slower one's clock would have started part grown, and it was never cut down)
   const regrowAt = (px, pz) => regrowS(P, speciesAt(cellKey(Math.floor(px / CELL), Math.floor(pz / CELL))))
@@ -2456,7 +2479,7 @@ function frameUniforms() {
   drawGrassShade()
   drawCast()
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
-  fireflies.material.uniforms.uFlyC.value.set(_f.x, _f.z, 9, 0.17)
+  stepFireflies()
   AIRU.uAir2.value.set(_f.y, state.time * P.air.drift, P.air.banks, P.air.sky)
   AIRU.uAirF.value = Math.max(1, cam.position.distanceTo(_f))
 }

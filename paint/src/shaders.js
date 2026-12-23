@@ -1251,6 +1251,24 @@ float brushRing(vec2 xz) {
   float w = max(0.05, uBrush.z * 0.14);
   return uBrush.w * (1.0 - smoothstep(0.0, w, abs(d - uBrush.z)));
 }
+// ---- the fireflies' light (fireflies.js; the Meadow at night) ----
+// (uFlyL) what falls on the tops of the grass, all of it added up: r how much, g the same x how high over the ground it comes
+// from (m). It works as the hour's own light does: it lifts the tone up the ramp, and turns its colour toward its own
+uniform sampler2D uFlyL;
+uniform vec4 uFlyR; // the window it covers
+uniform vec4 uFlyK; // how far it lifts the tone (0: none is alight); and what it turns the hour's colours by, in full light
+// on what is y m over the ground at xz; open: how much of it gets in there (1 out in the open .. 0)
+void flyLight(inout float tone, inout vec3 sky, vec2 xz, float y, float open) {
+  if (uFlyK.x <= 0.0) return;
+  vec2 uv = rectUv(xz, uFlyR);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+  vec2 l = textureLod(uFlyL, uv, 0.0).rg;
+  if (l.r < 0.002) return;
+  float h = l.g / l.r, a = (h - 0.35) * 1.6, b = (h - y) * 1.6;
+  float f = 1.0 - exp(-l.r * open * (1.0 + a * a) / (1.0 + b * b));
+  tone += uFlyK.x * f;
+  sky *= mix(vec3(1.0), uFlyK.yzw, f);
+}
 float fogAt(vec3 wp) { return 1.0 - exp(-max(length(wp - uCamPos) - uLight2.w, 0.0) * uLight2.z); }
 ` + RAYS + /* glsl */ `
 // how far a beam lifts the grass tone at p (sunlit grass only: shade has no direct sun to carry it)
@@ -1801,6 +1819,8 @@ void main() {
   vFog = fogAt(wp.xyz);
   // (a blade faces the way it is turned, over the lie of the land; the light comes through its thin tip)
   vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh)));
+  // (a sward keeps it from its own feet; the way it is turned, a blade catches more or less of it)
+  flyLight(vTone, vSky, p.xz, rise, mix(mix(0.22, 1.0, t0), 0.85, stub) * (0.45 + 1.1 * fract(aSeed.w * 11.3 + aSeed.z * 3.7)));
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
 }
@@ -1931,6 +1951,7 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g);
+  flyLight(vTone, vSky, p.xz, rise, mix(0.3, 1.0, t));
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -2070,6 +2091,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz); // (the flower)
   vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, part < 0 ? mix(0.3, 1.0, t) : 0.8);
   gl_Position = projectionMatrix * viewMatrix * wp;
 #ifdef CAST
   gl_Position = castPos(p, ter, 0.0);
@@ -2217,6 +2239,7 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, mix(0.35, 1.0, t));
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -2932,6 +2955,7 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, head > 0.5 ? 0.8 : mix(0.3, 1.0, position.y));
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -3127,6 +3151,7 @@ void main() {
   vSnowTone = cover ? coverTone(xz, ter.yzw, dyn, pf) - 0.5 * near + rl : 0.0;
   vFog = fogAt(p);
   vSky = skyLit(normalize(ter.yzw + (afloat ? 0.3 : 0.7) * n * open), dyn.g * (1.0 - 0.6 * max(gsh, csh)));
+  flyLight(vTone, vSky, p.xz, max(high, 0.0), 1.0 - 0.7 * sunk);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 #endif
@@ -3585,6 +3610,8 @@ void main() {
   float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
 #if COVER == 0
   tone -= uRain.x * 0.1; // (the Meadow in the rain: as wet as its grass)
+  vec3 flySky = vec3(1.0);
+  flyLight(tone, flySky, vXZ, k * 0.35, mix(0.22, 0.85, max(bare, k)));
 #endif
   float gx = clamp(tone, 0.002, 0.998);
   vec3 c = mix(texture(uLut, vec2(gx, lutY(spRow(gs.x, 2).x))).rgb, texture(uLut, vec2(gx, lutY(spRow(gs.y, 2).x))).rgb, gs.z);
@@ -3745,6 +3772,9 @@ void main() {
   }
 #endif
   c *= skyLit(face, dyn.g);
+#if COVER == 0
+  c *= flySky;
+#endif
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
 }
@@ -4337,51 +4367,66 @@ void main() {
 }
 `
 
-// ---- fireflies: warm sparks drifting over the Meadow at night -------------------------------------------
-// Each wanders about its own spot in a disc around the focus, at 0.3-1.2 m over the ground, and glows on its own
-// slow beat: a breath of light, then a rest. A camera-facing card with a bright core and a soft halo, added onto
-// the scene (the glow spreads it further). uFire: the share of them out.
-export const fireflyVert = NOISE + FIELDS + /* glsl */ `
-in vec4 aFly; // four randoms
-uniform float uTime;
-uniform float uFire;  // how many are out (0..1, by the hour)
-uniform vec4 uFlyC;   // focus xz, radius of the disc they keep to (m), card size (m)
+// ---- fireflies (fireflies.js) ------------------------------------------------------------------------
+// One alight: a soft warm-green glow, a card facing the camera, paler at its heart but never white, and laid over the scene more
+// than added onto it, so the silver grass behind can't burn it out. Its light on the land is the rest of it (flyLight).
+export const fireflyVert = FIELDS + /* glsl */ `
+in vec4 aAt;  // where it is, how bright (0..1)
+in vec4 aHow; // how warm its light, its size (x), how high over the ground (m), -
+uniform float uFlySize; // (m)
 out vec2 vQ;
-out float vGlow;
-out vec3 vCol;
+out vec4 vGlow; // its colour, how bright
 void main() {
-  vec4 h = aFly;
-  float s1 = fract(h.z * 7.13 + h.y), s2 = fract(h.w * 3.71 + h.x), s3 = fract(h.y * 5.3 + h.z * 2.1);
-  // (each keeps to its own spot on the land: the disc wraps round the focus as a tile, so none is carried along
-  // with the view)
-  float D = 2.0 * uFlyC.z;
-  vec2 home = uFlyC.xy + mod(h.xy * D - uFlyC.xy + uFlyC.z, D) - uFlyC.z;
-  vec2 xz = home + vec2(sin(uTime * (0.21 + 0.17 * s1) + s2 * 40.0) + 0.5 * sin(uTime * (0.53 + 0.3 * s3) + s1 * 13.0),
-                        cos(uTime * (0.19 + 0.15 * s2) + s3 * 31.0) + 0.5 * cos(uTime * (0.47 + 0.2 * s1) + s2 * 17.0)) * 0.6;
-  float y = terrainAt(xz).x + 0.3 + 0.9 * s3 + 0.15 * sin(uTime * (0.6 + 0.5 * s1) + s2 * 23.0);
-  float ph = fract(uTime / (3.0 + 4.5 * s2) + h.x * 5.0);
-  float beat = smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.25, 0.5, ph));
-  vGlow = (0.08 + 0.92 * beat) * (1.0 - smoothstep(uFire - 0.08, uFire, h.w)) * (1.0 - smoothstep(0.8, 1.0, length(home - uFlyC.xy) / uFlyC.z));
-  // most are a yellow-green; a few run warmer, toward amber
-  vCol = mix(vec3(0.82, 1.0, 0.42), vec3(1.0, 0.86, 0.45), smoothstep(0.6, 0.95, s1));
-  vQ = position.xy;
+  float d = length(uCamPos - aAt.xyz);
+  // (far off it shrinks slower than the rest, or it would be a speck there)
+  float s = uFlySize * aHow.y * mix(0.72, 1.0, aAt.w) * max(1.0, sqrt(d / 7.0));
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vec3 wp = vec3(xz.x, y, xz.y) + (camR * position.x + camU * position.y) * uFlyC.w;
-  vGlow *= 1.0 - fogAt(wp);
-  gl_Position = vGlow < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  vec3 wp = aAt.xyz + (camR * position.x + camU * position.y) * s;
+  vQ = position.xy;
+  vGlow = vec4(mix(vec3(0.62, 0.86, 0.3), vec3(0.84, 0.84, 0.32), aHow.x * aHow.x), aAt.w * (1.0 - fogAt(aAt.xyz)));
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  // (a blade's edge just in front of it would cut the glow into slivers: it is held against what stands well before it only)
+  vec4 q = projectionMatrix * viewMatrix * vec4(wp + (uCamPos - wp) / d * 0.22, 1.0);
+  gl_Position.z = q.z / q.w * gl_Position.w;
 }
 `
 export const fireflyFrag = /* glsl */ `
 in vec2 vQ;
-in float vGlow;
-in vec3 vCol;
+in vec4 vGlow;
 out vec4 o;
 void main() {
   float r2 = dot(vQ, vQ);
   if (r2 > 1.0) discard;
-  float core = exp(-r2 * 70.0), halo = exp(-r2 * 7.0) * (1.0 - r2);
-  o = vec4((vCol * (core * 1.6 + halo * 0.45) + vec3(1.0, 1.0, 0.85) * core * 0.8) * vGlow, 1.0);
+  float rim = (1.0 - r2) * (1.0 - r2), heart = exp(-r2 * 60.0), halo = exp(-r2 * 7.0) * rim;
+  vec3 c = mix(vGlow.rgb, vec3(0.88, 0.96, 0.46), heart);
+  float a = max(heart * 0.9, halo * 0.55) * vGlow.a;
+  o = vec4(c * a, a * 0.8);
+}
+`
+// The light it sheds on the tops of the grass round it, into the window uFlyR: a pool, close and strong with the insect low
+// over them, wide and faint as it climbs
+export const flyLightVert = /* glsl */ `
+in vec4 aAt, aHow;
+uniform vec4 uFlyR;
+uniform float uFlyReach; // (m)
+out vec2 vD;
+flat out vec2 vL;
+void main() {
+  vD = position.xy * uFlyReach;
+  vL = vec2(aAt.w * aHow.y, aHow.z);
+  gl_Position = vec4((aAt.xz + vD - uFlyR.xy) / uFlyR.zw * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+export const flyLightFrag = /* glsl */ `
+uniform float uFlyReach;
+in vec2 vD;
+flat in vec2 vL;
+out vec4 o;
+void main() {
+  float d2 = dot(vD, vD), w = max(1.0 - d2 / (uFlyReach * uFlyReach), 0.0), h = vL.y - 0.35;
+  float e = vL.x * w * w * 0.2 / (d2 + h * h + 0.13);
+  o = vec4(e, e * vL.y, 0.0, 1.0);
 }
 `
 // the Marsh's rain: the same quads, drawn after the water's pass (so a streak over a pool shows the

@@ -40,9 +40,9 @@ for (const k of KEYS) if (k.same !== undefined) Object.assign(k, { ...KEYS[k.sam
 // How much the snow glints at an hour, clear of cloud: as the Dunes' sand does (their film's sparkle). Little by
 // night: on the dark snow they show the most, and more would look like stars
 const SPARKLE = [[0, 0.17], [4.5, 0.17], [5.5, 0.2], [6.7, 0.4], [10, 0.42], [15, 0.42], [17.5, 0.32], [18.5, 0.28], [19.4, 0.2], [20.6, 0.17], [24, 0.17]]
-// The Meadow's fireflies: how many are out (0..1) at an hour: the first as the sun has set, all of them by full
-// dark, the last gone at first light
-const FIRE = [[0, 1], [4.5, 1], [5.5, 0.12], [6.2, 0], [18.8, 0], [19.4, 0.5], [20.6, 1], [24, 1]]
+// The Meadow's fireflies: how many are out (0..1) at an hour: the first just after the sun has set, the most in the first
+// hours of the dark, fewer and fewer through the night, the last gone at first light
+const FIRE = [[0, 0.8], [3, 0.6], [4.6, 0.45], [5.3, 0.1], [5.8, 0], [18.9, 0], [19.5, 0.5], [20.3, 1], [22.5, 1], [24, 0.8]]
 export const firefliesAt = (hour) => along(FIRE, hour)
 export const snowSparkle = (hour) => along(SPARKLE, hour)
 function along(table, hour) {

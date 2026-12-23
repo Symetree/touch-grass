@@ -34,6 +34,7 @@ export const TABS = [
     ], { maps: ['meadow'] }),
     section('Fireflies', [
       num('fireflies', 'Amount', 0, 1, 0.01, '', { tip: 'from dusk to dawn, when it is dry' }),
+      num('fireflyLight', 'Light on the grass', 0, 2, 0.05, '×'),
     ], { maps: ['meadow'] }),
     // the Snowfield
     section('Snow cover', [

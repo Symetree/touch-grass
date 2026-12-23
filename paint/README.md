@@ -279,10 +279,40 @@ and a fifth deep shade):
 - **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
 
-**Fireflies** (Meadow, dusk to dawn): 190 sparks wander over the grass, each about a spot of its own that stays
-where it is in the field as you move, and blink on their own clocks, so a few dozen show at a time. They come out
-from about 18:50, are all out by 20:40 and gone soon after 6 (`firefliesAt` in daylight.js). Blades and the blur
-cover them as they do the grass. *Map → Fireflies* sets how many (0 for none).
+**Fireflies** (`src/fireflies.js`; `fireflyVert`, `flyLightVert` and `flyLight` in shaders.js; Meadow, dusk to dawn). Big dippers
+(*Photinus pyralis*), 330 males on the wing and 90 females in the grass within 10.5 m of the focus, each living its own evening. A
+dozen or so are alight at a time, a handful of them in view, and each lights the grass round it.
+
+- **The flash.** Dark but for one slow flash every 5-7 s (up to a quarter longer in the cool of the small hours): up in 0.17 s, held, then a long
+  fade, about ¾ s in all. He sinks to the tops of the grass, lights, and climbs as he glows: a J of light. Each keeps his own time.
+- **Answers.** A female sits near the tip of a blade. One who sees a flash within 2.4 m may answer, at half the brightness, 1.3-2.1 s later; he turns, comes to her
+  flash by flash, and settles beside her.
+- **Evening.** The first come out just after sunset (18:54), most fly from 20:18 to 22:30, then fewer and fewer until first light (`firefliesAt`).
+- **Weather.** Rain sends them down into the grass one after another, not all at once; they come up again as it dries. They drift with the wind, and in a strong
+  one fly lower and fewer.
+- **You.** They veer off from the cursor, and one sitting by it stays dark. The mower starts them up, dark, for 2-4 s.
+- At 4× and 8× they live at 2×, or they would flicker.
+- **The glow.** A soft warm-green card, paler at its heart but never white, laid over the scene more than added onto it, so the silver grass behind can't
+  burn it out. It is held only against what stands well before it, as a blade's edge used to cut it into slivers.
+- **Their light on the land.** The lit ones are added into one picture of the ground round the focus (256², 24 m): how much light falls on the tops of the
+  grass, and from how high. Low over the grass the pool is small and strong; as he climbs it spreads and pales. Each blade, stalk, clover leaf, flower and cutting
+  looks it up once at each corner (the ground at each pixel), so it lies in the blades and never as a disc over them. It works in the ramp: it lifts the
+  tone, and turns the colour toward the same warm green at any hour (measured off the hour's own ramp: multiplied by one fixed tint,
+  a mauve dusk went orange). A sward keeps it from its own feet; stubble and open ground take it in.
+- *Map → Fireflies* sets how many, and how strongly they light the grass (0: the glow alone).
+- *Not from the sources:* that they shy from the cursor and the mower, what they do in the wind, and how far their light reaches (a real one's is far fainter) are the game's own.
+- **Before**, 190 sparks with white hearts wandered about on sine waves, never quite dark, and lit nothing: white dots on the night grass.
+- *Cost* (RTX 4070 laptop, 1920×1080, game camera, against the version before, by turns): at night 5.4 → 5.6 ms a frame at 9 m and 4.7 → 5.1 at 5 m. By day none, and
+  the picture is the same to within what two runs of the old version differ by. First frame 4.9 s before and after. The other way tried, each corner going through a list of
+  the lit ones (up to 32), took 0.5 ms more than the picture does, and grows with every one alight.
+- *Checked by* `scripts/fireflytest.mjs`.
+- *Sources:* the J on the upswing, 5-7 s between flashes and faster when warm, the female's answer after 1-2 s ([Wikipedia](https://en.wikipedia.org/wiki/Photinus_pyralis));
+  the ¾ s flash ([Silent Sparks](https://silentsparks.com/2018/06/02/a-guide-to-lightningbug-linguistics/), or [Science Friday](https://www.sciencefriday.com/educational-resources/talk-like-a-firefly/): from a search summary);
+  waist-high flight over open ground ([Texas Fireflies](https://www.firefly.org/field-guides/texas-fireflies), likewise); females sitting on plants
+  ([Mass Audubon](https://www.massaudubon.org/nature-wildlife/insects-arachnids/fireflies)); early in the evening, and yellow-green at 562 nm ([Hall et al. 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5014620/));
+  up to 30 cm/s in flight, in a relative, *P. carolinus*, which unlike this one flashes in step ([Sarfati et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7536049/)); best in warm, humid air
+  with almost no wind ([WJLA, asking the Xerces Society](https://wjla.com/weather/first-alert-weather-blog/firefly-forecast-dc-maryland-virginia-lightning-bugs-science-weather-prediction-underground-beetles-warm-humid-light-display-glow-leaves-food-shelter-habitat-nature-animal-insect), likewise).
+  Here they fly lower than waist height, so that each stays with its pool of light in a camera that looks down.
 
 **Rain on the Meadow** (`SHOWERS` in daylight.js; `W` or the **Weather** list). The Meadow opens clear. Four summer rains
 follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A weather eases in over some seconds.
@@ -294,7 +324,7 @@ follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A w
   map it rains on). With no water to draw, a small pass of its own (`showerFrag`) lays the
   veils, and the streaks go over it.
 - **The grass** deepens as it gets wet, and in heavy rain droops and shivers under the drops. Once the rain is over it
-  dries (*Rain → dries after*, 25 s), and the day is then exactly the clear one it was. Fireflies stay in.
+  dries (*Rain → dries after*, 25 s), and the day is then exactly the clear one it was. Fireflies go down into the grass, and come up again as it dries.
 
 Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
@@ -1769,6 +1799,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |
 | `node scripts/paneltest.mjs` | the panel: every setting in it once and none cut off, setting and putting back, the search, the saved looks (`SHOTS=<folder>` keeps stills of the tabs) |

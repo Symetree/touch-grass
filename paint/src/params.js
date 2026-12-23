@@ -218,6 +218,8 @@ export const DEFAULTS = {
   film: { on: true, split: 0.3, contrast: 0.18, shoulder: 0.82, drift: 0.26, leak: 0.32 },
   // fireflies over the Meadow from dusk to dawn (0 none .. 1)
   fireflies: 1,
+  // and how strongly their flashes light the grass round them (x)
+  fireflyLight: 1,
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does

@@ -1,12 +1,12 @@
 // The title of the song that is playing, on a small ribbon at the foot of the screen. It unrolls from its
 // middle as the song comes in and rolls up again as it goes (style.css, .banner).
-import { icon } from './ui.js'
+import { icon, RIBBON } from './ui.js'
 
 export function createBanner(hud) {
   const el = document.createElement('div')
   el.className = 'banner'
   el.setAttribute('role', 'status') // read out as it changes
-  el.innerHTML = `${icon('ribbon')}<div class="face"><div>${icon('note')}<b></b></div></div>${icon('ribbon')}`
+  el.innerHTML = `${RIBBON}<div class="face"><div>${icon('note')}<b></b></div></div>${RIBBON}`
   hud.append(el)
   const title = el.querySelector('b')
   let due // the title it should have by now, if any

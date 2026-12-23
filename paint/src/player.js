@@ -1,35 +1,29 @@
-// The music player at the top of the panel, for trying songs out: any song is a click away, with the keys of
-// any player. The sliders under it are how the game plays its music (params.js, `music`).
+// The music player in the panel's Music tab: any song is a click away, with the keys of any player. The music is off
+// until something here is played. What it returns: its element, the row of keys, and draw(), to be called while it
+// can be seen.
 import { icon } from './ui.js'
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export function createPlayer(gui, music, M, on) {
-  const folder = gui.addFolder('Music (dev)').close()
+export function createPlayer(music) {
   const el = document.createElement('div'), list = document.createElement('ol')
   el.className = 'player'
   el.innerHTML = `
     <div class="now"><b></b><span></span></div>
     <input type="range" min="0" step="1" aria-label="place in the song">
     <div class="keys">
-      <button data-do="back" aria-label="back" title="to the start of the song, or in its first seconds to the one before">${icon('next')}</button>
+      <button data-do="shuffle" aria-label="shuffle" title="shuffle; off: songs follow the list">${icon('shuffle', 16)}</button>
+      <button data-do="back" aria-label="back" title="to the start of the song, or in its first seconds to the one before">${icon('back')}</button>
       <button data-do="hold"></button>
       <button data-do="next" aria-label="next" title="on to another song, without the pause">${icon('next')}</button>
-      <button data-do="loop" title="the song starts again as it ends">Loop</button>
-      <button data-do="shuffle" title="off: songs follow the list">Shuffle</button>
+      <button data-do="loop" aria-label="loop" title="loop: the song starts again as it ends">${icon('loop', 16)}</button>
     </div>`
   list.className = 'songs'
   const [name, time, bar] = ['b', 'span', 'input'].map((s) => el.querySelector(s))
   const key = Object.fromEntries([...el.querySelectorAll('button')].map((b) => [b.dataset.do, b]))
   let held = false // the bar, with the mouse or a finger
 
-  folder.$children.append(el)
-  on(folder.add(M, 'volume', 0, 1, 0.01), 'music')
-  folder.$children.append(list)
-  on(folder.add(M, 'fadeIn', 0, 10, 0.1).name('ease in (s)'), 'music')
-  on(folder.add(M, 'fadeOut', 0, 10, 0.1).name('ease out (s)'), 'music')
-  folder.add(M, 'gapMin', 0, 300, 1).name('shortest pause (s)')
-  folder.add(M, 'gapMax', 0, 300, 1).name('longest pause (s)')
+  el.append(list)
 
   function draw() {
     const { song, songs, playing, wait } = music, length = music.audio.duration || 0
@@ -46,7 +40,7 @@ export function createPlayer(gui, music, M, on) {
     bar.max = length
     if (!held) bar.value = music.at
     const at = held ? bar.value : music.at
-    bar.style.setProperty('--at', `${(bar.value / (length || 1)) * 100}%`)
+    bar.style.setProperty('--at', bar.value / (length || 1))
     name.textContent = !song ? 'no songs in music/' : wait ? `next: ${song.title}` : song.title
     time.textContent = wait ? `in ${clock(Math.ceil(wait))}` : `${clock(at)} / ${clock(length)}`
     const does = playing ? 'pause' : 'play'
@@ -78,18 +72,5 @@ export function createPlayer(gui, music, M, on) {
     bar.blur()
   })
   window.addEventListener('pointercancel', () => { held = false })
-  for (const box of [el, list]) {
-    // a click leaves the keyboard to the game; keys pressed in here stay here
-    box.addEventListener('mousedown', (e) => { if (e.target !== bar) e.preventDefault() })
-    for (const type of ['keydown', 'keyup']) box.addEventListener(type, (e) => e.stopPropagation())
-  }
-
-  // it is only kept up to date while it is open
-  let ticking
-  folder.onOpenClose(() => {
-    clearInterval(ticking)
-    if (folder._closed) return
-    draw()
-    ticking = setInterval(draw, 200)
-  })
+  return { el, keys: el.querySelector('.keys'), draw }
 }

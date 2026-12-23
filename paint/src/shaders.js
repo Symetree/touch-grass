@@ -1652,11 +1652,11 @@ void main() {
     vRows.y = uOasisK.y;
     vMix = uOasisK.x * (1.0 - smoothstep(0.0, 0.07, ter.x - uOasisK.z));
   }
+  // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
+  // gathers)
+  vTone -= uRain.x * (0.08 + 0.1 * (1.0 - t));
   if (uMarsh.x > 0.0) {
-    // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
-    // gathers)
-    vTone -= uRain.x * (0.08 + 0.1 * (1.0 - t));
-    // and where it stands at the water's edge its feet are wet: a touch darker low down
+    // where it stands at the water's edge its feet are wet: a touch darker low down
     vTone -= 0.08 * uEdgeK.y * (1.0 - smoothstep(0.0, 0.08, ter.x - uMarsh.y)) * (1.0 - t) * (1.0 - t);
   }
   if (uSnow.x > 0.0) {
@@ -3235,6 +3235,9 @@ void main() {
   // the canopy's tone, so a clover patch is no darker (nor bluer) than the grass around it
   if (abs(spRow(dom, 4).z - 3.0) < 0.5) k = max(k, 0.8);
   float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
+#if COVER == 0
+  tone -= uRain.x * 0.1; // (the Meadow in the rain: as wet as its grass)
+#endif
   float gx = clamp(tone, 0.002, 0.998);
   vec3 c = mix(texture(uLut, vec2(gx, lutY(spRow(gs.x, 2).x))).rgb, texture(uLut, vec2(gx, lutY(spRow(gs.y, 2).x))).rgb, gs.z);
   // a mown path through snow, or a raked groove in the sand, is a real trench (uSnowC.w m deep,
@@ -4536,6 +4539,45 @@ void main() {
 // a painter's, not a physicist's: face-on it is faint, so the near water shows its bed, and toward the
 // distance it takes over (uWater.zw). Colours come from the water's ramp (the snow's row: the Marsh's
 // cover keys in daylight.js), so they follow the hour. Rain greys it toward steel (uWater2.z).
+const VEILS = /* glsl */ `
+float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float wNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
+}
+// rain veils: fine slanting streaks in screen space (sp: in screen heights), moving down, only far off (d m) and in
+// the rain. pale: how pale the sky's light lets them be
+vec3 rainVeils(vec3 col, vec2 sp, float d, float pale) {
+  float slant = -0.18 * uWindDir.x;
+  vec2 g = vec2((sp.x + sp.y * slant) * 160.0, sp.y * 3.0 + uTime * 2.6);
+  float st = smoothstep(0.55, 0.95, wNoise(g)) * wNoise(g * vec2(0.13, 0.5) + 3.0);
+  vec2 g2 = vec2((sp.x + sp.y * slant) * 90.0 + 50.0, sp.y * 2.0 + uTime * 1.8);
+  st += 0.7 * smoothstep(0.6, 0.95, wNoise(g2)) * wNoise(g2 * vec2(0.11, 0.4) + 8.0);
+  float far = smoothstep(9.0, 40.0, d);
+  return mix(col, mix(uBg, vec3(1.0), 0.25 * pale), st * far * min(uRain.z, 1.2) * 0.35 * uDrops.y);
+}
+`
+// The air in the rain where there is no water (the Meadow): the scene, with the veils over it. It stands in for the
+// water's pass there, which the drops are then drawn over (rainFrag)
+export const showerFrag = COC + /* glsl */ `
+uniform sampler2D uScene;
+uniform mat4 uInvProj;
+uniform vec3 uBg;
+uniform vec4 uRain, uDrops;
+uniform vec2 uWindDir;
+uniform float uTime;
+in vec2 vUv;
+out vec4 o;
+` + VEILS + /* glsl */ `
+void main() {
+  o = texture(uScene, vUv);
+  vec4 q = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  float d = viewDepth(vUv) / max(-normalize(q.xyz / q.w).z, 1e-4);
+  vec2 size = vec2(textureSize(uScene, 0));
+  o.rgb = rainVeils(o.rgb, vUv * size / size.y, d, mix(0.2, 1.0, smoothstep(0.15, 0.6, dot(uBg, vec3(0.3333)))));
+}
+`
 export const waterFrag = COC + NOISE + TERRAIN + SKY + DUG + /* glsl */ `
 uniform sampler2D uScene;
 // FLOWING, set by the material: the Stream's running water. Without it, still water: each holds only its own
@@ -4589,12 +4631,7 @@ uniform float uGroundR;
 in vec2 vUv;
 out vec4 o;
 
-float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float wNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
-}
+` + VEILS + /* glsl */ `
 // Value noise that changes as time goes on: the pattern at each whole step of tau blended into the
 // next, as a third dimension of noise would, keeping its contrast through the blend (so what is cut out
 // of it at a threshold never thins away midway). tau may differ from place to place, so it does not
@@ -4835,17 +4872,8 @@ vec3 marshAir(vec3 col, vec3 v, float d) {
   // (both take their paleness from the sky's light: at night they are no whiter than it)
   float pale = mix(0.2, 1.0, smoothstep(0.15, 0.6, dot(uBg, vec3(0.3333))));
   col = mix(col, mix(uBg, vec3(1.0), 0.12 * pale), mist);
-  // rain veils: fine slanting streaks in screen space, moving down, only far off and in the rain
-  if (uRain.z > 0.0) {
-    vec2 sp = vUv * vec2(textureSize(uScene, 0)) / float(textureSize(uScene, 0).y);
-    float slant = -0.18 * uWindDir.x;
-    vec2 g = vec2((sp.x + sp.y * slant) * 160.0, sp.y * 3.0 + uTime * 2.6);
-    float st = smoothstep(0.55, 0.95, wNoise(g)) * wNoise(g * vec2(0.13, 0.5) + 3.0);
-    vec2 g2 = vec2((sp.x + sp.y * slant) * 90.0 + 50.0, sp.y * 2.0 + uTime * 1.8);
-    st += 0.7 * smoothstep(0.6, 0.95, wNoise(g2)) * wNoise(g2 * vec2(0.11, 0.4) + 8.0);
-    float far = smoothstep(9.0, 40.0, d);
-    col = mix(col, mix(uBg, vec3(1.0), 0.25 * pale), st * far * min(uRain.z, 1.2) * 0.35 * uDrops.y);
-  }
+  // and rain veils far off
+  if (uRain.z > 0.0) col = rainVeils(col, vUv * vec2(textureSize(uScene, 0)) / float(textureSize(uScene, 0).y), d, pale);
   return col;
 }
 

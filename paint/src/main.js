@@ -11,12 +11,12 @@ import { createSplash } from './splash.js'
 import { createSandSplash } from './sandsplash.js'
 import { createBed } from './bed.js'
 import { createGrain, createRipple, createPits, PIT_TILE } from './grain.js'
-import { skyAt, skyKeyAt, skyLight, keyAt, lush, firefliesAt, snowSparkle, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN } from './daylight.js'
+import { skyAt, skyKeyAt, skyLight, keyAt, lush, overcast, dropLight, firefliesAt, snowSparkle, clock, WEATHER, WINTER, DESERT, DUST, MARSH, STREAM, RAIN, SHOWERS } from './daylight.js'
 import * as S from './shaders.js'
-import '@fontsource/pixelify-sans/500.css'
-import '@fontsource/pixelify-sans/600.css'
+import '@fontsource-variable/inter'
 import { createPanel } from './panel.js'
 import { icon, cursor, DAY_BAND } from './ui.js'
+import './dropdown.js'
 import { createMusic } from './music.js'
 import { createBanner } from './banner.js'
 import { SONGS } from './songs.js'
@@ -191,7 +191,7 @@ function compileAhead(map) {
   }
   if (map === 'snow' || sandy) drawn.push(flakes)
   if (map === 'snow' || sandy) drawn.push(sandSplash.mesh)
-  if (map === 'meadow') drawn.push(fireflies)
+  if (map === 'meadow') { drawn.push(fireflies); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
   for (const o of drawn) ask(o, sceneRT)
   ground.material = was
   if (wet || sandy) for (const o of sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
@@ -467,6 +467,7 @@ const WATERU = {
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 const streamMat = post(S.waterFrag, waterMat.uniforms)
 streamMat.defines = { FLOWING: 1 }
+const showerMat = post(S.showerFrag, waterMat.uniforms) // (rain with no water under it: the Meadow's)
 // its rain: the snowflakes' quads and settings, drawn over the water once its pass is done (see rainFrag)
 const rainScene = new THREE.Scene()
 const rain = new THREE.Mesh(flakes.geometry, mat(S.flakeVert, S.rainFrag, { transparent: true, depthTest: false, depthWrite: false },
@@ -804,12 +805,14 @@ const _white = new THREE.Vector3(1, 1, 1), _clear = new THREE.Color(), R2D = 180
 // Time of day on top of the tuned values: the blended colour key, the sun (or moon), how much the
 // light shapes the tone, and the godray haze. At midday it changes nothing.
 function applyDay() {
-  U.uRain.value.set(0, 0, 0, 0) // (no rain but on the Marsh, the Stream and the Dunes, which set it below)
+  U.uRain.value.set(0, 0, 0, 0) // (where it rains it is set below)
   // the Snowfield and the Dunes bring in their own keys (with the time of day off, at noon's)
   const desert = world.map === 'desert', wet = rainy()
   const w = desert || wet ? 1 : snow.w, straw = desert || wet ? 1 : smooth(0.05, 0.6, snow.s)
-  if (!P.tod.on && w <= 0 && straw <= 0) {
-    if (snow.applied.w > 0 || snow.applied.s > 0) { lut.set(P.palette, null, P.steps); hud.swatches() } // back on the meadow
+  const shower = world.map === 'meadow' && !fair() ? meadow.wx : null
+  if (!P.tod.on && w <= 0 && straw <= 0 && !shower) {
+    if (snow.applied.w > 0 || snow.applied.s > 0 || day.rained) { lut.set(P.palette, null, P.steps); hud.swatches() } // back on the meadow, or its rain over
+    day.rained = false
     snow.applied.w = w
     snow.applied.s = straw
     setSky(12, 1, P.rays.color)
@@ -821,7 +824,11 @@ function applyDay() {
   // the water's ramp: the map's own cover on the Marsh and the Stream; the Marsh's at this hour for the
   // Dunes' puddles, and the summer meadow's green for the grass by them
   const wk = desert && world.oasis ? keyAt(P, hour, 1, 1, MARSH, 'marsh') : null
-  lut.set(k.palette, k.cover, P.steps, wk ? wk.cover : wet ? k.cover : null, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : null, desert ? DUNE_STRAW : null)
+  // the Meadow's rain: the light on the drops, and the mist far off, are the Marsh's at this hour
+  const rk = shower ? keyAt(P, hour, 1, 1, MARSH, 'marsh') : null
+  if (shower) k.palette = overcast(k.palette, 1 - shower.sun)
+  day.rained = !!shower
+  lut.set(k.palette, rk ? dropLight(rk.cover) : k.cover, P.steps, wk ? wk.cover : wet ? k.cover : null, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : null, desert ? DUNE_STRAW : null)
   setSun(hour, desert || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
@@ -899,12 +906,30 @@ function applyDay() {
     U.uSparkle.value.set(P.snow.sparkle * snowSparkle(hour) * (0.25 + 0.75 * x.sun) * sky.k * 3, 0.5) // (more and stronger than the sand's: it is nearly white already)
     hexVec(k.rayCol, U.uSparkCol.value).lerp(_white, 0.5)
   }
+  if (shower) {
+    // rain on the Meadow: as on the Marsh, under cloud the light flattens and its shadows and godrays fade (further
+    // here: the open field is all light and shade, and a downpour leaves only a trace of it), and rain fills the
+    // distance with the hour's mist
+    const x = shower
+    U.uLight.value.x *= 0.35 + 0.65 * x.sun
+    U.uLight.value.y *= Math.pow(x.sun, 1.4)
+    U.uSheen.value.x *= x.sun
+    U.uRayP.value.x *= x.rays
+    U.uRayP.value.y *= x.rays
+    U.uLight2.value.z *= 1 + 3 * x.haze
+    U.uLight2.value.w *= 1 - 0.55 * x.haze
+    U.uBg.value.lerp(hexVec(rk.mist, _bg), Math.min(1, 0.3 * (1 - x.sun) + 0.5 * x.haze))
+    U.uWind.value.x *= x.wind
+    hexVec(rk.bed, U.uBed.value) // (how bright the hour is, for the splashes' drops)
+    U.uRain.value.set(x.wet * P.marsh.wet, 0, x.rain, 0)
+    WATERU.uDrops.value.set(0, P.marsh.veils, 0, 0)
+  }
   if (world.map === 'meadow') {
-    const n = P.tod.on ? P.fireflies * firefliesAt(hour) : 0
+    const n = P.tod.on ? P.fireflies * firefliesAt(hour) * (1 - smooth(0.02, 0.3, meadow.wx.rain)) : 0 // (they sit the rain out)
     fireflies.material.uniforms.uFire.value = n
     fireflies.visible = n > 0.001
   }
-  const wx = desert ? sand.wx : wet ? marsh.wx : null
+  const wx = desert ? sand.wx : wet ? marsh.wx : shower
   setSky(hour, wx ? Math.max(0, Math.min(1, wx.sun - 0.5 * wx.haze)) : 1 - snow.w * (1 - snow.wx.sun), k.rayCol,
     keyAt(P, 12, w, straw, desert ? DESERT : stream ? STREAM : wet ? MARSH : WINTER, ''))
   day.applied = P.tod.hour
@@ -943,7 +968,8 @@ function sandTiles() {
   U.uPit.value ??= createPits()
 }
 // (cloud: the clouds' head start on the wind's clock, so the Meadow opens with a cloud's edge crossing the view)
-const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 730 }
+// rained: the ramp is one under rain cloud
+const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 730, rained: false }
 const _bg = new THREE.Vector3()
 
 // ---- maps, and the Snowfield's and the Dunes' weather ------------------------------------------------
@@ -1003,6 +1029,29 @@ const dustOf = (key) => DUST.find((c) => c.key === key) ?? DUST[1]
 const DRY = { sun: 1, haze: 0, wind: 1, rays: 1, rain: 0, wet: 0, mist: 0 }
 const marsh = { wx: { ...DRY }, share: 0.4, level: 0, lowest: 0, heights: null, applied: '' }
 const rainOf = (key) => RAIN.find((c) => c.key === key) ?? RAIN[1]
+// The Meadow: wx, its weather's look, eased (SHOWERS)
+const wxKey = (wx) => Object.values(wx).map((v) => v.toFixed(3)).join()
+const meadow = { wx: { ...DRY }, applied: wxKey(DRY) }
+const showerOf = (key) => SHOWERS.find((c) => c.key === key) ?? SHOWERS[0]
+const fair = () => Object.keys(DRY).every((k) => meadow.wx[k] === DRY[k]) // (nothing of any rain is left)
+function stepMeadow(dt) {
+  if (world.map !== 'meadow') return
+  const c = showerOf(P.meadow.weather), x = meadow.wx
+  let there = true
+  for (const k in DRY) {
+    if (x[k] === c[k]) continue
+    const drying = k === 'wet' && c.wet < x.wet
+    x[k] += (c[k] - x[k]) * (drying ? 1 - Math.exp((-3 * dt) / P.meadow.dries) : wxEase(k, c[k] < x[k], dt))
+    if (Math.abs(c[k] - x[k]) < 0.002) x[k] = c[k] // (all the way: a clear day after rain is the clear day it was)
+    else there = false
+  }
+  const key = wxKey(x)
+  if (key === meadow.applied) return
+  const was = meadow.applied.split(',').map(Number)
+  if (!there && !key.split(',').some((v, i) => Math.abs(v - was[i]) > 0.004)) return
+  meadow.applied = key
+  syncUniforms()
+}
 const LEVEL_TAU = 5 // s: 95% of the way in 15 s
 // the level that leaves `share` of the land under water (between the measured shares, linearly)
 function levelFor(share) {
@@ -1233,6 +1282,9 @@ function setMap(name) {
   const desert = name === 'desert', d = dustOf(P.sand.weather)
   for (const k in CALM) sand.wx[k] = desert ? d[k] : CALM[k]
   sand.applied = ''
+  const shower = name === 'meadow' ? showerOf(P.meadow.weather) : DRY
+  for (const k in DRY) meadow.wx[k] = shower[k]
+  meadow.applied = wxKey(meadow.wx)
   // the Marsh: its water already standing where the weather leaves it
   const wet = rainy(name), r = rainOf(P.marsh.weather)
   for (const k in DRY) marsh.wx[k] = wet ? r[k] : DRY[k]
@@ -1251,40 +1303,29 @@ function setMap(name) {
   }
   if (name === 'desert') settleDamp()
   else { U.uDamp.value.set(0, 0, 0, 0); U.uDrop.value.x = 0 }
-  U.uMarsh.value.set(wet || world.oasis ? 1 : 0, marsh.level, marsh.lowest, 0)
+  U.uMarsh.value.set(wet || world.oasis ? 1 : 0, wet || world.oasis ? marsh.level : -100, // (no water: far under the land)
+    marsh.lowest, 0)
   if (!world.oasis) U.uOasisK.value.set(0, ROW.lush, -100, 0)
   G.y = groundY(G.cur.x, G.cur.z)
   snowUniforms()
   syncUniforms()
   readyCut(name)
   hud.stats()
-  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+  panel.refresh()
 }
 function toggleMap() { setMap(MAP_ORDER[(MAP_ORDER.indexOf(world.map) + 1) % MAP_ORDER.length]) }
-// the map's next weather (Snowfield: clear → flurries → snowfall → blizzard; Dunes: calm → breezy →
-// dust haze → sandstorm → drizzle → rain → downpour)
+// the weathers of the map you're on, and the settings that hold which it has
+const wxOf = () => (world.map === 'snow' ? { list: WEATHER, at: P.snow } : world.map === 'desert' ? { list: DUST, at: P.sand } : rainy() ? { list: RAIN, at: P.marsh } : { list: SHOWERS, at: P.meadow })
 // a weather by its key, on the map you're on
 function setWeather(key) {
-  if (world.map === 'snow') P.snow.weather = key
-  else if (world.map === 'desert') P.sand.weather = key
-  else if (rainy()) P.marsh.weather = key
-  else return
+  wxOf().at.weather = key
   hud.map()
-  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+  panel.refresh()
 }
+// the next one in its list
 function cycleWeather() {
-  if (world.map === 'snow') {
-    const i = WEATHER.findIndex((c) => c.key === P.snow.weather)
-    P.snow.weather = WEATHER[(i + 1) % WEATHER.length].key
-  } else if (world.map === 'desert') {
-    const i = DUST.findIndex((c) => c.key === P.sand.weather)
-    P.sand.weather = DUST[(i + 1) % DUST.length].key
-  } else if (rainy()) {
-    const i = RAIN.findIndex((c) => c.key === P.marsh.weather)
-    P.marsh.weather = RAIN[(i + 1) % RAIN.length].key
-  } else return
-  hud.map()
-  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+  const { list, at } = wxOf()
+  setWeather(list[(list.findIndex((c) => c.key === at.weather) + 1) % list.length].key)
 }
 
 function onChange(kind) {
@@ -1379,51 +1420,49 @@ function updateZones() {
 // ---- HUD, tools, input ------------------------------------------------------------------------
 const state = { paused: false, speed: 1, time: 0, now: 0, dt: 1 / 60, cursorK: 0, reach: 1 }
 const hudEl = document.getElementById('hud')
-// The HUD, in the proto game's dark theme, with pixel-art icons: the tools card, and under it the time bar
+// The HUD, in the proto game's dark theme, with line icons: the tools, and beside them a bar for the
+// world: its map, its weather and its time
 hudEl.innerHTML = `
   <div class="dock">
-  <section class="ticket" aria-label="Touch Grass">
-    <div class="row tools">
-      <div class="seg" role="group" aria-label="left-drag tool">
-        <button data-act="mow" title="mow with left-drag">${icon('mow')}<span>Mow</span></button>
-        <button data-act="sow" title="sow with left-drag (or hold S)">${icon('sow')}<span>Sow</span></button>
-      </div>
-      <button data-act="clear" class="icon" title="clear the mowing, sowing and painting">${icon('clear')}</button>
-      <button data-act="cam" class="icon" title="C: game camera / low orbit camera">${icon('cam')}</button>
+  <section class="tools" aria-label="tools">
+    <div class="seg" role="group" aria-label="left-drag tool">
+      <button data-act="mow" title="mow with left-drag">${icon('mow')}<span>Mow</span></button>
+      <button data-act="sow" title="sow with left-drag (or hold S)">${icon('sow')}<span>Sow</span></button>
     </div>
-    <div class="row seeds"><span class="swatches"></span><b class="spname"></b></div>
-    <div class="row world">
-      <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh or the Stream">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
-    </div>
+    <div class="seeds" role="group" aria-label="grass to sow"></div>
   </section>
-  <section class="timebar row day" aria-label="time">
-    <div class="join" role="group" aria-label="play controls">
-      <button data-act="play" class="icon" title="T: let the day run, or hold it"></button>
-      <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× / 8× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
+  <section class="world day" aria-label="map, weather and time">
+    <div class="picks">
+      <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh or the Stream">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
+      <label class="pick wx" title="W: the weather. Meadow: clear, drizzle, light rain, steady rain, downpour (the grass dries after); Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
     </div>
-    <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05" aria-label="time of day"></label>
-    <div class="clock"><b></b><span></span></div>
+    <div class="time">
+      <div class="join" role="group" aria-label="play controls">
+        <button data-act="play" class="icon" title="T: let the day run, or hold it"></button>
+        <button data-act="speed" class="icon" title="F: world speed 1× / 2× / 4× / 8× (wind, leaves, godrays, growth, the day)">${icon('speed')}<b></b></button>
+      </div>
+      <label class="tod" title="time of day"><input type="range" min="0" max="24" step="0.05" aria-label="time of day"></label>
+      <div class="clock"><b></b><span></span></div>
+    </div>
   </section>
   </div>
   <div class="stats"></div>`
 hudEl.querySelector('.tod').style.setProperty('--day', `linear-gradient(90deg, ${DAY_BAND})`)
-// pixel cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
-for (const [k, c] of Object.entries({ mow: cursor('mow', 6, 6), sow: cursor('sow', 5, 11), turn: cursor('grab', 6, 6) })) document.documentElement.style.setProperty(`--cur-${k}`, c)
+// the cursors over the meadow: scissors to mow, a sprout to sow, a hand while turning
+for (const [k, c] of Object.entries({ mow: cursor('mow', 12, 12, { turn: -90 }), sow: cursor('sow', 12, 21), turn: cursor('grab', 12, 14, { under: 'M7 11H17V15H7Z' }) })) document.documentElement.style.setProperty(`--cur-${k}`, c)
 const statsEl = hudEl.querySelector('.stats')
-const camEl = hudEl.querySelector('[data-act=cam]')
 const refEl = document.getElementById('ref')
 const todEl = hudEl.querySelector('.tod input'), clockEl = hudEl.querySelector('.clock b'), dayEl = hudEl.querySelector('.clock span')
 const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
 const mowEl = hudEl.querySelector('[data-act=mow]'), segEl = hudEl.querySelector('.tools .seg')
-const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]'), weatherBox = hudEl.querySelector('.pick.wx')
+const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]')
 // pick a map or a weather from its list; then hand the keys back to the field (W, M, space)
 mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
 weatherEl.addEventListener('change', () => { setWeather(weatherEl.value); weatherEl.blur() })
-const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.swatches'), spNameEl = hudEl.querySelector('.spname')
+const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.seeds')
 // the species you can sow so far (forms not built yet are left out)
-swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"></button>`).join('')
+swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"><i></i><span>${s.name}</span>${icon('check', 14)}</button>`).join('')
 const sow = { on: false }
 const sowing = () => sow.on || keys.has('s')
 todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; syncUniforms(); hud.clock() })
@@ -1431,7 +1470,7 @@ const hud = {
   clock() {
     todEl.value = P.tod.hour
     clockEl.textContent = clock(P.tod.hour)
-    dayEl.textContent = P.tod.on ? day.name : 'off'
+    dayEl.textContent = P.tod.on ? day.name.replace(/^.*, /, '') : 'off' // (the map it names first is beside it)
     const running = P.tod.speed > 0
     if (playEl.dataset.icon !== String(running)) {
       playEl.innerHTML = icon(running ? 'pause' : 'play')
@@ -1442,11 +1481,10 @@ const hud = {
   // each swatch in its species' colour as the light has it now
   swatches() {
     for (const b of swEl.children) {
-      b.style.background = lut.at(ROW[b.dataset.sp], 0.7)
+      b.firstChild.style.background = lut.at(ROW[b.dataset.sp], 0.7)
       b.classList.toggle('on', b.dataset.sp === P.species.sow)
+      b.setAttribute('aria-pressed', b.dataset.sp === P.species.sow)
     }
-    const sp = SPECIES[SP[P.species.sow]]
-    spNameEl.textContent = sp ? sp.name : ''
     sowEl.classList.toggle('on', sowing())
     mowEl.classList.toggle('on', !sowing() && P.interact.drag === 'mow')
     // the switch's thumb slides under whichever is on (and hides if neither is)
@@ -1458,22 +1496,20 @@ const hud = {
     speedEl.querySelector('b').textContent = `${state.speed}×`
     speedEl.classList.toggle('on', state.speed > 1)
   },
-  // the map, and on the Snowfield and the Dunes their weather, listed for that map
+  // the map, and its weather, listed for that map
   map() {
     mapEl.value = world.map
-    weatherBox.style.display = world.map === 'meadow' ? 'none' : ''
-    const list = world.map === 'desert' ? DUST : rainy() ? RAIN : WEATHER
+    const { list, at } = wxOf()
     if (weatherEl.dataset.map !== world.map) {
       weatherEl.innerHTML = list.map((c) => `<option value="${c.key}">${c.name}</option>`).join('')
       weatherEl.dataset.map = world.map
     }
-    weatherEl.value = world.map === 'desert' ? P.sand.weather : rainy() ? P.marsh.weather : P.snow.weather
+    weatherEl.value = at.weather
   },
   stats() {
     hud.clock()
     hud.speed()
     hud.map()
-    camEl.setAttribute('aria-label', P.view.camera + ' camera')
     hud.swatches()
   },
 }
@@ -1499,18 +1535,16 @@ function cycleSpeed() {
 function toggleCam() {
   P.view.camera = P.view.camera === 'game' ? 'low' : 'game'
   onChange('camera')
-  panel.gui.controllersRecursive().forEach((c) => c.updateDisplay())
+  panel.refresh()
 }
 hudEl.addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
-  if (b.dataset.act === 'cam') toggleCam()
   if (b.dataset.act === 'play') togglePlay()
   if (b.dataset.act === 'speed') cycleSpeed()
-  if (b.dataset.act === 'clear') clearField()
   if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
-  if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
-  if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.gui.controllersRecursive().forEach((c) => c.updateDisplay()) }
+  if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.refresh() }
+  if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.refresh() }
 })
 const keys = new Set()
 window.addEventListener('keydown', (e) => {
@@ -1520,7 +1554,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
   if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMap()
   if ((e.key === 'w' || e.key === 'W') && !e.repeat) cycleWeather()
-  if (e.key === '`') panel.gui.show(panel.gui._hidden)
+  if (e.key === '`') panel.toggle()
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
   keys.add(e.key.toLowerCase())
@@ -2111,11 +2145,11 @@ function frameUniforms() {
     fu.uFlake.value.set(26, 4.5, 0.5 * (1 + 0.8 * x.haze), 0.012 * (1 + 0.3 * x.haze))
     fu.uGrain.value.set(2, 0.08 + 0.06 * x.wind, 0.5 + 1.6 * x.wind, Math.min(1, P.snow.flakes * skim / (FLAKES_MAX * 0.35)))
     fu.uStreak.value = 2.2
-  } else if (rainy()) {
+  } else if (rainy() || meadow.wx.rain > 0.005) {
     // rain: streaks falling fast in a box around the focus (faster, longer and slanting more in heavier
     // rain and wind; drizzle's small drops fall slower), and droplets splashing up where they land: where
     // the water's drop rings start, as many as they (more in heavier rain), off the grass tops on land
-    const x = marsh.wx, R = Math.min(1, x.rain)
+    const x = rainy() ? marsh.wx : meadow.wx, R = Math.min(1, x.rain)
     fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.marsh.drops * x.rain / 1.2 / RAIN_DROPS))
     fu.uFlake.value.set(20, 7, 4 + 4.5 * R, 0)
     fu.uGrain.value.set(3, 0, 0.6 + 1.5 * x.wind, x.rain > 0.005 ? Math.min(1, P.marsh.splashes / (FLAKES_MAX - RAIN_DROPS)) : 0)
@@ -2126,7 +2160,7 @@ function frameUniforms() {
   }
   if (!(desert && sand.wx.rain > 0.01)) U.uDrop.value.x = 0
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
-  rain.visible = flakes.visible && (rainy() || (desert && sand.wx.rain > 0.01))
+  rain.visible = flakes.visible && (rainy() || world.map === 'meadow' || (desert && sand.wx.rain > 0.01))
   // the water's plants: reeds in beds along its edge (fewer along the Stream's banks), lily pads on the
   // Marsh's pools; the lilies' flowers close in the rain and at night. (Rocks: below)
   reeds.visible = hasWater() && !desert // (nothing but the dune grass grows at the Dunes' puddles)
@@ -2203,7 +2237,7 @@ function render() {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
-    pass(world.map === 'stream' ? streamMat : waterMat, waterRT)
+    pass(world.map === 'stream' ? streamMat : world.map === 'meadow' ? showerMat : waterMat, waterRT)
     if (floats.visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
@@ -2302,6 +2336,7 @@ function frame(now) {
     stepSnow(worldDt)
     stepSand(worldDt)
     stepMarsh(worldDt)
+    stepMeadow(worldDt)
   }
   const wd = P.wind.strength * 0.9
   clippings.update(worldDt, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
@@ -2354,8 +2389,8 @@ function toneStats(arr) {
 
 // ---- go ----------------------------------------------------------------------------------------
 const music = createMusic(SONGS, P.music, createBanner(hudEl))
-const panel = createPanel(P, onChange, music)
-if (params.has('clean')) { document.body.classList.add('clean'); panel.gui.hide() } else music.begin()
+const panel = createPanel(P, onChange, music, { clear: () => clearField(), cam: () => toggleCam(), map: () => world.map })
+if (params.has('clean')) document.body.classList.add('clean')
 resize()
 if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
 onChange('all')
@@ -2369,7 +2404,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
+  P, U, G, state, renderer, fields, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
   setMap,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
@@ -2390,6 +2425,13 @@ window.__paint = {
       const c = dustOf(key)
       P.sand.weather = c.key
       if (settle) { for (const k in CALM) sand.wx[k] = c[k]; sand.applied = ''; settlePools(); settleDamp(); syncUniforms() }
+      hud.map()
+      return
+    }
+    if (world.map === 'meadow') {
+      const c = showerOf(key)
+      P.meadow.weather = c.key
+      if (settle) { for (const k in DRY) meadow.wx[k] = c[k]; meadow.applied = wxKey(meadow.wx); syncUniforms() }
       hud.map()
       return
     }
@@ -2436,6 +2478,7 @@ window.__paint = {
       stepSnow(dt)
       stepSand(dt)
       stepMarsh(dt)
+      stepMeadow(dt)
       clippings.update(dt, U.uWindDir.value.x * P.wind.strength * 0.9, U.uWindDir.value.y * P.wind.strength * 0.9)
       keyMove(dt)
       if (P.view.camera === 'game') placeGame(dt)

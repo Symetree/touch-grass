@@ -8,7 +8,7 @@ import { createPlayer } from './player.js'
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
 const LOOKS = 'paint-presets-v1', PLACE = 'paint-panel-v1' // the saved looks; the tab and the sections left open
-const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes' }
+const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream' }
 
 function make(tag, cls = '', html = '') {
   const el = document.createElement(tag)
@@ -156,7 +156,7 @@ export function createPanel(P, onChange, music, tools = {}) {
     const el = make('section'), bar = make('div', 'bar'), fold = make('button', 'fold', `${icon('chevron', 14)}<span class="where"></span><b></b>`), undo = make('button', 'count'), list = make('div', 'rows')
     fold.querySelector('b').textContent = s.name
     if (s.tip) fold.title = s.tip
-    fold.querySelector('.where').textContent = s.maps?.length < 3 ? s.maps.map((m) => MAP_NAMES[m]).join(', ') : tab.name
+    fold.querySelector('.where').textContent = s.maps?.length < 4 ? s.maps.map((m) => MAP_NAMES[m]).join(', ') : tab.name
     const it = { tab: tab.id, s, el, list, fold, undo, groups: [], rows: [] }
     let group
     for (const r of s.rows) {

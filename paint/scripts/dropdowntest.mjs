@@ -41,7 +41,7 @@ const search = (key) => page.evaluate((key) => {
   find.value = document.querySelector(`.panel [data-key="${key}"] .name`).textContent
   find.dispatchEvent(new Event('input'))
 }, key)
-const MAPS = ['Meadow', 'Snowfield', 'Dunes', 'Marsh', 'Stream', 'Volcano', 'Exotic Dunes']
+const MAPS = ['Meadow', 'Snowfield', 'Dunes', 'Marsh', 'Stream', 'Volcano', 'Exotic Dunes', 'Exotic Stream']
 
 test('a press opens the list under its box, a click on a row picks it', async () => {
   await page.mouse.click(...await middle('.pick'))
@@ -176,7 +176,7 @@ test('the panel starts with its two tools, and they work', async () => {
 })
 
 test('the tools and the world\'s bar keep clear of each other, the panel and the sides, at any width', async () => {
-  await page.evaluate(() => { __paint.setMap('exotic'); __paint.weather('storm', true) }) // (the longest names)
+  await page.evaluate(() => { __paint.setMap('pink'); __paint.weather('storm', true) }) // (the longest names)
   for (const width of [1920, 1280, 1272, 1271, 1052, 1051, 735, 734, 375]) {
     await page.setViewport({ width, height: 720, deviceScaleFactor: 1 })
     await settle()

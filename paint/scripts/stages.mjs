@@ -10,7 +10,7 @@ import { deflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { launch } from './chrome.mjs'
 const [tag = 'stages', spArg, tArg] = process.argv.slice(2)
-const SPECIES = spArg ? spArg.split(',') : ['wild', 'fescue', 'rye', 'moonfescue', 'snowbend', 'stormgrass', 'ashgrass', 'opalgrass']
+const SPECIES = spArg ? spArg.split(',') : ['wild', 'fescue', 'rye', 'moonfescue', 'snowbend', 'stormgrass', 'ashgrass', 'opalgrass', 'glasswort']
 const TIMES = tArg ? tArg.split(',').map(Number) : [2, 4, 7, 11, 16, 24, 40]
 const OUT = fileURLToPath(new URL('../.shots/stages/', import.meta.url))
 mkdirSync(OUT, { recursive: true })

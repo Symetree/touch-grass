@@ -39,7 +39,7 @@ export const LAYERS = {
 const MOST = -2.5 // dB, all of them together
 
 // How things stand, by ear. a: what the game says (main.js: listen): map, hour; wind (1 a fresh breeze .. 2.4 a storm), rain
-// (0.15 a drizzle .. 1.2 a downpour), snow falling, sand drifting (drift) and flying (grains), ash falling; on the Stream and the
+// (0.15 a drizzle .. 1.2 a downpour), snow falling, sand drifting (drift) and flying (grains), ash falling; on the two Streams and the
 // Volcano how fast it runs (flow), and there the sparks (embers), the heat and the tufts on fire (fire)
 export function byEar(a) {
   const h = a.hour, wet = smooth(0.04, 0.45, a.rain)
@@ -81,6 +81,11 @@ export const PLACES = {
     air: (s) => ({ volcano: clamp(0.65 + 0.35 * s.flow, 0, 1.2) * (1 - 0.75 * s.heat), rumble: clamp(0.4 + 0.85 * s.heat), eruption: smooth(1.2, 4, s.embers), wind: 0.5 * s.breeze * (1 - 0.6 * s.heat), sand: clamp(0.12 * s.drift + 0.3 * s.ash), fire: s.fire }),
     calls: (s) => ({ raven: 0.4 * (1 - s.night) * (1 - s.heat) * (1 - 0.6 * s.ash) }),
   },
+}
+// (the Exotic Stream: a river with nothing round it but salt, so no birds on it; the salt blows as the Dunes' sand does)
+PLACES.pink = {
+  air: (s) => ({ stream: clamp(0.55 + 0.4 * s.flow, 0, 1.25) * (1 - 0.5 * s.storm), gale: 0.7 * s.storm, sand: clamp(0.25 * s.drift + 0.5 * s.grains), wind: 0.6 * s.breeze * (1 - s.storm), crickets: 0.5 * s.night * (1 - s.storm) }),
+  calls: PLACES.desert.calls,
 }
 PLACES.exotic = PLACES.desert // (the Exotic Dunes: wind over sand, there as here)
 const placeOf = (map) => PLACES[map] ?? PLACES.meadow

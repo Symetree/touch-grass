@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
 
@@ -61,21 +61,48 @@ const marshH = (x, y) => {
 }
 // the Stream: as streamC() .. streamH() in shaders.js. A winding creek through meadow, its course in
 // world xz (STREAM_LAND: where its map's noise lies)
-export const STREAM_LAND = [517.3, -233.9]
-export const streamC = (x) => 2.6 * Math.sin(x * 0.16 + 0.7) + 1.4 * Math.sin(x * 0.37 + 2.1) + 0.6 * Math.sin(x * 0.71) - 2.0
-export const streamDC = (x) => 0.416 * Math.cos(x * 0.16 + 0.7) + 0.518 * Math.cos(x * 0.37 + 2.1) + 0.426 * Math.cos(x * 0.71)
-export const streamHW = (x) => 1.2 + 0.3 * Math.sin(x * 0.23 + 1.3) + 0.15 * Math.sin(x * 0.61)
+export const STREAM_LAND = COURSES.creek.land, SALT_LAND = COURSES.salt.land
+// (of the map one is on: the Exotic Stream's river, or else the creek)
+export const courseNow = () => (land.kind === 6 ? COURSES.salt : COURSES.creek)
+export const streamC = (x) => { const { a, k, p, mid } = courseNow(); return a[0] * Math.sin(k[0] * x + p[0]) + a[1] * Math.sin(k[1] * x + p[1]) + a[2] * Math.sin(k[2] * x + p[2]) + mid }
+export const streamDC = (x) => { const { a, k, p } = courseNow(); return a[0] * k[0] * Math.cos(k[0] * x + p[0]) + a[1] * k[1] * Math.cos(k[1] * x + p[1]) + a[2] * k[2] * Math.cos(k[2] * x + p[2]) }
+export const streamDDC = (x) => { const { a, k, p } = courseNow(); return -a[0] * k[0] * k[0] * Math.sin(k[0] * x + p[0]) - a[1] * k[1] * k[1] * Math.sin(k[1] * x + p[1]) - a[2] * k[2] * k[2] * Math.sin(k[2] * x + p[2]) }
+export const streamHW = (x) => { const { w, wa, wk, wp } = courseNow(); return w + wa[0] * Math.sin(wk[0] * x + wp[0]) + wa[1] * Math.sin(wk[1] * x + wp[1]) }
+// streamBend and streamAcross: how hard it bends at wx, how far from its deepest line, how much of a bar
+function acrossAt(wx, ac, hw, dc) {
+  const c2 = -2.4 * streamDDC(wx) * Math.pow(1 + dc * dc, -1.5)
+  const bend = c2 / Math.sqrt(1 + c2 * c2), q = Math.min(1, Math.max(-1, ac / hw)), t = 0.4 * bend
+  return [bend, q > t ? (q - t) / (1 - t) : (t - q) / (1 + t), Math.abs(bend) * sstep(0, 0.35, (t - q) * Math.sign(bend))]
+}
 function streamH(wx, wz, px, pz) {
   const dc = streamDC(wx), hw = streamHW(wx)
   const ac = (wz - streamC(wx)) / Math.sqrt(1 + dc * dc), e = Math.abs(ac) - hw
-  // (streamBend, streamAcross)
-  const c2 = 2.4 * (0.06656 * Math.sin(wx * 0.16 + 0.7) + 0.19166 * Math.sin(wx * 0.37 + 2.1) + 0.30246 * Math.sin(wx * 0.71)) * Math.pow(1 + dc * dc, -1.5)
-  const bend = c2 / Math.sqrt(1 + c2 * c2), q = Math.min(1, Math.max(-1, ac / hw)), t = 0.4 * bend
-  const k = q > t ? (q - t) / (1 - t) : (t - q) / (1 + t), bar = Math.abs(bend) * sstep(0, 0.35, (t - q) * Math.sign(bend))
+  const [bend, k, bar] = acrossAt(wx, ac, hw, dc)
   const bed = -0.62 * (0.74 + 0.34 * Math.abs(bend)) * Math.pow(Math.max(1 - k * k, 0), 0.9 + 0.9 * bar) + (tfbm(px * 0.9 + 3, pz * 0.9 + 1) - 0.5) * 0.06 * (1 - sstep(0.6, 1, k))
   const bank = 0.28 * sstep(0, 0.9, e) + (tfbm(px * 0.5 + 9, pz * 0.5 + 4) - 0.5) * 0.04 * sstep(0.2, 0.9, e)
   const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 2.2 * sstep(1.5, 7, e)
   return (e < 0 ? bed : bank) + hills
+}
+// the Exotic Stream: as saltAt() .. saltVeg() in shaders.js. Gives m outside the water's line, m into the pink, m into a patch of
+// scrub, m across from the river's middle
+export function saltAt(wx, wz) {
+  const px = wx + SALT_LAND[0], pz = wz + SALT_LAND[1], dc = streamDC(wx), ac = (wz - streamC(wx)) / Math.sqrt(1 + dc * dc), e = Math.abs(ac) - streamHW(wx)
+  const wide = 0.3 + 0.5 * tnoise(px * 0.23 + 7, pz * 0.23 + 3) + 0.2 * (tnoise(px * 0.8 + 2, pz * 0.8 + 9) - 0.5) + 0.1 * (tnoise(px * 2.6 + 5, pz * 2.6 + 1) - 0.5)
+  const f = tnoise(px * 0.17 + 21, pz * 0.17 + 5) + 0.26 * (tnoise(px * 0.6 + 3, pz * 0.6 + 14) - 0.5) - 0.05 * Math.max(e - 4, 0), patchy = (f - 0.63) * 6
+  return [e, e - wide, Math.min(patchy, (e - wide - 0.15) * 1.4), ac]
+}
+function saltH(wx, wz) {
+  const px = wx + SALT_LAND[0], pz = wz + SALT_LAND[1], [e, pink, scrub, ac] = saltAt(wx, wz), hw = streamHW(wx)
+  const t = 0.15 * acrossAt(wx, ac, hw, streamDC(wx))[0], q = Math.min(1, Math.max(-1, ac / hw)), k = q > t ? (q - t) / (1 - t) : (t - q) / (1 + t)
+  const bed = -0.33 * hw * Math.pow(1 - k * k, 1.5)
+  const low = 0.2 * sstep(0, 0.85, e) - 0.045 * sstep(-0.5, 0.5, pink) + 0.07 * sstep(0, 0.9, scrub) + (tfbm(px * 0.3 + 9, pz * 0.3 + 4) - 0.5) * 0.09 * sstep(0.3, 1.6, e)
+  return (e < 0 ? bed : low) + Math.max(tfbm(px * 0.05 + 2, pz * 0.05 + 7) - 0.36, 0) * 1.7 * sstep(6, 18, e)
+}
+export function saltVeg(wx, wz) {
+  const px = wx + SALT_LAND[0], pz = wz + SALT_LAND[1], [e, pink, scrub] = saltAt(wx, wz)
+  const strip = sstep(0.1, 0.35, pink) * (1 - sstep(0.8, 1.4, pink)) * sstep(0.52, 0.66, tnoise(px * 0.31 + 17, pz * 0.31 + 8))
+  const dens = Math.max(sstep(0, 0.8, scrub), 0.75 * strip), t0 = 0.72 - 0.42 * dens
+  return sstep(t0, t0 + 0.07, tfbm(px * 1.25 + 5, pz * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 // the Volcano: as lavaC() .. lavaVeg() in shaders.js. A river of magma between banks of its own cooled rock, through a plain
 // of ash; its course in world xz (LAVA_LAND: where its map's noise lies)
@@ -119,7 +146,7 @@ export function lavaVeg(wx, wz) {
   return sstep(t0, t0 + 0.07, tfbm(px * 1.25 + 5, pz * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js); bare: on the Dunes, the heights between which the grass thins out to
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream); bare: on the Dunes, the heights between which the grass thins out to
 // the lowest ground, where the rain stands
 export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
 export function terrainHeight(x, z) {
@@ -130,6 +157,7 @@ export function terrainHeight(x, z) {
   if (land.kind === 3) return streamH(wx, wz, x, z)
   if (land.kind === 4) return lavaH(wx, wz, x, z)
   if (land.kind === 5) return exoH(wx, wz)
+  if (land.kind === 6) return saltH(wx, wz)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 // the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
@@ -152,9 +180,9 @@ export function duneVeg(x, z) {
 }
 
 // how well the grass of a map with a loose cover (loose, below) grows at (x, z) (0..1)
-export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : duneVeg(x, z))
+export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : land.kind === 6 ? saltVeg(x, z) : duneVeg(x, z))
 // the lands under sand or ash, which the grass stands in as tussocks (the cover bake: coverBakeFrag)
-const loose = (kind) => kind === 1 || kind === 4 || kind === 5
+const loose = (kind) => kind === 1 || kind >= 4
 
 // ---- colour ramp ---------------------------------------------------------------------------------
 function hexRgb(hex) {
@@ -313,7 +341,7 @@ export function createFields(renderer, rock) {
   const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }, uPlan = { value: exotic.tex } // (uPlan: the Exotic Dunes')
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
   const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan }
-  const terrainMats = [0, 1, 2, 3, 4, 5].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
+  const terrainMats = [0, 1, 2, 3, 4, 5, 6].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
     uLand, uBare, uPlan,
     uRect: { value: W.paint.rect },
@@ -325,8 +353,8 @@ export function createFields(renderer, rock) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   }
-  const paintMats = [0, 1, 4, 5].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (1, 4, 5: the Dunes', the Volcano's and the Exotic Dunes', with where their grass grows)
-  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5].indexOf(kind))]
+  const paintMats = [0, 1, 4, 5, 6].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (the others: the Dunes', the Volcano's and the two exotic maps', with where their grass grows)
+  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5, 6].indexOf(kind))]
   const coverU = {
     uLand, uPlan,
     uRect: { value: W.cover.rect },
@@ -334,7 +362,7 @@ export function createFields(renderer, rock) {
     uPaintRect: { value: W.paint.rect },
     uWindDir: { value: new THREE.Vector2(1, 0) },
   }
-  const coverMats = Object.fromEntries([1, 4, 5].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
+  const coverMats = Object.fromEntries([1, 4, 5, 6].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
   const woods = forest()
   const dynU = {
     uRect: { value: W.dyn.rect },
@@ -399,7 +427,7 @@ export function createFields(renderer, rock) {
     uVelDir: { value: new THREE.Vector2() },
     uSpring: { value: new THREE.Vector4() },
   })
-  const waveMat = mat(waveSimFrag, {
+  const waveU = {
     uPrev: { value: null },
     uRect: { value: W.wave.rect },
     uPrevRect: { value: W.wave.prev },
@@ -411,7 +439,9 @@ export function createFields(renderer, rock) {
     uTerrRect: { value: W.terrain.rect },
     uRock: rock.uRock, uRockRect: rock.uRockRect,
     uMow: { value: null }, uEditRect: { value: W.edit.rect }, uDug: { value: new THREE.Vector4() }, // (sand dug out by a pool, that its water stands in)
-  })
+    uDyeSeg: { value: new THREE.Vector4() }, // (where a stroke lets salt into the Exotic Stream)
+  }
+  const waveMats = [mat(waveSimFrag, waveU), mat(waveSimFrag, waveU, bakeVert, { defines: { SALT: 1 } })] // (1: the Exotic Stream's, on its own course)
   const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
   const shift = mat(/* glsl */ `
     uniform sampler2D uSrc;
@@ -588,9 +618,9 @@ export function createFields(renderer, rock) {
   }
 
   // The stirred water around (x, z): steps of at most 1/60 s over this frame. c = { ax, az, bx, bz (the
-  // cursor's path this frame), radius, push (m/s) }; k = { speed, damping, level, pull, dug }
+  // cursor's path this frame), radius, push (m/s), dye (the Exotic Stream: { ax, az, bx, bz, k }, salt let into it) }; k = { speed, damping, level, pull, dug }
   function stepWave(x, z, dt, c, k) {
-    const w = W.wave, t = w.texel, u = waveMat.uniforms
+    const w = W.wave, t = w.texel, u = waveU, waveMat = waveMats[land.kind === 6 ? 1 : 0]
     const n = Math.min(3, Math.max(1, Math.ceil(dt * 60))), h = Math.min(dt, 1 / 20) / n
     u.uWaveK.value.set(k.speed, k.damping, k.level, k.pull)
     u.uFlow.value.x = k.flow ?? 0
@@ -606,7 +636,8 @@ export function createFields(renderer, rock) {
       // the path is shared out over the steps
       const f0 = i / n, f1 = (i + 1) / n
       u.uSeg.value.set(c.ax + (c.bx - c.ax) * f0, c.az + (c.bz - c.az) * f0, c.ax + (c.bx - c.ax) * f1, c.az + (c.bz - c.az) * f1)
-      u.uWaveC.value.set(c.radius, c.push, 0, h)
+      u.uWaveC.value.set(c.radius, c.push, c.dye ? c.dye.k / Math.max(dt, 1e-3) : 0, h)
+      if (c.dye) u.uDyeSeg.value.set(c.dye.ax, c.dye.az, c.dye.bx, c.dye.bz)
       u.uPrev.value = waveRT[cur.wave].texture
       cur.wave = 1 - cur.wave
       bake(waveMat, waveRT[cur.wave])
@@ -713,13 +744,14 @@ export function createFields(renderer, rock) {
   }
 
   return {
-    W, dynRT, paintRT, setDynRes,
+    W, dynRT, paintRT, terrainRT, setDynRes,
     terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],
     stepPush,
     waveTex: () => waveRT[cur.wave].texture,
+    waveRT: () => waveRT[cur.wave],
     stepWave, clearWave,
     mowRT: () => mowRT[cur.mow],
     spTex: () => spRT[cur.sp].texture,

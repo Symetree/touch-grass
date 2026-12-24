@@ -10,7 +10,7 @@ import { TOUCHES } from '../src/handsounds.js'
 
 const SITE = process.env.SITE || 'http://localhost:5190'
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000))
-const BORROW = ['opalgrass'] // the grasses with no sound of their own yet: they have fescue's (handsounds.js)
+const BORROW = ['opalgrass', 'glasswort'] // the grasses with no sound of their own yet: they have fescue's (handsounds.js)
 const voice = (grass) => (BORROW.includes(grass) ? 'fescue' : grass)
 const dB = (power) => 10 * Math.log10(power + 1e-12)
 
@@ -242,7 +242,7 @@ describe('the sounds', { concurrency: 3 }, () => {
   for (const [map, where, what] of [
     ['snow', [0.5], ['touch/snow', 'cut/fescue']], ['desert', [0.2, 0.3], ['touch/sand', 'cut/stormgrass']], ['marsh', [0.4, 0.6, 0.75], ['touch/splash', 'touch/water', 'cut/reeds']],
     ['stream', [0.4, 0.6, 0.75], ['touch/water', 'cut/fescue']], ['volcano', [0.4, 0.6, 0.75], ['touch/magma', 'touch/ash', 'cut/ashgrass']],
-    ['exotic', [0.4, 0.55, 0.7], ['touch/sand']],
+    ['exotic', [0.4, 0.55, 0.7], ['touch/sand']], ['pink', [0.2, 0.4, 0.6, 0.75], ['touch/water', 'touch/sand']],
   ]) test(`what a stroke goes through is heard: ${map}`, async () => {
     const page = await awake(map)
     for (const y of where) await stroke(page, y)

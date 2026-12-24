@@ -24,11 +24,12 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano` or `?map=exotic` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → the Exotic Stream → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=exotic` or `?map=pink` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm. Exotic Stream: calm → breezy → pink haze → salt storm |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
 | left-drag on the Exotic Dunes | rakes the shimmering mineral aside to the bare sand, and the wind draws it back over |
+| left-drag on the Exotic Stream | rakes the pink salt and turns paler and deeper colour up in it, till the wind has smoothed it; across the river it lets a wisp of pink into the water |
 | hover over a rock there | a ring of light runs out through the mineral on it and round it |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
@@ -459,10 +460,10 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
 
 ## Species
 
-The game's nineteen species come in as data on six shared growth forms (`src/species.js`; the plan,
+The game's twenty species come in as data on six shared growth forms (`src/species.js`; the plan,
 research and per-species table are in the *Grass species in the paint style* doc). So far two forms
-are built: **tuft**, carrying eight species (Wild, Fescue, Ryegrass, Moonfescue, Snowbend,
-Stormgrass, Ashgrass, Opalgrass), and **runner**, carrying Clover. Today's grass *is* Fescue: everything else is defined against it, and the
+are built: **tuft**, carrying nine species (Wild, Fescue, Ryegrass, Moonfescue, Snowbend,
+Stormgrass, Ashgrass, Opalgrass, Glasswort), and **runner**, carrying Clover. Today's grass *is* Fescue: everything else is defined against it, and the
 default field renders as before (`scripts/ident.mjs`: under 100 of 2 million pixels move, by at
 most 5/255, from shader rounding at blade edges; no 16×16 block changes).
 
@@ -486,7 +487,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   out along their outline, spikelet by spikelet. Fescue sends up none by default (*Fescue seed
   stalks*), so the default field keeps its look.
 - **Grow times** map the game's 25–380 s onto 10–40 s on a log scale, keeping its order: Wild 10 s,
-  Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Opalgrass 28 s, Stormgrass 37 s, Ashgrass 40 s
+  Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Glasswort 26 s, Opalgrass 28 s, Stormgrass 37 s, Ashgrass 40 s
   (*grow speed ×* scales them all). A mown plant regrows from the stubble over 90% of its grow
   time (Fescue 12.6 s; it was a flat 60 s before species), and its seed stalks only come back once
   it has grown that far again. The mower cuts at one height whatever grows there (*What the mower leaves*).
@@ -1670,6 +1671,53 @@ For stills: `__paint.setMap('exotic')` and `__paint.weather(key, settle)`; `__pa
 lies there now is the mineral; `__paint.exotic.rocks`, where each rock stands; and `__paint.forms`, their pictures,
 shadows and light.
 
+## The Exotic Stream (an eighth map)
+**Map** (`M`) goes on from the Exotic Dunes to the Exotic Stream; `?map=pink` opens straight into it. A dark green river winds
+between narrow banks of pale sand, and all the rest is pink salt, going over slowly
+between lighter and deeper zones. Olive Glasswort grows in patches straight out of the pink, rosy round their rims. There are no rocks, reeds or stones on it. Most of
+it is what the Stream (the water) and the Dunes (the sand, its grooves, what flies) already had.
+
+**The land** (`saltAt`, `saltH`, `saltVeg` in shaders.js, and the same in fields.js: keep them in step).
+
+- *The river* is the Stream's own code with other numbers (`COURSES` in shaders.js: how it bends and how wide it is).
+  Its bends are long and round and swing up to about 57° off its way, which is near the most a course drawn as one height for each x can take.
+- *Its bed* is smooth sand, and never steeper than the game camera looks: a steeper one hid itself behind the near bank,
+  and left a broken pale line along it.
+- *Where things lie* goes by the distance from the water: wet sand, dry sand with a broken white crust, and
+  within a metre the pink, which is coral along its shore. There is no other bare ground.
+
+**The pink** (`COVER == 6` in shaders.js). One soft pink on both sides of the river. Its light and its deep
+colour are rows of their own in `PINK` (daylight.js: `rose` and `hot`), at every hour, and slow noise, some ten metres
+across, goes over from the one to the other.
+
+- *Raked,* it shows paler and deeper salt stirred up in soft swirls (*Raked salt → Colour turned up*). In still air a
+  stroke stays; in a breeze it settles.
+- *After dark* it gives off a soft light, more where it was stirred (*Pink salt → Night glow*).
+
+**The river.** It has colours of its own by depth: emerald along the banks and a dark petrol in the middle. It mirrors
+little of the sky and closes over its bed within a hand's breadth, so it lies calm and dark.
+
+- *Pink in the water.* A stroke through it lets in salt, more where the brush lies near the bank. It is kept in the wave
+  texture's blue channel, so the current carries it as it does the waves, and it is a faint tint that is gone in a few seconds
+  (*River and banks → Pink let in*).
+- *Grooves* fill with water at the bank and run out under the river (`DUG_ON`).
+
+**What it goes by.** A picture from the air of pink salt lakes beside a river (not kept here); the colours are close to
+those in it.
+
+**Cost.** Game camera, 1920×1080, noon, RTX 4070 laptop, by turns with the other maps, the best of three each: 12.8 ms a
+frame (13.4 in a salt storm), with the Stream at 16.6, the Exotic Dunes at 11.0 and the Meadow at 7.5. The computer was busy with other things then, so only
+compare these with each other. (Measured before the river had its tighter bends and the land its last colours, which add next to no work.)
+
+**Where it stands.** Looked at from the game camera from several sides, at 8 to 13 m, by day, at sunset, at dusk and at
+night, and in all four weathers (not each with every other). `scripts/pinktest.mjs` tests how it behaves. The other seven
+maps were compared with the commit before in one view each: four come out the same to the pixel, and so does the Marsh
+without its rain. The Stream and the dry Dunes differ by less than can be seen. (In the rain, the old version differs from itself as much.)
+Not measured: how long its first load takes. Not looked at: other graphics cards and other browsers.
+
+For stills: `__paint.setMap('pink')` and `__paint.weather(key, settle)`; `__paint.saltAt(x, z)`: how far from the water
+(m, less than 0 in it), how far into the pink, how far into a patch of grass, and which side of the river (+ the flow's left).
+
 ## The rocks
 On the Marsh's shores and the Stream's banks (`rocks.js`; `rockVert`, `rockFrag` in shaders.js). The first ones were
 smooth balls set down on the map: the grass stood through them, the ground ran up to them unchanged and
@@ -1961,7 +2009,7 @@ What keeps it short, for new shader code too:
   edge at nine) is a loop whose length comes from a uniform or `LOOP_N`, not several calls.
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
   ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water,
-  `HOT` (the Volcano) or `MIST` (the Exotic Dunes) on the air and the finish, and `VIOLET` (the Exotic Dunes) on the grass and what flies, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
+  `HOT` (the Volcano) or `MIST` (the Exotic Dunes) on the air and the finish, `VIOLET` (the Exotic Dunes, and what flies on the Exotic Stream) on the grass and what flies, and `SALT` (the Exotic Stream) on its grass and water, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
   compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
@@ -2040,6 +2088,7 @@ over a few seconds, as the weather itself eases over:
 | **Dunes**, **Exotic Dunes** | wind over sand | crickets, faintly | sand blowing, a storm's gale, rain | a raven, a poorwill at night |
 | **Marsh** | small water | marsh birds; frogs and crickets after dusk | rain, and with it the frogs by day too | blackbirds, a snipe, a frog |
 | **Stream** | the stream, louder as it rises | birds; crickets | a breeze, rain | a songbird, an owl |
+| **Exotic Stream** | the river | crickets, faintly | a breeze, salt blowing, a storm's gale | a raven, a poorwill at night |
 | **Volcano** | magma, a rumble under it | | blowing ash, an eruption; tufts on fire | gas breaking through, a raven |
 
 It thunders only in a downpour. However many sound at once, they stay apart and don't turn to mud (`src/ambience.js`):
@@ -2050,7 +2099,7 @@ It thunders only in a downpour. However many sound at once, they stay apart and 
 - and they step back to 0.6 while a song plays, over 8 s each way.
 
 **What you do.** Each of the eight grasses has its own sound for being cut and for being sown, and so have the Marsh's reeds
-(Opalgrass, the ninth, has none yet and borrows Fescue's). A
+(Opalgrass and Glasswort have none yet and borrow Fescue's). A
 stroke cuts many times a second, so what came off is gathered up, and the scissors shut on all of it at once: louder the more
 it was, faster the faster the hand. Where two grasses grow together, both are heard. The stroke is heard going through water,
 sand, snow, ash and magma, and the cursor brushing through the grass; from the side of the screen it is on. The buttons,
@@ -2095,6 +2144,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/soundtest.mjs` | tests the sounds: on every map, in every weather, at every hour that there is something to hear, not too loud and not muddy; every file; each grass, map, button and shortcut by its own sound; the settings; and what comes out at the speakers. Run it after putting in sounds of your own |
 | `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/exotictest.mjs` | the Exotic Dunes: where the rocks stand and that none hides the middle, the mineral raked and drawn back over, its dust, its light after dark and at a touch, that nothing jumps between the sun's light and the moon's, Opalgrass, what its settings and weathers do, and none of it on the other maps |
+| `node scripts/pinktest.mjs` | the Exotic Stream: its land the same to the code as on the screen, no rocks, the salt stirred and settling, pink let into the river and carried off, its light after dark, Glasswort, its weathers, and none of it on the other maps |
 | `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |

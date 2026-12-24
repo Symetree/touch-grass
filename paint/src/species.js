@@ -1,4 +1,4 @@
-// The game's eighteen species, as data on six growth forms (see README, "Species").
+// The game's nineteen species, as data on six growth forms (see README, "Species").
 //
 // Every species is defined against Fescue, which is today's grass and stays exactly as tuned. Shapes
 // come from proto/blade-shapes.html (heights, posture, colour shift); grow times map the game's
@@ -14,6 +14,7 @@
 //   hVar      blade-to-blade height spread x Fescue's; clump: tufts of shared height (Wild's patchiness)
 //   taper     taper exponent x Fescue's (lower = blunter tip); root: root darkening x
 //   sheen     sun sheen x; wind: how hard gusts move it
+//   sweep     in place of shift, for a grass of no earthly colour: its ramp keeps one hue, and turns to another in its lightest tones
 //   stalk     seed stalks: share of clumps that send one up, head shape, head colour, height x the
 //             plant, how far the ripe head nods
 //   cut       what is its own about what it sheds when it is mown, by kind of piece (cut.js, PARTS and SHEDS); all
@@ -52,6 +53,7 @@ export const ACCENTS = {
   petalOrange: { hue: 52, chroma: 0.165, light: 0.95, keep: 0.12 },
   petalPink: { hue: 352, chroma: 0.1, light: 1.02, keep: 0.2 },
   petalGold: { hue: 96, chroma: 0.17, light: 1.0, keep: 0.12 },
+  opal: { hue: 300, chroma: 0.08, light: 0.84, keep: 0.4 }, // opalgrass's heads: a soft violet, a little lighter than its leaves
 }
 
 const T = (o) => ({ form: 'tuft', regrow: 0.1, h: 1, w: 1, posture: 1, droop: 0, hVar: 1, clump: 0, taper: 1, root: 1, sheen: 1, wind: 1, shift: [0, 1, 1], stalk: null, ...o })
@@ -95,13 +97,17 @@ export const SPECIES = [
   T({ key: 'snowbend', name: 'Snowbend', real: 'arctic foxtail', growT: 26, h: 1.25, w: 1.2, posture: 2.0, droop: 0.9,
     shift: [42, 0.28, lift(0.06)], stalk: { share: 0.3, head: 'foxtail', accent: 'foxtail', h: 1.15, nod: 0.2 },
     cut: { leaf: { curl: [0.9, 2], twist: 1, fall: 0.8, stiff: 0.1 }, sliver: { curl: [0.8, 1.6] } } }), // (limp: it curls up)
+  // the Exotic Dunes' own: narrow, arching, glossy leaves, deep teal in their shade and violet where the light lies on them
+  T({ key: 'opalgrass', name: 'Opalgrass', real: 'from no meadow here', growT: 28, h: 1.3, w: 0.95, posture: 1.6, droop: 0.55, hVar: 1.3, clump: 0.25, taper: 0.9, sheen: 1.9, wind: 1.1, trick: true,
+    sweep: { from: 200, to: 280, chroma: 0.075, light: 0.74 }, stalk: { share: 0.14, head: 'spike', accent: 'opal', h: 1.2, nod: 0.3 },
+    cut: { leaf: { gloss: 0.9, curl: [0.5, 1.4], len: [0.14, 0.36] } } }),
 ]
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
 export const FESCUE = SP.fescue
 export const built = (s) => BUILT.has(s.form)
 
 // ---- colour rows -------------------------------------------------------------------------------
-// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..18 are the
+// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..19 are the
 // species, then one row per accent, then the snow's own ramp (not turned from the grass's: it comes
 // from the snow keys in daylight.js). Fescue's row is row 0 exactly: an identity shift is copied,
 // never sent through OKLab, so today's grass keeps every bit of its colour.
@@ -153,12 +159,21 @@ export function hold(stops, { hue, chroma, light, keep }) {
     return fromOklab([Math.min(0.98, L * light), C * Math.cos(H), C * Math.sin(H)])
   })
 }
+// a ramp of one hue that turns to another in its lightest tones only, as a sheen does (opalgrass), as rich as the ramp's own light is.
+// It stays deeper than the ramp: light, how light its lightest is
+export function sweep(stops, { from, to, chroma, light }) {
+  const labs = stops.map(oklab), L0 = labs[0][0], L1 = labs[labs.length - 1][0], rich = chroma * Math.min(1, Math.max(...labs.map((l) => Math.hypot(l[1], l[2]))) / 0.1)
+  return labs.map(([L]) => {
+    const x = (L - L0) / Math.max(L1 - L0, 1e-3), t = Math.min(1, Math.max(0, (x - 0.86) / 0.16)), h = (from + (to - from) * t * t * (3 - 2 * t)) * D2R, C = rich * (1 - 0.18 * t)
+    return fromOklab([Math.min(0.98, L * (0.92 + (light - 0.92) * x)), C * Math.cos(h), C * Math.sin(h)])
+  })
+}
 // every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
 // (dry: a turn of its own for straw, on a map whose grass is already half way there: the Dunes')
 // (own: rows a map gives colours of their own, by name: the Volcano's Ashgrass)
 export function rows(stops, snow, water = null, lush = null, dry = null, magma = null, own = null) {
   const out = [stops.slice()]
-  for (const s of SPECIES) out.push(own?.[s.key]?.slice() ?? turn(stops, speciesShift(s.shift, s.trick)))
+  for (const s of SPECIES) out.push(own?.[s.key]?.slice() ?? (s.sweep ? sweep(stops, s.sweep) : turn(stops, speciesShift(s.shift, s.trick))))
   for (const [k, a] of Object.entries(ACCENTS)) out.push(own?.[k]?.slice() ?? (Array.isArray(a) ? turn(stops, (k === 'straw' && dry) || a) : hold(stops, a)))
   out.push((snow || stops).slice())
   out.push((water || snow || stops).slice())

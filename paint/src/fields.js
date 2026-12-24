@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
+import { exotic, exoH, exoVeg } from './exotic.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
 export function ihash(x, y) {
@@ -8,7 +9,7 @@ export function ihash(x, y) {
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
-function tnoise(x, y) {
+export function tnoise(x, y) {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy
   const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy)
   const a = ihash(ix, iy), b = ihash(ix + 1, iy), c = ihash(ix, iy + 1), d = ihash(ix + 1, iy + 1)
@@ -118,7 +119,7 @@ export function lavaVeg(wx, wz) {
   return sstep(t0, t0 + 0.07, tfbm(px * 1.25 + 5, pz * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano); bare: on the Dunes, the heights between which the grass thins out to
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js); bare: on the Dunes, the heights between which the grass thins out to
 // the lowest ground, where the rain stands
 export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
 export function terrainHeight(x, z) {
@@ -128,6 +129,7 @@ export function terrainHeight(x, z) {
   if (land.kind === 2) return marshH(x, z)
   if (land.kind === 3) return streamH(wx, wz, x, z)
   if (land.kind === 4) return lavaH(wx, wz, x, z)
+  if (land.kind === 5) return exoH(wx, wz)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 // the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
@@ -150,9 +152,9 @@ export function duneVeg(x, z) {
 }
 
 // how well the grass of a map with a loose cover (loose, below) grows at (x, z) (0..1)
-export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : duneVeg(x, z))
+export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : duneVeg(x, z))
 // the lands under sand or ash, which the grass stands in as tussocks (the cover bake: coverBakeFrag)
-const loose = (kind) => kind === 1 || kind === 4
+const loose = (kind) => kind === 1 || kind === 4 || kind === 5
 
 // ---- colour ramp ---------------------------------------------------------------------------------
 function hexRgb(hex) {
@@ -308,12 +310,12 @@ export function createFields(renderer, rock) {
   scene.add(quad)
   const mat = (frag, uniforms, vert = bakeVert, extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, ...extra })
 
-  const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }
+  const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }, uPlan = { value: exotic.tex } // (uPlan: the Exotic Dunes')
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
-  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand }
-  const terrainMats = [0, 1, 2, 3, 4].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
+  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan }
+  const terrainMats = [0, 1, 2, 3, 4, 5].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
-    uLand, uBare,
+    uLand, uBare, uPlan,
     uRect: { value: W.paint.rect },
     uEditRect: { value: W.edit.rect },
     uPaintA: { value: new THREE.Vector4() },
@@ -323,16 +325,16 @@ export function createFields(renderer, rock) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   }
-  const paintMats = [0, 1, 4].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (1, 4: the Dunes' and the Volcano's, with where their grass grows)
-  const paintMat = (kind) => paintMats[kind === 1 ? 1 : kind === 4 ? 2 : 0]
+  const paintMats = [0, 1, 4, 5].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (1, 4, 5: the Dunes', the Volcano's and the Exotic Dunes', with where their grass grows)
+  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5].indexOf(kind))]
   const coverU = {
-    uLand,
+    uLand, uPlan,
     uRect: { value: W.cover.rect },
     uPaint: { value: paintRT.texture },
     uPaintRect: { value: W.paint.rect },
     uWindDir: { value: new THREE.Vector2(1, 0) },
   }
-  const coverMats = { 1: mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND: 1 } }), 4: mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND: 4 } }) }
+  const coverMats = Object.fromEntries([1, 4, 5].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
   const woods = forest()
   const dynU = {
     uRect: { value: W.dyn.rect },
@@ -452,8 +454,8 @@ export function createFields(renderer, rock) {
 
   // ---- bakes ----
   const bakeTerrain = () => bake(terrainMats[land.kind], terrainRT)
-  // the Dunes' and the Volcano's ground cover: as they open, and as its window follows the focus (after the paint, which says where
-  // grass grows)
+  // the ground cover of a map under sand or ash: as it opens, and as its window follows the focus (after the paint, which says
+  // where grass grows)
   let coverDir = NaN
   function bakeCover() {
     if (!loose(land.kind)) return
@@ -530,7 +532,7 @@ export function createFields(renderer, rock) {
     }
     u.uDirect.value = direct // how strong the sun's or the moon's own light is: at 0 (the blue hours) nothing casts a shadow
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
-    u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
+    u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, woods?.wall ?? 0)
     if (woods) u.uSunDir.value.copy(woods.sun)
     u.uTime.value = time
     u.uCloudT.value = cloudTime

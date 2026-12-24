@@ -24,17 +24,19 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream` or `?map=volcano` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano` or `?map=exotic` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
+| left-drag on the Exotic Dunes | rakes the shimmering mineral aside to the bare sand, and the wind draws it back over |
+| hover over a rock there | a ring of light runs out through the mineral on it and round it |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
 | **Clear field** in the panel | clears mowing, sowing and hand paint |
 | `` ` `` / `H` / space | open or shut the panel / hide HUD / pause wind |
 
 The HUD is two bars: the tools (Mow / Sow, with the grass to sow under them while sowing) and the world (its map,
-weather, speed and time of day). In windows under 1254 px the tools go under the world's bar. It uses the proto game's dark theme (near-black glass card with a faint border and blur, light
+weather, speed and time of day). In windows under 1272 px the tools go under the world's bar. It uses the proto game's dark theme (near-black glass card with a faint border and blur, light
 grey text, muted grey labels, amber and lime accents) and one typeface, Inter
 (`@fontsource-variable/inter`), for every word in the HUD and the panel, at 12 px and up. Icons are
 [Lucide](https://lucide.dev)'s line icons (`lucide`). The time slider's track is the day itself: night, blue hour,
@@ -457,10 +459,10 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
 
 ## Species
 
-The game's eighteen species come in as data on six shared growth forms (`src/species.js`; the plan,
+The game's nineteen species come in as data on six shared growth forms (`src/species.js`; the plan,
 research and per-species table are in the *Grass species in the paint style* doc). So far two forms
-are built: **tuft**, carrying seven species (Wild, Fescue, Ryegrass, Moonfescue, Snowbend,
-Stormgrass, Ashgrass), and **runner**, carrying Clover. Today's grass *is* Fescue: everything else is defined against it, and the
+are built: **tuft**, carrying eight species (Wild, Fescue, Ryegrass, Moonfescue, Snowbend,
+Stormgrass, Ashgrass, Opalgrass), and **runner**, carrying Clover. Today's grass *is* Fescue: everything else is defined against it, and the
 default field renders as before (`scripts/ident.mjs`: under 100 of 2 million pixels move, by at
 most 5/255, from shader rounding at blade edges; no 16×16 block changes).
 
@@ -484,7 +486,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   out along their outline, spikelet by spikelet. Fescue sends up none by default (*Fescue seed
   stalks*), so the default field keeps its look.
 - **Grow times** map the game's 25–380 s onto 10–40 s on a log scale, keeping its order: Wild 10 s,
-  Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Stormgrass 37 s, Ashgrass 40 s
+  Fescue 14 s, Ryegrass 22 s, Moonfescue 23 s, Snowbend 26 s, Opalgrass 28 s, Stormgrass 37 s, Ashgrass 40 s
   (*grow speed ×* scales them all). A mown plant regrows from the stubble over 90% of its grow
   time (Fescue 12.6 s; it was a flat 60 s before species), and its seed stalks only come back once
   it has grown that far again. The mower cuts at one height whatever grows there (*What the mower leaves*).
@@ -533,7 +535,8 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   turned in OKLab, so the day reaches every species. The game's shifts, taken at face value, turned
   whole patches yellow, cyan or white; a species keeps their direction at a fraction of their size
   (hue ×0.35 up to 25°, lightness halfway, chroma ¾ of the way down but only halfway up), so all
-  stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Heads and
+  stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Opalgrass's is
+  its sheen: a teal as light and dark as the hour's green, and violet only in its lightest tones (`sweep`). Heads and
   withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
@@ -546,7 +549,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   ```
 
   Ryegrass's lengths are broad and shine, Stormgrass's are stiff, Moonfescue's fine and rolled in, Snowbend's limp, Wild's short and mixed
-  with stems, and Ashgrass's plumes lose some of their down. A new *kind* of piece is a line in `PARTS`: its outline, how it folds and
+  with stems, Opalgrass's shine and curl, and Ashgrass's plumes lose some of their down. A new *kind* of piece is a line in `PARTS`: its outline, how it folds and
   curls, and how it falls. The four forms not built yet have theirs (straw and ears; blades and canes; lances; needles), which were looked
   at by throwing them over the Meadow; they want another look beside the plants themselves.
 - **HUD.** While sowing, a list of the species you can sow: a square in its colour as the light has it now, and
@@ -1530,6 +1533,143 @@ more widely, and that too was so of old against old.) Not looked at: other graph
 For stills: `__paint.setMap('volcano')` and `__paint.weather(key, settle)`; `__paint.lava` (`tear`, `heal`),
 `__paint.embers`, and `__paint.fires.light(x, z, R)`, which sets a tuft alight.
 
+## The Exotic Dunes (a seventh map)
+**Map** (`M`) goes on from the Volcano to the Exotic Dunes; `?map=exotic` opens straight into it. A nearly flat plain of
+peach sand under a clear sky, with rust-red rocks standing in it, all leaning down the wind, and a shimmering mineral
+drifted among them that slides between violet, blue and pale cyan as the view turns. Sparse tufts of Opalgrass stand by
+the rocks, and over the far ground lies the shadow of a canyon wall that is never in view. After dark the mineral glows.
+The Dunes themselves are as they were.
+
+**The plan** (`exotic.js`). The camera only turns round the middle, so what stands round it is a fixed set of views, and
+the map is laid out for them.
+
+- *By hand:* 42 rocks, in groups about sixty degrees apart with open sand between, and 32 boulders among them.
+- *By rule:* 27 giants farther off, 95 boulders round the giants' feet, most of them down the wind, and 640 stones. That
+  makes 836 rocks (*Rocks and sand → Rocks* for fewer; the small ones go first).
+- *None hides the middle.* They stand up to 3 m tall, and `tallest(r)` says how tall one may be r metres out: 1.2 m at
+  3 m, 2.6 at 5.
+- *Some of the tall ones are then grown*, to 3 to 6 m, their feet broader by the square root of it, so they stay massive:
+  ten of those placed by hand (their last number in `PLACED`) and every other one far out. So those at the back run out of
+  the top of the picture, and the lower ones beside them show how tall they are. `highest(r)` keeps their tops half a metre
+  under the lens where it passes over them. *Rocks and sand → How tall* sets how far they are grown: 1, and 0 for as laid
+  out. Under a low sun they cast only the shadow of the height they were laid out at,
+  or the open sand would lie in shade all evening.
+- *One that comes between the lens and the middle is seen through* round the middle of the picture and stays whole toward
+  its edges (`SEE` in shaders.js; low ones, which are never in the way, stay as they are). Such rocks are left out of the
+  picture and drawn in a layer of their own (`formations.js`: `front`; `THIN` in the shaders), which is blurred by the lens,
+  hazed and lit on its own and laid over the finished picture, so that what is behind them stays sharp. (Thinned out dot by
+  dot in the picture itself, the lens's blur made frosted glass of them, with a hard edge where the dots began.) The cursor
+  goes through them there. They keep their full height: they used to be drawn lower as the lens came near.
+- *What else it holds,* spot by spot: how high the sand is banked against the rocks, how thick the mineral lies, where
+  grass can hold, and how near a rock is. The land under it is soft swells and long low ridges along the wind, less than
+  half a metre from the lowest to the highest (`exoH`; `exoBase` and `exoPlan` in shaders.js: keep them in step).
+
+**The rocks** (`formations.js`; `form` in shaders.js).
+
+- *Shape.* There are thirteen: six tall ones (monolith, tower, wedge, whale's back, stump, fin), four boulders and three
+  stones. Each is a few blocks run together, cut into a few broad faces and built of layers that dip down the wind. On
+  its long back the layers have come away here and there, each leaving a ragged edge; on its sides a few harder ones stand
+  out, no two as thick, and none of them all the way round. (As even steps they read as lines ruled across the rock.)
+- *Worked out once.* As the map opens, the graphics card makes two pictures of each shape, seen from the middle of its
+  foot in every direction: how far out its surface lies (the mesh, and what the cursor and the cuttings meet), and how
+  it faces, with its worn edges, its creases and where the mineral clings. All the rocks are drawn from those, in five
+  draw calls.
+- *Shadows.* Whenever the light has moved, the rocks are laid down along it once more (`uFormS`: how high something
+  stands in the way of each ray). The ground, the grass and the rocks themselves take their shadows from that.
+- *Their edges, out of focus.* A tall rock near the lens is blurred, and so is what its edge lies over (`MIST` in
+  `gatherFrag` and `compositeFrag`): without that a line of sharp sand ran along it.
+- *Their feet.* Sand and mineral are banked against each one, so none meets the ground in a line.
+
+**The mineral** (`MINERAL` in shaders.js).
+
+- *Where it lies* (`mineralFrag`): thick among the rocks, in a tail behind each, in broad drifts along the wind, and drawn
+  out over the open sand in tongues that close to points. Its edges thin out grain by grain.
+- *Its colour* (`filmAt`) goes by how the light comes off it to the eye: pale cyan where it comes straight back, through
+  blue to violet at a slant. So a drift slides from the one to the other as the view turns, over every swell in it, and
+  with each gust. Every hour has a ramp for either end (`violet` and `cyan` in `EXOTIC`, daylight.js), and what lies
+  between them is laid on in three soft steps.
+- *From day to night.* The light passes from the sun to the moon, on the other side of the sky, in one moment. So the
+  colour goes over to the light overhead while the sun sets, and from there to the moon's (`uMinL`), and nothing jumps.
+  The shade the rocks and the slopes lie in fades out in between, as shadows do on every map.
+- *Its sparkle* (`sparkle`): about one coarse grain in three can flash, each when it is turned just so between the light
+  and the eye. They stand some four pixels apart at any zoom, and never nearer than 2 cm. This is busier than anywhere
+  else in the game, and meant to be.
+- *After dark* it gives off a soft light, violet to blue-green, in a slow swell that goes over it with the wind. That
+  light falls on the sand, the rocks' feet and the tufts beside it.
+
+**Opalgrass** grows in tussocks by the rocks, on about 7% of the ground within 8 m. It is teal, and turns violet only
+where the most light is on it, as a sheen does (`sweep` in species.js; on this map it has a ramp of its own, `tuft`). It
+is cut and grows back as the others do, and can be sown on every map, as the others can here.
+
+**What a stroke does.**
+
+- *It rakes the mineral aside,* down to the bare sand, with a low rim on either side. The wind draws it back over, its
+  longest tongues first: within 45 s in the weather "shimmer", 15 s in a glitter storm, two minutes in violet haze and
+  about eleven in calm.
+- *Shimmering dust* rises where there was mineral to rake, drifts off and settles. Off bare sand only sand flies up.
+- *A rock lights up at a touch.* As the cursor comes over one, a ring of light runs out through the mineral on it, down
+  its back and on into what lies round its foot, and is gone in about three seconds. It does so by day too.
+
+**Weather** (`W`; `SHIMMER` in daylight.js):
+
+| Weather | Look |
+|---|---|
+| Calm | the clearest light, hardly any wind, the mineral drawn in a little and only a trace of haze |
+| Shimmer (the default) | a light wind, mineral streaming low over the ground, a little violet haze between the rocks |
+| Violet haze | softer light, and low banks of violet haze over the mineral |
+| Glitter storm | dim and windy, grains flying and flashing, the mineral blown over more of the sand |
+
+The hours are `EXOTIC` in daylight.js: peach sand under slate-blue shade at noon, gold and then rose in the evening, and
+nights lit by the mineral. The noon sun stands beyond the rocks on the right as the map opens (*Rocks and sand → Noon
+direction*), so the shadows come down to the lower left. The canyon wall's (`wallShade`) draws back as the sun climbs, and
+never comes nearer to the middle than about 5.5 m.
+
+**What it goes by.**
+
+- The map was made after a picture (signed Al-Owl; not kept here): peach sand, an iridescent, glittering mineral, rust and
+  charcoal rocks that all lean one way with violet crusts on their backs, and the hard shadow of a wall out of view. The
+  colours here are close to those measured in it.
+- Where layers of rock are tipped, the land has one gentle side, the top of a hard layer, and one steep side where the
+  layers are worn through ([cuesta](https://en.wikipedia.org/wiki/Cuesta),
+  [dip slope](https://en.wikipedia.org/wiki/Dip_slope)). So the rocks here have a long back and a steep front.
+- Rock in dry country takes on a dark skin of clay and oxides of iron and manganese, from orange to brown, blacker the
+  more manganese is in it ([desert varnish](https://www.nps.gov/articles/desertvarnish.htm)).
+- Purple sand is real, and mostly garnet ([purple sand](https://en.wikipedia.org/wiki/Purple_sand),
+  [Pfeiffer Beach](https://www.sandatlas.org/?p=15842)). So is rock in rainbow colours: in some hematite, tiny crystals lie
+  in layers so regular, 280-400 nm apart, that they split the light
+  ([GIA](https://www.gia.edu/gems-gemology/spring-2018-iridescence-metamorphic-rainbow-hematite)).
+- Which colour a thin film shows goes by its thickness and by the angle it is seen at
+  ([thin films in a shader](https://www.alanzucconi.com/2017/10/27/carpaint-shader-thin-film-interference/)). Sand glitters
+  when each grain has a slope of its own and flashes only as it throws the light right at the eye
+  ([Journey's sand](https://www.alanzucconi.com/?p=10059)).
+- Some plants of the shade have leaves with a blue sheen, from thin layers in their skin
+  ([Selaginella willdenowii](https://en.wikipedia.org/wiki/Selaginella_willdenowii)); Opalgrass has its sheen from them.
+- Wind leaves sand behind a boulder, on the side away from it: a sand shadow
+  ([Aeolian processes](https://en.wikipedia.org/wiki/Aeolian_processes)). That the mineral's tails close to points is
+  this map's own.
+- Stylised rocks read by a strong outline, with little noise and large plain areas
+  ([80.lv](https://80.lv/articles/organic-environment-art-vegetation-rocks)).
+
+**Cost.** Game camera, 1920×1080, noon, RTX 4070 laptop, by turns with the other maps: 6.9 ms a frame (7.1 in a glitter
+storm, 6.8 at night, 7.5 zoomed right out), with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0. With a path
+raked in it, it is 7.5, and while raking 10.6, as on the Dunes. The longest frame at a first cut, rake, touch, sowing or
+change of weather was 44 ms, at the rake. Moving *Rocks* or *How tall* lays the map out again, which holds the
+game up for half a second.
+
+**Where it stands.** Looked at from the game camera from morning to night, in all four weathers, at 5, 9 and 13 m and from
+six sides (not each with every other), and in clips. The whole day was gone through in steps of 0.05 h, looking
+two ways: no step changes twice as much as those beside it. `scripts/exotictest.mjs` tests how the map behaves. As the view turns,
+only the outlines of blades and stones and the mineral's grains change (`poptest.mjs`: 9,400 pixels of 2 million in a
+hundredth of a degree, 13,200 on the Volcano). The other six maps were compared with the commit before, pixel by pixel,
+at noon and in the evening or at night. They come out the same, or differ in a few hundred pixels at most, as the old
+version does from itself; the Snowfield was compared with its flakes off. (Now and then an evening's sunbeams lie a
+little differently, which moves whole bands of the picture: their reading comes back from the graphics card a frame
+sooner or later. That is so of old against old too.) Not looked at: other graphics cards, and other browsers.
+
+For stills: `__paint.setMap('exotic')` and `__paint.weather(key, settle)`; `__paint.mineralAt(x, z)`, how much of what
+lies there now is the mineral; `__paint.exotic.rocks`, where each rock stands; and `__paint.forms`, their pictures,
+shadows and light.
+
 ## The rocks
 On the Marsh's shores and the Stream's banks (`rocks.js`; `rockVert`, `rockFrag` in shaders.js). The first ones were
 smooth balls set down on the map: the grass stood through them, the ground ran up to them unchanged and
@@ -1778,7 +1918,8 @@ Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two vers
 | before | 7.9 | 7.3 | 6.8 | 16.7 | 16.6 |
 | now | 5.8 | 4.9 | 4.6 | 8.6 | 11.8 |
 
-(The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run.)
+(The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run. And the Exotic Dunes after it: 6.9,
+with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0.)
 
 - **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
   and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
@@ -1810,6 +1951,7 @@ in the sand, froze the game for about a minute more, as the ground's trench shad
 | Marsh | 145 s | 12 s |
 | Stream | not measured | 11 s |
 | Volcano | (came later) | 6 s |
+| Exotic Dunes | (came later) | 7 s |
 
 (The times before are with each shader compiled on its own, to time it; without that the Meadow took 91 s.)
 
@@ -1818,14 +1960,14 @@ What keeps it short, for new shader code too:
 - **Loops the compiler can't count.** What is worked out several times over (a height at five points, a path's
   edge at nine) is a loop whose length comes from a uniform or `LOOP_N`, not several calls.
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
-  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water, and
-  `HOT` (the Volcano) on the air and the finish, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
+  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water,
+  `HOT` (the Volcano) or `MIST` (the Exotic Dunes) on the air and the finish, and `VIOLET` (the Exotic Dunes) on the grass and what flies, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
   compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
 
 The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow.
-Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s). Between the Marsh and the Dunes the one's
+Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s; to the Exotic Dunes, 4). Between the Marsh and the Dunes the one's
 water draws the other's till that has compiled (`waterNow`), so the game stands still for 3.3 s there, as before they were two, and not for 7.6.
 
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
@@ -1909,6 +2051,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
 | `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what its settings and weathers do, and none of it on the other maps |
+| `node scripts/exotictest.mjs` | the Exotic Dunes: where the rocks stand and that none hides the middle, the mineral raked and drawn back over, its dust, its light after dark and at a touch, that nothing jumps between the sun's light and the moon's, Opalgrass, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |

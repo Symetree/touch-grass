@@ -118,15 +118,17 @@ export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
     if (rnd() * busy < 4) spark(x, y + 0.02, z, t + 0.25 + 0.4 * rnd(), 0.55, 0.72)
     if (rnd() * busy < 0.7) add(KIND.SMOKE, x, y + 0.03, z, 0, 0.1, 0, lerp(1.1, 2, rnd()), lerp(0.035, 0.07, rnd()), 0, t + 0.3)
   }
-  // a stroke through the ash (or a tap on it) throws up dust: out to both sides of it, a little on along its way
-  function puff(x, z, R, dx, dz, hard, k, t) {
+  // a stroke through the ash (or a tap on it) throws up dust: out to both sides of it, a little on along its way. of(x, z): how
+  // much there is to throw up there (on the Exotic Dunes, of the mineral; else what isn't magma is ash)
+  function puff(x, z, R, dx, dz, hard, k, t, of = null) {
     const tap = !dx && !dz
     for (let i = some((tap ? 14 : 2.6) * k); i > 0; i--) {
       const side = rnd() < 0.5 ? -1 : 1, a = tap ? rnd() * 6.283 : side * (0.45 + 1.2 * rnd()), c = Math.cos(a), s = Math.sin(a)
       const cx = tap ? c : dx * c - dz * s, cz = tap ? s : dz * c + dx * s, r = R * (0.35 + 0.6 * rnd()), v = (0.5 + 1.5 * rnd()) * Math.sqrt(hard)
       const px = x + cx * r, pz = z + cz * r
-      if (lavaEdge(px, pz) < 0.05) continue
-      add(KIND.PUFF, px, ground(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), 0, t + 0.03 * rnd())
+      const own = of ? of(px, pz) : 0
+      if (of ? own < 0.15 : lavaEdge(px, pz) < 0.05) continue
+      add(KIND.PUFF, px, ground(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, of ? lerp(1.8, 4, rnd()) : lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), own, t + 0.03 * rnd())
     }
   }
 

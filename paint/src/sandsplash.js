@@ -52,8 +52,9 @@ export function createSandSplash(material, terrainHeight, max = 16000) {
     until = Math.max(until, t + T + (kind === 3 ? LIES : REST))
   }
   // sand thrown up at (x, z), R across, along (dx, dz), or all round if that is 0 (a tap); e: how hard (1 a brisk
-  // stroke); k: how much of it; wet: 0 dry .. 1 soaked; t: now
-  function emit(x, z, R, dx, dz, e, k, wet, t) {
+  // stroke); k: how much of it; wet: 0 dry .. 1 soaked; t: now; of(x, z): on the Exotic Dunes, how much of what lies there is
+  // the mineral (its shader reads that in place of the wet)
+  function emit(x, z, R, dx, dz, e, k, wet, t, of = null) {
     for (const a of all) if (a.updateRanges.length > max) a.clearUpdateRanges() // (nothing drawn for long: send it whole)
     const tap = !dx && !dz, y = terrainHeight(x, z), a0 = rnd() * 6.283, dry = 1 - wet
     // (off a slope it is thrown square to it, so out over the lower side)
@@ -70,7 +71,7 @@ export function createSandSplash(material, terrainHeight, max = 16000) {
       const out = (tap ? 0.7 : 0.65) * v, w = spread * (rnd() - 0.5) * v, f = tap ? 0 : 0.55 * e
       const px = x + cx * r, pz = z + cz * r
       // (the curtain stands on the hole's rim)
-      put(kind, px, kind === 1 ? terrainHeight(px, pz) - 0.03 : y * 0.3 + 0.7 * terrainHeight(px, pz), pz, cx * out - cz * w + dx * f + lx * 1.6 * v, 2.5 * v, cz * out + cx * w + dz * f + lz * 1.6 * v, size, t + late, wet)
+      put(kind, px, kind === 1 ? terrainHeight(px, pz) - 0.03 : y * 0.3 + 0.7 * terrainHeight(px, pz), pz, cx * out - cz * w + dx * f + lx * 1.6 * v, 2.5 * v, cz * out + cx * w + dz * f + lz * 1.6 * v, size, t + late, of ? of(px, pz) : wet)
     }
     const streams = Math.round((tap ? 120 : 22) * k * (1 - 0.45 * wet))
     for (let i = 0; i < streams; i++) throwOne(1, tap ? (i + rnd()) / streams : Math.sqrt(rnd()), rnd() < 0.5 ? -1 : 1, 0.8 + 0.32 * rnd(), R * (tap ? 0.09 + 0.13 * rnd() : 0.07 + 0.09 * rnd()), 0.25, 0.03 * rnd())

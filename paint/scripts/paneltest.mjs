@@ -41,9 +41,9 @@ test('every setting is in the panel once, but for those the HUD has', async () =
     }
   })
   assert.deepEqual([twice, unknown, off], [[], [], []])
-  // (and what the cut blades of the Snowfield, the Dunes and the Volcano have of their own, but for their height)
-  const own = ['volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
-  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
+  // (and what the cut blades of the Snowfield, the Dunes, the Volcano and the Exotic Dunes have of their own, but for their height)
+  const own = ['exotic.stubble.foot', 'exotic.stubble.tuft', 'volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
+  assert.deepEqual(missing.sort(), ['cam.dist', 'exotic.weather', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
 })
 
 test('it is shut at first; its chip and ` open and shut it', async () => {
@@ -58,7 +58,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)
@@ -204,5 +204,45 @@ test('a look is kept under its name, taken up again and deleted; everything can 
   assert.equal((await seen('.load')).length, 1)
   await page.click('.panel .drop')
   assert.deepEqual([await seen('.load'), await seen('li.none')], [[], ['No saved looks yet']])
+  assert.deepEqual(problems, [])
+})
+
+test('a map with a grass of its own keeps it when a look is taken up or all is put back, and no look carries it off', async () => {
+  const go = (m) => page.evaluate((m) => __paint.setMap(m), m), field = () => P('species.field')
+  const twice = async (what) => { await page.click(what); await page.click(what) } // (it asks once more)
+  await tab('looks')
+  for (const [map, own] of [['desert', 'stormgrass'], ['volcano', 'ashgrass'], ['exotic', 'opalgrass']]) {
+    await go('meadow')
+    await page.evaluate(() => { __paint.P.species.field = 'rye' })
+    await go(map)
+    assert.equal(await field(), own)
+    // kept there and taken up again there, then on the Meadow
+    await page.click('.panel .looks form input', { count: 3 })
+    await page.keyboard.type('mine')
+    await page.keyboard.press('Enter')
+    await page.click('.panel .load')
+    assert.equal(await field(), own, map)
+    await go('meadow')
+    assert.equal(await field(), 'rye', map)
+    await page.click('.panel .load')
+    assert.equal(await field(), 'rye', map)
+    await twice('.panel .drop')
+    // all put back there: its own there, the first one elsewhere
+    await go(map)
+    await twice('.panel .looks .wide')
+    assert.equal(await field(), own, map)
+    // another grass picked there is put back to the map's own
+    await search('Grows here')
+    assert.equal(await page.$eval(row('species.field'), (e) => e.classList.contains('changed')), false, map)
+    await page.select(`${row('species.field')} select`, await page.$eval(`${row('species.field')} select`, (s) => [...s.options].find((o) => /rye/i.test(o.text)).value))
+    assert.equal(await field(), 'rye', map)
+    await page.click(`${row('species.field')} .undo`)
+    assert.equal(await field(), own, map)
+    await search(' ')
+    await page.keyboard.press('Backspace')
+    await tab('looks')
+    await go('meadow')
+    assert.equal(await field(), 'fescue', map)
+  }
   assert.deepEqual(problems, [])
 })

@@ -157,6 +157,16 @@ export const DEFAULTS = {
   // land; bloom, how far it glows in the finish
   volcano: { weather: 'breezy', grass: 0.5, base: 0.6, slope: 0.65, shade: 0.34, ripples: 0.14, groove: 0.13, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
     flow: 1, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
+  // the Exotic Dunes map (Map list, M): peach sand with rust-red rocks standing in it, and a shimmering mineral drifted among
+  // them (EXOTIC keys in daylight.js; exotic.js, formations.js). weather (Weather list, W): calm / shimmer / violet haze /
+  // glitter storm (SHIMMER in daylight.js). What it shares with the Dunes' sand is as there: grass .. refill. sunAz: where its sun
+  // stands at noon, so that the shadows fall as the map was laid out for. rocks: how many. The mineral: spread, how far it covers
+  // the sand (0 as laid out .. more, or less); slide, how far its colour slides as the view turns and the wind
+  // passes; sparkle, how many of its grains flash; deep, how dark a shadow on it is; glow, how strongly it glows by night;
+  // mist, how much of it hangs in the air as a low violet haze, and glitter, how much flies on the wind as grains (both by the weather);
+  // wall, how dark the shadow of a canyon wall out of view falls over the far ground (0 none)
+  exotic: { weather: 'breezy', grass: 0.5, base: 0.85, slope: 0.9, shade: 0.5, ripples: 0, groove: 0.07, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
+    sunAz: 318, rocks: 1, tall: 1, spread: 0, slide: 0.5, sparkle: 1, deep: 0.42, glow: 1, mist: 1, glitter: 1, wall: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

@@ -18,7 +18,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const DUSTY = ['desert', 'volcano'], WATER = ['marsh', 'stream'], RAINS = ['meadow', 'desert', ...WATER]
+const DUSTY = ['desert', 'volcano', 'exotic'], WATER = ['marsh', 'stream'], RAINS = ['meadow', 'desert', ...WATER]
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -135,6 +135,36 @@ export const TABS = [
       num('volcano.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'seconds of drifting ash' }),
       num('volcano.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
     ], { maps: ['volcano'] }),
+    // the Exotic Dunes
+    section('Shimmering mineral', [
+      num('exotic.spread', 'Covers more', -0.4, 0.4, 0.01, '', { tip: 'how far it lies over the sand: 0 as the map is laid out' }),
+      num('exotic.slide', 'Colour slides', 0, 1.5, 0.01, '', { tip: 'between violet and pale blue, as the view turns and the wind passes' }),
+      num('exotic.sparkle', 'Sparkle', 0, 3, 0.01, '×'),
+      num('exotic.deep', 'Dark in shade', 0, 0.8, 0.01),
+      num('exotic.glow', 'Night glow', 0, 2.5, 0.01, '×'),
+      'In the air',
+      num('exotic.mist', 'Violet haze', 0, 3, 0.01, '×', { tip: 'low over it; hardly any when it is calm' }),
+      num('exotic.glitter', 'Flying grains', 0, 2, 0.01, '×', { tip: 'most in a glitter storm' }),
+    ], { maps: ['exotic'] }),
+    section('Rocks and sand', [
+      num('exotic.rocks', 'Rocks', 0, 1, 0.01),
+      num('exotic.tall', 'How tall', 0, 1.5, 0.01, '', { tip: 'How far some of the tall rocks are grown. 0: not at all' }),
+      num('exotic.wall', 'Canyon wall', 0, 1, 0.01, '', { tip: 'the shadow of a canyon wall out of view' }),
+      num('exotic.grass', 'Tufts by them', 0, 1, 0.01, '', { tip: 'how much of the ground there they cover' }),
+      num('exotic.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the sand holds the grass standing in it' }),
+      'Its light',
+      num('exotic.base', 'Tone', 0.3, 1, 0.01),
+      num('exotic.slope', 'Slope light', 0, 2, 0.01),
+      num('exotic.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('exotic.shade', 'Shadow depth', 0, 0.8, 0.01),
+      num('exotic.sunAz', 'Noon direction', 0, 360, 1, '°', { tip: 'where its sun stands at midday' }),
+    ], { maps: ['exotic'] }),
+    section('Raked mineral', [
+      num('exotic.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('exotic.spray', 'Dust thrown up', 0, 3, 0.01),
+      num('exotic.refill', 'Drifts back in', 5, 200, 1, 's', { tip: 'in the weather “shimmer”; much slower when it is calm' }),
+      num('exotic.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['exotic'] }),
     // the Stream, and the water it shares with the Marsh
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
@@ -278,7 +308,7 @@ export const TABS = [
     section('Sun and moon', [
       flip('tod.on', 'Time of day', { redo: 'lut', tip: 'off: always midday, in the colours above' }),
       num('tod.speed', 'Hours a minute', 0, 12, 0.1, '', { tip: 'how fast the day runs; 0 holds the hour' }),
-      num('light.sunAz', 'Noon direction', 0, 360, 1, '°'),
+      num('light.sunAz', 'Noon direction', 0, 360, 1, '°', { when: (P, map) => map !== 'exotic' }), // (the Exotic Dunes have one of their own)
       num('light.sunEl', 'Noon height', 5, 85, 1, '°'),
       num('light.moonEl', 'Moon height', 10, 60, 1, '°', { tip: 'at midnight' }),
     ]),

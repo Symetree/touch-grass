@@ -26,9 +26,10 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → back (`?map=snow`, `?map=desert`, `?map=marsh` or `?map=stream` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster) |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream` or `?map=volcano` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
+| left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
 | **Clear field** in the panel | clears mowing, sowing and hand paint (what was gathered stays) |
@@ -283,10 +284,40 @@ and a fifth deep shade):
 - **Blades**: instanced tapered cards in clumps that fan outward, mostly turned to face the
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
 
-**Fireflies** (Meadow, dusk to dawn): 190 sparks wander over the grass, each about a spot of its own that stays
-where it is in the field as you move, and blink on their own clocks, so a few dozen show at a time. They come out
-from about 18:50, are all out by 20:40 and gone soon after 6 (`firefliesAt` in daylight.js). Blades and the blur
-cover them as they do the grass. *Map → Fireflies* sets how many (0 for none).
+**Fireflies** (`src/fireflies.js`; `fireflyVert`, `flyLightVert` and `flyLight` in shaders.js; Meadow, dusk to dawn). Big dippers
+(*Photinus pyralis*), 330 males on the wing and 90 females in the grass within 10.5 m of the focus, each living its own evening. A
+dozen or so are alight at a time, a handful of them in view, and each lights the grass round it.
+
+- **The flash.** Dark but for one slow flash every 5-7 s (up to a quarter longer in the cool of the small hours): up in 0.17 s, held, then a long
+  fade, about ¾ s in all. He sinks to the tops of the grass, lights, and climbs as he glows: a J of light. Each keeps his own time.
+- **Answers.** A female sits near the tip of a blade. One who sees a flash within 2.4 m may answer, at half the brightness, 1.3-2.1 s later; he turns, comes to her
+  flash by flash, and settles beside her.
+- **Evening.** The first come out just after sunset (18:54), most fly from 20:18 to 22:30, then fewer and fewer until first light (`firefliesAt`).
+- **Weather.** Rain sends them down into the grass one after another, not all at once; they come up again as it dries. They drift with the wind, and in a strong
+  one fly lower and fewer.
+- **You.** They veer off from the cursor, and one sitting by it stays dark. The mower starts them up, dark, for 2-4 s.
+- At 4× and 8× they live at 2×, or they would flicker.
+- **The glow.** A soft warm-green card, paler at its heart but never white, laid over the scene more than added onto it, so the silver grass behind can't
+  burn it out. It is held only against what stands well before it, as a blade's edge used to cut it into slivers.
+- **Their light on the land.** The lit ones are added into one picture of the ground round the focus (256², 24 m): how much light falls on the tops of the
+  grass, and from how high. Low over the grass the pool is small and strong; as he climbs it spreads and pales. Each blade, stalk, clover leaf, flower and cutting
+  looks it up once at each corner (the ground at each pixel), so it lies in the blades and never as a disc over them. It works in the ramp: it lifts the
+  tone, and turns the colour toward the same warm green at any hour (measured off the hour's own ramp: multiplied by one fixed tint,
+  a mauve dusk went orange). A sward keeps it from its own feet; stubble and open ground take it in.
+- *Map → Fireflies* sets how many, and how strongly they light the grass (0: the glow alone).
+- *Not from the sources:* that they shy from the cursor and the mower, what they do in the wind, and how far their light reaches (a real one's is far fainter) are the game's own.
+- **Before**, 190 sparks with white hearts wandered about on sine waves, never quite dark, and lit nothing: white dots on the night grass.
+- *Cost* (RTX 4070 laptop, 1920×1080, game camera, against the version before, by turns): at night 5.4 → 5.6 ms a frame at 9 m and 4.7 → 5.1 at 5 m. By day none, and
+  the picture is the same to within what two runs of the old version differ by. First frame 4.9 s before and after. The other way tried, each corner going through a list of
+  the lit ones (up to 32), took 0.5 ms more than the picture does, and grows with every one alight.
+- *Checked by* `scripts/fireflytest.mjs`.
+- *Sources:* the J on the upswing, 5-7 s between flashes and faster when warm, the female's answer after 1-2 s ([Wikipedia](https://en.wikipedia.org/wiki/Photinus_pyralis));
+  the ¾ s flash ([Silent Sparks](https://silentsparks.com/2018/06/02/a-guide-to-lightningbug-linguistics/), or [Science Friday](https://www.sciencefriday.com/educational-resources/talk-like-a-firefly/): from a search summary);
+  waist-high flight over open ground ([Texas Fireflies](https://www.firefly.org/field-guides/texas-fireflies), likewise); females sitting on plants
+  ([Mass Audubon](https://www.massaudubon.org/nature-wildlife/insects-arachnids/fireflies)); early in the evening, and yellow-green at 562 nm ([Hall et al. 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5014620/));
+  up to 30 cm/s in flight, in a relative, *P. carolinus*, which unlike this one flashes in step ([Sarfati et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7536049/)); best in warm, humid air
+  with almost no wind ([WJLA, asking the Xerces Society](https://wjla.com/weather/first-alert-weather-blog/firefly-forecast-dc-maryland-virginia-lightning-bugs-science-weather-prediction-underground-beetles-warm-humid-light-display-glow-leaves-food-shelter-habitat-nature-animal-insect), likewise).
+  Here they fly lower than waist height, so that each stays with its pool of light in a camera that looks down.
 
 **Rain on the Meadow** (`SHOWERS` in daylight.js; `W` or the **Weather** list). The Meadow opens clear. Four summer rains
 follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A weather eases in over some seconds.
@@ -298,7 +329,7 @@ follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A w
   map it rains on). With no water to draw, a small pass of its own (`showerFrag`) lays the
   veils, and the streaks go over it.
 - **The grass** deepens as it gets wet, and in heavy rain droops and shivers under the drops. Once the rain is over it
-  dries (*Rain → dries after*, 25 s), and the day is then exactly the clear one it was. Fireflies stay in.
+  dries (*Rain → dries after*, 25 s), and the day is then exactly the clear one it was. Fireflies go down into the grass, and come up again as it dries.
 
 Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
@@ -544,7 +575,7 @@ What is mown is fuel. The grass dries into hay, and the hay burns in the furnace
 1. **Mow.** What is cut flies over to the heap beside the furnace: 10 grass off a square metre of full-grown Fescue, more off a taller
    species (by its height), less off what has only partly grown back. The sow brush gathers what it cuts down too.
 2. **Dry it,** in one of two ways. Each grass makes one hay; nothing rots and nothing is lost.
-   - *In the sun,* by itself and for nothing: 45 s in full sun, longer under cloud or a low sun. By night, in the rain and in
+   - *In the sun,* by itself and for nothing: 45 s in full sun, longer under cloud, smoke or a low sun. By night, in the rain and in
      thick snowfall it waits, as dry as it has got.
    - *Over a fire of hay* (`G`): 4 s, at any hour and in any weather. The water in the grass asks for heat, 0.5 energy for each grass
      fresh off the mower and less the drier it already is, and hay is burnt for that, the poorest first. With too little hay it dries
@@ -574,6 +605,10 @@ brackets can't be sown yet, so there is no hay of them:
 - **While it burns** there are flames behind its window, smoke and a few sparks out of the chimney, carried off by the wind, and from dusk
   to dawn a warm light on the ground before it (`fireLit`); off a heap that dries over the fire comes steam. On the maps with a water pass, and in the
   Meadow's rain, the smoke is drawn after that pass, as the flying sand is.
+- **On the Volcano** it stands on the far bank astride a thin glowing crack, its feet to either side and its piles on bare ash. The smoke there lets less of
+  the sun through: a load that takes 45 s in full sun takes 50 s at noon on a calm day, 55 s in drifting ash, and about 1¾ min in ashfall and 2¼ min in an
+  eruption. The magma lights the furnace, its hay and its grass from the side, as the fireflies do on the Meadow. No tuft under them catches fire, and what a
+  brush reaches over the magma counts for nothing, as nothing grows there.
 - **Cost.** No difference in the frame time beyond the noise. The first load, with nothing kept, takes about half a second longer (12.1 and 13.0 s
   of waiting against 11.5 and 12.2 s; Iris Xe laptop, 1280×720).
 
@@ -1439,6 +1474,111 @@ For stills: `__paint.setMap('stream')` and `__paint.weather(key, settle)`; `__pa
 Stream's current (`K`, its tuning; `flowAt(x, z, t, out)`; `foam`, `leaves`, how many float); `__paint.rocks` is the
 rocks (`list`, where each lies; `rt`, their field), `__paint.world.oasis` the lowest ground by the middle of the Dunes and `__paint.sand` their puddles (`share`, `damp`, `green`).
 
+## The Volcano (a sixth map)
+**Map** (`M`) goes on from the Stream to the Volcano; `?map=volcano` opens straight into it. A river of magma 2.3-4.3 m
+wide winds through a plain of pale ash, a dark crust riding on it and rocks standing in it, with thin glowing cracks
+running off into its banks. Tufts of Ashgrass have taken hold in the ash. The day passes under smoke, and the magma glows
+at every hour.
+
+**The land.** `lavaH` (fields.js; `lavaAt` in shaders.js: keep the two in step). Its course is a sum of three sines in
+world x (`lavaC`), as the Stream's, and the magma lies level at 0. Its banks are the rock it left: they climb 14-44 cm
+within 35 cm of its edge and are broken into blocks. Behind them lies the plain, 6-24 cm up, with low mounds, and hills
+farther off. The ash lies over the low blocks first and never on a steep side. As the map opens, `lava.js` bakes what the
+shaders read:
+
+- *the tile*: the magma's surface (its plates of crust, its marbling, how both lie) and the banks' blocks;
+- *the chart*: what lies where (the magma's edge, the ash, the cracks), and the magma's own frame, bent round every rock
+  that stands in it;
+- *the light* that all of it sheds on the land round it.
+
+**The magma** (`magma`, in the ground's shader).
+
+- *Its crust.* The middle runs as a raft of dark plates, with the melt bright in the gaps. Along the banks, round the
+  rocks and in their lee, where it drags, no crust holds: there it runs open, and hottest. How firmly the crust holds
+  changes slowly from place to place, so closed stretches and open ones go by in turn. A plate glows through along its
+  edge, more on the side that opened last.
+- *Its colour* goes by how hot it is, on a ramp of its own (`MAGMA` in daylight.js): crust nearly black, dull red,
+  orange, yellow. It is laid in a few broad tones, as with a brush, and no hour changes it.
+- *It never starts afresh.* A flow map has to go back to its start every so often, and on something that glows that shows.
+  Here one tile is carried along in the river's own frame, at about 0.3 m/s (*Magma → Speed*).
+- *Cracks* (`makeCracks`) start at the magma's edge and run off across the bank, in straight runs that turn at each
+  joint, as cooling rock breaks; some fork. They are drawn from their lines and not from a picture of them, so they stay
+  sharp however near the eye comes. Where a tuft stands between one and the eye it is dark (`behindGrass`): it showed
+  between the blades as a row of bright beads.
+
+**Its light** falls on what faces it: the banks' blocks from the side, the rocks from under, the near side of each tuft.
+All of them read it off the one map. Then come the glow, the fumes over the river, lit from under, and the hot air, in
+which what lies beyond it wavers. All of it is stronger in the dark (`lavaLight` in main.js). Two things to keep: only what
+glows of itself blooms (the scene's alpha tells which), or the pale ash does too; and nothing in front of the hot air may
+waver, or the blades there look wriggly.
+
+**Rocks.** Basalt, in the shapes of [The rocks](#the-rocks) with a stone of its own (`basaltFrag`): flat slabs out in the
+magma, piles along its banks, lone stones half sunk in the ash. Ash lies on their tops, and their feet glow where they
+stand in the magma.
+
+**Ash and grass.** The ash is the Dunes' sand by another name (one ground and one weather for both, `dusty` in main.js),
+on its own ramp: ripples, streams of it on the move, grooves. The wind also drives it along in low banks (in the air's
+pass, `airFrag`), which the sky lights from above and the magma from under. Ashgrass is a dusky violet that takes on the
+hour's warmth. It stands in tufts, thick in some stretches and bare in others, with a few along the banks (`lavaVeg`).
+Anything else can be sown there too, but nothing grows on the magma.
+
+**What a stroke does.**
+
+- *The crust tears.* Over the magma it opens the crust, which glows bright yellow and throws up melt and sparks. Then it
+  dulls, plates gather on it, and within a minute it has closed. The tear is carried off with the flow.
+- *The ash is raked*, as sand is: dust billows up and drifts off, and a groove 10-15 cm deep stays, darker because the
+  ash turned up has not bleached yet, till the wind has filled it (45 s in drifting ash, about six minutes in calm).
+- *Cuttings burn up.* The air that rises off the magma draws in what is cut beside it. What comes down on the magma
+  flares, gives off a few sparks and is gone in under two seconds.
+- *Tufts can catch fire* (`fires.js`). About once a minute (*Embers and fires → Tufts catch fire*; 0 for never) one
+  beside the magma smoulders for a few seconds, burns down from the side it caught on, glows a while in its stubble, and
+  grows back. Melt thrown up by a stroke can light one too, and mowing a burning tuft puts it out.
+
+**Weather** (`W`; `SMOKE` in daylight.js):
+
+| Weather | Look |
+|---|---|
+| Calm | the clearest light, hardly any wind, the hot air wavering most |
+| Drifting ash (the default) | ash streaming over the ground in low banks, the grass swaying harder |
+| Ashfall | grey, flat light, flakes of ash coming down, and grooves filling in fast |
+| Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks |
+
+The hours are `VOLCANO` in daylight.js: a grey-violet noon, an amber evening, a red sunset, and nights lit by the magma.
+
+**What it goes by.**
+
+- Lava is yellow at about 1000-1200 °C, orange at 800-1000 and red at 600-800, and its surface cools by hundreds of
+  degrees a second when it first meets the air (USGS:
+  [its colour](https://www.usgs.gov/center-news/volcano-watch-remotely-measuring-temperature-k-lauea-lava),
+  [how hot it is](https://www.usgs.gov/faqs/how-hot-hawaiian-volcano)). A crust one second old is at about 800 °C, one
+  minute old at 550, an hour old at 300; on a channel in Hawai'i it covered 0.4-0.8 of the surface
+  ([Harris and Rowland 2001](https://www.soest.hawaii.edu/GG/FACULTY/ROWLAND/pdfs/FLOWGO.pdf)).
+- The crust is plates with cracks between them, and thin new lava along the cracks
+  ([USGS, Kīlauea 2023](https://www.usgs.gov/media/images/june-12-2023-surface-pattern-crustal-foundering-kilauea)). In a
+  channel it is torn all the time along the margins
+  ([Cashman et al. 1999](https://pages.uoregon.edu/cashman/pdfs/Cashmanetal1999.pdf)).
+- Hardy grass does grow on black volcanic sand: there is a picture of it on Surtsey in
+  [this article](https://blogs.egu.eu/geolog/2014/07/18/geosciences-column-from-the-desolate-to-the-diverse-a-story-of-volcanic-succession/).
+- In games most of the glow is bloom, and flow maps that start afresh show badly on what glows
+  ([80.lv](https://80.lv/articles/making-lava-for-games/)). Crust can be plates round scattered points, with seams
+  coloured by how hot they are ([a magma shader](https://www.shadcn.io/shaders/magma-shader)).
+- Painters lay it over black, red first, then a narrower orange, then a thin yellow
+  ([painting lava](https://warhammerguild.com/painting/how-to-paint-lava-bases/)).
+
+**Cost.** Game camera, 1920×1080, 14:00, RTX 4070 laptop: about 5 ms a frame (4.8-5.5 from run to run) in every weather,
+an eruption with three tufts burning included, 5.3 zoomed right out and 4.6 right in. In the same run the Meadow took 5.2
+and the Marsh 9.0. The longest frame at a first cut, rake, tear, fire or change of weather was 21 ms.
+
+**Where it stands.** Looked at from the game camera by day, at dusk and at night, in all four weathers, at 5, 9 and 13 m and
+from seven sides (not each with every other), and in clips. `scripts/lavatest.mjs` tests how it behaves. The other five maps
+were compared with the commit before, pixel by pixel, at noon and (but for the Snowfield) in the evening. The Dunes and
+the Snowfield, its flakes off, come out the same. The Meadow, the Marsh and the Stream do too, or differ in a few hundred
+pixels at most, as the old version does from itself from run to run. (Once in a dozen runs the Meadow's evening differed
+more widely, and that too was so of old against old.) Not looked at: other graphics cards, and other browsers.
+
+For stills: `__paint.setMap('volcano')` and `__paint.weather(key, settle)`; `__paint.lava` (`tear`, `heal`),
+`__paint.embers`, and `__paint.fires.light(x, z, R)`, which sets a tuft alight.
+
 ## The rocks
 On the Marsh's shores and the Stream's banks (`rocks.js`; `rockVert`, `rockFrag` in shaders.js). The first ones were
 smooth balls set down on the map: the grass stood through them, the ground ran up to them unchanged and
@@ -1687,6 +1827,8 @@ Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two vers
 | before | 7.9 | 7.3 | 6.8 | 16.7 | 16.6 |
 | now | 5.8 | 4.9 | 4.6 | 8.6 | 11.8 |
 
+(The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run.)
+
 - **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
   and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
   asks for the first corner (`firstCorner` in main.js). So a `flat` value must be the same at all three corners,
@@ -1716,6 +1858,7 @@ in the sand, froze the game for about a minute more, as the ground's trench shad
 | Dunes | 119 s | 7 s |
 | Marsh | 145 s | 12 s |
 | Stream | not measured | 11 s |
+| Volcano | (came later) | 6 s |
 
 (The times before are with each shader compiled on its own, to time it; without that the Meadow took 91 s.)
 
@@ -1724,14 +1867,14 @@ What keeps it short, for new shader code too:
 - **Loops the compiler can't count.** What is worked out several times over (a height at five points, a path's
   edge at nine) is a loop whose length comes from a uniform or `LOOP_N`, not several calls.
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
-  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water, so a
-  map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
+  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water, and
+  `HOT` (the Volcano) on the air and the finish, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
   compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
 
 The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow.
-Going to a water map for the first time from another holds the game up that long, once. Between the Marsh and the Dunes the one's
+Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s). Between the Marsh and the Dunes the one's
 water draws the other's till that has compiled (`waterNow`), so the game stands still for 3.3 s there, as before they were two, and not for 7.6.
 
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
@@ -1814,8 +1957,10 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what is sown stopping at the magma, what its settings and weathers do, and none of it on the other maps |
+| `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/haytest.mjs` | the rules of haymaking by themselves (needs neither the dev server nor Chrome) |
-| `node scripts/furnacetest.mjs` | haymaking in the game: what the mower gathers on each map, drying by the hour and the weather, the furnace, its piles, shadow and smoke, the mouse on it, and the card in windows of all sizes. It takes about three minutes; `--test-name-pattern="the card"` before the file's name runs a part |
+| `node scripts/furnacetest.mjs` | haymaking in the game: what the mower gathers on each map, drying by the hour and the weather, the furnace, its piles, shadow and smoke, the mouse on it, and the card in windows of all sizes. It takes about four minutes; `--test-name-pattern="the card"` before the file's name runs a part |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |
 | `node scripts/paneltest.mjs` | the panel: every setting in it once and none cut off, setting and putting back, the search, the saved looks (`SHOTS=<folder>` keeps stills of the tabs) |

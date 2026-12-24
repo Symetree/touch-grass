@@ -105,6 +105,38 @@ vec2 streamAcross(vec3 s, float bend) {
   return vec2(q > t ? (q - t) / (1.0 - t) : (t - q) / (1.0 + t), abs(bend) * smoothstep(0.0, 0.35, (t - q) * sign(bend)));
 }
 `
+// The Volcano's river of magma (also lavaC() .. in fields.js: keep the two in step). As the Stream's, its course is in world
+// xz (LAVA_LAND, the map's stretch of the noise, taken off first): the centre line z = lavaC(x), running toward +x and
+// winding up to ~47° off it; its half-width wanders 1.2 .. 2.1 m
+const LAVA = /* glsl */ `
+const vec2 LAVA_LAND = vec2(-391.7, 268.3);
+const float LAVA_W = 1.65; // its half-width where it is neither wide nor narrow: what its surface's pattern is drawn for
+float lavaC(float x) { return 2.3 * sin(x * 0.19 + 2.4) + 1.1 * sin(x * 0.43 + 0.6) + 0.22 * sin(x * 0.8 + 4.0) - 1.35; }
+float lavaDC(float x) { return 0.437 * cos(x * 0.19 + 2.4) + 0.473 * cos(x * 0.43 + 0.6) + 0.176 * cos(x * 0.8 + 4.0); }
+float lavaHW(float x) { return LAVA_W + 0.32 * sin(x * 0.31 + 0.4) + 0.16 * sin(x * 0.83 + 2.0); }
+// across it at world w (p the same in the map's noise): x the signed distance from the centre line (m, + on the flow's
+// left), y the half-width there, z the centre line's slope dz/dx, w how far outside its edge w lies (m; less than 0 on
+// the magma). The banks are lobes of cooled rock, so the edge is uneven
+vec4 lavaAt(vec2 w, vec2 p) {
+  float dc = lavaDC(w.x), hw = lavaHW(w.x), ac = (w.y - lavaC(w.x)) * inversesqrt(1.0 + dc * dc);
+  return vec4(ac, hw, dc, abs(ac) - hw + 0.6 * (tfbm(p * 0.85 + vec2(3.0, 6.0)) - 0.5) + 0.2 * (tnoise(p * 2.9 + vec2(8.0, 1.0)) - 0.5));
+}
+// how far along its course the centre line has run by x (m), weighted by the half-width as it goes (/ LAVA_W): the
+// surface is carried on evenly in this measure, so it runs faster in the narrows and slower where it is wide, and is
+// drawn out or bunched up as it goes (as streamHS)
+float lavaU(float x) {
+  const vec3 A = vec3(0.437, 0.473, 0.176), K = vec3(0.19, 0.43, 0.8), P = vec3(2.4, 0.6, 4.0);
+  vec3 th = K * x + P;
+  float i2 = dot(A * A, vec3(0.5)) * x + dot(A * A, sin(2.0 * th) / (4.0 * K))
+    + A.x * A.y * (sin(th.x - th.y) / (K.x - K.y) + sin(th.x + th.y) / (K.x + K.y))
+    + A.x * A.z * (sin(th.x - th.z) / (K.x - K.z) + sin(th.x + th.z) / (K.x + K.z))
+    + A.y * A.z * (sin(th.y - th.z) / (K.y - K.z) + sin(th.y + th.z) / (K.y + K.z));
+  return x + 0.435 * i2 - 0.625611 * cos(0.31 * x + 0.4) - 0.116831 * cos(0.83 * x + 2.0);
+}
+// the magma's own frame at world w, in m (a from lavaAt): x along it, y across it, each square to the other, and the
+// banks at y = -+LAVA_W wherever it is wide or narrow
+vec2 lavaFrame(vec2 w, vec4 a) { return vec2(lavaU(w.x) + a.z * a.x * a.y / LAVA_W, a.x * LAVA_W / a.y); }
+`
 // the Dunes (duneAt below, and duneH in fields.js), all in m unless said. AT: where in the noise the map opens; H: how
 // tall a ridge stands at its tallest; A: how far apart the ridges run; SWEEP, SF: how far their crests swing from side to
 // side, and how fast (rad/m along them); FORK: how far every other ridge swings over to join its neighbour (1 all the
@@ -275,12 +307,35 @@ float streamH(vec2 w, vec2 p) {
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 2.2 * smoothstep(1.5, 7.0, e);
   return (e < 0.0 ? bed : bank) + hills;
 }
+${LAVA}// The Volcano's land: the magma lies level at 0 in its channel. It has built its own banks out of what it spilled and
+// what cooled at its sides: they rise a hand's breadth to two over a stride (lavaBank), and fall off behind to a plain of ash that
+// rolls a little, with humps of older rock standing through it (lavaHump), and farther off low hills
+float lavaBank(vec2 p) { return 0.14 + 0.3 * tnoise(p * 0.55 + vec2(31.0, 12.0)); }
+float lavaHump(vec2 p) { return smoothstep(0.55, 0.76, tfbm(p * 0.42 + vec2(19.0, 5.0))); }
+float lavaH(vec2 w, vec2 p) {
+  float e = lavaAt(w, p).w;
+  if (e <= 0.0) return 0.0;
+  float plain = 0.15 + 0.3 * (tfbm(p * 0.22 + vec2(5.0, 9.0)) - 0.5) + 0.2 * lavaHump(p) * smoothstep(0.7, 2.2, e);
+  float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 1.9 * smoothstep(2.0, 9.0, e);
+  return smoothstep(0.0, 0.34, e) * mix(lavaBank(p), plain, smoothstep(0.45, 2.3, e)) + hills;
+}
+// where grass has taken hold in the ash (also lavaVeg() in fields.js), as duneVeg: off the hot banks and the bare humps,
+// in broad ragged patches, and in tussocks within them
+float lavaVeg(vec2 w, vec2 p) {
+  float e = lavaAt(w, p).w, low = smoothstep(0.3, 1.2, e) * (1.0 - 0.6 * lavaHump(p));
+  float dens = low * smoothstep(0.4, 0.68, tfbm(p * 0.22 + vec2(17.0, 3.0)));
+  dens = max(dens, 0.45 * smoothstep(0.2, 0.55, e) * (1.0 - smoothstep(0.9, 1.9, e))); // (a few tufts all along its banks, up on them)
+  float t0 = 0.73 - 0.36 * dens;
+  return smoothstep(t0, t0 + 0.07, tfbm(p * 1.25 + vec2(5.0, 11.0))) * smoothstep(0.04, 0.2, dens);
+}
 // the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,
-// 3 the Stream
+// 3 the Stream, 4 the Volcano
 // (LAND: set by the material, so a shader holds only its own map's land)
 #ifdef LAND
 float landHeight(vec2 p) {
-#if LAND == 3
+#if LAND == 4
+  return lavaH(p - LAVA_LAND, p);
+#elif LAND == 3
   return streamH(p - STREAM_LAND, p);
 #elif LAND == 2
   return marshH(p);
@@ -365,6 +420,8 @@ void main() {
   // the lie of the snow (only snow reads it): soft drifts over metres, high where it piles up
 #if LAND == 1
   float lie = duneVeg(p, uBare);
+#elif LAND == 4
+  float lie = lavaVeg(p - LAVA_LAND, p);
 #else
   float lie = fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
 #endif
@@ -421,13 +478,223 @@ void main() {
   int n4 = LOOP_N(uPaint, 4);
   for (int i = 0; i < n4; i++) {
     vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+#if LAND == 4
+    g += a * landHeight(p + a * E);
+#else
     float hn, amp;
     vec3 at;
     float h = duneAt(p + a * E, hn, amp, at);
     // (gone toward the hollow: there the next ridge is the nearer, whose slides lie elsewhere, and the step showed as a dark streak)
     g += a * (h + (at.x > 0.0 && amp > 0.45 * DUNE_H ? slideAt(at, amp) * smoothstep(0.2, 0.45, hn) : 0.0));
+#endif
   }
   o = vec4(q, near, g / (2.0 * E) + lee);
+}
+`
+
+// ---- the Volcano's magma (lava.js) ---------------------------------------------------------------------
+// What the ground's shader paints it from (magma, in groundFrag). All but the skin is baked once, as the map opens.
+//
+// The tile: a stretch of the magma's surface, uSize m (along it, across it), that repeats along the flow and is
+// carried down it as one piece. A channel's middle does run so, as a raft; what shears is its margins.
+// Pass 0. Its crust lies in plates. The current pulls them apart, and in the gaps the magma shows, bright where it has
+// just opened and already skinning over on the side it opened first. So:
+//   r  how far it is to the edge of the plate here (m), and g to the finer cracks across it, which only show where it is
+//      hot
+//   b  the magma's marbling: where it is hotter and where cooler, drawn out along the flow
+//   a  the crust's own unevenness, over metres (rafts of it, and open magma between)
+// Pass 1. How the crust and the cooled rock lie: rg the slope of a plate's skin (its folds, its edges curling up),
+// ba that of the broken blocks the banks are made of. Pass 2: of the blocks, r how high, g each one's own number, b how
+// far to its edge (m); a a fine unevenness.
+export const lavaTileFrag = LOOPS + /* glsl */ `
+uniform vec2 uSize;
+uniform sampler2D uSrc; // (pass 0's, for the others)
+in vec2 vUv;
+out vec4 o;
+float ih(ivec2 c, int k) {
+  uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u + uint(k) * 2246822519u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return float(h ^ (h >> 16u)) * (1.0 / 4294967296.0);
+}
+ivec2 wrap(ivec2 c, ivec2 n) { return (c % n + n) % n; }
+// a noise that repeats with the tile, n cells across it
+float pn(vec2 uv, ivec2 n, int k) {
+  vec2 p = uv * vec2(n), fl = floor(p), f = p - fl, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  ivec2 i = ivec2(fl);
+  return mix(mix(ih(wrap(i, n), k), ih(wrap(i + ivec2(1, 0), n), k), u.x), mix(ih(wrap(i + ivec2(0, 1), n), k), ih(wrap(i + ivec2(1, 1), n), k), u.x), u.y);
+}
+float pf(vec2 uv, ivec2 n, int k) { return pn(uv, n, k) * 0.55 + pn(uv + 0.37, n * 2, k + 1) * 0.28 + pn(uv + 0.71, n * 4, k + 2) * 0.17; }
+// Plates of many sizes, one round each of n points strewn over the tile (lop: how unevenly; big: how much some outgrow their
+// neighbours). Some (whole: the share) are one piece with the plate beside them, so they are not all alike.
+// x: how far P is from the edge (m; eased in the corners, so they come round: over about this many m), y: the plate's
+// number, zw: from its point to P (m)
+float kin(ivec2 w, ivec2 n, int k, float whole) {
+  if (ih(w, k + 3) >= whole) return ih(w, k + 4);
+  float d = ih(w, k + 5);
+  return ih(wrap(w + (d < 0.4 ? ivec2(1, 0) : d < 0.7 ? ivec2(0, 1) : d < 0.85 ? ivec2(1, 1) : ivec2(-1, 1)), n), k + 4);
+}
+vec4 plates(vec2 uv, ivec2 n, int k, float lop, float big, float whole, float corner) {
+  vec2 C = uSize / vec2(n), P = uv * uSize, A = vec2(0.0);
+  ivec2 at = ivec2(floor(uv * vec2(n))), own = ivec2(0);
+  float L = sqrt(C.x * C.y), best = 1e9;
+  // (whole ones reach further: they have to be looked for further off)
+  int W = whole > 0.0 ? 7 : 5, n25 = LOOP_N(uSrc, W * W);
+  for (int i = 0; i < n25; i++) {
+    ivec2 c = at + ivec2(i % W, i / W) - W / 2, w = wrap(c, n);
+    vec2 s = (vec2(c) + 0.5 + (vec2(ih(w, k), ih(w, k + 1)) - 0.5) * lop) * C, v = s - P;
+    float d = dot(v, v) - ih(w, k + 2) * big * L * L;
+    if (d < best) { best = d; A = s; own = w; }
+  }
+  float mine = kin(own, n, k, whole), sum = 0.0;
+  for (int i = 0; i < n25; i++) {
+    ivec2 c = at + ivec2(i % W, i / W) - W / 2, w = wrap(c, n);
+    vec2 s = (vec2(c) + 0.5 + (vec2(ih(w, k), ih(w, k + 1)) - 0.5) * lop) * C, v = s - P;
+    if (dot(s - A, s - A) < 1e-6 || kin(w, n, k, whole) == mine) continue;
+    sum += exp(-(dot(v, v) - ih(w, k + 2) * big * L * L - best) / (2.0 * L * corner));
+  }
+  return vec4(clamp(-corner * log(max(sum, 1e-20)), 0.0, 1.0), mine, P - A);
+}
+void main() {
+#if PASS == 0
+  // (the plates' edges broken: by a hand's breadth, a thumb's and a crumb's)
+  vec2 w = (vec2(pf(vUv, ivec2(17, 6), 11), pf(vUv, ivec2(17, 6), 21)) - 0.5) * 0.42 + (vec2(pn(vUv, ivec2(75, 26), 31), pn(vUv, ivec2(75, 26), 37)) - 0.5) * 0.09
+    + (vec2(pn(vUv, ivec2(230, 79), 41), pn(vUv, ivec2(230, 79), 43)) - 0.5) * 0.028;
+  vec2 p = vUv + w / uSize;
+  float a = plates(p, ivec2(17, 6), 101, 0.85, 0.55, 0.36, 0.035).x;
+  float b = plates(p + 0.13, ivec2(44, 15), 201, 0.85, 0.4, 0.3, 0.012).x;
+  // (long tongues of it, folded over one another as it is drawn out)
+  vec2 q = vec2(pf(vUv, ivec2(9, 5), 51), pf(vUv, ivec2(9, 5), 57)) - 0.5;
+  float m = pf(vUv + q * vec2(1.9, 1.1) / uSize, ivec2(7, 7), 61);
+  vec2 r = vec2(pf(vUv + q / uSize, ivec2(20, 11), 71), pf(vUv + q / uSize, ivec2(20, 11), 77)) - 0.5;
+  m = 0.52 * m + 0.48 * pf(vUv + (q * vec2(2.2, 0.9) + r * vec2(0.8, 0.45)) / uSize, ivec2(9, 17), 67);
+  o = vec4(a, b, smoothstep(0.3, 0.7, m), smoothstep(0.28, 0.72, pf(vUv, ivec2(5, 3), 81)));
+#elif PASS == 1
+  const float E = 0.02;
+  vec2 g = vec2(0.0), k = vec2(0.0);
+  int n4 = LOOP_N(uSrc, 4);
+  for (int i = 0; i < n4; i++) {
+    vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1)), u = vUv + a * E / uSize;
+    // a plate's skin: thin at its edge, which curls up a little, then sagging; and folds across the flow, bowed the way it runs
+    float d = textureLod(uSrc, u, 0.0).r;
+    float bow = pf(u, ivec2(7, 5), 121), fold = pn(vec2(u.x + (bow - 0.5) * 0.09, u.y * 0.999), ivec2(52, 5), 131);
+    g += a * (0.022 * smoothstep(0.0, 0.07, d) - 0.012 * smoothstep(0.05, 0.28, d) + 0.03 * fold * smoothstep(0.35, 0.65, pf(u, ivec2(9, 5), 141)) * smoothstep(0.0, 0.12, d) + 0.02 * pf(u, ivec2(26, 9), 151));
+    // the blocks: each with its own flat top, tipped its own way, its edges worn off
+    vec2 w = (vec2(pf(u, ivec2(30, 10), 161), pf(u, ivec2(30, 10), 171)) - 0.5) * 0.2;
+    vec4 b = plates(u + w / uSize, ivec2(33, 11), 301, 0.9, 0.7, 0.0, 0.012);
+    vec2 tip = vec2(fract(b.y * 7.31), fract(b.y * 31.7)) - 0.5;
+    k += a * (dot(tip, b.zw) * 0.62 + 0.075 * (1.0 - exp(-b.x / 0.035)) + 0.03 * pf(u, ivec2(60, 21), 181));
+  }
+  o = vec4(g, k) / (2.0 * E);
+#else
+  vec2 w = (vec2(pf(vUv, ivec2(30, 10), 161), pf(vUv, ivec2(30, 10), 171)) - 0.5) * 0.2;
+  vec4 b = plates(vUv + w / uSize, ivec2(33, 11), 301, 0.9, 0.7, 0.0, 0.012);
+  vec2 tip = vec2(fract(b.y * 7.31), fract(b.y * 31.7)) - 0.5;
+  float low = pf(vUv, ivec2(12, 4), 191);
+  o = vec4(clamp(0.5 + 1.6 * dot(tip, b.zw) + 0.5 * (b.y - 0.5) + 0.5 * (low - 0.5) - 0.45 * exp(-b.x / 0.04), 0.0, 1.0), b.y, b.x, pf(vUv, ivec2(110, 38), 197));
+#endif
+}
+`
+// The chart: what lies where, uRect. Layer 0: r how far outside the magma's edge (m; less than 0 on it), g how deep the
+// ash would lie here over the rock (-1 .. 1: it shows where that is more than the rock's own unevenness), b how far from the nearest crack's edge
+// (m; less than 0 in it), a how hot that crack is here. Layer 1, on the magma: where it is in its own frame (lavaFrame:
+// r along, less uAlong x; g across), b how much hotter than elsewhere what stands in it leaves it; a the nearest piece of crack (its row in
+// uSegs + 1; 0 none near)
+export const lavaChartFrag = LOOPS + TERRAIN + /* glsl */ `
+uniform vec4 uRect;
+uniform float uAlong;     // (what is taken off the run along the course, for the sake of its precision: x this)
+uniform sampler2D uNear;  // the cracks, as lava.js has worked them out: how far from the nearest one's edge, how hot it is there, which piece of it
+uniform sampler2D uStones; // the rocks standing in the magma: x, z, radius where they meet it, -
+uniform float uCount;     // how many
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 w = uRect.xy + vUv * uRect.zw, p = w + LAVA_LAND;
+  vec4 a = lavaAt(w, p);
+  vec4 cr = texelFetch(uNear, ivec2(gl_FragCoord.xy), 0);
+#if LAYER == 0
+  float cd = cr.r, ch = cr.g;
+  float ash = 1.2 * smoothstep(0.25, 1.35, a.w) - 0.75 * (1.0 - smoothstep(0.0, 0.2, cd)) * smoothstep(0.004, 0.03, ch) + 1.1 * (tfbm(p * 0.75 + vec2(41.0, 3.0)) - 0.5) - 0.18;
+  o = vec4(a.w, ash, cd, ch);
+#else
+  vec2 f = lavaFrame(w, a), along = normalize(vec2(1.0, a.z));
+  float heat = 0.0, push = 0.0;
+  int n = LOOP_N(uStones, int(uCount));
+  for (int i = 0; i < n; i++) {
+    vec4 s = texelFetch(uStones, ivec2(i, 0), 0);
+    vec2 v = w - s.xy;
+    float u = dot(v, along), y = dot(v, vec2(-along.y, along.x)), R = s.z;
+    // the surface parts round it, as a current does, and closes behind
+    push += y * R * R / max(u * u + y * y, R * R);
+    // behind it the crust stays torn open for a way; before it, it is held up and lies thicker
+    heat += smoothstep(-0.3 * R, 0.6 * R, u) * exp(-max(u, 0.0) / (3.2 * R)) * exp(-y * y / (R * R * (0.7 + 0.5 * max(u, 0.0) / R)));
+    heat -= 0.45 * exp(-(u + 1.5 * R) * (u + 1.5 * R) / (R * R)) * exp(-y * y / (R * R * 1.6));
+  }
+  o = vec4(f.x - uAlong * w.x, f.y - push * LAVA_W / a.y, heat, cr.b);
+#endif
+}
+`
+// The light it sheds (as drawFlyLight's, and in its place: flyLight): how much, that x how high it comes from, and which way it
+// is brighter (x, z). First what glows (PASS 0), then blurred to three widths and added up (1, 2)
+// Its crust as a stroke tears it (lava.js: tear), kept in the surface's own frame, so a tear is carried along with it: r, when
+// it will have closed again. Written with MAX blending: a fresh tear counts over an old one
+export const lavaTearFrag = /* glsl */ `
+uniform vec4 uStroke; // from, to (in the surface's frame, m)
+uniform vec4 uBack;   // from there back to the world, by columns
+uniform vec4 uTear;   // the brush's radius (m), how hard (0..1), the clock, -
+uniform vec4 uSkinK;  // how much of the surface it covers (m), how long a tear takes to close (s), -
+in vec2 vUv;
+out vec4 o;
+float ph(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float pn(vec2 p, float n) { // (it repeats every n along the flow, as the picture does)
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f), a = vec2(mod(i.x, n), i.y), b = vec2(mod(i.x + 1.0, n), i.y);
+  return mix(mix(ph(a), ph(b), u.x), mix(ph(a + vec2(0, 1)), ph(b + vec2(0, 1)), u.x), u.y);
+}
+void main() {
+  vec2 p = (vUv - vec2(0.0, 0.5)) * uSkinK.xy, a = p - uStroke.xy;
+  a.x -= uSkinK.x * floor(a.x / uSkinK.x + 0.5);
+  mat2 B = mat2(uBack.xy, uBack.zw);
+  vec2 w = B * a, ab = B * (uStroke.zw - uStroke.xy);
+  float t = clamp(dot(w, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+  // (crust breaks: its edge is ragged)
+  float q = length(w - ab * t) / uTear.x + 0.5 * (pn(p * 4.0, uSkinK.x * 4.0) - 0.5) + 0.3 * (pn(p * 11.0 + 5.0, uSkinK.x * 11.0) - 0.5);
+  if (q > 1.5) discard;
+  o = vec4(uTear.z + uSkinK.z * uTear.y * (1.0 - smoothstep(0.55, 1.2, q)), 0.0, 0.0, 0.0);
+}
+`
+export const lavaLightFrag = LOOPS + /* glsl */ `
+uniform sampler2D uSrc;
+uniform sampler2DArray uChart;
+uniform vec4 uDir;   // a step (uv), -, -
+uniform sampler2D uNear, uMid, uWide;
+in vec2 vUv;
+out vec4 o;
+void main() {
+#if PASS == 0
+  vec4 a = textureLod(uChart, vec3(vUv, 0.0), 0.0);
+  float hot = smoothstep(0.03, -0.1, a.r) * (0.75 + 0.35 * exp(min(a.r, 0.0) / 0.3) + 0.2 * clamp(textureLod(uChart, vec3(vUv, 1.0), 0.0).b, -1.0, 1.5));
+  float crack = a.a * smoothstep(0.06, -0.03, a.b);
+  o = vec4(max(hot, crack));
+#elif PASS == 1
+  vec4 s = vec4(0.0);
+  float w = 0.0;
+  int n = LOOP_N(uSrc, 17);
+  for (int i = 0; i < n; i++) {
+    float t = float(i - 8) / 8.0, k = exp(-3.0 * t * t);
+    s += k * textureLod(uSrc, vUv + uDir.xy * t, 0.0);
+    w += k;
+  }
+  o = s / w;
+#else
+  vec2 px = 1.0 / vec2(textureSize(uNear, 0));
+  float l[5];
+  for (int i = 0; i < 5; i++) {
+    vec2 u = vUv + vec2(float(i == 1) - float(i == 2), float(i == 3) - float(i == 4)) * px * 2.0;
+    l[i] = 0.5 * textureLod(uNear, u, 0.0).r + 0.55 * textureLod(uMid, u, 0.0).r + 0.5 * textureLod(uWide, u, 0.0).r;
+  }
+  // (the picture is worked in tones as the eye sees them, not in light: so it falls off as slowly as it looks to)
+  float lum = pow(max(l[0], 0.0), 0.62);
+  o = vec4(lum, lum * 0.12, l[1] - l[2], l[3] - l[4]);
+#endif
 }
 `
 
@@ -1270,7 +1537,43 @@ float brushRing(vec2 xz) {
   float w = max(0.05, uBrush.z * 0.14);
   return uBrush.w * (1.0 - smoothstep(0.0, w, abs(d - uBrush.z)));
 }
+// ---- the fireflies' light (fireflies.js; the Meadow at night) ----
+// (uFlyL) what falls on the tops of the grass, all of it added up: r how much, g the same x how high over the ground it comes
+// from (m). It works as the hour's own light does: it lifts the tone up the ramp, and turns its colour toward its own
+uniform sampler2D uFlyL;
+uniform vec4 uFlyR; // the window it covers
+uniform vec4 uFlyK; // how far it lifts the tone (0: none is alight); and what it turns the hour's colours by, in full light
+// on what is y m over the ground at xz; open: how much of it gets in there (1 out in the open .. 0)
+void flyLight(inout float tone, inout vec3 sky, vec2 xz, float y, float open) {
+  if (uFlyK.x <= 0.0) return;
+  vec2 uv = rectUv(xz, uFlyR);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+  vec2 l = textureLod(uFlyL, uv, 0.0).rg;
+  if (l.r < 0.002) return;
+  float h = l.g / l.r, a = (h - 0.35) * 1.6, b = (h - y) * 1.6;
+  float f = 1.0 - exp(-l.r * open * (1.0 + a * a) / (1.0 + b * b));
+  tone += uFlyK.x * f;
+  sky *= mix(vec3(1.0), uFlyK.yzw, f);
+}
 float fogAt(vec3 wp) { return 1.0 - exp(-max(length(wp - uCamPos) - uLight2.w, 0.0) * uLight2.z); }
+#ifdef COVER
+#if COVER == 4
+#define FIRES
+#endif
+#endif
+#ifdef EMBERLIT
+#define FIRES
+#endif
+#ifdef FIRES
+// ---- tufts on fire (fires.js; the Volcano) ----
+// up to four of them, one to a component: where, how far across (m), how hot it burns there now, how charred it is, how much light it gives
+uniform vec4 uFireX, uFireZ, uFireR, uFireH, uFireC, uFireL;
+// at xz: how hot, how charred, how much light from them falls there
+vec3 fireAt(vec2 xz) {
+  vec4 dx = uFireX - xz.x, dz = uFireZ - xz.y, d2 = dx * dx + dz * dz, k = 1.0 - smoothstep(uFireR * 0.75, uFireR * 1.15, sqrt(d2)), h = k * uFireH, c = k * uFireC;
+  return vec3(max(max(h.x, h.y), max(h.z, h.w)), max(max(c.x, c.y), max(c.z, c.w)), dot(uFireL / (1.0 + d2 * 3.5), vec4(1.0)));
+}
+#endif
 ` + RAYS + /* glsl */ `
 // how far a beam lifts the grass tone at p (sunlit grass only: shade has no direct sun to carry it)
 float rayLift(vec3 p, vec4 dyn) {
@@ -1413,6 +1716,11 @@ uniform vec4 uSandW; // the weather's sun (1 clear .. low in dust), base tone, t
 // on coverDip)
 float snowDip(vec2 xz) {
   float c = smoothstep(0.0, 1.0, clearedSoft(xz));
+#ifdef COVER
+#if COVER == 4
+  c *= smoothstep(0.004, 0.045, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x); // (no groove is cut in the magma, which lies at 0; the lowest ash at 0.06)
+#endif
+#endif
   return uSand.x > 0.0 ? uSnowC.w * c : uSnowC.w * c * snowBlanket(xz, paintAt(xz).a, 0.5);
 }
 // where what falls at xz comes to rest: the cover's surface, or a path's floor as it is now, so what already lies there
@@ -1605,6 +1913,10 @@ uniform vec4 uPushK;  // strength, per-blade variety, how firmly snow or sand ho
 uniform vec4 uShade;  // deep-blade amount, skew, near shade, near distance
 uniform vec4 uTile;   // wrap centre xz, tile size, LOD mode (0 near, 1 far)
 uniform vec2 uBladeK; // width, height multipliers (the far blades are wider)
+#ifdef EMBERLIT
+uniform vec2 uMagRow;
+out float vGlow; // how much of it glows of itself
+#endif
 out float vTone;
 out float vFog;
 out vec3 vSky; // the sky's light on it (skyLit)
@@ -1618,6 +1930,9 @@ void main() {
   vMix = 0.0;
   vSnow = 0.0;
   vSnowTone = 0.0;
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   // wrap the tile around its centre: the field is endless and blades stay put in the world
   vec2 r = uTile.xy + mod(aRoot.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
   float nz = nearZone(r);
@@ -1650,6 +1965,9 @@ void main() {
   if (uGrassK.z > 0.0) tuft += uGrassK.z * tuftRise(cpos);
 
   vec4 ter = terrainAt(r);
+#ifdef EMBERLIT
+  if (ter.x < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; } // (nor does any on the magma)
+#endif
   // on the Marsh nothing grows in the pools that never dry (the clump goes as one)
   if (uMarsh.x > 0.0 && inPool(terrainAt(cpos).x, aClump.w)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
   // nothing grows under a rock; at its foot, in its shade and on its stony soil, the grass is shorter
@@ -1837,7 +2155,38 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   // (a blade faces the way it is turned, over the lie of the land; the light comes through its thin tip)
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh))) + fireLit(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh)));
+  // (a sward keeps it from its own feet; the way it is turned, a blade catches more or less of it)
+  float takes = 0.45 + 1.1 * fract(aSeed.w * 11.3 + aSeed.z * 3.7);
+#ifdef EMBERLIT
+  // (the magma's comes from the side: a blade turned to it takes it, one turned away hardly any)
+  vec2 to = textureLod(uFlyL, rectUv(r, uFlyR), 0.0).ba;
+  takes = 0.3 + 1.7 * smoothstep(-0.1, 1.0, dot(vec2(cos(yaw), sin(yaw)), to / (length(to) + 0.004)));
+#endif
+#ifdef EMBERLIT
+  takes *= 1.0 - 0.5 * stub; // (stubble stands low, in the bank's own shade)
+#endif
+  flyLight(vTone, vSky, p.xz, rise, mix(mix(0.22, 1.0, t0), 0.85, stub) * takes);
+  vSky += fireLit(wp.xyz);
+#ifdef EMBERLIT
+  // (tufts on fire: their light on the ones round them; and one that burns chars from its tip down, a line of it glowing.
+  // What is left stands black, its ends alight a while, till it grows again)
+  vec3 fr = fireAt(r);
+  float fl = min(fr.z, 1.0) * mix(0.35, 1.0, t0);
+  vTone += 0.2 * fl;
+  vSky *= mix(vec3(1.0), vec3(1.5, 0.92, 0.6), fl);
+  if (fr.y > 0.01) {
+    float lit = smoothstep(0.0, 0.25, fr.x) * smoothstep(1.0, 0.9, grow), black = fr.y * max(1.0 - smoothstep(0.12, 0.6, grow), lit);
+    float down = mix(smoothstep(0.35, 0.8, t0), 1.0, 1.0 - smoothstep(0.1, 0.45, grow)) * black;
+    float line = smoothstep(mix(0.88, mix(0.45, 0.72, fr.x), 1.0 - smoothstep(0.1, 0.45, grow)), 1.0, t0) * lit * (0.7 + 0.3 * sin(uTime * (2.0 + 3.0 * own) + own * 60.0)) * step(mix(0.72, 0.3, smoothstep(0.3, 0.8, fr.x)), fract(own * 13.1));
+    vTone = mix(vTone, 0.1 + 0.08 * t0 + (0.26 + 0.34 * fr.x) * line, down);
+    vMix = down;
+    vRows.y = uMagRow.x;
+    vSnow *= 1.0 - down;
+    vSky = mix(vSky, vec3(1.0), down * line);
+    vGlow = down * line * smoothstep(0.1, 0.4, fr.x);
+  }
+#endif
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
 }
@@ -1855,6 +2204,10 @@ export const stalkVert = NOISE + FIELDS + /* glsl */ `
 in vec4 aClump; // clump centre xz on the tile, clump hash, -
 uniform float uTime;
 uniform vec4 uBlade, uBlade2, uPushK, uShade, uTile;
+#ifdef EMBERLIT
+uniform vec2 uMagRow;
+out float vGlow;
+#endif
 out float vTone;
 out float vFog;
 out vec3 vSky; // the sky's light on it (skyLit)
@@ -1872,6 +2225,9 @@ float headW(float kind, float u) {
 }
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; vSnow = 0.0; vSnowTone = 0.0; }
 void main() {
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   vec2 r = uTile.xy + mod(aClump.xy - uTile.xy + 0.5 * uTile.z, uTile.z) - 0.5 * uTile.z;
   float rnd = fract(aClump.z * 13.7 + 0.31);
   float vis = smoothstep(rnd * 0.7, rnd * 0.7 + 0.3, nearZone(r));
@@ -1967,7 +2323,22 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g) + fireLit(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g);
+  flyLight(vTone, vSky, p.xz, rise, mix(0.3, 1.0, t));
+  vSky += fireLit(wp.xyz);
+#ifdef EMBERLIT
+  vec3 fr = fireAt(r);
+  vTone += 0.2 * min(fr.z, 1.0) * t;
+  if (fr.y * fr.x > 0.01) { // (it catches from its head down; the head's own colour goes first, the row it lies in being the magma's from here)
+    float k = smoothstep(0.0, 0.12, fr.y * fr.x) * smoothstep(1.0, 0.96, mw.x) * smoothstep(0.3, 0.6, t), end = smoothstep(0.86, 1.0, t);
+    vTone = mix(vTone, 0.13 + 0.42 * end, k);
+    vMix = k;
+    vRows.y = uMagRow.x;
+    vSnow *= 1.0 - k;
+    vSky = mix(vSky, vec3(1.0), k * end);
+    vGlow = k * end;
+  }
+#endif
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -1995,6 +2366,9 @@ in vec4 aClump; // clump centre xz on the tile, leaf's place (0, 1/3, 2/3), clum
 in vec4 aLeaf;  // runner direction, how far out along it, the leaf's own turn, jitter
 uniform float uTime;
 uniform vec4 uBlade, uBlade2, uPushK, uShade, uTile;
+#ifdef EMBERLIT
+out float vGlow;
+#endif
 out float vTone;
 out float vFog;
 out vec3 vSky; // the sky's light on it (skyLit)
@@ -2106,13 +2480,18 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz); // (the flower)
-  vSky = skyLit(normalize(ter.yzw), dyn.g) + fireLit(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, part < 0 ? mix(0.3, 1.0, t) : 0.8);
+  vSky += fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 #ifdef CAST
   gl_Position = castPos(p, ter, 0.0);
 #endif
 }
 void main() {
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   // only the centre leaf's instance carries the plant's flower
   bool flower = position.z > 3.5;
   if (flower && aClump.z > 0.1) { none(); return; }
@@ -2143,6 +2522,9 @@ void main() {
   vec4 rk = rockField(r);
   if (rk.r > 0.56) { none(); return; } // (nor under a rock)
   vec4 ter = terrainAt(r);
+#ifdef EMBERLIT
+  if (ter.x < 0.02) { none(); return; } // (nor on the magma)
+#endif
   vec4 dyn = dynAt(r);
   dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
@@ -2253,7 +2635,9 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
-  vSky = skyLit(normalize(ter.yzw), dyn.g) + fireLit(wp.xyz);
+  vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, mix(0.35, 1.0, t));
+  vSky += fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -2649,6 +3033,91 @@ void main() {
   o = vec4(mix(c * skyLit(n, lit), uBg, vF.x), 1.0);
 }
 `
+// ---- the Volcano's rocks: basalt ----
+// Black when it broke, and dusted with ash since on whatever faces up. As few and as plain tones as the other rocks have,
+// on the bare rock's ramp and the ash's. What the magma does to it: it throws its light up under it and on the side
+// it is on, no higher than a stride; where one stands in the magma its foot is red hot, and it shows in the seams above
+export const basaltFrag = FIELDS + ROCKF + /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uBg;
+uniform vec4 uRockK, uShade, uMag, uMagK;
+uniform vec2 uMagRow;
+in vec3 vP;
+in vec3 vWP;
+in vec3 vF;
+flat in vec4 vB, vC;
+flat in vec2 vR;
+out vec4 o;
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
+  vec4 lo = vec4(spHash(a), spHash(a + vec2(1, 0)), spHash(a + vec2(0, 1)), spHash(a + vec2(1, 1)));
+  vec4 hi = vec4(spHash(b), spHash(b + vec2(1, 0)), spHash(b + vec2(0, 1)), spHash(b + vec2(1, 1)));
+  vec4 v = mix(lo, hi, u.z);
+  return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y);
+}
+vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), (row + 0.5) / uSpK.w), 0.0).rgb; }
+void main() {
+  int shape = int(vB.w + 0.5);
+  float edge, tint, h = vC.x;
+  rockUneven = 0.7;
+  vec4 F = rockF(vP, shape, vC.w, edge, tint);
+  vec3 m = vP * vB.xyz + h * 37.0;
+  float px = max(length(fwidth(vWP)), 1e-5), big = 0.5, med = 0.5, fine = 0.5;
+  int nn = LOOP_N(uRockP, 3);
+  for (int i = 0; i < nn; i++) {
+    float x = n3(m * (i == 0 ? 2.7 : i == 1 ? 8.5 : 25.0));
+    if (i == 0) big = x; else if (i == 1) med = x; else fine = x;
+  }
+  fine = mix(fine, 0.5, smoothstep(0.008, 0.02, px));
+  vec3 n = F.xyz / vB.xyz;
+  n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
+  vec3 nf = normalize(n);
+  n = normalize(nf + (vec3(med, fine, big) - 0.5) * vec3(0.34, 0.2, 0.34));
+  float over = vWP.y - uMarsh.y, up = vWP.y - vF.y, onLand = smoothstep(0.005, 0.05, vF.y - uMarsh.y);
+  float lit = vF.z, sun = uRockK.z * mix(0.2, 1.0, lit) * uKey.x, nl = dot(n, uSunDir);
+  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
+
+  // ---- the stone ----
+  float t = 0.25 + 0.12 * nf.y + 0.22 * (tint - 0.5) + 0.16 * (big - 0.5) + 0.09 * (med - 0.5) + 0.05 * (fine - 0.5);
+  t += 0.25 * smoothstep(-0.05, 0.75, nl) * sun - 0.05 * (1.0 - lit);
+  t += 0.1 * smoothstep(0.24, 0.5, edge) * smoothstep(0.3, 0.65, 0.6 * med + 0.4 * fine + 0.1) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, nf.y)); // (worn edges)
+  // it came up in sheets, one on another: they show as ledges on its flanks
+  vec4 bed = texelFetch(uRockP, ivec2(19, shape), 0);
+  float cross = 1.0 - pow(dot(F.xyz, bed.xyz) / length(F.xyz), 2.0), s0 = dot(m, bed.xyz) * 5.5 + 1.3 * big + 0.5 * med, ledge = abs(fract(s0) - 0.5) * 2.0;
+  float ribs = smoothstep(0.35, 0.85, cross) * step(0.25, fract(h * 7.7)) * (1.0 - smoothstep(0.012, 0.03, px));
+  t -= 0.11 * ribs * smoothstep(0.72, 0.98, ledge) * smoothstep(0.3, 0.6, big * 0.5 + med * 0.5);
+  // seams: they fade in and out along their length
+  float seam = 0.0, hotSeam = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 cr = texelFetch(uRockP, ivec2(17 + i, shape), 0);
+    float d = (dot(cr.xyz, vP) - cr.w + 0.4 * (big - 0.5) + 0.14 * (med - 0.5)) * min(vB.x, vB.z), w = 0.011 * smoothstep(0.36, 0.62, med * 0.4 + big * 0.6);
+    float k = (1.0 - smoothstep(w, w + max(px, 0.004), abs(d))) * smoothstep(0.001, 0.004, w);
+    seam = max(seam, k);
+    hotSeam = max(hotSeam, exp(-abs(d) / 0.012) * smoothstep(0.002, 0.008, w));
+  }
+  t -= 0.16 * seam;
+  vec3 c = rampAt(t - dim, uMagRow.y);
+  // ---- the ash on it (vC.y: how much) ----
+  float lies = smoothstep(-0.06, 0.06, nf.y - 0.8 + 0.2 * (vC.y - 0.5) + 0.2 * (big - 0.5) + 0.2 * (med - 0.5) + 0.08 * (fine - 0.5) - 0.12 * seam - 0.24 * smoothstep(0.26, 0.5, edge));
+  lies = max(lies, onLand * smoothstep(0.05, 0.0, up - 0.09 * smoothstep(0.35, 0.75, big) - 0.03 * (med - 0.5))); // (and banked up round its foot)
+  float at = uSandW.y + 0.02 + (nl - uSunDir.y) * 0.8 * sun * uSandK.z - (1.0 - lit) * uSandK.w - 0.05 * (1.0 - lies) + 0.05 * (med - 0.5);
+  c = mix(c, rampAt(at - dim, uSnowC.y), lies * 0.94);
+  c *= 1.0 - 0.42 * onLand * (1.0 - smoothstep(0.0, 0.16, up)) * (1.0 - 0.6 * lies);
+  c *= skyLit(n, lit);
+  // ---- the magma's light ----
+  vec4 L = textureLod(uFlyL, rectUv(vWP.xz, uFlyR), 0.0);
+  // (strongest just over it, dull and red by the time it is up at the shoulders)
+  vec2 from = L.ba / (length(L.ba) + 0.06);
+  float low = exp(-max(over, 0.0) / 0.13), f = L.r * clamp(0.62 - 0.8 * n.y + 1.1 * dot(n.xz, from) * (1.0 - 0.5 * low), 0.0, 1.4);
+  c += (vec3(1.0, 0.4, 0.09) * low + vec3(0.8, 0.2, 0.06) * 0.62 * exp(-max(over, 0.0) / 0.5)) * f * uMagK.x;
+  // where it stands in it
+  float hot = (1.0 - onLand) * max(0.66 * exp(-max(over, 0.0) / 0.028) * (0.75 + 0.5 * med), 0.62 * hotSeam * (1.0 - lies) * exp(-max(over, 0.0) / 0.12));
+  float e = smoothstep(0.12, 0.42, hot);
+  c = mix(c, rampAt(hot, uMagRow.x), e);
+  o = vec4(mix(c, uBg, vF.x), 1.0 - 0.8 * e * (1.0 - vF.x));
+}
+`
 // The field (rocks.js): each rock from above, on a quad over all it touches
 export const rockFieldVert = /* glsl */ `
 in vec4 iA, iB, iC, iD; // (iD: the current where it stands, its way and speed, and the rock's radius at the water)
@@ -2969,6 +3438,7 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   vSky = skyLit(normalize(ter.yzw), dyn.g);
+  flyLight(vTone, vSky, p.xz, p.y - ter.x, head > 0.5 ? 0.8 : mix(0.3, 1.0, position.y));
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -3031,6 +3501,10 @@ uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
 uniform vec4 uBlade; // height, width, fan, taper
 uniform vec4 uShade; // deep-blade amount, skew, near shade, near distance
+uniform vec2 uMagRow; // the magma's row of the ramp
+#ifdef EMBERLIT
+out float vGlow;
+#endif
 out float vTone;
 out float vFog;
 out vec3 vSky; // the sky's light on it (skyLit)
@@ -3041,10 +3515,13 @@ out float vSnowTone; // the snow's (the sand's) tone there
 const float ROWS = 6.0, GONE = 1.4;
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; vRows = vec2(0.0); vMix = 0.0; vSnow = 0.0; vSnowTone = 0.0; vSky = vec3(1.0); }
 void main() {
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   if (iA.w < -1.5) { none(); return; }
   int kind = int(iE.z + 0.5) * 3;
   vec4 k0 = texelFetch(uKinds, ivec2(kind, 0), 0), k1 = texelFetch(uKinds, ivec2(kind + 1, 0), 0), k2 = texelFetch(uKinds, ivec2(kind + 2, 0), 0);
-  bool lies = iA.w >= 0.0, turf = iC.z > 0.5 && iC.z < 1.5, afloat = iC.z > 2.5 && iC.z < 3.5, cover = iC.z > 4.5, leaf = k1.y < 0.5;
+  bool lies = iA.w >= 0.0, turf = iC.z > 0.5 && iC.z < 1.5, afloat = iC.z > 2.5 && iC.z < 3.5, cover = iC.z > 4.5 && iC.z < 5.5, burns = iC.z > 5.5 && lies, leaf = k1.y < 0.5;
   float open = iB.w;
   float life = lies ? clamp((uNow - iA.w) / max(iC.w - iA.w, 0.1), 0.0, 1.0) : 0.0; // how far through its time down there
   float gone = lies ? smoothstep(0.0, 1.0, 1.0 - (iC.w - uNow) / GONE) : 0.0;
@@ -3163,7 +3640,20 @@ void main() {
   vSnow = buried * 0.92;
   vSnowTone = cover ? coverTone(xz, ter.yzw, dyn, pf) - 0.5 * near + rl : 0.0;
   vFog = fogAt(p);
-  vSky = skyLit(normalize(ter.yzw + (afloat ? 0.3 : 0.7) * n * open), dyn.g * (1.0 - 0.6 * max(gsh, csh))) + fireLit(p);
+  vSky = skyLit(normalize(ter.yzw + (afloat ? 0.3 : 0.7) * n * open), dyn.g * (1.0 - 0.6 * max(gsh, csh)));
+  flyLight(vTone, vSky, p.xz, max(high, 0.0), 1.0 - 0.7 * sunk);
+  vSky += fireLit(p);
+#ifdef EMBERLIT
+  if (burns) { // (down on the magma: it chars, flares from its ends in, and is gone)
+    float b = uNow - iA.w, k = smoothstep(0.0, 0.18, b), ends = abs(u - 0.5) * 2.0;
+    float flare = smoothstep(0.08, 0.3, b + 0.12 * ends) * (1.0 - smoothstep(0.65, 1.3, b));
+    vRows.y = uMagRow.x;
+    vMix = k;
+    vTone = mix(vTone, 0.1 + (0.62 + 0.1 * ends) * flare, k);
+    vSky = mix(vSky, vec3(1.0), k);
+    vGlow = k * flare;
+  }
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 #endif
@@ -3185,6 +3675,9 @@ uniform vec3 uBg;
 uniform vec4 uSpK; // w: rows in the ramp texture
 uniform vec4 uSnowC; // y: the snow's row
 uniform vec4 uDamp;  // (as in the ground's: how wet the rain has left the Dunes' sand)
+#ifdef EMBERLIT
+in float vGlow; // how much of it glows of itself (on the Volcano, where the scene's alpha is 1 less that)
+#endif
 in float vTone;
 in float vFog;
 in vec3 vSky;
@@ -3204,6 +3697,9 @@ void main() {
     c = mix(c, s, min(vSnow, 1.0));
   }
   o = vec4(mix(c * vSky, uBg, vFog), 1.0);
+#ifdef EMBERLIT
+  o.a = 1.0 - clamp(vGlow, 0.0, 1.0) * (1.0 - vFog);
+#endif
 }
 `
 
@@ -3308,9 +3804,12 @@ void main() {
 // Under the near blades the ground is the dark root layer. Where blades thin out (far ring) and
 // stop (beyond), it takes on the canopy's own tone, so the field doesn't go dark in the distance.
 // Snow covers it as it settles. COVER, set by the material, is what this map's ground carries besides
-// grass (0 nothing, 1 the Dunes' sand, 2 snow, 3 the Marsh's and the Stream's beds and wet banks), so
-// each map compiles only its own.
-export const groundFrag = FIELDS + COURSE + /* glsl */ `
+// grass (0 nothing, 1 the Dunes' sand, 2 snow, 3 the Marsh's and the Stream's beds and wet banks, 4 the
+// Volcano's magma, rock and ash), so each map compiles only its own.
+export const groundFrag = FIELDS + COURSE + `#if COVER == 4
+float lavaDC(float x) { return 0.437 * cos(x * 0.19 + 2.4) + 0.473 * cos(x * 0.43 + 0.6) + 0.176 * cos(x * 0.8 + 4.0); }
+#endif
+` + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec2 uGroundOrigin;
 uniform float uGroundR;
@@ -3577,6 +4076,181 @@ vec3 bedAt(vec3 P, vec3 vn, float sun, vec4 k, vec2 along, vec2 dx, vec2 dy, out
 }
 #endif
 
+#if COVER == 4
+// ---- the Volcano: magma, the rock it leaves as it cools, and ash (lava.js) ----
+uniform sampler2DArray uMagS;  // the tile of its surface (lavaTileFrag: its passes)
+uniform sampler2DArray uChart; // what lies where (lavaChartFrag: its layers), over
+uniform vec4 uChartR;
+uniform sampler2D uSegs; // the cracks, in straight pieces, two texels each: its ends; its half-width and its heat at each
+uniform vec3 uMagT; // the tile's size (m), uAlong
+uniform vec2 uMagRow; // their rows of the ramp: the magma's by how hot it is, the rock's
+uniform vec4 uMag;  // how far the surface has run (m), the clock its crust gathers and breaks up by (s), how hot it runs (0 a calm day's), how much crust it carries (1)
+uniform sampler2D uSkin; // where its crust has been torn (lavaTearFrag)
+uniform vec4 uSkinK;
+uniform vec4 uMagK; // its light on the land: on ash and rock, on what stands over them, how much of a glow lies in the finish, how dark the hour is (0 day .. 1 night)
+vec4 magAt(int l, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(uMagS, vec3(uv, float(l)), dx, dy); }
+// The cracks, from the lines they run along and not from a picture of them, so they are sharp however near the eye comes:
+// how far from the nearest one's edge (m; less than 0 in it), how hot it is there
+vec2 crackAt(vec2 xz, vec2 uv, float rag) {
+  vec2 near = vec2(1.0, 0.0);
+  ivec2 at = ivec2(floor(uv * vec2(textureSize(uChart, 0).xy) - 0.5));
+  int was = -1, n = LOOP_N(uSegs, 4);
+  for (int i = 0; i < n; i++) {
+    int id = int(texelFetch(uChart, ivec3(at + ivec2(i & 1, i >> 1), 1), 0).a + 0.5) - 1;
+    if (id < 0 || id == was) continue;
+    was = id;
+    vec4 s = texelFetch(uSegs, ivec2(0, id), 0), k = texelFetch(uSegs, ivec2(1, id), 0);
+    vec2 ab = s.zw - s.xy, v = xz - s.xy;
+    float t = clamp(dot(v, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0), d = length(v - ab * t) - mix(k.x, k.y, t) * (1.0 + rag);
+    if (d < near.x) near = vec2(d, mix(k.z, k.w, t));
+  }
+  return near;
+}
+// whether a tuft stands between the ground at p and the eye (0..1). A crack goes dark there: as thin a line as that showed
+// between the blades as a row of bright beads
+float behindGrass(vec3 p) {
+  vec2 back = (uCamPos.xz - p.xz) / max(uCamPos.y - p.y, 0.1); // (m along the ground to each m up)
+  float k = 0.0;
+  int n = LOOP_N(uCover, 6);
+  for (int i = 0; i < n; i++) {
+    float h = 0.1 + 0.18 * float(i); // (up to 1 m: as tall as Ashgrass stands)
+    vec2 q = p.xz + back * h;
+    float cut = clamp((textureLod(uMow, rectUv(q, uEditRect), 0.0).a - uNow) / max(uMowP.y, 1e-3), 0.0, 1.0);
+    // (the cover's bake a few sizes down, for how far the blades lean out; what is mown hides nothing)
+    k = max(k, smoothstep(-0.28, -0.05, textureLod(uCover, rectUv(q, uCoverRect), 3.0).g - uSandK.x - 0.12 * h) * (1.0 - cut));
+  }
+  return k;
+}
+vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
+// The magma's surface at P (its own frame, carried along with it; dx, dy: a pixel there), d m in from its edge, rd m from the
+// nearest rock, stir how much hotter than elsewhere what stands in it leaves it. Its middle runs as a raft: plates of
+// dark crust with the magma bright in the gaps between them. At the sides, where it drags on the banks, round the rocks
+// and behind them the crust never holds: there it runs open, and hottest.
+// Gives how hot it is (0 cold crust .. 1), how much of it is crust, and how that lies (along, across)
+float crustAge = 0.0; // (and how long since it formed: 0 just now .. 1)
+vec4 magma(vec2 P, vec2 dx, vec2 dy, float d, float rd, float stir) {
+  vec2 T = 1.0 / uMagT.xy;
+  vec4 a = magAt(0, P * T, dx * T, dy * T);
+  float raft = textureLod(uMagS, vec3(P * T * vec2(0.45, 0.6) + vec2(0.0, uMag.y * 0.0021), 0.0), 1.0).a;
+  float marb = 0.62 * a.b + 0.38 * textureLod(uMagS, vec3(P * T * vec2(0.35, 0.8) + vec2(0.0, 0.37 - uMag.y * 0.0034), 0.0), 1.0).b;
+  float side = 1.0 - smoothstep(0.04, 0.62, d + 0.36 * (marb - 0.5)), rim = 1.0 - smoothstep(0.0, 0.26, rd + 0.26 * (marb - 0.45));
+  // (torn by a stroke: open and bright at first; then it dulls, and plates gather on it and close)
+  float left = clamp((textureLod(uSkin, P / uSkinK.xy + vec2(0.0, 0.5), 0.0).r - uMag.y) / uSkinK.z, 0.0, 1.0);
+  float torn = smoothstep(0.02, 0.6, left), fresh = smoothstep(0.78, 1.0, left);
+  float hold = 0.62 * uMag.w + 1.1 * (raft - 0.5) - 0.95 * side - 0.8 * rim - 0.7 * stir - 0.5 * uMag.z - 1.9 * torn; // (how firmly the crust holds here: 1 closed .. 0 gone)
+  float give = max(1.0 - hold, 0.0);
+  // the gaps between the plates (here and there one has closed again); as the crust gives way the plates shrink from their edges, and fine cracks run across them
+  float gap = 0.055 * give - 0.004 + 0.55 * pow(max(0.62 - hold, 0.0), 1.5), aa = fwidth(a.r);
+  float open = 1.0 - smoothstep(gap - aa * 0.7, gap + aa * 0.7 + 0.004 + 0.035 * give, a.r);
+  open = max(open, 0.8 * (1.0 - open) * (1.0 - open) * (1.0 - smoothstep(0.0, fwidth(a.g) + 0.009, a.g)) * smoothstep(0.7, 0.5, hold));
+  // A plate's edge glows through where it is thinnest. It reaches further in on the side that opened last: there the skin is youngest
+  float young = min(a.r, 0.55 * magAt(0, (P - vec2(0.085, 0.02)) * T, dx * T, dy * T).r);
+  float thin = exp(-max(young - gap, 0.0) / (0.016 + 0.075 * give));
+  // (the melt in a few broad tones, laid over one another as a brush would, not one smooth ramp)
+  float hot = 0.5 + 0.34 * (marb - 0.38) + 0.2 * side + 0.16 * rim + 0.1 * clamp(stir, 0.0, 1.0) + 0.12 * uMag.z + 0.28 * fresh - 0.16 * torn * (1.0 - smoothstep(0.45, 0.85, left)), n = hot * 11.0;
+  hot = mix(hot, (floor(n) + smoothstep(0.2, 0.8, fract(n))) / 11.0, 0.75);
+  // (a gap no wider than a hand has cooled further than open magma)
+  hot -= 0.14 * smoothstep(0.62, 0.95, hold);
+  float temp = mix(0.05 + 0.43 * thin * smoothstep(1.35, 0.6, hold) + 0.04 * (marb - 0.5), hot, open);
+  vec2 lie = magAt(1, P * T, dx * T, dy * T).rg;
+  crustAge = smoothstep(0.02, 0.34, young - gap) * (0.6 + 0.8 * raft);
+  return vec4(temp, 1.0 - open, lie);
+}
+void main() {
+#ifdef SNOW_DIP
+  gl_FragDepth = gl_FragCoord.z;
+#endif
+  vec4 dyn = dynAt(vXZ), rk = rocksAt(vXZ);
+  float rd = 0.6 - rk.r;
+  dyn.g *= 1.0 - 0.85 * rk.g;
+  vec3 hp = vWP, n = normalize(vN);
+  bool cut = uSnowC.w > 0.0 && nearCleared(vXZ);
+#ifdef SNOW_DIP
+  if (cut) hp = dipHit();
+  if (hp != vWP) {
+    float k = length(hp - uCamPos) / length(vWP - uCamPos), A = (uClip.y + uClip.x) / (uClip.y - uClip.x);
+    gl_FragDepth = 0.5 * (A - (A - (2.0 * gl_FragCoord.z - 1.0)) / k) + 0.5;
+  }
+#endif
+  vec2 xz = hp.xz, cuv = rectUv(xz, uChartR);
+  vec4 c0 = textureLod(uChart, vec3(cuv, 0.0), 0.0), c1 = textureLod(uChart, vec3(cuv, 1.0), 0.0), L = textureLod(uFlyL, cuv, 0.0);
+  vec2 P = vec2(c1.r + uMagT.z * xz.x - uMag.x, c1.g), Px = dFdx(P), Py = dFdy(P), Bx = dFdx(vXZ), By = dFdy(vXZ);
+  float we = max(fwidth(c0.r), 1e-4), wc = max(max(length(Bx), length(By)), 1e-4);
+  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos))); // (the painter's darker foreground)
+  // where the light it sheds comes from
+  vec2 from = L.ba / (length(L.ba) + 0.02);
+  vec3 c = vec3(0.0), face = n;
+  float glow = 0.0, on = smoothstep(0.5 * we, -0.5 * we, c0.r);
+  if (on < 1.0) {
+    // ---- the land: rock, and ash lying over it ----
+    // the rock is what the magma left: broken into blocks, each with its own flat top, tipped its own way
+    const mat2 TURN = mat2(0.78, 0.6258, -0.6258, 0.78);
+    vec2 T = 1.0 / uMagT.xy, q = TURN * xz * T, qx = TURN * Bx * T, qy = TURN * By * T;
+    vec4 bk = magAt(2, q, qx, qy);
+    vec2 tip = magAt(1, q, qx, qy).ba * TURN;
+    vec4 cv = coverAt(xz, n);
+    float lit = dyn.g * (1.0 - (0.2 + 0.7 * uSandW.x) * tuftShade(xz, dyn.b, true));
+    vec2 g = cv.ba + tip * 0.8;
+    vec3 rn = normalize(vec3(-g.x, 1.0, -g.y));
+    float near = exp(-max(c0.r, 0.0) / 0.5);
+    float rt = 0.4 + 0.24 * (bk.r - 0.5) - 0.16 * exp(-bk.b / 0.03) + (dot(rn, uSunDir) - uSunDir.y) * 0.55 * uKey.x * mix(0.3, 1.0, lit) * uSandW.x - (1.0 - lit) * 0.12 - 0.12 * near;
+    vec3 rock = rampAt(rt - dim, uMagRow.y);
+    // the ash: as the Dunes' sand
+    vec3 tr = cut && nearCleared(xz) ? trenchAt(xz) : vec3(0.0);
+    vec4 sd = sandTone(xz, n, dyn, true, vec3(tr.xy * 2.0, tr.z)); // (its walls as if twice as steep: the light through the smoke is soft)
+    // (it lies where the rock lets it: over the low blocks first, none on a steep side)
+    float steep = length(n.xz) / max(n.y, 0.1);
+    float lies = smoothstep(-0.1, 0.1, c0.g - 0.85 * (bk.r - 0.5) - 0.2 * (bk.a - 0.5) - 1.6 * smoothstep(0.32, 0.85, steep));
+    // (what a stroke turns up from under the surface has not bleached yet: in the smoke's flat light a groove shows by that as much as by its shape)
+    vec3 ash = rampAt(sd.x - dim + 0.05 * (bk.a - 0.5) - 0.11 * smoothstep(0.1, 0.8, tr.z + 0.5 * (bk.a - 0.5) * tr.z) + brushRing(xz) * 0.22, uSnowC.y);
+    c = mix(rock, ash, lies);
+    g = mix(g, sd.zw, lies);
+    face = normalize(vec3(-g.x, 1.0, -g.y));
+    c *= 1.0 - 0.45 * exp(-max(rd, 0.0) / 0.06);
+    c *= skyLit(face, mix(lit, sd.y, lies)) + fireLit(hp);
+    // (where a tuft burns, or has: black with its soot, and lit by its flames)
+    vec3 fr = fireAt(xz + 0.16 * (vec2(bk.a, bk.r) - 0.5));
+    c = mix(c, rampAt(0.12 + 0.1 * bk.a, uMagRow.y), 0.72 * fr.y * smoothstep(0.2, 0.7, bk.a + 0.4 * fr.y));
+    c += (0.35 + c) * vec3(1.0, 0.36, 0.1) * min(fr.z, 1.2) * mix(0.22, 0.62, uMagK.w);
+    // the magma's light on it: low, from the side, so what faces it takes it and what turns away has none
+    float f = L.r * clamp(0.36 - 1.1 * dot(g, from), 0.0, 1.35);
+    c += vec3(1.0, 0.34, 0.085) * f * uMagK.x * mix(0.3, 0.62, lies);
+    // the banks' feet are hot themselves, and glow a dull red
+    float foot = 0.5 * exp(-max(c0.r, 0.0) / 0.045) * (0.7 + 0.6 * bk.r);
+    // ---- the cracks: magma a little way down ----
+    float t = foot;
+    if (c0.b < 0.16) {
+      vec2 ck = crackAt(xz, cuv, 0.7 * (bk.a - 0.5));
+      ck.y = mix(ck.y, min(ck.y, 0.16), behindGrass(hp));
+      float beat = 0.86 + 0.14 * sin(uMag.y * 0.5 + 12.5664 * textureLod(uMagS, vec3(xz * 0.031, 0.0), 2.0).a);
+      float in_ = smoothstep(0.6 * wc, -0.6 * wc, ck.x) * smoothstep(0.03, 0.25, ck.y);
+      // (it opens a dark lip in the ash, and glows a little on its walls before the magma itself)
+      c *= 1.0 - (0.25 + 0.4 * ck.y) * exp(-max(ck.x, 0.0) / (0.006 + 0.024 * ck.y * ck.y)) * smoothstep(0.0, 0.3, ck.y);
+      float ct = ck.y * beat * (0.48 + 0.34 * smoothstep(0.0, -0.03, ck.x)), warm = ck.y * beat * exp(-max(ck.x, 0.0) / 0.014) * 0.36;
+      t = max(foot, max(warm, in_ * ct));
+    }
+    float e = smoothstep(0.1, 0.42, t);
+    c = mix(c, rampAt(t, uMagRow.x), e);
+    glow = e * smoothstep(0.2, 0.75, t);
+  }
+  if (on > 0.0) {
+    vec4 m = magma(P, Px, Py, max(-c0.r, 0.0), max(rd, 0.0), c1.b);
+    // its crust: as the banks' rock, blacker, lit by the sky and by the glow between its plates
+    float s = lavaDC(xz.x);
+    vec2 along = normalize(vec2(1.0, s)), g = along * m.z + vec2(-along.y, along.x) * m.w;
+    vec3 cn = normalize(vec3(-g.x, 1.0, -g.y));
+    float ct = 0.24 + 0.16 * crustAge + (dot(cn, uSunDir) - uSunDir.y) * 0.8 * uKey.x * mix(0.35, 1.0, dyn.g) * uSandW.x - (1.0 - dyn.g) * 0.1;
+    vec3 crust = rampAt(ct - dim, uMagRow.y) * skyLit(cn, dyn.g);
+    crust += vec3(1.0, 0.3, 0.07) * uMagK.x * (0.05 + 0.1 * m.x);
+    float e = smoothstep(0.1, 0.4, m.x);
+    vec3 mc = mix(crust, rampAt(m.x, uMagRow.x), e);
+    c = mix(c, mc, on);
+    glow = mix(glow, e * smoothstep(0.25, 0.8, m.x), on);
+  }
+  float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR), fog = max(fogAt(vWP), edge);
+  o = vec4(mix(c, uBg, fog), 1.0 - glow * (1.0 - fog));
+}
+#else
 void main() {
 #ifdef SNOW_DIP
   gl_FragDepth = gl_FragCoord.z;
@@ -3622,6 +4296,8 @@ void main() {
   float tone = mix(root, canopy, k) + brushRing(vXZ) * 0.22 + rayLift(vWP, dyn);
 #if COVER == 0
   tone -= uRain.x * 0.1; // (the Meadow in the rain: as wet as its grass)
+  vec3 flySky = vec3(1.0);
+  flyLight(tone, flySky, vXZ, k * 0.35, mix(0.22, 0.85, max(bare, k)));
 #endif
   float gx = clamp(tone, 0.002, 0.998);
   vec3 c = mix(texture(uLut, vec2(gx, lutY(spRow(gs.x, 2).x))).rgb, texture(uLut, vec2(gx, lutY(spRow(gs.y, 2).x))).rgb, gs.z);
@@ -3781,10 +4457,15 @@ void main() {
     c *= 1.0 - 0.6 * exp(-max(rd, 0.0) / 0.05);
   }
 #endif
-  c *= skyLit(face, dyn.g) + fireLit(hp);
+  vec3 light = skyLit(face, dyn.g);
+#if COVER == 0
+  light *= flySky;
+#endif
+  c *= light + fireLit(hp);
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
 }
+#endif
 `
 
 // ---- snowfall and flying sand: small dashes carried on the wind in a box around the focus ----------
@@ -4426,6 +5107,9 @@ uniform vec4 uStoveR;  // ramp rows: its enamel, its orange, its iron, the heap'
 uniform vec4 uStoveK;  // the fire in it (0 out .. 1), how far it is pointed at (0..1), how dry the heap is (0..1), its flicker
 uniform vec4 uWindow;  // the window in its front: how high (m), how far across (its radius, m), -, -
 uniform float uTime, uHayRow;
+#ifdef EMBERLIT
+uniform vec4 uMagK;
+#endif
 in vec3 vL, vW, vN;
 in float vPart;
 out vec4 o;
@@ -4439,7 +5123,10 @@ void main() {
   // how light it is: its own tone, what the sun adds, what the sky does from above
   float t = 0.36 * lt + 0.1 * n.y + 0.1 * (1.0 - sun) * (0.5 + 0.5 * n.y) - 0.16 * (1.0 - open) - (1.0 - lit) * uLight.y * 0.4 - 0.05 * uRain.x;
   t += 0.03 * (spNoise(vL.xy * 9.0 + vL.z * 7.0) - 0.5) + 0.07 * uStoveK.y;
-  vec3 c;
+  vec3 c, sky = skyLit(n, lit);
+#ifndef EMBERLIT
+  flyLight(t, sky, vW.xz, up, 0.7);
+#endif
   float gloss = 0.0, mirror = 0.0; // how brightly it catches the sun, how much of the sky it mirrors at a slant
   if (part == 0) { c = ramp(uStoveR.x, 0.53 + 1.05 * t); gloss = 0.4; mirror = 0.22; }
   else if (part == 1) { c = ramp(uStoveR.y, 0.44 + 0.85 * t); gloss = 0.4; mirror = 0.2; }
@@ -4451,7 +5138,13 @@ void main() {
     float dry = part == 5 ? 0.75 : 0.75 * uStoveK.z;
     c = mix(ramp(uStoveR.w, 0.26 + 0.6 * t), ramp(uHayRow, 0.28 + 0.6 * t), part == 5 ? 1.0 : dry);
   }
-  c *= skyLit(n, lit) + fireLit(vW) * 0.5;
+  sky += fireLit(vW) * 0.5;
+#ifdef EMBERLIT
+  // (the magma's light: from its own side and from low down, so most on what faces it there, as on the rocks)
+  vec4 L = textureLod(uFlyL, rectUv(vW.xz, uFlyR), 0.0);
+  sky += vec3(5.2, 1.9, 0.45) * uMagK.x * L.r * clamp(0.3 - 0.45 * n.y + 0.95 * dot(n.xz, L.ba / (length(L.ba) + 0.06)), 0.0, 1.3) * exp(-0.9 * max(up, 0.0));
+#endif
+  c *= sky;
   float fr = 1.0 - max(dot(n, v), 0.0);
   c = mix(c, uBg, mirror * fr * fr * fr);
   c += vec3(1.0, 0.95, 0.84) * gloss * sun * pow(max(dot(reflect(-uSunDir, n), v), 0.0), 46.0);
@@ -4485,7 +5178,13 @@ uniform float uTime;
 out float vTone, vFog, vMix, vSnow, vSnowTone;
 out vec3 vSky;
 flat out vec2 vRows;
+#ifdef EMBERLIT
+out float vGlow;
+#endif
 void main() {
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   int i = int(uWhich + 0.5);
   vSnow = vSnowTone = vTone = vFog = vMix = 0.0;
   vRows = vec2(0.0);
@@ -4519,7 +5218,15 @@ void main() {
   vMix = clamp(dry * (0.72 + 0.35 * fract(aHay.w * 5.3) + 0.14 * dry), 0.0, 1.0); // (some strands keep a little of their green)
   vTone += 0.04 + 0.09 * dry;
   vFog = fogAt(p);
-  vSky = skyLit(normalize(N + 0.4 * F), lit) + fireLit(p);
+  vSky = skyLit(normalize(N + 0.4 * F), lit);
+  float takes = 0.8;
+#ifdef EMBERLIT
+  // (the magma's light comes from its own side)
+  vec2 to = textureLod(uFlyL, rectUv(p.xz, uFlyR), 0.0).ba;
+  takes = 0.2 + 1.2 * smoothstep(-0.2, 1.0, dot(normalize(N + 0.6 * F).xz, to / (length(to) + 0.004)));
+#endif
+  flyLight(vTone, vSky, p.xz, up, takes);
+  vSky += fireLit(p);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 `
@@ -4533,7 +5240,13 @@ uniform float uTime;
 out float vTone, vFog, vMix, vSnow, vSnowTone;
 out vec3 vSky;
 flat out vec2 vRows;
+#ifdef EMBERLIT
+out float vGlow;
+#endif
 void main() {
+#ifdef EMBERLIT
+  vGlow = 0.0;
+#endif
   float h = aFrom.w, h2 = fract(h * 7.31), ang = h * 6.2831853;
   vec2 to = uPiles[1].xy + vec2(cos(ang), sin(ang)) * uPiles[1].z * 0.6 * h2;
   float far = distance(aFrom.xy, to), f = (uTime - aFrom.z) / (0.6 + 0.08 * far + 0.25 * h2);
@@ -4556,7 +5269,9 @@ void main() {
   vTone = 0.68 + 0.1 * k + 0.16 * lit * uKey.x * (0.5 + 0.5 * sin(a * 2.0 + b * 3.0)) - 0.1 * uRain.x - (1.0 - lit) * uLight.y * 0.5;
   vTone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(p - uCamPos)));
   vFog = fogAt(p);
-  vSky = skyLit(vec3(0.0, 1.0, 0.0), lit) + fireLit(p);
+  vSky = skyLit(vec3(0.0, 1.0, 0.0), lit);
+  flyLight(vTone, vSky, p.xz, p.y - terrainAt(p.xz).x, 0.8);
+  vSky += fireLit(p);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 `
@@ -4649,51 +5364,284 @@ void main() {
 }
 `
 
-// ---- fireflies: warm sparks drifting over the Meadow at night -------------------------------------------
-// Each wanders about its own spot in a disc around the focus, at 0.3-1.2 m over the ground, and glows on its own
-// slow beat: a breath of light, then a rest. A camera-facing card with a bright core and a soft halo, added onto
-// the scene (the glow spreads it further). uFire: the share of them out.
-export const fireflyVert = NOISE + FIELDS + /* glsl */ `
-in vec4 aFly; // four randoms
-uniform float uTime;
-uniform float uFire;  // how many are out (0..1, by the hour)
-uniform vec4 uFlyC;   // focus xz, radius of the disc they keep to (m), card size (m)
+// ---- fireflies (fireflies.js) ------------------------------------------------------------------------
+// One alight: a soft warm-green glow, a card facing the camera, paler at its heart but never white, and laid over the scene more
+// than added onto it, so the silver grass behind can't burn it out. Its light on the land is the rest of it (flyLight).
+export const fireflyVert = FIELDS + /* glsl */ `
+in vec4 aAt;  // where it is, how bright (0..1)
+in vec4 aHow; // how warm its light, its size (x), how high over the ground (m), -
+uniform float uFlySize; // (m)
 out vec2 vQ;
-out float vGlow;
-out vec3 vCol;
+out vec4 vGlow; // its colour, how bright
 void main() {
-  vec4 h = aFly;
-  float s1 = fract(h.z * 7.13 + h.y), s2 = fract(h.w * 3.71 + h.x), s3 = fract(h.y * 5.3 + h.z * 2.1);
-  // (each keeps to its own spot on the land: the disc wraps round the focus as a tile, so none is carried along
-  // with the view)
-  float D = 2.0 * uFlyC.z;
-  vec2 home = uFlyC.xy + mod(h.xy * D - uFlyC.xy + uFlyC.z, D) - uFlyC.z;
-  vec2 xz = home + vec2(sin(uTime * (0.21 + 0.17 * s1) + s2 * 40.0) + 0.5 * sin(uTime * (0.53 + 0.3 * s3) + s1 * 13.0),
-                        cos(uTime * (0.19 + 0.15 * s2) + s3 * 31.0) + 0.5 * cos(uTime * (0.47 + 0.2 * s1) + s2 * 17.0)) * 0.6;
-  float y = terrainAt(xz).x + 0.3 + 0.9 * s3 + 0.15 * sin(uTime * (0.6 + 0.5 * s1) + s2 * 23.0);
-  float ph = fract(uTime / (3.0 + 4.5 * s2) + h.x * 5.0);
-  float beat = smoothstep(0.0, 0.1, ph) * (1.0 - smoothstep(0.25, 0.5, ph));
-  vGlow = (0.08 + 0.92 * beat) * (1.0 - smoothstep(uFire - 0.08, uFire, h.w)) * (1.0 - smoothstep(0.8, 1.0, length(home - uFlyC.xy) / uFlyC.z));
-  // most are a yellow-green; a few run warmer, toward amber
-  vCol = mix(vec3(0.82, 1.0, 0.42), vec3(1.0, 0.86, 0.45), smoothstep(0.6, 0.95, s1));
-  vQ = position.xy;
+  float d = length(uCamPos - aAt.xyz);
+  // (far off it shrinks slower than the rest, or it would be a speck there)
+  float s = uFlySize * aHow.y * mix(0.72, 1.0, aAt.w) * max(1.0, sqrt(d / 7.0));
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vec3 wp = vec3(xz.x, y, xz.y) + (camR * position.x + camU * position.y) * uFlyC.w;
-  vGlow *= 1.0 - fogAt(wp);
-  gl_Position = vGlow < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  vec3 wp = aAt.xyz + (camR * position.x + camU * position.y) * s;
+  vQ = position.xy;
+  vGlow = vec4(mix(vec3(0.62, 0.86, 0.3), vec3(0.84, 0.84, 0.32), aHow.x * aHow.x), aAt.w * (1.0 - fogAt(aAt.xyz)));
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  // (a blade's edge just in front of it would cut the glow into slivers: it is held against what stands well before it only)
+  vec4 q = projectionMatrix * viewMatrix * vec4(wp + (uCamPos - wp) / d * 0.22, 1.0);
+  gl_Position.z = q.z / q.w * gl_Position.w;
 }
 `
 export const fireflyFrag = /* glsl */ `
 in vec2 vQ;
-in float vGlow;
-in vec3 vCol;
+in vec4 vGlow;
 out vec4 o;
 void main() {
   float r2 = dot(vQ, vQ);
   if (r2 > 1.0) discard;
-  float core = exp(-r2 * 70.0), halo = exp(-r2 * 7.0) * (1.0 - r2);
-  o = vec4((vCol * (core * 1.6 + halo * 0.45) + vec3(1.0, 1.0, 0.85) * core * 0.8) * vGlow, 1.0);
+  float rim = (1.0 - r2) * (1.0 - r2), heart = exp(-r2 * 60.0), halo = exp(-r2 * 7.0) * rim;
+  vec3 c = mix(vGlow.rgb, vec3(0.88, 0.96, 0.46), heart);
+  float a = max(heart * 0.9, halo * 0.55) * vGlow.a;
+  o = vec4(c * a, a * 0.8);
+}
+`
+// The light it sheds on the tops of the grass round it, into the window uFlyR: a pool, close and strong with the insect low
+// over them, wide and faint as it climbs
+export const flyLightVert = /* glsl */ `
+in vec4 aAt, aHow;
+uniform vec4 uFlyR;
+uniform float uFlyReach; // (m)
+out vec2 vD;
+flat out vec2 vL;
+void main() {
+  vD = position.xy * uFlyReach;
+  vL = vec2(aAt.w * aHow.y, aHow.z);
+  gl_Position = vec4((aAt.xz + vD - uFlyR.xy) / uFlyR.zw * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+export const flyLightFrag = /* glsl */ `
+uniform float uFlyReach;
+in vec2 vD;
+flat in vec2 vL;
+out vec4 o;
+void main() {
+  float d2 = dot(vD, vD), w = max(1.0 - d2 / (uFlyReach * uFlyReach), 0.0), h = vL.y - 0.35;
+  float e = vL.x * w * w * 0.2 / (d2 + h * h + 0.13);
+  o = vec4(e, e * vL.y, 0.0, 1.0);
+}
+`
+// ---- what flies off the Volcano's magma and its fires, and the dust on its wind (embers.js) -------------------------
+// One card each, flown from what it left with. Those that glow (sparks, thrown melt, tongues of flame) and those that don't
+// (smoke, dust: SMOKY) are drawn apart: the first lower the scene's alpha as the magma does, so they lie in the glow
+export const emberVert = FIELDS + /* glsl */ `
+in vec4 iA; // where from, when
+in vec4 iB; // how fast it left (m/s), how long it lasts (s)
+in vec4 iC; // what it is (KIND in embers.js), its size (m), a number of its own, how hot it leaves (smoke: how much a fire lights it from under)
+uniform float uSplashT; // now
+uniform sampler2D uLut;
+uniform vec4 uMagK;
+uniform vec3 uBg;
+out vec2 vUv;
+out vec3 vS; // how far through its life, its number, how hot it is now
+out float vAlpha, vFog, vAge;
+flat out float vKind;
+#ifdef SMOKY
+out vec3 vTop, vUnder; // its colour in the light, and lit from under
+#endif
+void main() {
+  float age = uSplashT - iA.w, T = iB.w, f = age / T, kind = iC.x, s = iC.z;
+#ifdef SMOKY
+  bool mine = kind > 2.5;
+#else
+  bool mine = kind < 2.5;
+#endif
+  if (!mine || age <= 0.0 || age >= T) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vUv = position.xy;
+  vKind = kind;
+  vAge = age;
+  float pull = 0.0; // (how much nearer to the eye it is held against what stands there)
+  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), p;
+  vec2 wind = uWindDir * uWind.x;
+  float hot = iC.w;
+  vAlpha = 1.0;
+#ifndef SMOKY
+  if (kind < 0.5) {
+    // a spark: flung up, then borne on the hot air. It rises, wanders, goes off on the wind, and cools
+    vec3 way = vec3(0.0);
+    for (int i = 0; i < 2; i++) { // (now, and a moment ago: which way it goes)
+      float a = max(age - 0.025 * float(i), 0.0), kick = 0.35 * (1.0 - exp(-a / 0.35));
+      vec3 q = iA.xyz + iB.xyz * kick + vec3(0.0, (0.42 + 0.5 * s) * a * (1.0 - 0.3 * a / T), 0.0);
+      vec2 w = vec2(sin(a * (1.7 + 1.3 * s) + s * 40.0), cos(a * (1.3 + 1.7 * fract(s * 7.0)) + s * 70.0)) - vec2(sin(s * 40.0), cos(s * 70.0));
+      q.xz += w * 0.13 * min(a, 1.6) + wind * 0.3 * a * smoothstep(0.0, 1.4, a);
+      if (i == 0) p = way = q; else way -= q;
+    }
+    hot *= pow(1.0 - f, 0.6) * (0.86 + 0.14 * sin(age * (9.0 + 7.0 * s) + s * 90.0));
+    float d = length(p - uCamPos), full = iC.y * (1.0 - 0.4 * f), w = max(full, 0.0005 * d);
+    vec2 sv = vec2(dot(way, camR), dot(way, camU));
+    float l = length(sv);
+    vec2 dir = l > 1e-5 ? sv / l : vec2(0.0, 1.0), q = dir * position.y * (w + min(l * 0.5, w * 1.1)) + vec2(dir.y, -dir.x) * position.x * w;
+    p += camR * q.x + camU * q.y;
+    vAlpha = min(full / w * 1.2, 1.0) * smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.75, 1.0, f));
+  } else if (kind < 1.5) {
+    // thrown melt: heavy, it only flies its arc, and cools a little on the way
+    vec3 v = iB.xyz - vec3(0.0, 9.81 * age, 0.0);
+    p = iA.xyz + iB.xyz * age - vec3(0.0, 4.905 * age * age, 0.0);
+    vec2 sv = vec2(dot(v, camR), dot(v, camU));
+    float l = length(sv), w = max(iC.y, 0.0007 * length(p - uCamPos));
+    vec2 dir = l > 1e-4 ? sv / l : vec2(0.0, 1.0), q = dir * position.y * w * (1.0 + 0.28 * min(l, 2.5)) + vec2(dir.y, -dir.x) * position.x * w * (1.0 - 0.07 * min(l, 2.5));
+    p += camR * q.x + camU * q.y;
+    hot -= 0.26 * f + 0.1 * age;
+    vAlpha = smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.92, 1.0, f));
+  } else {
+    // a sheet of flame: it stands on its foot and leans on the wind, and its tongues lick up through it (emberFrag)
+    float y = position.y * 0.5 + 0.5, H = iC.y * (0.6 + 0.4 * smoothstep(0.0, 0.4, f)), W = iC.y * 0.42;
+    p = iA.xyz + iB.xyz * age + (vec3(0.0, 1.0, 0.0) + vec3(wind.x, 0.0, wind.y) * 0.34 * y) * y * H + camR * position.x * W;
+    vAlpha = smoothstep(0.0, 0.1, f);
+    pull = 0.2;
+  }
+#else
+  float r;
+  vec4 dyn = dynAt(iA.xz);
+  if (kind < 3.5) {
+    // smoke: it slows in the air at once, rises, and goes off on the wind as it spreads
+    float slow = 0.3 * (1.0 - exp(-age / 0.3));
+    p = iA.xyz + iB.xyz * slow + vec3(0.0, 0.62 * age * (1.0 - 0.3 * f), 0.0) + vec3(wind.x, 0.0, wind.y) * 0.34 * age * smoothstep(0.0, 1.6, age);
+    p.xz += 0.1 * age * vec2(sin(age * 1.1 + s * 40.0), cos(age * 0.9 + s * 60.0));
+    r = iC.y * (0.6 + 1.5 * sqrt(f));
+    vAlpha = smoothstep(0.0, 0.14, f) * (1.0 - f) * (1.0 - f) * 1.5;
+  } else {
+    // ash a stroke has thrown up: it billows out of the groove, stops at once in the air, hangs, and goes off on the wind as it settles
+    float slow = 0.2 * (1.0 - exp(-age / 0.2));
+    p = iA.xyz + iB.xyz * slow + vec3(wind.x, 0.0, wind.y) * 0.3 * age;
+    r = iC.y * (0.55 + 1.15 * sqrt(f));
+    p.y += r * 0.3 + 0.1 * age - 0.11 * age * age;
+    vAlpha = smoothstep(0.0, 0.08, f) * pow(1.0 - f, 1.5) * 1.6;
+  }
+  // in the colour of the ash, lighter up in the air and into the distance; what is under it lights it from there
+  float tone = kind < 3.5 ? 0.2 + 0.2 * dyn.g * uKey.x : coverTone(iA.xz, vec3(0.0, 1.0, 0.0), dyn, vec4(0.5)) + 0.13;
+  vec3 ash = textureLod(uLut, vec2(clamp(tone, 0.002, 0.998), lutY(uSnowC.y)), 0.0).rgb * skyLit(vec3(0.0, 1.0, 0.0), dyn.g);
+  vTop = mix(ash, uBg, kind < 3.5 ? 0.18 : 0.1);
+  float high = max(p.y - terrainAt(p.xz).x, 0.0);
+  vUnder = vec3(1.0, 0.36, 0.1) * (textureLod(uFlyL, rectUv(p.xz, uFlyR), 0.0).r * exp(-high / 0.8) * uMagK.x * 0.55 + iC.w * exp(-age * 1.1) * 0.8);
+  p += camR * position.x * r + camU * position.y * r * (kind < 3.5 ? 0.92 : 0.72);
+#endif
+  vS = vec3(f, s, hot);
+  vFog = fogAt(p);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+#ifdef SMOKY
+  pull = r * 0.6; // (so neither the ground nor a blade cuts a straight edge through it)
+#endif
+  if (pull > 0.0) {
+    vec4 q = projectionMatrix * viewMatrix * vec4(p + normalize(uCamPos - p) * pull, 1.0);
+    gl_Position.z = q.z / q.w * gl_Position.w;
+  }
+}
+`
+export const emberFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform vec4 uSpK;
+uniform vec2 uMagRow;
+uniform vec3 uBg;
+in vec2 vUv;
+in vec3 vS;
+in float vAlpha, vFog, vAge;
+flat in float vKind;
+#ifdef SMOKY
+in vec3 vTop, vUnder;
+#endif
+out vec4 o;
+float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n2(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), u.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), u.x), u.y);
+}
+vec3 heat(float t) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), (uMagRow.x + 0.5) / uSpK.w), 0.0).rgb; }
+void main() {
+  float a, r = length(vUv), f = vS.x, s = vS.y;
+  vec3 c;
+#ifdef SMOKY
+  // a billow: it curls as it opens and wears away in wisps
+  float curl = 0.65 * n2(vUv * 1.8 + s * 41.0 - vec2(0.0, f * 1.4)) + 0.35 * n2(vUv * 4.3 + s * 17.0 + vec2(f, 0.0));
+  a = smoothstep(1.0, 0.1, r + 0.95 * (curl - 0.45)) * smoothstep(0.0, 0.4, curl - 0.4 * f + 0.1) * vAlpha * (vKind < 3.5 ? 0.5 : 0.62);
+  float up = smoothstep(-0.7, 0.7, vUv.y + 1.6 * (curl - 0.5));
+  c = vTop * (vKind < 3.5 ? mix(0.76, 1.08, up) : mix(0.84, 1.1, up)) + vUnder * mix(0.95, 0.12, up);
+#else
+  if (vKind < 0.5) {
+    a = 1.0 - smoothstep(0.35, 1.0, r * mix(0.85, 1.25, n2(vUv * 1.3 + s * 53.0)));
+    c = heat(vS.z + 0.1 * (1.0 - r));
+  } else if (vKind < 1.5) {
+    // (a blob of it: hottest where it is thickest)
+    a = 1.0 - smoothstep(0.68, 0.95, r * mix(0.85, 1.25, n2(vUv * 1.2 + s * 53.0)));
+    c = heat(vS.z + 0.16 * (0.55 - r));
+  } else {
+    // Three tongues of it side by side, each round at its foot, bent by the air that runs up it and drawn out to a point; at the
+    // end they come away from what burns and are gone. In a few flat tones, the hottest low down at its heart
+    float y = vUv.y * 0.5 + 0.5, t = vAge, late = smoothstep(0.5, 1.0, f), in_ = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float n = float(i) - 1.0, k = fract(s * (37.0 + 23.0 * n) + 0.31 * n), k2 = fract(k * 7.3), foot = (0.04 + 0.12 * k2) * abs(n) + 0.34 * late;
+      float h = (0.6 + 0.4 * k2) * (1.0 - 0.36 * abs(n)) * (0.84 + 0.16 * sin(t * (5.0 + 4.0 * k) + k * 30.0)) - foot, v = (y - foot) / h;
+      if (v <= 0.0 || v >= 1.0) continue;
+      float bend = v * (0.26 * sin(y * 4.6 - t * 7.5 + k * 40.0) + 0.12 * sin(y * 11.0 - t * 12.0 + k2 * 40.0)) - 0.16 * n * v;
+      float w = 0.38 * sqrt(min(v * 3.6, 1.0)) * pow(1.0 - v, 0.85) * (1.0 - 0.7 * late) * (1.0 - 0.2 * abs(n));
+      in_ = max(in_, (w - abs(vUv.x - 0.4 * n - 0.2 * (k - 0.5) - bend)) / 0.38);
+    }
+    // (its rim is thin: one flame in front of another darkens it but little)
+    a = smoothstep(0.0, 0.07, in_) * mix(0.32, 0.94, smoothstep(0.1, 0.26, in_)) * mix(0.4, 1.0, smoothstep(0.0, 0.25, y)) * (1.0 - 0.75 * late * late);
+    c = heat(vS.z * (0.47 + 0.16 * smoothstep(0.12, 0.2, in_) + 0.14 * smoothstep(0.36, 0.48, in_) + 0.1 * smoothstep(0.62, 0.76, in_)) - 0.13 * y);
+  }
+  a *= vAlpha;
+#endif
+  a *= 1.0 - 0.7 * vFog;
+  if (a <= 0.004) discard;
+  o = vec4(mix(c, uBg, vFog) * a, a);
+}
+`
+// ---- falling ash (the Volcano) -------------------------------------------------------------------------------
+// Flakes of it coming down round the focus, light and slow, each rocking from side to side as a leaf does, now broad to the eye and
+// now edge on. Grey, the colour of what they fall on, a few of them dark cinders; over the magma it lights them from below.
+export const ashVert = FIELDS + /* glsl */ `
+in vec4 aFlake; // its place in the box (0..1), its height there, a number of its own
+uniform vec4 uFall;   // the box's width and height (m), a flake's size (m), how many are out (share of them)
+uniform vec4 uFallAt; // the focus (m), the clock (s)
+uniform vec2 uFallen; // how far the wind has carried them, how far they have fallen (m)
+uniform vec4 uMagK;
+out vec2 vUv;
+out float vTone, vFog, vAlpha;
+flat out float vOwn;
+out vec3 vSky;
+void main() {
+  float ph = aFlake.w * 37.0, r = fract(ph * 11.3), out_ = uFall.w - r;
+  if (out_ <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float k = fract(ph * 4.3), sw = uFallAt.w * (1.2 + 1.1 * fract(ph * 2.3)) + ph * 6.0, a = ph * 9.0;
+  vec2 xz = aFlake.xy * uFall.x + uWindDir * (0.7 + 0.6 * fract(ph * 1.7)) * uFallen.x + vec2(cos(a), sin(a)) * 0.1 * sin(sw);
+  xz = uFallAt.xz + mod(xz - uFallAt.xz + 0.5 * uFall.x, uFall.x) - 0.5 * uFall.x;
+  float ground = max(terrainAt(xz).x, 0.0), y = uFall.y * (1.0 - fract(aFlake.z + uFallen.y * (0.6 + 0.8 * k) / uFall.y));
+  vec3 c = vec3(xz.x, ground + y - 0.03 * cos(2.0 * sw), xz.y);
+  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  float d = length(c - uCamPos), turn = a + 0.8 * sin(sw * 0.7), edge = mix(0.3, 1.0, abs(cos(sw + 0.6)));
+  float big = pow(fract(ph * 3.1), 2.5), s = max(uFall.z * (0.6 + 1.7 * big), 0.00045 * d) * smoothstep(2.5, 6.0, d) * clamp(out_ / 0.04, 0.0, 1.0);
+  vec2 q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * (position.xy * vec2(1.0, edge)) * s;
+  vec3 p = c + camR * q.x + camU * q.y;
+  vUv = position.xy;
+  vOwn = ph;
+  vAlpha = smoothstep(0.0, 0.12, y) * mix(0.42, 0.85, smoothstep(0.05, 0.5, big));
+  vec4 dyn = dynAt(xz);
+  vTone = (fract(ph * 5.3) < 0.3 ? 0.14 : 0.36) + 0.16 * fract(ph * 8.9) + 0.1 * (edge - 0.6);
+  vSky = skyLit(vec3(0.0, 1.0, 0.0), dyn.g) + vec3(2.4, 0.75, 0.15) * textureLod(uFlyL, rectUv(xz, uFlyR), 0.0).r * exp(-y / 0.9) * uMagK.x;
+  vFog = 0.7 * fogAt(p);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+export const ashFrag = /* glsl */ `
+uniform sampler2D uLut;
+uniform vec4 uSpK, uSnowC;
+uniform vec3 uBg;
+in vec2 vUv;
+in float vTone, vFog, vAlpha;
+flat in float vOwn;
+in vec3 vSky;
+out vec4 o;
+void main() {
+  float q = atan(vUv.y, vUv.x), r = length(vUv) * (1.2 + 0.2 * sin(2.0 * q + vOwn * 5.0) + 0.16 * sin(3.0 * q + vOwn * 11.0) + 0.1 * sin(5.0 * q + vOwn * 17.0));
+  float a = (1.0 - smoothstep(0.45, 1.0, r)) * vAlpha;
+  if (a <= 0.01) discard;
+  o = vec4(mix(texture(uLut, vec2(clamp(vTone, 0.002, 0.998), (uSnowC.y + 0.5) / uSpK.w)).rgb * vSky, uBg, vFog), a);
 }
 `
 // the Marsh's rain: the same quads, drawn after the water's pass (so a streak over a pool shows the
@@ -4929,6 +5877,11 @@ uniform vec4 uAir;  // how much haze (1/m), the height it thins over (m), how mu
 uniform vec4 uAir2; // the ground's height at the focus (m), how far the wind has carried it (m), how uneven its banks are, the sky's share of its light
 uniform float uAirF; // how far off the focus is (m)
 uniform vec3 uRayCol, uBg; // the sunlit air's colour, the shaded air's
+#ifdef HOT
+uniform sampler2D uFlyL; // the magma's light on the land (lava.js)
+uniform vec4 uFlyR, uMagK;
+uniform vec2 uDust; // the ash on the wind: how much of it, how far it has come (m)
+#endif
 in vec2 vUv;
 out vec4 o;
 int b2(ivec2 c) { return ((c.x ^ c.y) & 1) * 2 + (c.y & 1); }
@@ -4961,6 +5914,40 @@ void main() {
   float lit = 1.0 - exp(-uAir.x * all * share * share * (0.2 + 0.8 * az + uAir.z * s * s * s));
   float veil = 1.0 - exp(-uAir.x * all * uAir2.w);
   o = vec4(uBg * veil * (1.0 - lit) + uRayCol * lit, veil + 0.6 * lit * (1.0 - veil));
+#ifdef HOT
+  // the fumes that lie over the magma, lit from under: thickest just off it, in wisps that rise and drift
+  vec3 hit = uCamPos + v * T;
+  float hs = max(hit.y - textureLod(uTerrain, (hit.xz - uTerrRect.xy) / uTerrRect.zw, 0.0).r, 0.0), hot = 0.0;
+  int n4 = LOOP_N(uTerrain, 4);
+  for (int i = 0; i < n4; i++) {
+    float h = 0.1 + 0.3 * float(i) * (1.0 + 0.3 * float(i));
+    if (h < hs) continue;
+    vec2 q = hit.xz - v.xz * (h - hs) / max(-v.y, 0.15);
+    float wisp = textureLod(uSandN, (q - uWindDir * (uAir2.y * 1.4 + h * 0.8)) * vec2(0.055, 0.055) - h * 0.05, 0.0).g;
+    hot += textureLod(uFlyL, (q - uFlyR.xy) / uFlyR.zw, 0.0).r * exp(-h / 0.7) * (0.25 + 1.5 * smoothstep(0.3, 0.75, wisp));
+  }
+  hot = 1.0 - exp(-hot * uMagK.y);
+  o.rgb += vec3(0.98, 0.36, 0.12) * hot * (1.0 - 0.6 * o.a);
+  o.a = min(o.a + 0.35 * hot * (1.0 - o.a), 1.0);
+  // and the ash the wind drives along the ground: low banks of it, drawn out the way they go, thickest where a gust passes,
+  // that open and close as they run. The sky and the sun light them, and the magma, from under, where they cross it
+  int nd = uDust.x > 0.0 ? n4 : 0;
+  float dust = 0.0, under = 0.0;
+  for (int i = 0; i < nd; i++) {
+    float h = 0.05 + 0.2 * float(i) * (1.0 + 0.3 * float(i));
+    if (h < hs) continue;
+    vec2 q = hit.xz - v.xz * (h - hs) / max(-v.y, 0.15), w = vec2(dot(q, uWindDir) - uDust.y * (0.9 + 0.3 * h), dot(q, vec2(-uWindDir.y, uWindDir.x)));
+    float a = textureLod(uSandN, w * vec2(0.022, 0.056) + vec2(0.0, 0.06 * h), 0.0).g, b = textureLod(uSandN, vec2(w.x + 0.3 * uDust.y, w.y) * vec2(0.05, 0.12) + 0.37, 0.0).g;
+    float gust = textureLod(uDyn, (q - uDynRect.xy) / uDynRect.zw, 0.0).r, d = smoothstep(0.62, 1.05, a + 0.45 * (b - 0.5) + 0.3 * gust) * exp(-h / 0.42);
+    dust += d;
+    under += d * textureLod(uFlyL, (q - uFlyR.xy) / uFlyR.zw, 0.0).r;
+  }
+  under /= max(dust, 1e-4);
+  dust = 0.62 * (1.0 - exp(-1.1 * dust * uDust.x));
+  vec3 ash = mix(uBg, uRayCol, 0.25 + 0.4 * share * uAir.w) + vec3(1.0, 0.38, 0.1) * under * uMagK.x * 0.6;
+  o.rgb = mix(o.rgb, ash, dust);
+  o.a = mix(o.a, 1.0, dust);
+#endif
 }
 `
 export const airBlurFrag = /* glsl */ `
@@ -5013,8 +6000,11 @@ void main() {
 export const brightFrag = /* glsl */ `
 uniform sampler2D uSrc;
 uniform vec2 uTexel;  // the source's texel
-uniform vec4 uBloomK; // threshold, knee, 1: the light in the air lies over it, -
+uniform vec4 uBloomK; // threshold, knee, 1: the light in the air lies over it, how strongly what glows of itself does (GLOW)
 uniform sampler2D uAirTex;
+#ifdef GLOW
+uniform sampler2D uGlowTex; // the scene: its alpha is 1 less how much of what is there glows of itself (the Volcano's magma)
+#endif
 in vec2 vUv;
 out vec4 o;
 void main() {
@@ -5025,6 +6015,11 @@ void main() {
   float soft = clamp(l - uBloomK.x + uBloomK.y, 0.0, 2.0 * uBloomK.y);
   soft = soft * soft / (4.0 * uBloomK.y + 1e-4);
   o = vec4(c * max(soft, l - uBloomK.x) / max(l, 1e-4), 1.0);
+#ifdef GLOW
+  vec2 px = 1.0 / vec2(textureSize(uGlowTex, 0));
+  float g = 1.0 - 0.25 * (texture(uGlowTex, vUv - px).a + texture(uGlowTex, vUv + px).a + texture(uGlowTex, vUv + vec2(px.x, -px.y)).a + texture(uGlowTex, vUv + vec2(-px.x, px.y)).a);
+  o.rgb = max(o.rgb, c * g * uBloomK.w);
+#endif
 }
 `
 // separable Gaussian (9 taps through 5 linear fetches); reading a bigger texture into a smaller target
@@ -5132,6 +6127,10 @@ uniform float uOn;
 uniform float uDebug;
 uniform vec4 uShimmer; // heat haze over the far sand: amount (px at 1080p), its clock, -, -
 uniform vec4 uStars;   // the sun's stars on the water (sunStars): how many (0 none), the clock (s), -, -
+#ifdef HOT
+uniform sampler2D uFlyL; // the magma's light on the land (lava.js)
+uniform vec4 uFlyR;
+#endif
 in vec2 vUv;
 out vec4 o;
 // The sun glinting in the water's highlights: stars of light (a bright core, a soft glow and four short
@@ -5181,14 +6180,35 @@ vec3 sunStars(vec3 col) {
 void main() {
   // heat haze: the far ground wavers, in fine bands rising and drifting, nothing near the eye
   vec2 uv = vUv;
+#ifdef HOT
+  if (uShimmer.x > 0.0) {
+    // what is seen through the hot air that stands over the magma wavers (it is taken where the eye's way passes 0.4 m over it)
+    vec4 h4 = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 hv = normalize(mat3(uCamWorld) * (h4.xyz / h4.w));
+    vec2 q = uCamPos.xz + hv.xz * (uCamPos.y - 0.4) / max(-hv.y, 0.1);
+    // (and nothing that stands before it: that air's depth, against what is there)
+    float at = (uCamPos.y - 0.4) / max(-hv.y, 0.1) * dot(hv, -uCamWorld[2].xyz);
+    float k = smoothstep(0.3, 0.95, textureLod(uFlyL, (q - uFlyR.xy) / uFlyR.zw, 0.0).r) * smoothstep(0.1, 0.5, viewDepth(vUv) - at) * uShimmer.x / 1080.0, t = uShimmer.y;
+    if (uOn > 0.5) k *= 1.0 - smoothstep(0.0, 0.3, textureLod(uBlur, vUv, 0.0).a); // (nor the soft edge round what is out of focus there)
+    uv += vec2(sin(vUv.y * 92.0 - t * 5.2 + 2.2 * sin(vUv.x * 23.0 + t * 0.9)), 0.6 * sin(vUv.y * 61.0 - t * 4.1 + 2.7 * sin(vUv.x * 31.0 - t * 0.7))) * k;
+    if (viewDepth(uv) < at) uv = vUv;
+  }
+#else
   if (uShimmer.x > 0.0) {
     float k = smoothstep(11.0, 26.0, viewDepth(vUv)) * uShimmer.x / 1080.0;
     float w = sin(vUv.y * 380.0 - uShimmer.y * 9.0 + sin(vUv.x * 37.0 + uShimmer.y * 1.3) * 2.5);
     uv += vec2(0.35 * sin(vUv.y * 170.0 + uShimmer.y * 4.0 + vUv.x * 23.0), w) * k;
   }
+#endif
   vec4 s = texture(uScene, uv);
   float d = viewDepth(uv);
   float c = cocAt(d, uv);
+#ifdef HOT
+  // (the pixels along the edge of a blade that is out of focus near the eye hold some of its colour, and the depth of what
+  // is behind it: they go with the blade, or over the dark crust they were a fine dotted line round it)
+  vec2 e = 1.0 / vec2(textureSize(uDepth, 0));
+  c = max(abs(c), -cocAt(min(min(viewDepth(uv + vec2(e.x, 0.0)), viewDepth(uv - vec2(e.x, 0.0))), min(viewDepth(uv + vec2(0.0, e.y)), viewDepth(uv - vec2(0.0, e.y)))), uv));
+#endif
   vec3 col = withRays(s.rgb, uv, d);
   if (uOn > 0.5) {
     vec4 b = texture(uBlur, uv);

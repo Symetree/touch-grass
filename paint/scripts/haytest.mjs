@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { createHay, drySun, dryStop } from '../src/hay.js'
 import { DEFAULTS, clone } from '../src/params.js'
 import { RARITY, SPECIES } from '../src/species.js'
-import { DUST, RAIN, SHOWERS, WEATHER } from '../src/daylight.js'
+import { DUST, RAIN, SHOWERS, SMOKE, WEATHER } from '../src/daylight.js'
 
 const P = () => clone(DEFAULTS), H = DEFAULTS.hay
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), `${msg ?? ''} got ${a}, expected ${b}`)
@@ -137,7 +137,7 @@ describe('how well the sun dries', () => {
   })
 
   test('none in the rain, on any map, nor in thick snowfall; a few flakes only slow it', () => {
-    for (const w of [...SHOWERS, ...RAIN, ...DUST]) assert.equal(at(40, w) > 0, !(w.rain > 0), `${w.name}: ${at(40, w)}`)
+    for (const w of [...SHOWERS, ...RAIN, ...DUST, ...SMOKE]) assert.equal(at(40, w) > 0, !(w.rain > 0), `${w.name}: ${at(40, w)}`)
     const snow = Object.fromEntries(WEATHER.map((w) => [w.key, at(25, w)]))
     assert.equal(snow.clear, 1)
     assert.ok(snow.flurries > 0.4 && snow.flurries < 0.9, `flurries: ${snow.flurries}`)
@@ -149,14 +149,15 @@ describe('how well the sun dries', () => {
     assert.equal(dryStop(40, SHOWERS[0]), '')
     assert.equal(dryStop(5, SHOWERS[0]), '')
     assert.equal(dryStop(-3, SHOWERS[0]), 'night')
-    for (const w of [...SHOWERS, ...RAIN, ...DUST]) assert.equal(dryStop(40, w), w.rain > 0 ? 'rain' : '', w.name)
+    for (const w of [...SHOWERS, ...RAIN, ...DUST, ...SMOKE]) assert.equal(dryStop(40, w), w.rain > 0 ? 'rain' : '', w.name)
     assert.deepEqual(WEATHER.map((w) => dryStop(25, w)), ['', '', 'snow', 'snow'])
-    for (const w of [...SHOWERS, ...RAIN, ...DUST, ...WEATHER]) for (const el of [-20, 0, 1, 3, 10, 40]) assert.equal(dryStop(el, w) === '', drySun(el, w) > 0.01, `${w.name} at ${el}`)
+    for (const w of [...SHOWERS, ...RAIN, ...DUST, ...SMOKE, ...WEATHER]) for (const el of [-20, 0, 1, 3, 10, 40]) assert.equal(dryStop(el, w) === '', drySun(el, w) > 0.01, `${w.name} at ${el}`)
   })
 
-  test('less through dust and cloud', () => {
-    const [, , haze, storm] = DUST
+  test('less through dust, cloud and smoke', () => {
+    const [, , haze, storm] = DUST, [calm, , , eruption] = SMOKE
     assert.ok(at(40, haze) < 1 && at(40, storm) < at(40, haze) && at(40, storm) > 0)
+    assert.ok(at(40, calm) < 1 && at(40, eruption) < at(40, calm) && at(40, eruption) > 0)
   })
 })
 

@@ -149,6 +149,14 @@ export const DEFAULTS = {
   // lighter wind). dunes / mesa / range: how dark the dunes' shadows on each other, a mesa's out of
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
   sand: { soak: 20, fills: 45, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 0.35, groove: 0.17, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
+  // the Volcano map (Map list, M): a river of magma through a plain of ash, under smoke (VOLCANO keys in daylight.js).
+  // weather (Weather list, W): calm / drifting ash / ashfall / eruption (SMOKE in daylight.js). Its ash is the Dunes'
+  // sand by another name, and what they share is as there: grass .. refill. The magma: flow, how fast it runs (× about
+  // 0.3 m/s); heat, how much of its crust is torn open (0 as it is .. 1 all but gone; less than 0, more crust); crust,
+  // how much of it there is; cracks, how many run off it into the banks. glow: how much of its light falls on the
+  // land; bloom, how far it glows in the finish
+  volcano: { weather: 'breezy', grass: 0.5, base: 0.6, slope: 0.65, shade: 0.34, ripples: 0.14, groove: 0.13, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
+    flow: 1, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

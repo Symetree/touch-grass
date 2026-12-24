@@ -29,7 +29,7 @@ import { KIND_W, KIND_MAX, kindTable, kinds as drawn } from './cut.js'
 const ROWS = 6
 const TAU = Math.PI * 2, HALF = Math.PI / 2
 // what a piece is on (clipVert reads it)
-export const ON = { AIR: 0, TURF: 1, GRASS: 2, WATER: 3, ROCK: 4, COVER: 5 }
+export const ON = { AIR: 0, TURF: 1, GRASS: 2, WATER: 3, ROCK: 4, COVER: 5, MAGMA: 6 }
 const DEAD = 0, HELD = 1, AIR = 2, COMES = 3, LIES = 4, FLOATS = 5, SLIPS = 6, SLIDES = 7
 const ROLL = 0, SWAY = 1, SPIN = 2, TUMBLE = 3
 const GONE = 1.4 // (s) how long one takes to go at the end (as in clipVert)
@@ -86,13 +86,14 @@ export function createClippings(material, world, max = 4096) {
   const vx = f32(), vy = f32(), vz = f32(), spin = f32(), veer = f32(), age = f32(), hold = f32()
   const fall = f32(), drag = f32(), sail = f32(), stiff = f32(), flat = f32(), left = f32()
   const gy = f32(), gh = f32(), sx = f32(), sz = f32() // what is under it, and where it was when that was asked
+  const ax = f32(), az = f32(), lift = f32() // and how the air goes there but for the wind: along (m/s), and what share of its fall it holds up
   const ty = f32(), tp = f32(), tr = f32(), tc = f32() // how it will lie: height, pitch, roll, curl
   const P2 = { x: f32(), z: f32() } // (for world.keep)
   let next = 0, hi = 0, alive = 0, now = 0
   let lo1 = max, hi1 = 0, lo2 = max, hi2 = 0 // what has changed since the last upload: of A B C, and of D E F
   const moved = (i) => { if (i < lo1) lo1 = i; if (i >= hi1) hi1 = i + 1 }
   const rnd = () => Math.random()
-  const U = { y: 0, on: ON.TURF, h: 0, floor: 0, gx: 0, gz: 0 }, W = { x: 0, z: 0, turn: 0, level: 0 }
+  const U = { y: 0, on: ON.TURF, h: 0, floor: 0, gx: 0, gz: 0 }, H = { x: 0, z: 0, lift: 0 }, W = { x: 0, z: 0, turn: 0, level: 0 }
 
   // ---- made ------------------------------------------------------------------------------------------------
   // the ones whose places will be wanted in the next second and a half go now, so none is seen to be taken away: that is
@@ -313,6 +314,7 @@ export function createClippings(material, world, max = 4096) {
     world.under(A[k], A[k + 2], U, slope)
     gy[i] = U.y; gh[i] = U.h; onto[i] = U.on
     sx[i] = A[k]; sz[i] = A[k + 2]
+    if (world.draught?.(A[k], A[k + 2], H)) { ax[i] = H.x; az[i] = H.z; lift[i] = H.lift } else ax[i] = az[i] = lift[i] = 0
   }
   // how high over what is under it a piece comes to rest: on stubble, partly down in it
   const over = (i) => onto[i] === ON.TURF ? 0.006 + gh[i] * (0.42 + 0.5 * F[i * 4 + 3]) : onto[i] === ON.GRASS ? gh[i] * 0.8 : 0.006
@@ -328,7 +330,7 @@ export function createClippings(material, world, max = 4096) {
     if (B[k + 3] < 1) B[k + 3] = smooth(a / 0.2)
     // the air: the wind, slower near the ground, and how this one falls through it
     const w = Math.min(1, 0.2 + 1.4 * Math.max(0, A[k + 1] - gy[i])) * (0.7 + 0.6 * s)
-    let tx = wx * w, tz = wz * w, down = fall[i]
+    let tx = wx * w + ax[i], tz = wz * w + az[i], down = fall[i] * (1 - lift[i])
     const yaw = B[k], sn = Math.sin(yaw), cs = Math.cos(yaw)
     if (how[i] === ROLL) {
       B[k + 2] += spin[i] * dt
@@ -410,7 +412,8 @@ export function createClippings(material, world, max = 4096) {
       tp[i] = nearest(B[k + 1], s < 0.5 ? 1.05 : -1.05)
       return
     }
-    C[k + 3] = now + left[i]
+    C[k + 3] = now + (on === ON.MAGMA ? GONE * (1 + 0.3 * s) : left[i]) // (on the Volcano's magma it burns up: clipVert)
+    if (on === ON.MAGMA) world.burn?.(A[k], rest, A[k + 2])
     if (on === ON.WATER) {
       st[i] = FLOATS
       C[k + 3] = now + left[i] * 0.7

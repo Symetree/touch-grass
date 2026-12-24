@@ -131,6 +131,58 @@ export const DESERT = [
 ]
 for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k.same], h: k.h, name: k.name })
 
+// The Volcano (P.volcano): the same hours seen through smoke. The day is dim and grey-violet, the low sun comes through
+// amber, and by night the magma is most of the light there is. As the Dunes' keys: cover is the ash's ramp (cool, lavender in its
+// lights), rock the bare rock's (near-black plum to slate), grass what the summer's turns to there, and tuft what the grass that
+// has taken hold in the ash has (Ashgrass: a dusky violet, that takes on the hour's own warmth); dust is what the smoke fills the
+// distance with; glow, the colour of what glows in the finish: here that is the magma, so it is warm at every hour, and
+// strongest in the dark.
+export const VOLCANO = [
+  { h: 0, name: 'night', shade: 0.8, rays: 0, rayCol: '#a9b4cf', bg: '#1f1823', dust: '#2b1d22', glow: '#ffb488', bloom: 1.5, thresh: 1.2, corner: '#0d0912', sat: 1.02, fog: 1.1, haze: 0.2, sparkle: 0.2, lift: '#0e0a16', gain: '#e8cdbd', split: 0.6, leak: 0, drift: 0.3,
+    cover: ['#0a0911', '#11101a', '#1a1926', '#252433', '#333141', '#454353', '#5d5a69', '#7a7683'],
+    rock: ['#050408', '#09080e', '#0f0d15', '#16141e', '#1f1c28', '#2b2835', '#3b3745', '#504b59'],
+    grass: ['#040c0c', '#081312', '#0d1b19', '#142521', '#1d302b', '#2a3f38', '#3c5147', '#546759'],
+    tuft: ['#09080d', '#0f0d15', '#17151f', '#211d2b', '#2d2837', '#3b3544', '#4b4352', '#5d5461'] },
+  { h: 4.6, name: 'night', same: 0 },
+  { h: 5.6, name: 'first light', shade: 0.45, rays: 0, rayCol: '#e6bfa6', bg: '#65596a', dust: '#6a5757', glow: '#ffb98f', bloom: 1.15, thresh: 1.2, corner: '#231c2b', sat: 1.02, fog: 1.15, haze: 0.26, sparkle: 0.15, lift: '#1b1526', gain: '#efd2c0', split: 0.7, leak: 0.3, drift: 0.3,
+    cover: ['#191623', '#282433', '#3a3545', '#504958', '#69606b', '#857a80', '#a49796', '#c4b4ac'],
+    rock: ['#0c0a11', '#14111b', '#1f1a26', '#2c2632', '#3b343f', '#4d454f', '#645a62', '#807479'],
+    grass: ['#0d1816', '#17251e', '#253427', '#374531', '#4d583c', '#676e4a', '#868760', '#a7a27c'],
+    tuft: ['#17131e', '#241f2e', '#352e40', '#494053', '#5f5466', '#786a78', '#938289', '#ae9c9c'] },
+  { h: 6.9, name: 'smoky morning', shade: 0.85, rays: 0, rayCol: '#f2c69c', bg: '#a08a84', dust: '#94796c', glow: '#ffc198', bloom: 0.9, thresh: 1.3, corner: '#3a2d38', sat: 1.02, fog: 1.1, haze: 0.28, sparkle: 0.2, lift: '#2a2030', gain: '#f6dcc2', split: 0.75, leak: 0.6, drift: 0.3,
+    cover: ['#231d2a', '#372f3c', '#4f4550', '#6b5e65', '#89797a', '#a89690', '#c5b3a5', '#dfcdb9'],
+    rock: ['#120f16', '#1e1922', '#2d252e', '#3f343c', '#54464b', '#6c5b5c', '#887372', '#a78f8a'],
+    grass: ['#172117', '#26321e', '#3a4527', '#525930', '#6d6e3b', '#8b864a', '#aba163', '#cabc82'],
+    tuft: ['#17131d', '#241e2b', '#342c3b', '#473d4c', '#5c4f5b', '#73646b', '#8c7c7c', '#a8968e'] },
+  { h: 10, name: 'smoky day', shade: 0.85, rays: 0, rayCol: '#e9dccb', bg: '#8f8793', dust: '#857b83', glow: '#ffc8a4', bloom: 0.75, thresh: 1.4, corner: '#3b3543', sat: 1.02, fog: 1, haze: 0.2, sparkle: 0.2, lift: '#292435', gain: '#efe6e4', split: 0.6, leak: 0.2, drift: 0.3,
+    cover: ['#29242f', '#3b3541', '#504955', '#676069', '#80787f', '#9a9297', '#b4acae', '#cdc6c5'],
+    rock: ['#151219', '#201b25', '#2e2732', '#3e3641', '#504753', '#655b67', '#7e737e', '#9b9098'],
+    grass: ['#1a2419', '#293522', '#3c482b', '#525c35', '#6a7141', '#858750', '#a3a067', '#c1b985'],
+    tuft: ['#17141f', '#231f2d', '#322d3e', '#433c50', '#554c61', '#696074', '#7f7588', '#988e9e'] },
+  { h: 15, name: 'smoky day', same: 4 },
+  { h: 17.5, name: 'amber evening', shade: 1, rays: 0, rayCol: '#ffb878', bg: '#b58a6b', dust: '#a2745a', glow: '#ffbb88', bloom: 0.95, thresh: 1.3, corner: '#43293a', sat: 1.03, fog: 1.05, haze: 0.3, sparkle: 0.25, lift: '#2f1b2a', gain: '#fad8b0', split: 0.9, leak: 0.9, drift: 0.3,
+    cover: ['#241b29', '#3a2b38', '#554047', '#745753', '#94705f', '#b48d6e', '#d1ab83', '#e9ca9e'],
+    rock: ['#130e15', '#20161f', '#31222a', '#463136', '#5e4242', '#79564e', '#97705f', '#b78e77'],
+    grass: ['#182016', '#282f1c', '#3e4124', '#57532b', '#736733', '#937f3f', '#b59a52', '#d6b86f'],
+    tuft: ['#1a141f', '#291f2d', '#3b2d3c', '#503c49', '#684e57', '#826564', '#9d7f73', '#ba9b85'] },
+  { h: 18.6, name: 'red sunset', shade: 0.95, rays: 0, rayCol: '#f7935c', bg: '#94604f', dust: '#8a5648', glow: '#ffae7c', bloom: 1.1, thresh: 1.25, corner: '#331c2e', sat: 1.03, fog: 1.1, haze: 0.32, sparkle: 0.25, lift: '#25142a', gain: '#f8c49a', split: 0.95, leak: 0.9, drift: 0.3,
+    cover: ['#1d1524', '#302231', '#4a333f', '#694749', '#8b5c50', '#ad7659', '#cb946a', '#e4b585'],
+    rock: ['#0f0a12', '#1a111b', '#2a1b25', '#3d272e', '#543538', '#6e4742', '#8c5e50', '#ac7a65'],
+    grass: ['#101a16', '#1f291c', '#343a23', '#4d4a29', '#6a5c30', '#8b723a', '#af8c4b', '#d1a966'],
+    tuft: ['#17111d', '#241a2a', '#362638', '#4b3443', '#62454e', '#7d5a59', '#9a7365', '#b98f77'] },
+  { h: 19.5, name: 'ember dusk', shade: 0.4, rays: 0, rayCol: '#c3a9b4', bg: '#493a49', dust: '#4a343a', glow: '#ffb185', bloom: 1.35, thresh: 1.2, corner: '#1a1120', sat: 1.02, fog: 1.1, haze: 0.24, sparkle: 0.2, lift: '#160f1f', gain: '#efc9b2', split: 0.75, leak: 0.3, drift: 0.3,
+    cover: ['#121019', '#1d1a28', '#2c2838', '#3e384a', '#544c5b', '#6e646e', '#8c8083', '#ab9d99'],
+    rock: ['#09070d', '#100d15', '#19151f', '#241f2b', '#322b37', '#443b46', '#5a4f58', '#75676d'],
+    grass: ['#091312', '#111d19', '#1c2a21', '#2a382a', '#3c4834', '#525b40', '#6e7253', '#8e8c6d'],
+    tuft: ['#0f0d15', '#181520', '#241f2f', '#322b3e', '#42394e', '#554a5e', '#6a5f6d', '#81757e'] },
+  { h: 20.7, name: 'night', same: 0 },
+  { h: 24, name: 'night', same: 0 },
+]
+for (const k of VOLCANO) if (k.same !== undefined) Object.assign(k, { ...VOLCANO[k.same], h: k.h, name: k.name })
+// the magma's ramp, by how hot it is: crust gone dark, the dull red it goes through, orange, and the yellow of what has only
+// just come up. It is its own light, so no hour changes it
+export const MAGMA = ['#1d1418', '#3a1a1c', '#7a1f16', '#c23a12', '#ee6a14', '#ffa02a', '#ffd25e', '#fff0b0']
+
 // The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
 // water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through clear turquoise, up to
 // the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and
@@ -215,6 +267,16 @@ export const DUST = [
   { key: 'drizzle', name: 'drizzle', sun: 0.7, haze: 0.12, wind: 0.6, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.2, bury: 0.3, rain: 0.15, pool: 0 },
   { key: 'rain', name: 'rain', sun: 0.42, haze: 0.3, wind: 0.8, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.1, bury: 0.2, rain: 0.55, pool: 0.2 },
   { key: 'downpour', name: 'downpour', sun: 0.28, haze: 0.45, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.15, rain: 1, pool: 0.3 },
+]
+
+// The Volcano's weather. As the Dunes' (DUST), of ash in place of sand; and ash (how much of it falls out of the smoke),
+// embers (how many sparks the magma throws up), heat (how much hotter than on a calm day it runs, its crust torn
+// open), flow (how fast it runs: x P.volcano.flow).
+export const SMOKE = [
+  { key: 'calm', name: 'calm', sun: 0.9, haze: 0.06, wind: 0.35, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.1, bury: 0.1, rain: 0, ash: 0.03, embers: 0.6, heat: 0, flow: 1 },
+  { key: 'breezy', name: 'drifting ash', sun: 0.82, haze: 0.18, wind: 1.15, drift: 0.9, grains: 0.12, lift: 0.6, shimmer: 0.6, fill: 1, bury: 0.4, rain: 0, ash: 0.12, embers: 1, heat: 0, flow: 1 },
+  { key: 'ashfall', name: 'ashfall', sun: 0.42, haze: 0.6, wind: 0.6, drift: 0.2, grains: 0.04, lift: 0.8, shimmer: 0.2, fill: 1.8, bury: 0.8, rain: 0, ash: 1, embers: 0.7, heat: 0, flow: 0.9 },
+  { key: 'eruption', name: 'eruption', sun: 0.34, haze: 0.7, wind: 1.7, drift: 0.7, grains: 0.2, lift: 0.8, shimmer: 0.8, fill: 1.4, bury: 0.6, rain: 0, ash: 0.45, embers: 4.5, heat: 0.7, flow: 1.9 },
 ]
 
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
@@ -376,7 +438,7 @@ export function skyLight(S, sun, ground, out) {
 const _add = (v, c, k) => { v.x += c[0] * k; v.y += c[1] * k; v.z += c[2] * k }
 
 // the colour key at `hour`: { palette, bg, rayCol, shade, rays, name, cover }. A map's own keys (keys:
-// WINTER or DESERT, label for the name): w (0..1) brings in their light (haze, godrays, how much the
+// WINTER, DESERT or VOLCANO, label for the name): w (0..1) brings in their light (haze, godrays, how much the
 // light shapes the tone); straw (0..1) turns the grass's ramp to their grass. cover is the ground
 // cover's own ramp at this hour (the snow's, the sand's); film: its air and finish (the Dunes').
 export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'snow') {
@@ -401,7 +463,7 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
   let n = 0
   while (n < keys.length - 2 && keys[n + 1].h <= h) n++
   const wa = keys[n], wb = keys[n + 1], u = smooth((h - wa.h) / Math.max(wb.h - wa.h, 1e-6))
-  const extra = (k) => (wa[k] ? mixHex(wa[k], wb[k], u) : null), num = (k) => wa[k] + (wb[k] - wa[k]) * u
+  const extra = (k) => (wa[k] ? mixHex(wa[k], wb[k], u) : null), ramp = (k) => (wa[k] ? wa[k].map((c, j) => mixHex(c, wb[k][j], u)) : null), num = (k) => wa[k] + (wb[k] - wa[k]) * u
   const W = {
     cover: wa.cover.map((c, j) => mixHex(c, wb.cover[j], u)),
     // a map without a grass ramp of its own (the Marsh) keeps the summer one, turned
@@ -422,6 +484,8 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     rays: key.rays + (W.rays - key.rays) * winter,
     cover: W.cover,
     dust: W.dust,
+    rock: ramp('rock'),
+    tuft: ramp('tuft'),
     bed: extra('bed'),
     sky: extra('sky'),
     mist: extra('mist'),

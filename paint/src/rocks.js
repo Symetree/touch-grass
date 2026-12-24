@@ -434,6 +434,7 @@ export function createRocks(renderer, mat, U) {
   function update({ map, amount, lowest, x, z, level, sun, flow, mossRow }) {
     if (!map || amount <= 0) { group.visible = false; rect.z = rect.w = 0; S.map = ''; key = ''; return }
     build()
+    U.uRock.value = rt.texture // (the Exotic Dunes' rocks put a field of their own there: formations.js)
     const k = `${map} ${amount} ${lowest}`
     if (k !== key) { key = k; wear(map); S.map = map; S.amount = amount; S.lowest = lowest; cells.clear(); cx = 1e9 }
     const moved = Math.abs(x - cx) > 1 || Math.abs(z - cz) > 1

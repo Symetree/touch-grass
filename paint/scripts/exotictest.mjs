@@ -331,6 +331,17 @@ test('each weather has its own: haze, flying grains, and how far the mineral is 
   assert.ok(r.calm.spread < r.breezy.spread && r.breezy.spread < r.storm.spread, JSON.stringify(r))
 })
 
+test('the maps with rocks of their own get their own back after it', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, own = {}
+    for (const m of ['marsh', 'stream', 'volcano', 'beach']) { window.fresh(); g.setMap(m); g.step(2, 1 / 30); own[m] = g.U.uRock.value === g.rocks.rt.texture && g.U.uRockRect.value.z > 0 }
+    window.fresh()
+    own.here = g.U.uRock.value === g.forms.fieldRT.texture
+    return own
+  })
+  assert.deepEqual(r, { marsh: true, stream: true, volcano: true, beach: true, here: true })
+})
+
 test('none of it on another map, and no errors', async () => {
   const r = await page.evaluate(() => {
     const g = window.__paint, on = () => ({ rocks: g.forms.group.visible, dust: g.embers.smoke.visible, touch: g.U.uTouchN.value > 0 })

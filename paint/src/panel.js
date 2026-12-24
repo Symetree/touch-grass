@@ -24,7 +24,7 @@ const clamp = (v, r) => Math.min(r.max, Math.max(r.min, v))
 // tools: { clear, cam } what the two buttons at its top do, map(): the map you are on, and grass(): on a map with a grass of
 // its own, { here: that, elsewhere: what grows on the others }
 export function createPanel(P, onChange, music, tools = {}) {
-  const place = { tab: 'map', open: ['Wildflowers', 'Field', 'Colours', 'Game camera'], ...stored(PLACE) }
+  const place = { tab: 'map', open: ['Wildflowers', 'Field', 'Colours', 'Game camera', 'Ambience and effects'], ...stored(PLACE) }
   const get = (r, from = P) => r.key.split('.').reduce((o, k) => o[k], from)
   const set = (r, v) => {
     const path = r.key.split('.'), last = path.pop(), at = path.reduce((o, k) => o[k], P)

@@ -66,7 +66,7 @@ and six tabs:
 | **Grass** | the field, the blades, wind, the cursor's push, mowing and sowing |
 | **Light** | the colours, sun and moon, sky and haze, the shade overhead, godrays, shading |
 | **View** | the camera, focus blur, finish, performance, a reference picture pinned in the corner |
-| **Music** | the player (*The music*, below), its volume, fades and pauses |
+| **Sound** | the player (*The music*, below), its volume, fades and pauses; how loud the place, the effects and the buttons are (*The sounds*) |
 | **Looks** | all the settings, saved under a name in localStorage, or copied and pasted as JSON |
 
 A tab's sections fold, and which are open is remembered. A setting that is not as it was made turns amber, with a
@@ -2022,7 +2022,7 @@ None of it changes the picture: 19 frames across the five maps (noon, dusk, nigh
 from the ones before in at most 0.007% of their pixels, rounding at blade edges. Frame times are the same.
 
 ## The music
-The music is off when the game opens. Press play in *Field notes → Music*, and the songs in `music/` play for as long as
+The music is off when the game opens. Press play in *Field notes → Sound*, and the songs in `music/` play for as long as
 the game is open, in a shuffled order. A song that has played does
 not come again until every other one has; then all of them may, in a new order. Those that closed the last
 round wait a little longer, so that at least half of the others always come in between. What has been heard
@@ -2069,9 +2069,52 @@ into `music/` plays too, but without this):
 How it plays (`src/music.js`; the list of songs is `src/songs.js`, the ribbon `src/banner.js`, the player in
 the panel `src/player.js`): an audio element feeds a gain for the fades, then one for the volume. The fades
 run on the sound's own clock, so they stay smooth whatever the frame rate. Until play is
-pressed there is no sound device open, and of the first song only its length is fetched. After that the next song is
+pressed it opens no sound device, and of the first song only its length is fetched. After that the next song is
 loaded as soon as the last one ends, so each starts the moment it is due. In a tab that is not being looked at, the music
 goes on. A file that cannot be played is passed over, with a warning in the console.
+
+## The sounds
+There is always something to hear: the place itself, and over it whatever you do. It begins with the first click or key,
+as browsers keep a page silent until then. **`sounds/` has the files, and its [README](sounds/README.md) says what each is for
+and how to put your own in its place:** save it under the same name, and that is all.
+
+**The place.** Each map has an air of its own that never stops, and the hour and the weather bring the rest. They come and go
+over a few seconds, as the weather itself eases over:
+
+| | always | by the hour | by the weather | now and then |
+|---|---|---|---|---|
+| **Meadow** | the meadow's air | birds, most at sunrise; crickets after dusk | a breeze, rain | a songbird, an owl |
+| **Snowfield** | thin cold wind | | hushed by falling snow; a blizzard's gale | the ice, a raven, an owl |
+| **Dunes**, **Exotic Dunes** | wind over sand | crickets, faintly | sand blowing, a storm's gale, rain | a raven, a poorwill at night |
+| **Marsh** | small water | marsh birds; frogs and crickets after dusk | rain, and with it the frogs by day too | blackbirds, a snipe, a frog |
+| **Stream** | the stream, louder as it rises | birds; crickets | a breeze, rain | a songbird, an owl |
+| **Exotic Stream** | the river | crickets, faintly | a breeze, salt blowing, a storm's gale | a raven, a poorwill at night |
+| **Volcano** | magma, a rumble under it | | blowing ash, an eruption; tufts on fire | gas breaking through, a raven |
+
+It thunders only in a downpour. However many sound at once, they stay apart and don't turn to mud (`src/ambience.js`):
+
+- each is let through only in its own stretch from low to high, and the lows, where sounds blur, are left to one at a time;
+- what one would cover makes way for it: birds and crickets fall silent in the rain, and the meadow's air sinks under it;
+- together they never pass a set loudness;
+- and they step back to 0.6 while a song plays, over 8 s each way.
+
+**What you do.** Each of the eight grasses has its own sound for being cut and for being sown, and so have the Marsh's reeds
+(Opalgrass and Glasswort have none yet and borrow Fescue's). A
+stroke cuts many times a second, so what came off is gathered up, and the scissors shut on all of it at once: louder the more
+it was, faster the faster the hand. Where two grasses grow together, both are heard. The stroke is heard going through water,
+sand, snow, ash and magma, and the cursor brushing through the grass; from the side of the screen it is on. The buttons,
+the lists, the switches, the sliders and the shortcuts on the keyboard have their sounds too (`src/uisounds.js` listens to the page
+itself, so a new button has its sound without a line of code). On a change of map one place's sounds only fade into the next's.
+
+**The settings** are in *Field notes → Sound*: all of it on or off, how loud it is, and of that the ambience, the effects and the
+buttons each on their own (`sound` in `params.js`). Turned off, nothing is loaded or run.
+
+**How it plays** (`src/sound.js`; the list of files is `src/sounds.js`, what the hand does `src/handsounds.js`). As a file is loaded,
+the silence before it is skipped, and it is brought to −20 LUFS by its loudest tenth of a second; so how loud each is to be is
+set in one place, in dB, whatever file is there. As the settings are at first (`sound` and `music` in `params.js`) a calm place is
+at about −55 LUFS at the speakers, a downpour at −50, a brisk stroke at −37 and a song at −28, and a ceiling keeps all of it
+under full level. The long sounds are loaded when they are first due and forgotten a while after they were last heard: a minute of one takes 23 MB. A frame's share of the work
+is 0.004 ms. In a tab that is not being looked at, the place goes on.
 
 ## Tools (`scripts/`, need the dev server running and Chrome installed)
 
@@ -2098,6 +2141,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/soundtest.mjs` | tests the sounds: on every map, in every weather, at every hour that there is something to hear, not too loud and not muddy; every file; each grass, map, button and shortcut by its own sound; the settings; and what comes out at the speakers. Run it after putting in sounds of your own |
 | `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/exotictest.mjs` | the Exotic Dunes: where the rocks stand and that none hides the middle, the mineral raked and drawn back over, its dust, its light after dark and at a touch, that nothing jumps between the sun's light and the moon's, Opalgrass, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/pinktest.mjs` | the Exotic Stream: its land the same to the code as on the screen, no rocks, the salt stirred and settling, pink let into the river and carried off, its light after dark, Glasswort, its weathers, and none of it on the other maps |

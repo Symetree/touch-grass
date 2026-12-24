@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
 import { beachH, beachVeg } from './beach.js'
@@ -322,6 +322,7 @@ export function createFields(renderer, rock) {
   const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   // (nor for this until the Beach is) how the sea lies to its shore, 12.5 cm, round the origin
   const shoreRT = new THREE.WebGLRenderTarget(512, 512, half), shoreRect = new THREE.Vector4(-32, -32, 64, 64)
+  const wetRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)) // (how wet its waves have left the sand: seaWetFrag; its own size once the map opens)
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
@@ -419,7 +420,9 @@ export function createFields(renderer, rock) {
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
   const slumpMat = mat(slumpFrag, { uSrc: { value: null }, uNear: { value: new THREE.Vector4() }, uSlump: { value: new THREE.Vector4() } })
-  const washMat = mat(washFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uRect: { value: W.edit.rect }, uTerrRect: { value: W.terrain.rect }, uWash: { value: new THREE.Vector4() },
+  const washMat = mat(washFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uRect: { value: W.edit.rect }, uTerrRect: { value: W.terrain.rect }, uWash: { value: new THREE.Vector4() }, uDeep: { value: 0 },
+    uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
+  const wetMat = mat(seaWetFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uTerrRect: { value: W.terrain.rect }, uDugOut: { value: null }, uDugRect: { value: W.edit.rect }, uWet: { value: new THREE.Vector4() }, uFill: { value: new THREE.Vector2() },
     uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
   const handStamp = mat(handStampFrag, { uStamp: { value: stamp }, uAmount: { value: 0 } }, stampVert, {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -479,7 +482,7 @@ export function createFields(renderer, rock) {
     const prev = renderer.getRenderTarget()
     const all = [[dynMats[loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
     if (loose(kind)) all.push([coverMats[kind], coverRT])
-    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]])
+    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]])
     for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
     for (const [m, rt] of all) {
       quad.material = m
@@ -511,7 +514,7 @@ export function createFields(renderer, rock) {
     const n = loose(kind) ? 1024 : 512
     if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
-    if (kind === 7) bake(shoreMat, shoreRT)
+    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1024, 1024) }
     bakePaint(P)
     bakeCover()
   }
@@ -714,15 +717,30 @@ export function createFields(renderer, rock) {
     cur.mow = 1 - cur.mow
     bake(slumpMat, mowRT[cur.mow])
   }
-  // and the Beach's waves smooth over what was raked where they run (washFrag). k: how much this step; surf: its uSurf, uSurf2; level: the sea's
-  function wash(k, fills, clock, level, surf, surf2) {
+  // and the Beach's waves take away what was raked where they run (washFrag). k: how much this step; level: the sea's; deep: a groove (m); surf: its uSurf, uSurf2
+  function wash(k, fills, clock, level, deep, surf, surf2) {
     const u = washMat.uniforms
     u.uSrc.value = mowRT[cur.mow].texture
     u.uSurf.value = surf
     u.uSurf2.value = surf2
     u.uWash.value.set(k, fills, clock, level)
+    u.uDeep.value = deep
     cur.mow = 1 - cur.mow
     bake(washMat, mowRT[cur.mow])
+  }
+  // and wet it (seaWetFrag). dries: how much of that goes in this step; settle: as if they had long run so. Gives the texture it is in now
+  let wetAt = 0
+  function soak(dries, fills, clock, level, deep, surf, surf2, settle) {
+    const u = wetMat.uniforms
+    u.uSrc.value = wetRT[wetAt].texture
+    u.uDugOut.value = mowRT[cur.mow].texture
+    u.uSurf.value = surf
+    u.uSurf2.value = surf2
+    u.uWet.value.set(dries, level, deep, settle ? 1 : 0)
+    u.uFill.value.set(fills, clock)
+    wetAt = 1 - wetAt
+    bake(wetMat, wetRT[wetAt])
+    return wetRT[wetAt].texture
   }
   // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
   // species, and when a sowing counts as come in (`settle`), which decide what already stands there
@@ -776,6 +794,6 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, paintAt, clearHand, clearMow,
+    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, soak, paintAt, clearHand, clearMow,
   }
 }

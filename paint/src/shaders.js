@@ -171,20 +171,20 @@ vec2 lavaFrame(vec2 w, vec4 a) { return vec2(lavaU(w.x) + a.z * a.x * a.y / LAVA
 // ground is down there (both only there: rain gathers in them, and it gives the puddles their shores). DUSK: how gradually a slope turning from the sun goes into its own shade, and SHADE: how
 // deep that is (1 as a cast shadow's)
 export const DUNE = { AT: [84, 2], H: 1.2, A: 7.6, SWEEP: 1.9, SF: 0.2, FORK: 0.9, BOW: 0.8, HF: 0.2, LO: -0.7, HI: 0.85, LW: 6, LL: 5, LEE: 1.35, SLIP: 0.3, FOOT: 0.8, MELT: 0.18, WARP: 0.7, ROLL: 0.1, SWELL: 0.12, DIP: 0.07, BAYS: 0.05, DUSK: 0.16, SHADE: 0.75 }
-// The Beach (beachAt below, and beach.js): a winding bar of pale sand with open sea on one side and a shallow lagoon on the other,
-// all in m. LAND: where in the noise it lies. Its middle line is z = the sum of A sin(K x + P), and MID: a bay facing the sea, that
+// The Beach (beachAt below, and beach.js): pale sand with the open sea on one side, over a bit less than half of the map, and low dunes
+// on the other, all in m. LAND: where in the noise it lies. Its middle line is z = the sum of A sin(K x + P), and MID: a bay facing the sea, that
 // is -z (where the sun goes down). Out from it, on either side, its bends straighten: waves come in straight, and turn into the bay as
-// they near it. S, and SA sin(SK x + SP): how far from that line the sea's edge lies at half tide, and G ..: the lagoon's; broad at the
-// left, a narrow spit at the right. SLOPE: how steeply the beach climbs out of the sea, through the tide's reach and a little on.
+// they near it. S, and SA sin(SK x + SP): how far from that line the sea's edge lies at half tide, and G ..: a lagoon's behind it (so far off that there
+// is none). SLOPE: how steeply the beach climbs out of the sea, through the tide's reach and a little on.
 // CUSP: how far apart the scallops along it are, HORN: how far their points reach out. TIDE: how far the sea rises and falls about its middle.
 // And its waves (SURF, below): RUN, how slowly they come in (s/m at the edge; faster farther out), UP and DOWN: how much of the time from one
 // to the next the wash runs up the sand, and back (together over 1: the next meets the last of it)
 export const BEACH = {
   LAND: [689.3, -815.8],
-  A: [2.7, 0.7, 0.25], K: [0.185, 0.45, 0.93], P: [1.3, 0.4, 2.6], MID: -1.75,
-  S: 4.7, SA: [1.1, 0.3], SK: [0.16, 0.41], SP: [3.5, 1],
-  G: 6.7, GA: [1.7, 0.4], GK: [0.15, 0.37], GP: [3.5, 4.2],
-  SLOPE: 0.1, CUSP: 3.7, HORN: 0.42, TIDE: 0.16,
+  A: [2.7, 0.7, 0.25], K: [0.185, 0.45, 0.93], P: [-0.6, 0.4, 2.6], MID: -1.75,
+  S: -0.2, SA: [1.1, 0.3], SK: [0.16, 0.41], SP: [3.5, 1],
+  G: 300, GA: [0, 0], GK: [0.15, 0.37], GP: [3.5, 4.2],
+  SLOPE: 0.1, CUSP: 3.7, HORN: 0.36, TIDE: 0.16,
   RUN: 1.8, UP: 0.34, DOWN: 0.74,
 }
 // Sand dug out of the Dunes, as their water sees it: a raked groove is lower ground, so a pool beside it runs into it
@@ -425,7 +425,7 @@ vec2 beachAt(vec2 w, vec2 p) {
   vec4 wide = BCH_WA * sin(BCH_WK * w.x + BCH_WP);
   float e = d - ${glNum(BEACH.S)} - q * (wide.x + wide.y) + 0.9 * (tnoise(p * 0.23 + vec2(7.0, 3.0)) - 0.5);
   // the scallops: round bays between horns that point out to sea, no two alike, gone a little way under water
-  float s = sin(3.14159265 * (w.x * 1.08 + 1.9 * tnoise(p * 0.31 + vec2(3.0, 12.0))) / ${glNum(BEACH.CUSP)}), horn = 1.0 - 2.0 * sqrt(s * s + 0.04);
+  float s = sin(3.14159265 * (w.x + 1.1 * tnoise(vec2(p.x * 0.23 + 3.0, 12.0))) / ${glNum(BEACH.CUSP)}), horn = 0.7 - 1.4 * s * s; // (round, points and bays alike: come to a point, each was a crease up the sand)
   e -= ${glNum(BEACH.HORN)} * horn * (0.35 + tnoise(p * 0.17 + vec2(19.0, 5.0))) * (1.0 - smoothstep(0.4, 3.0, e)) * smoothstep(-3.7, -2.0, e);
   return vec2(e, ${glNum(BEACH.G)} + q * (wide.z + wide.w) + d + 1.3 * (tnoise(p * 0.21 + vec2(2.0, 27.0)) - 0.5) + 0.5 * (tnoise(p * 0.7 + vec2(9.0, 1.0)) - 0.5));
 }
@@ -439,7 +439,9 @@ float beachH(vec2 w, vec2 p) {
   float e = a.x, l = a.y;
   float sea = e < 0.0 ? -${glNum(BEACH.SLOPE)} * e : -0.36 * (1.0 - exp(-e / 3.6)) - 1.25 * smoothstep(4.5, 15.0, e);
   float lag = l > 0.0 ? 0.058 * l + 0.035 * max(l - 2.2, 0.0) : -0.3 * (1.0 - exp(l / 5.0)) - 0.4 * smoothstep(6.0, 17.0, -l);
-  float h = bmin(bmin(sea, lag, 0.14), 0.43 + 0.16 * (tnoise(p * 0.13 + vec2(6.0, 31.0)) - 0.5), 0.16);
+  // (inland it goes over into low soft dunes)
+  float dunes = smoothstep(5.0, 16.0, -e) * (0.25 + 0.9 * (tfbm(p * 0.15 + vec2(9.0, 23.0)) - 0.5));
+  float h = bmin(bmin(sea, lag, 0.14), 0.43 + 0.16 * (tnoise(p * 0.13 + vec2(6.0, 31.0)) - 0.5) + dunes, 0.16);
   h += 0.2 * beachDens(a, p) + 0.07 * (tfbm(p * 0.45 + vec2(4.0, 8.0)) - 0.5) * smoothstep(0.18, 0.4, h);
   // (the beds: the sea's in low broad banks, the lagoon's in flats and pools)
   return h + 0.16 * (tfbm(p * 0.21 + vec2(14.0, 2.0)) - 0.5) * smoothstep(0.8, 4.0, e) + 0.3 * (tfbm(p * 0.19 + vec2(1.0, 16.0)) - 0.47) * smoothstep(0.2, 3.5, -l);
@@ -1656,25 +1658,69 @@ void main() {
   if (low > now + 0.01) o.b = mix(now, low, uSlump.x);
 }
 `
-// The Beach's waves smooth over what was raked: each wash that runs over it takes some of its depth (uWash.x of it in a second), so
-// it is a softer hollow after one and gone after two or three; under the sea it goes more slowly, by the lagoon only as the wind fills it
+// The Beach's waves carry sand off. Where a wash runs, and under the sea, they do not fill what was raked: they wear down what stands round it,
+// so its walls fall away outward and it opens into a broad smooth hollow, that runs out over the beach round it and is gone after a wave or
+// two: the beach lies even again, at the height it has been worn to, which passes for its own. A wash runs farther up a groove than up the sand beside it, and
+// works there too (uWash.x: how much of that in this step)
 export const washFrag = TNOISE + SURF + /* glsl */ `
 uniform sampler2D uSrc, uTerrain;
 uniform vec4 uRect, uTerrRect;
 uniform vec4 uWash; // how much this step, how long a groove takes to fill in (s), the wind's clock, the sea's level
+uniform float uDeep; // how deep a groove is (m)
 in vec2 vUv;
 out vec4 o;
+// how much of a groove's depth is dug at a texel (0 .. 1)
+float dugOf(ivec2 t) { return 1.0 - smoothstep(0.0, uWash.y, uWash.z - texelFetch(uSrc, clamp(t, ivec2(0), textureSize(uSrc, 0) - 1), 0).b); }
 void main() {
   o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0);
-  float full = uWash.z - uWash.y; // (as old as this, a groove is full)
-  if (o.b <= full) return;
+  ivec2 t = ivec2(gl_FragCoord.xy);
+  float d0 = dugOf(t), near = 0.0, deep = d0;
+  int n = textureSize(uSrc, 0).x > 0 ? 8 : 0; // (as LOOP_N)
+  for (int i = 0; i < n; i++) {
+    float a = float(i) * 0.785398, d = dugOf(t + ivec2(round(vec2(cos(a), sin(a)) * 2.5))); // (texels of 4.7 cm)
+    near += d / 8.0;
+    deep = max(deep, d);
+  }
+  if (deep <= 0.0) return;
   vec2 xz = uRect.xy + vUv * uRect.zw;
   vec4 sh = shoreAt(xz);
   float y = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r - uWash.w, sea = seaward(sh);
   float p = surfPhase(0.0, xz.x), i = floor(p), f = p - i;
   float rise = max(washRise(uSurf.w * surfSize(i, xz.x), f), washRise(uSurf.w * surfSize(i - 1.0, xz.x), f + 1.0));
-  float over = sea * smoothstep(-0.005, 0.03, max(rise, 0.0) - y) * mix(1.0, 0.3, smoothstep(0.0, 0.12, -y));
-  o.b = mix(o.b, full, over * uWash.x);
+  float over = sea * smoothstep(-0.004, 0.012, max(rise, 0.0) - y + uDeep * d0);
+  if (over <= 0.0) return;
+  // (what stands higher than what lies beside it goes; what is low is not raised)
+  float d = mix(d0, max(d0, mix(near, deep, 0.75)), over * uWash.x);
+  // (and all of it together comes to pass for the beach's own height)
+  d *= pow(1.0 - uWash.x, 0.06 * over);
+  o.b = d < 0.01 ? min(o.b, uWash.z - uWash.y) : uWash.z - uWash.y * (0.5 - sin(asin(clamp(2.0 * d - 1.0, -1.0, 1.0)) / 3.0));
+}
+`
+// How wet the Beach's waves have left its sand (r: 1 just now .. 0 dry): all they touch, and down a groove as far as they run in it. It dries as
+// after rain on the Dunes (stepDamp in main.js; the pattern it goes in is the ground's: soakedAt)
+export const seaWetFrag = TNOISE + SURF + /* glsl */ `
+uniform sampler2D uSrc, uTerrain, uDugOut; // (as it was; the land; the mower's field)
+uniform vec4 uTerrRect, uDugRect;
+uniform vec4 uWet;  // how much of it dries in this step, the sea's level, how deep a groove is (m), 1: as it would be if it had long been like this
+uniform vec2 uFill; // how long a groove takes to fill in (s), the wind's clock
+in vec2 vUv;
+out vec4 o;
+float dugOf(ivec2 t) { return 1.0 - smoothstep(0.0, uFill.x, uFill.y - texelFetch(uDugOut, clamp(t, ivec2(0), textureSize(uDugOut, 0) - 1), 0).b); }
+void main() {
+  vec2 xz = uShoreRect.xy + vUv * uShoreRect.zw, uv = (xz - uDugRect.xy) / uDugRect.zw;
+  float was = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).r, sea = seaward(shoreAt(xz));
+  float y = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r - uWet.y;
+  if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
+    // (between the four texels round it: the field holds clocks, so it is not blended itself)
+    vec2 q = uv * vec2(textureSize(uDugOut, 0)) - 0.5, k = fract(q);
+    ivec2 t = ivec2(floor(q));
+    y -= uWet.z * mix(mix(dugOf(t), dugOf(t + ivec2(1, 0)), k.x), mix(dugOf(t + ivec2(0, 1)), dugOf(t + 1), k.x), k.y);
+  }
+  float p = surfPhase(0.0, xz.x), i = floor(p), f = p - i;
+  float rise = uWet.w > 0.5 ? uSurf.w * (0.95 + 0.35 * tnoise(vec2(xz.x * 0.4 + 9.0, 3.0)))
+    : max(washRise(uSurf.w * surfSize(i, xz.x), f), washRise(uSurf.w * surfSize(i - 1.0, xz.x), f + 1.0));
+  float touched = max(sea * smoothstep(-0.009, 0.004, max(rise, 0.0) - y), smoothstep(0.0, -0.01, y));
+  o = vec4(max(touched, uWet.w > 0.5 ? 0.0 : was - uWet.x), 0.0, 0.0, 1.0);
 }
 `
 // hand paint: additive tone, soft falloff
@@ -5399,6 +5445,20 @@ void main() {
 }
 #elif COVER == 7
 ${TNOISE}${SURF}// ---- the Beach: pale sand, darker where the sea or the rain has wet it. (The water, its foam and the shine it leaves on the sand are drawn after the scene: seaFrag) ----
+uniform sampler2D uSeaWet; // (seaWetFrag)
+// how wet the waves have left it at xz, y high: it dries from the high ground down, in the patches the rain's wet goes in (rainedOn)
+float soakedAt(vec2 xz, float y) {
+  // (the wet creeps a little way into the sand beside it: its edge is soft, and nowhere quite straight)
+  float w = 0.0;
+  vec2 at = xz + 0.1 * (vec2(texture(uSandN, xz * 0.31).g, texture(uSandN, xz * 0.31 + 0.5).g) - 0.5);
+  int n = textureSize(uSeaWet, 0).x > 0 ? 8 : 0; // (as LOOP_N)
+  for (int i = 0; i < n; i++) {
+    float a = float(i) * 0.785398;
+    w += 0.125 * textureLod(uSeaWet, clamp((at + vec2(cos(a), sin(a)) * ((i & 1) > 0 ? 0.13 : 0.06) - uShoreRect.xy) / uShoreRect.zw, vec2(0.002), vec2(0.998)), 0.0).r;
+  }
+  float wait = 0.7 * clamp((y - uMarsh.y) / 1.7, 0.0, 1.0) + 0.35 * (texture(uSandN, xz * 0.043 + 0.7).g + 0.3 * texture(uSandN, xz * 0.21).g - 0.65);
+  return smoothstep(-0.13, 0.13, w * 1.45 - 0.2 - wait) * min(w * 3.0, 1.0);
+}
 vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
 void main() {
 #ifdef SNOW_DIP
@@ -5423,24 +5483,20 @@ void main() {
   float big = texture(uSandN, xz * 0.013 + 0.31).g - 0.5, mid = texture(uSandN, xz * 0.047 + 0.67).g - 0.5, fine = texture(uSandN, xz * 0.21).r - 0.5;
   float high = vWP.y - uMarsh.y, sea = seaward(shoreAt(xz));
   // ---- how wet it is ----
-  // The wash: as far up as the waves have lately run, in long soft tongues; on the lagoon's side the damp only creeps up a little
-  float tongue = 0.65 * tnoise(vec2(xz.x * 0.5 + 9.0, 3.0)) + 0.35 * tnoise(vec2(xz.x * 1.3 + 2.0, 8.0));
-  float top = mix(0.014, 0.012 + uSurf.w * (0.85 + 0.6 * tongue), sea);
-  float washed = 1.0 - smoothstep(top - 0.014, top + mix(0.03, 0.01 + 0.06 * uSurf.w, sea), high + 0.02 * mid + 0.008 * fine * sea);
-  // and the tide: up to where it stood not long ago the sand is still damp, drying in patches from its line down
-  float damp = 1.0 - smoothstep(-0.075, 0.02, hp.y - uOasisK.z - 0.9 * sea * uSurf.w + 0.09 * mid + 0.05 * big + 0.02 * fine);
+  // (what the waves have touched, till it has dried; so a falling tide leaves it damp for a while too)
+  float washed = soakedAt(xz, hp.y);
   rainedOn(xz, hp.y, px);
   float near = (1.0 - smoothstep(0.01, 0.02, px)) * smoothstep(-0.02, 0.01, high);
   vec4 dl = dropsLanding(xz, near) * near;
   sandBeaten *= smoothstep(-0.05, 0.0, high);
   sandWet = max(sandWet, 0.85 * dl.z) * smoothstep(-0.02, 0.01, high);
-  sandUnder = max(max(washed, smoothstep(0.03, -0.03, high)), 0.8 * damp); // (no ripples of the wind's where the sea has been)
+  sandUnder = max(washed, smoothstep(0.03, -0.03, high)); // (no ripples of the wind's where the sea has been)
   // ---- the sand ----
   vec4 sd = sandTone(xz, n, dyn, true, tr);
   float lit = sd.y, t = sd.x - dim + 0.12 * mid + 0.09 * big;
   vec3 face = normalize(vec3(-sd.z, 1.0, -sd.w));
   // (wet, it is mauve: a colour of its own, mixed in; and paler again under water, where the light plays on it)
-  float wet = max(washed, 0.55 * damp) * mix(1.0, 0.35, smoothstep(0.0, mix(-0.07, -0.16, sea), high)), soaked = smoothstep(0.4, 1.0, uDamp.x);
+  float wet = washed * mix(1.0, 0.35, smoothstep(0.0, mix(-0.07, -0.16, sea), high)), soaked = smoothstep(0.4, 1.0, uDamp.x);
   float rained = sandWet * mix(0.82, 1.0, soaked);
   float byRain = smoothstep(-0.25, 0.45, rained - wet); // (what the rain wets is a plain grey-brown: all of the bar in mauve looked like another planet's)
   wet = max(wet, rained);

@@ -201,8 +201,7 @@ export const TABS = [
       num('beach.tide', 'Tide', 0, 2, 0.01, '×', { tip: 'high a little after noon and midnight, low about six; 0: none' }),
       num('beach.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it' }),
     ], { maps: ['beach'] }),
-    section('Palms and sand', [
-      num('beach.palms', 'Palms', 0, 1, 0.25),
+    section('Boulders and sand', [
       num('beach.boulders', 'Boulders', 0, 1, 0.01),
       num('beach.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how much of its patches the grass covers' }),
       num('beach.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the sand holds the grass standing in it' }),

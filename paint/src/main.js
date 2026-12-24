@@ -178,7 +178,7 @@ const U = {
   uMinK: { value: new THREE.Vector4(0, 0.5, 0.42, 0) }, uMinG: { value: new THREE.Vector3(1, 1, 1) }, uMinL: { value: new THREE.Vector3(0, 1, 0) }, uTouch: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, -99)) }, uTouchN: { value: 0 }, uSpark: { value: new THREE.Vector3(1, 0.35, 22) },
   // the Beach's shore, and its waves (SURF in shaders.js; stepSea)
   uStoneRow: { value: ROW.magma }, // (the Beach's boulders')
-  uShore: { value: fields.shoreTex }, uShoreRect: { value: fields.shoreRect }, uSurf: { value: new THREE.Vector4(0, 5, 0, 0) }, uDusk: { value: 0 }, uSurf2: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uShore: { value: fields.shoreTex }, uShoreRect: { value: fields.shoreRect }, uSeaWet: { value: null }, uSurf: { value: new THREE.Vector4(0, 5, 0, 0) }, uDusk: { value: 0 }, uSurf2: { value: new THREE.Vector4(0, 0, 0, 0) },
   ...ROCKU,
   ...LAVAU,
 }
@@ -1579,6 +1579,7 @@ function dampUniforms() {
 // (at once, as settlePools)
 function settleDamp() {
   sand.struck = sand.wet = sand.pitted = sand.pits = sand.wx.rain > 0.05 ? 1 : 0
+  soaked = false
   dampUniforms()
 }
 function stepSand(dt) {
@@ -1594,6 +1595,7 @@ function stepSand(dt) {
   } else if (world.map === 'beach') {
     stepSea()
     washAway(dt)
+    soakSand(dt)
     stepDamp(dt)
   } else if (world.map === 'volcano') stepLava(dt)
   else AIRU.uDust.value.set(dustP().mist * sand.wx.mist, sand.stream)
@@ -1608,12 +1610,23 @@ function stepSand(dt) {
   snowUniforms()
   ground.material = groundMat(sand.clock - sand.cutAt < D.refill) // as on the Snowfield
 }
-// its waves smooth over what was raked where they run (fields.wash), a few times a second while there is any
+// its waves wear down the sand round what was raked where they run, till all is even (fields.wash), a few times a second while there is any
 let unwashed = 0 // (s since they last did)
 function washAway(dt) {
-  if (state.time > washes || (unwashed += dt) < 0.08) return
-  fields.wash(1 - Math.exp(-1.7 * unwashed), P.beach.refill, sand.clock, surf.level, U.uSurf.value, U.uSurf2.value)
+  if (sand.clock > washes || (unwashed += dt) < 0.08) return
+  fields.wash(1 - Math.exp(-7 * unwashed), P.beach.refill, sand.clock, surf.level, U.uSnowC.value.w, U.uSurf.value, U.uSurf2.value)
   unwashed = 0
+}
+// They wet all the sand they touch (fields.soak), and it dries as after rain: over about P.beach.dries s, slower under cloud (stepDamp).
+// (in steps long enough for the texture to hold)
+let drying = 0, soaked = false // (soaked: false when it is to be as the waves would long have left it: on arriving, or a settled weather)
+function soakSand(dt) {
+  if (dt <= 0 && soaked) return
+  drying += dt
+  const goes = drying > 0.2 ? (drying / (1.2 * P.beach.dries)) * (0.25 + 0.75 * sand.wx.sun) : 0
+  if (goes > 0) drying = 0
+  U.uSeaWet.value = fields.soak(goes, P.beach.refill, sand.clock, surf.level, U.uSnowC.value.w, U.uSurf.value, U.uSurf2.value, !soaked)
+  soaked = true
 }
 // how wet the sand at (x, z) is with them (0..1), the land there g high: as far up as the last of them ran
 const washedAt = (x, z, g) => (world.map !== 'beach' || seaward(beachAt(x, z)) < 0.5 ? 0 : 1 - smooth(0, 0.05, g - surf.level - surf.R))
@@ -2359,7 +2372,7 @@ let cutUntil = 0 // when the last of what the mower has cut will have grown back
 let splashAt = null // where a stroke through water last splashed (null: it comes down into it afresh)
 let sandAt = null // and where one last threw up sand
 const SLUMPS = 1.5 // for how long after a stroke the ridges it left run down (s)
-let washes = -Infinity // until when there may be marks where the Beach's waves run
+let washes = -Infinity // until when (the wind's clock) there may be marks on the Beach for its waves to take away
 let slumps = null // where they still do: a box (world: x0, z0, x1, z1), and until when
 let dye = null, onBrush = 0 // the Exotic Stream: the salt a stroke lets into the river (from, to, how much), and how much of it the brush has on it
 let stirKick = null // a tap on the water: where, and how hard it is still pushed down there (m/s)
@@ -2415,7 +2428,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     const cut = loose ? (px, pz) => fields.rakeAt(px, pz, R * (desert ? 1.2 : 1.12), R, state.now, RG * k, clk, desert ? D.refill : P.snow.refill, rise[0], rise[1], !desert) : (px, pz) => fields.mowAt(px, pz, R, state.now, dx * k, dz * k, RG * k, clk)
     if (d < R) for (let s = 0.04; s < d; s += 0.04) cut(L[0] + ((x - L[0]) * s) / d, L[1] + ((z - L[1]) * s) / d)
     cut(x, z)
-    if (world.map === 'beach' && rise && terrainHeight(x, z) < surf.level + washTop() + 0.05) washes = state.time + 60 // (the waves come this far: washAway)
+    if (world.map === 'beach' && rise) washes = sand.clock + P.beach.refill // (till the wind has filled it: the tide or a storm may yet come this far. washAway)
     fieldLast = [x, z]
     cutUntil = Math.max(cutUntil, state.now + RG * k)
     digR = Math.max(digR, RG)

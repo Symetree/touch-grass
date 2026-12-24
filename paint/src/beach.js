@@ -19,7 +19,7 @@ export function beachAt(x, z) {
   const S = B.S + q * (B.SA[0] * Math.sin(B.SK[0] * x + B.SP[0]) + B.SA[1] * Math.sin(B.SK[1] * x + B.SP[1]))
   const G = B.G + q * (B.GA[0] * Math.sin(B.GK[0] * x + B.GP[0]) + B.GA[1] * Math.sin(B.GK[1] * x + B.GP[1]))
   let e = d - S + 0.9 * (tnoise(px * 0.23 + 7, pz * 0.23 + 3) - 0.5)
-  const s = Math.sin((Math.PI * (x * 1.08 + 1.9 * tnoise(px * 0.31 + 3, pz * 0.31 + 12))) / B.CUSP), horn = 1 - 2 * Math.sqrt(s * s + 0.04)
+  const s = Math.sin((Math.PI * (x + 1.1 * tnoise(px * 0.23 + 3, 12))) / B.CUSP), horn = 0.7 - 1.4 * s * s
   e -= B.HORN * horn * (0.35 + tnoise(px * 0.17 + 19, pz * 0.17 + 5)) * (1 - sstep(0.4, 3, e)) * sstep(-3.7, -2, e)
   return [e, G + d + 1.3 * (tnoise(px * 0.21 + 2, pz * 0.21 + 27) - 0.5) + 0.5 * (tnoise(px * 0.7 + 9, pz * 0.7 + 1) - 0.5)]
 }
@@ -32,7 +32,8 @@ export function beachH(x, z) {
   const px = x + B.LAND[0], pz = z + B.LAND[1], at = beachAt(x, z), [e, l] = at
   const sea = e < 0 ? -B.SLOPE * e : -0.36 * (1 - Math.exp(-e / 3.6)) - 1.25 * sstep(4.5, 15, e)
   const lag = l > 0 ? 0.058 * l + 0.035 * Math.max(l - 2.2, 0) : -0.3 * (1 - Math.exp(l / 5)) - 0.4 * sstep(6, 17, -l)
-  let h = smin(smin(sea, lag, 0.14), 0.43 + 0.16 * (tnoise(px * 0.13 + 6, pz * 0.13 + 31) - 0.5), 0.16)
+  const dunes = sstep(5, 16, -e) * (0.25 + 0.9 * (tfbm(px * 0.15 + 9, pz * 0.15 + 23) - 0.5))
+  let h = smin(smin(sea, lag, 0.14), 0.43 + 0.16 * (tnoise(px * 0.13 + 6, pz * 0.13 + 31) - 0.5) + dunes, 0.16)
   h += 0.2 * beachDens(x, z, at) + 0.07 * (tfbm(px * 0.45 + 4, pz * 0.45 + 8) - 0.5) * sstep(0.18, 0.4, h)
   return h + 0.16 * (tfbm(px * 0.21 + 14, pz * 0.21 + 2) - 0.5) * sstep(0.8, 4, e) + 0.3 * (tfbm(px * 0.19 + 1, pz * 0.19 + 16) - 0.47) * sstep(0.2, 3.5, -l)
 }

@@ -309,7 +309,7 @@ function ashCell(i, j, amount) {
 
 // the Beach: where its families lie (x, z), how large the biggest of each is (m), and how many middling ones and small stones lie by it
 const SURFED = [
-  [5.9, -4.9, 0.56, 3, 5], [-2.6, -8.6, 0.6, 2, 3], [-10.4, -9.6, 0.72, 3, 4], [11.4, -6.9, 0.62, 3, 5], [-6.4, 6.7, 0.42, 2, 5], [8.2, 6.5, 0.36, 2, 4], [2.4, -11.8, 0.5, 1, 1],
+  [6.4, -1.8, 0.56, 3, 5], [-2.2, -8.2, 0.6, 2, 3], [-9.6, -6.5, 0.72, 3, 4], [12.6, -1.4, 0.62, 3, 5], [2.6, -9.3, 0.5, 1, 1], [-5.6, -12.3, 0.42, 2, 2], [-15.5, -5.2, 0.5, 2, 5],
 ]
 function surfRocks(amount) {
   const out = []

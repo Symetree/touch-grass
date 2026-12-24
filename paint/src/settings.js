@@ -4,7 +4,8 @@
 //   sections: section(name, rows, { maps }) - maps: only on these maps
 //   rows:     a string starts a group with that caption; the rest are num, pick, flip, colour and ramp, below
 // A row's `redo` is what a change asks for (onChange in main.js): 'paint' rebakes the colour field, 'blades' rebuilds
-// the blades, 'lut' the ramp, 'size' the targets, 'live' nothing. `maps` and `when` say where a row has any effect.
+// the blades, 'lut' the ramp, 'size' the targets, 'music' and 'sound' set theirs, 'live' nothing. `maps` and `when` say
+// where a row has any effect.
 import { SPECIES, built } from './species.js'
 
 // a number on a slider; unit: shown after it
@@ -468,8 +469,16 @@ export const TABS = [
   ] },
 
   // (the player is over these: player.js)
-  { id: 'music', name: 'Music', icon: 'note', sections: [
-    section('Fades and pauses', [
+  { id: 'music', name: 'Sound', icon: 'note', sections: [
+    section('Ambience and effects', [
+      flip('sound.on', 'On', { redo: 'sound', tip: 'all the sounds but the music' }),
+      num('sound.volume', 'Volume', 0, 1, 0.01, '', { redo: 'sound' }),
+      num('sound.ambience', 'Ambience', 0, 2, 0.01, '×', { redo: 'sound', tip: "the place's own sounds: wind, birds, rain, water" }),
+      num('sound.effects', 'Effects', 0, 2, 0.01, '×', { redo: 'sound', tip: 'cutting, sowing, what the cursor goes through' }),
+      num('sound.buttons', 'Buttons', 0, 2, 0.01, '×', { redo: 'sound' }),
+      num('sound.underMusic', 'Under music', 0, 1, 0.01, '', { redo: 'sound', tip: 'how much of the ambience is left while a song plays' }),
+    ]),
+    section('Music fades and pauses', [
       num('music.fadeIn', 'Ease in', 0, 10, 0.1, 's', { redo: 'music' }),
       num('music.fadeOut', 'Ease out', 0, 10, 0.1, 's', { redo: 'music' }),
       num('music.gapMin', 'Shortest pause', 0, 300, 1, 's', { redo: 'music' }),

@@ -166,7 +166,7 @@ test('the search finds a setting in any tab and on any map, and lets go of it', 
   await search('wind strength')
   assert.deepEqual(await seen('.row'), ['wind.strength'])
   await search('volume')
-  assert.deepEqual(await seen('.row'), ['music.volume'])
+  assert.deepEqual(await seen('.row'), ['music.volume', 'sound.volume'])
   await search('zzz')
   assert.deepEqual([await seen('.row'), await seen('p.none')], [[], ['No setting called “zzz”']])
   await page.keyboard.press('Escape')

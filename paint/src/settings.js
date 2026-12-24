@@ -18,7 +18,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const WATER = ['marsh', 'stream'], RAINS = ['meadow', 'desert', ...WATER]
+const DUSTY = ['desert', 'volcano'], WATER = ['marsh', 'stream'], RAINS = ['meadow', 'desert', ...WATER]
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -34,6 +34,7 @@ export const TABS = [
     ], { maps: ['meadow'] }),
     section('Fireflies', [
       num('fireflies', 'Amount', 0, 1, 0.01, '', { tip: 'from dusk to dawn, when it is dry' }),
+      num('fireflyLight', 'Light on the grass', 0, 2, 0.05, '×'),
     ], { maps: ['meadow'] }),
     // the Snowfield
     section('Snow cover', [
@@ -92,7 +93,7 @@ export const TABS = [
       num('air.sky', 'Light in shade', 0, 0.5, 0.01),
       num('air.banks', 'Hangs in banks', 0, 1, 0.01),
       num('air.drift', 'Drift', 0, 2, 0.01, 'm/s'),
-    ], { maps: ['desert'] }),
+    ], { maps: DUSTY }),
     section('Film finish', [
       flip('film.on', 'On'),
       num('film.split', 'Split tone', 0, 1, 0.01, '', { tip: "darks lean to the hour's shade colour, lights to its light" }),
@@ -100,7 +101,40 @@ export const TABS = [
       num('film.shoulder', 'Lights roll off at', 0.5, 1, 0.01),
       num('film.drift', 'Colour drift', 0, 1, 0.01),
       num('film.leak', 'Light leak', 0, 1, 0.01, '', { tip: "a glow from the sun's side of the frame" }),
-    ], { maps: ['desert'] }),
+    ], { maps: DUSTY }),
+    // the Volcano
+    section('Magma', [
+      num('volcano.flow', 'Speed', 0, 3, 0.01, '×'),
+      num('volcano.crust', 'Crust on it', 0, 2, 0.01, '', { tip: 'how much of it has skinned over with dark plates' }),
+      num('volcano.heat', 'Hotter', 0, 1, 0.01, '', { tip: 'brighter, and its crust gives way' }),
+      num('volcano.cracks', 'Cracks', 0, 1, 0.01, '', { tip: 'that run off it into the ash, glowing' }),
+      'Its glow',
+      num('volcano.glow', 'Light on land', 0, 2.5, 0.01, '×'),
+      num('volcano.bloom', 'Bloom', 0, 2.5, 0.01, '×'),
+      num('volcano.shimmer', 'Heat shimmer', 0, 4, 0.05, '×', { tip: 'in the air over it' }),
+    ], { maps: ['volcano'] }),
+    section('Embers and fires', [
+      num('volcano.embers', 'Sparks', 0, 3, 0.01, '×', { tip: 'most in an eruption' }),
+      num('volcano.fires', 'Tufts catch fire', 0, 5, 0.05, '×', { tip: 'how often one beside the magma does; 0 never' }),
+    ], { maps: ['volcano'] }),
+    section('Ash and rocks', [
+      num('volcano.rocks', 'Rocks', 0, 1, 0.01),
+      num('volcano.grass', 'Tufts in it', 0, 1, 0.01, '', { tip: 'how much of the ash they cover' }),
+      num('volcano.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the ash holds the grass standing in it' }),
+      num('volcano.dust', 'Dust on the wind', 0, 3, 0.01, '×', { tip: 'none when it is calm' }),
+      num('volcano.ashfall', 'Falling ash', 0, 2, 0.01, '×', { tip: 'most in an ashfall' }),
+      'Its light',
+      num('volcano.base', 'Tone', 0.3, 1, 0.01),
+      num('volcano.slope', 'Slope light', 0, 2, 0.01),
+      num('volcano.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('volcano.shade', 'Shadow depth', 0, 0.8, 0.01),
+    ], { maps: ['volcano'] }),
+    section('Raked ash', [
+      num('volcano.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('volcano.spray', 'Dust thrown up', 0, 3, 0.01),
+      num('volcano.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'seconds of drifting ash' }),
+      num('volcano.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['volcano'] }),
     // the Stream, and the water it shares with the Marsh
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
@@ -288,7 +322,7 @@ export const TABS = [
       num('grassShade.depth', 'Soft down a blade', 0.03, 0.5, 0.01, 'm', { maps: ['meadow', ...WATER] }),
       num('grassShade.tufts', 'Uneven tufts', 0, 0.4, 0.01, '', { maps: ['meadow', ...WATER] }),
       num('grassShade.cast', 'On open ground', 0, 1, 0.01),
-      num('grassShade.over', 'Plant on plant', 0, 0.8, 0.01, '', { maps: ['snow', 'desert'] }),
+      num('grassShade.over', 'Plant on plant', 0, 0.8, 0.01, '', { maps: ['snow', ...DUSTY] }),
       num('grassShade.blur', 'Soft with height', 0, 0.2, 0.005),
     ]),
     section('Godrays', [

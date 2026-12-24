@@ -41,9 +41,9 @@ test('every setting is in the panel once, but for those the HUD has', async () =
     }
   })
   assert.deepEqual([twice, unknown, off], [[], [], []])
-  // (and what the cut blades of the Snowfield and the Dunes have of their own, but for their height)
-  const own = ['sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
-  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', ...own].sort())
+  // (and what the cut blades of the Snowfield, the Dunes and the Volcano have of their own, but for their height)
+  const own = ['volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
+  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
 })
 
 test('it is shut at first; its chip and ` open and shut it', async () => {
@@ -58,7 +58,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)

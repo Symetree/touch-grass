@@ -113,7 +113,9 @@ ROW.snow = 1 + SPECIES.length + Object.keys(ACCENTS).length
 // (the meadow's own ramp: the grass by the puddles)
 ROW.water = ROW.snow + 1
 ROW.lush = ROW.water + 1
-export const LUT_ROWS = ROW.lush + 1
+// and the Volcano's magma, by how hot it is (its bare rock has the water's row)
+ROW.magma = ROW.lush + 1
+export const LUT_ROWS = ROW.magma + 1
 
 const D2R = Math.PI / 180
 // The game's shifts were set for its own colour space and, taken at face value in OKLab, turn whole
@@ -153,13 +155,15 @@ export function hold(stops, { hue, chroma, light, keep }) {
 }
 // every row's stops, for the ramp `stops` as the time of day has it (and the snow's, if any)
 // (dry: a turn of its own for straw, on a map whose grass is already half way there: the Dunes')
-export function rows(stops, snow, water = null, lush = null, dry = null) {
+// (own: rows a map gives colours of their own, by name: the Volcano's Ashgrass)
+export function rows(stops, snow, water = null, lush = null, dry = null, magma = null, own = null) {
   const out = [stops.slice()]
-  for (const s of SPECIES) out.push(turn(stops, speciesShift(s.shift, s.trick)))
-  for (const [k, a] of Object.entries(ACCENTS)) out.push(Array.isArray(a) ? turn(stops, (k === 'straw' && dry) || a) : hold(stops, a))
+  for (const s of SPECIES) out.push(own?.[s.key]?.slice() ?? turn(stops, speciesShift(s.shift, s.trick)))
+  for (const [k, a] of Object.entries(ACCENTS)) out.push(own?.[k]?.slice() ?? (Array.isArray(a) ? turn(stops, (k === 'straw' && dry) || a) : hold(stops, a)))
   out.push((snow || stops).slice())
   out.push((water || snow || stops).slice())
   out.push((lush || stops).slice())
+  out.push((magma || stops).slice())
   return out
 }
 

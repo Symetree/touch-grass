@@ -1,0 +1,112 @@
+/* One ink on one ground, like a printed equipment label: thick rules, tight type, and solid ink only for what matters. */
+:root { --ink: #ff7236; --ground: #222222; --soft: #e27a4a; --rule: 4px; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--ground); color: var(--ink); font: 500 14px/1.35 'Inter Tight Variable', 'Inter Tight', sans-serif; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+h1, h2, h3, b { font-weight: 650; }
+ul, ol { list-style: none; padding: 0; }
+small { font-size: 12px; font-weight: 500; color: var(--soft); margin-left: 6px; }
+
+#app { height: 100%; padding: 12px; display: grid; gap: 12px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 400px; }
+
+/* the bar on top. Its last two columns stand over the tabs */
+.plate { grid-column: 1 / -1; background: var(--ink); padding: var(--rule); display: grid; gap: var(--rule); grid-template: auto auto / 208px minmax(0, 1fr) 194px 194px; }
+.plate > * { background: var(--ground); padding: 8px 12px; }
+.plate .tools { grid-row: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: var(--rule); padding: 0; background: var(--ink); }
+.tools button { border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 18px; letter-spacing: -0.03em; font-weight: 650; }
+.where { display: flex; justify-content: space-between; align-items: center; }
+.where h1 { font-size: 36px; line-height: 1; letter-spacing: -0.045em; }
+.where p { margin-top: 5px; }
+.badge { width: 36px; height: 36px; flex: none; border: 3px solid var(--ink); border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 17px; }
+.time { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.time .group button { flex: 1; padding: 0 2px; min-height: 30px; display: grid; place-items: center; }
+.plate .energy { background: var(--ink); color: var(--ground); display: flex; flex-direction: column; justify-content: center; }
+.energy b { font-size: 40px; line-height: 1; letter-spacing: -0.05em; }
+.energy span { margin-top: 3px; font-weight: 600; white-space: nowrap; }
+.plate .strip { display: flex; flex-wrap: wrap; gap: 2px 22px; padding-block: 6px; align-items: center; }
+.plate .mini { border: 0; display: flex; justify-content: space-between; position: relative; padding-block: 6px 9px; }
+.mini::after, .queue .now::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--done); background: var(--ink); }
+
+/* the field stands at the foot of its space, which leaves room for the grasses to sow under the tools */
+main { min-height: 0; position: relative; display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto; }
+.box { min-height: 0; display: grid; place-items: end center; overflow: hidden; }
+.field { grid-area: 1 / 1; outline: 1px solid var(--ink); outline-offset: -1px; touch-action: none; cursor: crosshair; }
+.flight { grid-area: 1 / 1; place-self: center; z-index: 1; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; pointer-events: none; }
+.seeds { position: absolute; z-index: 2; left: 0; top: -16px; background: var(--ink); padding: var(--rule); display: grid; grid-template-rows: repeat(6, auto); grid-auto-flow: column; grid-auto-columns: 208px; gap: 1px var(--rule); }
+.seeds button { border: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 3px 8px; text-align: left; }
+.seeds .n { margin-left: auto; font-weight: 500; }
+
+button, select { font: inherit; font-weight: 600; letter-spacing: inherit; color: var(--ink); background: var(--ground); border: 1.5px solid var(--ink); border-radius: 0; padding: 5px 10px; min-height: 32px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { background: #3a2a22; }
+button[aria-pressed='true'], button[aria-selected='true'], button[aria-pressed='true']:hover, button[aria-selected='true']:hover { background: var(--ink); color: var(--ground); }
+button:disabled { cursor: default; border-color: #6b4433; color: #b8714f; }
+:focus-visible { outline: 2px solid #fff1e8; outline-offset: 2px; }
+.group { display: flex; }
+.group button + button { margin-left: -1.5px; }
+
+aside { min-height: 0; display: flex; flex-direction: column; border: var(--rule) solid var(--ink); }
+nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--rule); background: var(--ink); border-bottom: var(--rule) solid var(--ink); }
+nav button { border: 0; padding: 6px 4px; min-height: 34px; }
+.panel { overflow-y: auto; padding: 14px; flex: 1; min-height: 0; scrollbar-color: var(--ink) var(--ground); scrollbar-width: thin; }
+section + section { margin-top: 22px; }
+h2 { font-size: 19px; line-height: 1.1; letter-spacing: -0.035em; padding-bottom: 6px; border-bottom: 1.5px solid var(--ink); }
+h2 .sum { float: right; font-size: 14px; font-weight: 500; letter-spacing: -0.01em; padding-top: 4px; }
+h3 { font-size: 15px; line-height: 1.25; }
+.note { color: var(--soft); padding: 8px 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid #5a3a2c; }
+.row p { color: var(--soft); }
+.price { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.price span { background: var(--ink); color: var(--ground); font-size: 12px; font-weight: 650; padding: 1px 6px; }
+.price .short { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+.ledger div { display: flex; justify-content: space-between; padding: 4px 0; }
+.ledger .sum { border-top: 1px solid #5a3a2c; font-weight: 650; }
+.finds li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #5a3a2c; }
+.log { max-height: 220px; overflow-y: auto; padding-top: 6px; scrollbar-color: var(--ink) var(--ground); scrollbar-width: thin; }
+.log li { padding: 2px 0; color: var(--soft); }
+.log .key { color: var(--ink); font-weight: 600; }
+.log time { display: inline-block; width: 62px; }
+.crop { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; }
+
+.queue li, .stock li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #5a3a2c; position: relative; min-height: 47px; }
+.queue p, .stock p { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue li { min-height: 43px; padding: 2px 0 4px; } /* (a free one as high as a used one, or the inventory would shift as batches end) */
+.queue p, .queue h3 { line-height: 1.15; }
+.queue .empty { color: #b8714f; }
+.queue .empty h3 { font-weight: 500; }
+.queue .at { display: grid; place-items: center; width: 30px; }
+.queue .now { border-bottom-color: transparent; }
+.queue .now::before { content: ''; position: absolute; inset: auto 0 0; height: 4px; background: #5a3a2c; }
+.queue .x { padding: 0; width: 28px; min-height: 28px; display: grid; place-items: center; }
+.stock h3 { display: flex; gap: 8px; }
+.stock .group button { padding-inline: 8px; }
+.mark { background: var(--ground); outline: 1px solid #5a3a2c; }
+.slider { display: grid; grid-template-columns: 1fr 120px 40px; gap: 10px; align-items: center; padding: 6px 0; }
+.slider output { text-align: right; }
+input[type='range'] { accent-color: var(--ink); width: 100%; }
+.wrap { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+section > button { margin-top: 10px; }
+
+@media (max-width: 900px) {
+  #app { height: auto; grid-template: auto auto auto / minmax(0, 1fr); }
+  .plate { grid-template: 'tools where energy' auto 'tools time fire' auto 'tools time extract' auto 'strip strip strip' auto / 190px minmax(0, 1fr) minmax(0, 1fr); }
+  .plate .tools { grid-area: tools; }
+  .where { grid-area: where; }
+  .time { grid-area: time; }
+  .plate .energy { grid-area: energy; }
+  .plate .strip { grid-area: strip; }
+  .plate .mini { grid-area: fire; }
+  .plate .mini + .mini { grid-area: extract; }
+  .where h1 { font-size: 28px; }
+  .seeds { position: static; grid-template: none / repeat(auto-fill, minmax(190px, 1fr)); grid-auto-flow: row; gap: var(--rule); margin-top: -16px; }
+  main { grid-template-rows: auto; }
+  .box { aspect-ratio: 16 / 9; }
+  .panel { overflow: visible; }
+}
+@media (max-width: 600px) {
+  .plate { grid-template: 'tools tools' 52px 'where where' auto 'time energy' auto 'strip strip' auto 'fire extract' auto / 1fr 1fr; }
+  .tools button { flex-direction: row; }
+  .plate .energy b { font-size: 32px; }
+  .plate .energy span { white-space: normal; }
+}

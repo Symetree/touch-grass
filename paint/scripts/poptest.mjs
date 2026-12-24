@@ -28,7 +28,7 @@ await page.evaluate((env) => {
   g.step(1, 0.01)
   if (env.sow) {
     g.apply(g.P)
-    const keys = ['wild', 'fescue', 'rye', 'moonfescue', 'snowbend', 'stormgrass', 'ashgrass', 'opalgrass']
+    const keys = ['wild', 'fescue', 'rye', 'moonfescue', 'snowbend', 'stormgrass', 'ashgrass', 'opalgrass', 'glasswort']
     keys.forEach((k, i) => { const a = (i / keys.length) * Math.PI * 2; g.sow(k, [[Math.cos(a) * 2.2, Math.sin(a) * 2.2]], 0.9) })
     g.step(120, 0.5)
   }

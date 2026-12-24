@@ -1,4 +1,4 @@
-// The game's nineteen species, as data on six growth forms (see README, "Species").
+// The game's twenty species, as data on six growth forms (see README, "Species").
 //
 // Every species is defined against Fescue, which is today's grass and stays exactly as tuned. Shapes
 // come from proto/blade-shapes.html (heights, posture, colour shift); grow times map the game's
@@ -54,6 +54,7 @@ export const ACCENTS = {
   petalPink: { hue: 352, chroma: 0.1, light: 1.02, keep: 0.2 },
   petalGold: { hue: 96, chroma: 0.17, light: 1.0, keep: 0.12 },
   opal: { hue: 300, chroma: 0.08, light: 0.84, keep: 0.4 }, // opalgrass's heads: a soft violet, a little lighter than its leaves
+  samphire: { hue: 24, chroma: 0.12, light: 0.8, keep: 0.3 }, // what glasswort turns to by the salt: a rusty rose
 }
 
 const T = (o) => ({ form: 'tuft', regrow: 0.1, h: 1, w: 1, posture: 1, droop: 0, hVar: 1, clump: 0, taper: 1, root: 1, sheen: 1, wind: 1, shift: [0, 1, 1], stalk: null, ...o })
@@ -101,13 +102,17 @@ export const SPECIES = [
   T({ key: 'opalgrass', name: 'Opalgrass', real: 'from no meadow here', growT: 28, h: 1.3, w: 0.95, posture: 1.6, droop: 0.55, hVar: 1.3, clump: 0.25, taper: 0.9, sheen: 1.9, wind: 1.1, trick: true,
     sweep: { from: 200, to: 280, chroma: 0.075, light: 0.74 }, stalk: { share: 0.14, head: 'spike', accent: 'opal', h: 1.2, nod: 0.3 },
     cut: { leaf: { gloss: 0.9, curl: [0.5, 1.4], len: [0.14, 0.36] } } }),
+  // the Exotic Stream's own: low, crowded, upright shoots, thick and blunt, olive green and rosy at their tips
+  T({ key: 'glasswort', name: 'Glasswort', real: 'samphire', growT: 26, h: 0.8, w: 1.25, posture: 0.75, droop: 0.1, hVar: 1.25, clump: 0.3, taper: 0.5, sheen: 0.7, wind: 0.5, root: 1.3,
+    sweep: { from: 118, to: 28, chroma: 0.095, light: 0.8 },
+    cut: { leaf: { len: [0.08, 0.2], curl: [0.05, 0.4], twist: 0.2, fall: 1.25, stiff: 0.7 } } }), // (juicy: short, heavy pieces)
 ]
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
 export const FESCUE = SP.fescue
 export const built = (s) => BUILT.has(s.form)
 
 // ---- colour rows -------------------------------------------------------------------------------
-// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..19 are the
+// Row 0 is the live ramp itself (the ground and anything species-less read it). Rows 1..20 are the
 // species, then one row per accent, then the snow's own ramp (not turned from the grass's: it comes
 // from the snow keys in daylight.js). Fescue's row is row 0 exactly: an identity shift is copied,
 // never sent through OKLab, so today's grass keeps every bit of its colour.

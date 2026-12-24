@@ -54,33 +54,55 @@ float fbm(vec2 p) {
 
 // terrain height: bit-identical to terrainHeight() in fields.js (integer hash), so picking on the
 // CPU lands exactly where the GPU draws the ground
-const COURSE = /* glsl */ `
+// The two running waters, in numbers (fields.js reads them too): the Stream's creek, and the Exotic Stream's river, broader and in
+// wider bends. The centre line is z = the sum of a sin(k x + p), and mid; the half-width w and the sum of wa sin(wk x + wp)
+export const COURSES = {
+  creek: { a: [2.6, 1.4, 0.6], k: [0.16, 0.37, 0.71], p: [0.7, 2.1, 0], mid: -2, w: 1.2, wa: [0.3, 0.15], wk: [0.23, 0.61], wp: [1.3, 0], land: [517.3, -233.9] },
+  // (the third runs three times to the second's once, in step with it, and rounds its turns off: they were sharp corners)
+  salt: { a: [1.4, 2.7, 0.108], k: [0.16, 0.44, 1.32], p: [2.5, 3.3, 9.9], mid: -0.1, w: 1.2, wa: [0.2, 0.1], wk: [0.27, 0.58], wp: [0.4, 2], land: [861.7, 143.9] },
+}
+const glNum = (v) => { const s = String(+v.toFixed(7)); return /[.e]/.test(s) ? s : s + '.0' }, glVec = (a) => `vec${a.length}(${a.map(glNum).join(', ')})`
+const courseOf = (c) => `const vec2 STREAM_LAND = ${glVec(c.land)};
+const vec3 BEND_A = ${glVec(c.a)}, BEND_K = ${glVec(c.k)}, BEND_P = ${glVec(c.p)}; // (its three bends: how wide, how often, from where)
+const float BEND_M = ${glNum(c.mid)}, STREAM_W = ${glNum(c.w)};
+const vec2 WIDE_A = ${glVec(c.wa)}, WIDE_K = ${glVec(c.wk)}, WIDE_P = ${glVec(c.wp)};
+`
+const COURSE = `
+#ifdef LAND
+#if LAND == 6
+#define SALT
+#endif
+#endif
+#ifdef SALT
+${courseOf(COURSES.salt)}#else
+${courseOf(COURSES.creek)}#endif
+` + /* glsl */ `
 // The Stream (also in fields.js): a winding creek through meadow. Its course is in world xz (the map's
 // stretch of noise, STREAM_LAND, is taken off first): the centre line z = streamC(x), flowing toward +x,
-// meandering up to ~50° off it; its half-width wanders 0.75..1.65 m (a 1.5-3.3 m creek)
-const vec2 STREAM_LAND = vec2(517.3, -233.9);
-float streamC(float x) { return 2.6 * sin(x * 0.16 + 0.7) + 1.4 * sin(x * 0.37 + 2.1) + 0.6 * sin(x * 0.71) - 2.0; }
-float streamDC(float x) { return 0.416 * cos(x * 0.16 + 0.7) + 0.518 * cos(x * 0.37 + 2.1) + 0.426 * cos(x * 0.71); }
-float streamHW(float x) { return 1.2 + 0.3 * sin(x * 0.23 + 1.3) + 0.15 * sin(x * 0.61); }
+// meandering up to ~50° off it; its half-width wanders 0.75..1.65 m (a 1.5-3.3 m creek).
+// With SALT, the Exotic Stream's: 1.8-3 m across, in wider, rounder bends, up to ~57° off it
+float streamC(float x) { return dot(BEND_A, sin(BEND_K * x + BEND_P)) + BEND_M; }
+float streamDC(float x) { return dot(BEND_A * BEND_K, cos(BEND_K * x + BEND_P)); }
+float streamHW(float x) { return STREAM_W + dot(WIDE_A, sin(WIDE_K * x + WIDE_P)); }
 // across it at world w: x the signed distance from the centre line (m, + on the flow's left), y the
 // half-width there, z the centre line's slope dz/dx
 vec3 streamAt(vec2 w) { float dc = streamDC(w.x); return vec3((w.y - streamC(w.x)) * inversesqrt(1.0 + dc * dc), streamHW(w.x), dc); }
 // how far along its course the centre line has run by x (m): the integral of sqrt(1 + dc^2), taken as
 // 1 + 0.435 dc^2 (within 1% on average, 7% at worst), which integrates in closed form
 float streamS(float x) {
-  const vec3 A = vec3(0.416, 0.518, 0.426), K = vec3(0.16, 0.37, 0.71), P = vec3(0.7, 2.1, 0.0);
-  vec3 th = K * x + P;
+  const vec3 A = BEND_A * BEND_K, K = BEND_K;
+  vec3 th = K * x + BEND_P;
   float i2 = dot(A * A, vec3(0.5)) * x + dot(A * A, sin(2.0 * th) / (4.0 * K))
     + A.x * A.y * (sin(th.x - th.y) / (K.x - K.y) + sin(th.x + th.y) / (K.x + K.y))
     + A.x * A.z * (sin(th.x - th.z) / (K.x - K.z) + sin(th.x + th.z) / (K.x + K.z))
     + A.y * A.z * (sin(th.y - th.z) / (K.y - K.z) + sin(th.y + th.z) / (K.y + K.z));
   return x + 0.435 * i2;
 }
-// the centre line's run weighted by the half-width as it goes, the integral of hw ds (m^2): 1.2 times
+// the centre line's run weighted by the half-width as it goes, the integral of hw ds (m^2): STREAM_W times
 // its run (streamS) plus the integral of hw's waves (leaving out their small product with the bends).
 // The current runs at k / hw along a streamline (streamFlow), so the time it takes to carry the
 // surface anywhere grows as this does (streamDrift)
-float streamHS(float x) { return 1.2 * streamS(x) - 1.3043478 * cos(0.23 * x + 1.3) - 0.2459016 * cos(0.61 * x); }
+float streamHS(float x) { return STREAM_W * streamS(x) - dot(WIDE_A / WIDE_K, cos(WIDE_K * x + WIDE_P)); }
 // the stream's own frame at world w, in metres: x along its course, y across it (s from streamAt).
 // Along is the centre line's run (streamS) plus the slope times the distance across, so the two axes
 // stand square to each other and to the course, and a metre is a metre both ways, at every bend
@@ -94,7 +116,7 @@ vec2 streamFlow(vec2 w) {
 }
 // how hard it bends at x (dc its slope there), -1..1: over 0 where its outer bank is on the left
 float streamBend(float x, float dc) {
-  float q = 2.4 * (0.06656 * sin(x * 0.16 + 0.7) + 0.19166 * sin(x * 0.37 + 2.1) + 0.30246 * sin(x * 0.71)) * pow(1.0 + dc * dc, -1.5);
+  float q = 2.4 * dot(BEND_A * BEND_K * BEND_K, sin(BEND_K * x + BEND_P)) * pow(1.0 + dc * dc, -1.5);
   return q / sqrt(1.0 + q * q);
 }
 // across its bed (s from streamAt, bend from streamBend): x how far from its deepest line (0) toward the bank (1),
@@ -167,6 +189,12 @@ float dugRaw(vec2 xz) {
   ivec2 i = ivec2(floor(p));
   return mix(mix(dugTexel(i), dugTexel(i + ivec2(1, 0)), f.x), mix(dugTexel(i + ivec2(0, 1)), dugTexel(i + ivec2(1, 1)), f.x), f.y);
 }
+// a groove runs out as it goes under the Exotic Stream's river, which smooths its bed at once (h: the land there; as in snowDip)
+#ifdef SALT
+#define DUG_ON(h) smoothstep(-0.13, 0.05, h)
+#else
+#define DUG_ON(h) 1.0
+#endif
 // how much lower it lies at xz (m)
 float dugAt(vec2 xz) {
   if (uDug.x <= 0.0) return 0.0;
@@ -185,7 +213,7 @@ bool dugNear(vec2 xz) {
   return dugRaw(xz) + dugRaw(xz + vec2(o, o)) + dugRaw(xz + vec2(-o, o)) + dugRaw(xz + vec2(o, -o)) + dugRaw(xz + vec2(-o, -o)) > 0.0;
 }
 `
-export const TERRAIN = /* glsl */ `
+const TNOISE = /* glsl */ `
 float ihash(ivec2 c) {
   uvec2 u = uvec2(c + 32768);
   uint h = u.x * 374761393u + u.y * 668265263u;
@@ -206,6 +234,21 @@ float tnoise(vec2 p) {
 float tfbm(vec2 p) {
   return tnoise(p) * 0.55 + tnoise(p * 2.03 + vec2(13.1, 5.2)) * 0.28 + tnoise(p * 4.1 + vec2(7.7, 1.3)) * 0.17;
 }
+`
+// The Exotic Stream's banks (also saltAt() in fields.js: keep the two in step): a strip of pale sand along the water, now narrow,
+// now broad, then the pink salt, and patches of scrub on the sand that the pink keeps clear of. w: world, p: the same in the map's
+// noise. Gives how far outside the water's line w lies (m), how far into the pink, how far into a patch of scrub, and how far
+// across from the river's middle (+ on the flow's left)
+const SALTY = /* glsl */ `
+vec4 saltAt(vec2 w, vec2 p) {
+  float dc = streamDC(w.x), ac = (w.y - streamC(w.x)) * inversesqrt(1.0 + dc * dc), e = abs(ac) - streamHW(w.x);
+  float wide = 0.3 + 0.5 * tnoise(p * 0.23 + vec2(7.0, 3.0)) + 0.2 * (tnoise(p * 0.8 + vec2(2.0, 9.0)) - 0.5) + 0.1 * (tnoise(p * 2.6 + vec2(5.0, 1.0)) - 0.5);
+  float f = tnoise(p * 0.17 + vec2(21.0, 5.0)) + 0.26 * (tnoise(p * 0.6 + vec2(3.0, 14.0)) - 0.5) - 0.05 * max(e - 4.0, 0.0);
+  float patchy = (f - 0.63) * 6.0;
+  return vec4(e, e - wide, min(patchy, (e - wide - 0.15) * 1.4), ac);
+}
+`
+export const TERRAIN = TNOISE + /* glsl */ `
 float theight(vec2 p) {
   return (tfbm(p * 0.11 + vec2(4.0, 9.0)) - 0.5) * 1.1 + (tfbm(p * 0.32 + vec2(21.0, 0.0)) - 0.5) * 0.25;
 }
@@ -319,6 +362,26 @@ float lavaH(vec2 w, vec2 p) {
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 1.9 * smoothstep(2.0, 9.0, e);
   return smoothstep(0.0, 0.34, e) * mix(lavaBank(p), plain, smoothstep(0.45, 2.3, e)) + hills;
 }
+#ifdef SALT
+${SALTY}// The Exotic Stream's land (also saltH() and saltVeg() in fields.js: keep the two in step). A smooth bed of sand, shelving gently
+// from both banks; low banks; and beyond them a plain, nearly flat, the salt lying a little lower than the sand round it
+float saltH(vec2 w, vec2 p) {
+  vec3 s = streamAt(w);
+  vec4 a = saltAt(w, p);
+  // (nowhere steeper than the game's camera looks down: a steeper bank would hide the bed at its foot, and show a hard lip)
+  float t = 0.15 * streamBend(w.x, s.z), e = a.x, q = clamp(s.x / s.y, -1.0, 1.0), k = q > t ? (q - t) / (1.0 - t) : (t - q) / (1.0 + t);
+  float bed = -0.33 * s.y * pow(1.0 - k * k, 1.5);
+  float land = 0.2 * smoothstep(0.0, 0.85, e) - 0.045 * smoothstep(-0.5, 0.5, a.y) + 0.07 * smoothstep(0.0, 0.9, a.z) + (tfbm(p * 0.3 + vec2(9.0, 4.0)) - 0.5) * 0.09 * smoothstep(0.3, 1.6, e);
+  return (e < 0.0 ? bed : land) + max(tfbm(p * 0.05 + vec2(2.0, 7.0)) - 0.36, 0.0) * 1.7 * smoothstep(6.0, 18.0, e);
+}
+// where its grass grows, as duneVeg: out of the pink itself, thick in patches, and in a low strip here and there along its shore
+float saltVeg(vec2 w, vec2 p) {
+  vec4 a = saltAt(w, p);
+  float strip = smoothstep(0.1, 0.35, a.y) * (1.0 - smoothstep(0.8, 1.4, a.y)) * smoothstep(0.52, 0.66, tnoise(p * 0.31 + vec2(17.0, 8.0)));
+  float dens = max(smoothstep(0.0, 0.8, a.z), 0.75 * strip), t0 = 0.72 - 0.42 * dens;
+  return smoothstep(t0, t0 + 0.07, tfbm(p * 1.25 + vec2(5.0, 11.0))) * smoothstep(0.04, 0.2, dens);
+}
+#endif
 // where grass has taken hold in the ash (also lavaVeg() in fields.js), as duneVeg: off the hot banks and the bare humps,
 // in broad ragged patches, and in tussocks within them
 float lavaVeg(vec2 w, vec2 p) {
@@ -358,11 +421,13 @@ float exoVeg(vec2 w, vec2 p) {
 #endif
 #endif
 // the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,
-// 3 the Stream, 4 the Volcano, 5 the Exotic Dunes
+// 3 the Stream, 4 the Volcano, 5 the Exotic Dunes, 6 the Exotic Stream
 // (LAND: set by the material, so a shader holds only its own map's land)
 #ifdef LAND
 float landHeight(vec2 p) {
-#if LAND == 5
+#if LAND == 6
+  return saltH(p - STREAM_LAND, p);
+#elif LAND == 5
   return exoH(p - EXO_LAND, p);
 #elif LAND == 4
   return lavaH(p - LAVA_LAND, p);
@@ -455,6 +520,8 @@ void main() {
   float lie = lavaVeg(p - LAVA_LAND, p);
 #elif LAND == 5
   float lie = exoVeg(w, p);
+#elif LAND == 6
+  float lie = saltVeg(w, p);
 #else
   float lie = fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
 #endif
@@ -511,7 +578,7 @@ void main() {
   int n4 = LOOP_N(uPaint, 4);
   for (int i = 0; i < n4; i++) {
     vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
-#if LAND == 4 || LAND == 5
+#if LAND >= 4
     g += a * landHeight(p + a * E);
 #else
     float hn, amp;
@@ -1338,7 +1405,7 @@ uniform sampler2D uPrev;
 uniform vec4 uFlow;   // the Stream: x how fast its current runs (× streamFlow; 0 still water)
 uniform vec4 uRect, uPrevRect;
 uniform vec4 uSeg;    // the cursor's path this step: from xz, to xz
-uniform vec4 uWaveC;  // footprint radius (m), push (m/s down), -, dt
+uniform vec4 uWaveC;  // footprint radius (m), push (m/s down), how much salt a stroke by the Exotic Stream lets into it, dt
 uniform vec4 uWaveK;  // wave speed (m/s), damping (1/s), the water's level (m), pull back (1/s^2)
 uniform sampler2D uTerrain;
 uniform vec4 uTerrRect;
@@ -1346,9 +1413,12 @@ uniform sampler2D uRock;    // (rocks.js)
 uniform vec4 uRockRect;
 in vec2 vUv;
 out vec4 o;
-vec2 at(vec2 xz) {
+#ifdef SALT
+uniform vec4 uDyeSeg; // (from xz, to xz)
+#endif
+vec3 at(vec2 xz) {
   vec2 pu = (xz - uPrevRect.xy) / uPrevRect.zw;
-  return any(lessThan(pu, vec2(0.0))) || any(greaterThan(pu, vec2(1.0))) ? vec2(0.0) : texture(uPrev, pu).rg;
+  return any(lessThan(pu, vec2(0.0))) || any(greaterThan(pu, vec2(1.0))) ? vec3(0.0) : texture(uPrev, pu).rgb;
 }
 void main() {
   vec2 xz = uRect.xy + vUv * uRect.zw;
@@ -1357,7 +1427,7 @@ void main() {
   // on the Stream the water carries its rings and wake off downstream: they are read from where the
   // current brought this water from
   vec2 xs = uFlow.x > 0.0 ? xz - streamFlow(xz) * uFlow.x * dt : xz;
-  vec2 s = at(xs);
+  vec3 s = at(xs);
   float h = s.x, hp = s.y;
   float lap = at(xs + vec2(t, 0.0)).x + at(xs - vec2(t, 0.0)).x + at(xs + vec2(0.0, t)).x + at(xs - vec2(0.0, t)).x - 4.0 * h;
   float hn = h + (h - hp) * (1.0 - uWaveK.y * dt) + C * C * lap - uWaveK.w * dt * dt * h;
@@ -1365,12 +1435,20 @@ void main() {
   float k = clamp(dot(xz - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
   float q = length(xz - (a + ab * k)) / max(uWaveC.x, 1e-3);
   hn -= uWaveC.y * dt * exp(-q * q * 2.5);
-  float ground = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r - dugAt(xz);
-  hn *= smoothstep(uWaveK.z + 0.002, uWaveK.z - 0.012, ground);
+  float ground = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r;
+  ground -= dugAt(xz) * DUG_ON(ground);
+  float inWater = smoothstep(uWaveK.z + 0.002, uWaveK.z - 0.012, ground), dye = 0.0;
+  hn *= inWater;
+#ifdef SALT
+  // the pink a stroke lets into the river: the current draws it out and carries it off, and it thins away over some seconds
+  vec2 da = uDyeSeg.xy, db = uDyeSeg.zw - da;
+  float dq = length(xz - da - db * clamp(dot(xz - da, db) / max(dot(db, db), 1e-8), 0.0, 1.0)) / 0.38;
+  dye = min((s.z * exp(-dt / 1.5) + uWaveC.z * dt * exp(-dq * dq * 2.2) * mix(0.35, 1.0, smoothstep(0.2, 0.75, tnoise(xz * 2.3) + 0.35 * (tnoise(xz * 6.1) - 0.5)))) * inWater, 1.2);
+#endif
   if (uRockRect.z > 0.0) hn *= 1.0 - smoothstep(0.58, 0.62, textureLod(uRock, (xz - uRockRect.xy) / uRockRect.zw, 0.0).r); // (its rings turn back off the rocks too)
   vec2 e = abs(vUv - 0.5);
   hn *= 1.0 - smoothstep(0.4, 0.5, max(e.x, e.y));
-  o = vec4(clamp(hn, -0.2, 0.2), h, 0.0, 1.0);
+  o = vec4(clamp(hn, -0.2, 0.2), h, dye * (1.0 - smoothstep(0.4, 0.5, max(e.x, e.y))), 1.0);
 }
 `
 
@@ -1687,13 +1765,13 @@ float castShade(vec2 xz, float far) {
   vec2 uv = rectUv(xz, uCastRect), b = textureLod(uCast, uv, 3.0).rg;
   float MIN = 1.4, C0 = 0.1;
 #ifdef COVER
-#if COVER == 2 || COVER == 5
+#if COVER == 2 || COVER >= 5
   MIN = 3.4; // (thin ends broke up into slivers on the bright snow, and on the Exotic Dunes' pale sand)
   C0 = 0.2;
 #endif
 #endif
   float h = b.g / max(b.r, 0.01) * CAST_H, w = max(h * uCastK.z, uCastK.w * MIN), lod = log2(w / uCastK.w);
-#if defined(COVER) && COVER == 5
+#if defined(COVER) && COVER >= 5
   // (read more often, from the next finer copy: under a low sun a leaf's shadow is long and thin, and it came out as a string of beads)
   float c = 0.0, turn = 0.6;
   int taps = b.r > 0.002 ? LOOP_N(uCast, 10) : 0;
@@ -2001,6 +2079,8 @@ float snowDip(vec2 xz) {
 #ifdef COVER
 #if COVER == 4
   c *= smoothstep(0.004, 0.045, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x); // (no groove is cut in the magma, which lies at 0; the lowest ash at 0.06)
+#elif COVER == 6
+  c *= smoothstep(-0.13, 0.05, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x); // (it runs out under the river: DUG_ON)
 #endif
 #endif
   return uSand.x > 0.0 ? uSnowC.w * c : uSnowC.w * c * snowBlanket(xz, paintAt(xz).a, 0.5);
@@ -2091,7 +2171,7 @@ vec4 sandTone(vec2 xz, vec3 n, vec4 dyn, bool frag, vec3 tr) {
   // (DUSK: on soft dunes the shade deepens little by little as they turn away, on past where the sun leaves them: with
   // one dark tone from there on, a rounded side under a low sun looked like a pit with a ring round it)
   float sees = lit * smoothstep(${(-DUNE.DUSK).toFixed(4)}, 0.62 * max(uSunDir.y, 0.02), facing);
-#if defined(VIOLET) || defined(COVER) && COVER == 5
+#if defined(VIOLET) || defined(SALT)  || defined(COVER) && COVER == 5
   sees = mix(lit, sees, uKey.x); // (on the Exotic Dunes it fades with the light: none in the blue hours, when that passes from the sun to the moon)
 #endif
   // (in the light, by how it faces the sun; in the shade that light is gone, and what is left comes back off the bright
@@ -2177,7 +2257,17 @@ uniform vec4 uMinR, uMinK;
 float inMineral(vec2 xz) { return smoothstep(-0.12, 0.08, textureLod(uMin, rectUv(xz, uMinR), 0.0).r + uMinK.x); }
 #endif
 `
-export const bladeVert = NOISE + FIELDS + VIOLET + /* glsl */ `
+// (with SALT, on the Exotic Stream: how much of the pink lies at a blade's foot, and how red that turns it)
+const SALTED = `
+#ifdef SALT
+${TNOISE}${COURSE}${SALTY}vec2 saltedAt(vec2 xz, float own) {
+  vec4 s = saltAt(xz, xz + STREAM_LAND);
+  float near = 1.0 - smoothstep(-0.1, 1.3, s.z + 0.8 * (own - 0.5) + 0.9 * (tnoise(xz * 0.9 + 40.0) - 0.5)); // (toward a patch's rim)
+  return vec2(smoothstep(-0.16, 0.34, s.y), max(near, 0.55 * smoothstep(0.55, 0.75, tnoise(xz * 0.45 + 11.0))));
+}
+#endif
+`
+export const bladeVert = NOISE + FIELDS + VIOLET + SALTED + /* glsl */ `
 in vec4 aRoot; // root xz on the tile, fan (outward from the clump centre) xz
 in vec4 aSeed; // height, width, yaw, tone
 in vec4 aClump; // clump centre xz on the tile, this blade's place in the clump's order (0..1), clump hash
@@ -2407,6 +2497,13 @@ void main() {
     vRows.y = uOasisK.y;
     vMix = uOasisK.x * (1.0 - smoothstep(0.0, 0.07, ter.x - uOasisK.z));
   }
+#ifdef SALT
+  vec2 salted = saltedAt(r, fract(aSeed.w * 3.7 + aSeed.x));
+  if (vMix < 0.01 && abs(s2.x - uOasisK.w) < 0.5) { // (the grass that is this map's own reddens by the salt, its tips first)
+    vRows.y = uOasisK.y;
+    vMix = salted.y * mix(0.45, 1.0, t0);
+  }
+#endif
   // wet grass: rain deepens it, lower on the ramp (more so low down, where the water runs and
   // gathers)
   vTone -= uRain.x * (0.08 + 0.1 * (1.0 - t));
@@ -2425,6 +2522,9 @@ void main() {
     float line = sd > 0.0 ? (1.0 - smoothstep(0.0, 0.04 + 0.12 * sd, above)) * (1.0 - mix(1.0, 0.7, stub) * coverCleared) : 0.0;
 #ifdef VIOLET
     line *= 1.0 - inMineral(r); // (there it stands in its own dark foot)
+#endif
+#ifdef SALT
+    line *= 1.0 - salted.x;
 #endif
     vSnow = max(line, uSnow.y * (0.25 + 0.6 * t) * (0.5 + 0.5 * pf.a));
     vSnowTone = coverTone(r, ter.yzw, dyn, pf) + t * 0.03 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, camDist)) + rl;
@@ -4378,8 +4478,13 @@ void main() {
 // stop (beyond), it takes on the canopy's own tone, so the field doesn't go dark in the distance.
 // Snow covers it as it settles. COVER, set by the material, is what this map's ground carries besides
 // grass (0 nothing, 1 the Dunes' sand, 2 snow, 3 the Marsh's and the Stream's beds and wet banks, 4 the
-// Volcano's magma, rock and ash, 5 the Exotic Dunes' sand and mineral), so each map compiles only its own.
-export const groundFrag = FIELDS + COURSE + `#if COVER == 4
+// Volcano's magma, rock and ash, 5 the Exotic Dunes' sand and mineral, 6 the Exotic Stream's sand and pink salt), so each map compiles only its own.
+export const groundFrag = `#ifdef COVER
+#if COVER == 6
+#define SALT
+#endif
+#endif
+` + FIELDS + COURSE + `#if COVER == 4
 float lavaDC(float x) { return 0.437 * cos(x * 0.19 + 2.4) + 0.473 * cos(x * 0.43 + 0.6) + 0.176 * cos(x * 0.8 + 4.0); }
 #endif
 ` + /* glsl */ `
@@ -4879,6 +4984,78 @@ void main() {
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR), fog = max(fogAt(vWP), edge);
   o = vec4(mix(c, uBg, fog), 1.0 - clamp(gl * 0.6 + 0.75 * wake.x + 0.2 * wake.y, 0.0, 0.9) * (1.0 - fog));
 }
+#elif COVER == 6
+${TNOISE}${SALTY}// ---- the Exotic Stream: pale sand along the water, and the pink salt beyond it ----
+uniform float uTime;
+uniform vec3 uMinRow; // the ramp's rows: the salt where it is deep, where it is light, and the water's
+uniform vec4 uMinK;   // how deep the pink's colour is (0 as it is), how far a stroke stirs it, how much white crust, how strongly it glows (0 by day)
+uniform vec3 uMinG;   // (what its glow is tinted with)
+vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
+void main() {
+#ifdef SNOW_DIP
+  gl_FragDepth = gl_FragCoord.z;
+#endif
+  vec4 dyn = dynAt(vXZ);
+  vec3 hp = vWP, n = normalize(vN);
+  bool cut = uSnowC.w > 0.0 && nearCleared(vXZ);
+#ifdef SNOW_DIP
+  if (cut) hp = dipHit();
+  if (hp != vWP) {
+    float k = length(hp - uCamPos) / length(vWP - uCamPos), A = (uClip.y + uClip.x) / (uClip.y - uClip.x);
+    gl_FragDepth = 0.5 * (A - (A - (2.0 * gl_FragCoord.z - 1.0)) / k) + 0.5;
+  }
+#endif
+  vec2 xz = hp.xz;
+  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos))) - brushRing(xz) * 0.22; // (the painter's darker foreground; and the brush)
+  vec3 tr = cut && nearCleared(xz) ? trenchAt(xz) : vec3(0.0);
+  float high = hp.y - uMarsh.y;
+  sandUnder = smoothstep(0.03, -0.03, high);
+  vec4 sd = sandTone(xz, n, dyn, true, tr), s = saltAt(xz, xz + STREAM_LAND);
+  float lit = sd.y, t = sd.x - dim;
+  vec3 face = normalize(vec3(-sd.z, 1.0, -sd.w));
+  // (three sizes of soft patches, for everything that varies)
+  float big = texture(uSandN, xz * 0.013 + 0.31).g - 0.5, mid = texture(uSandN, xz * 0.047 + 0.67).g - 0.5, fine = texture(uSandN, xz * 0.21).r - 0.5;
+  // ---- the sand ----
+  vec3 c = rampAt(t + 0.1 * mid, uSnowC.y);
+  // ---- the salt ----
+  float into = s.y + 0.5 * mid + 0.16 * fine, lies = smoothstep(-0.16, 0.34, into);
+  // (one pink, going over slowly, across many metres, from light zones to deep ones and back; lightest toward its shore)
+  vec2 zp = xz + STREAM_LAND;
+  float zone = 0.7 * tnoise(zp * 0.1 + vec2(13.0, 4.0)) + 0.3 * tnoise(zp * 0.23 + vec2(2.0, 17.0)) + 0.12 * smoothstep(0.0, 5.0, s.y) - 0.06;
+  float hot = smoothstep(0.22, 0.78, zone + 0.12 * mid), pt = t - 0.2 - uMinK.x - 0.05 * smoothstep(-0.2, 0.7, s.z) + 0.3 * big + 0.16 * mid + 0.05 * fine;
+  if (lies > 0.0) {
+    vec3 pink = mix(rampAt(pt, uMinRow.y), rampAt(pt, uMinRow.x), hot);
+    // (toward its shore it thins out over the sand, and is coral there)
+    vec3 coral = rampAt(pt + 0.1, uSnowC.y) * mix(vec3(1.0, 0.76, 0.78), vec3(0.97, 0.66, 0.71), hot);
+    pink = mix(coral, pink, smoothstep(-0.1, 0.55, into + 0.4 * big));
+    // what a stroke turns up: paler and deeper salt from under it, run through one another in swirls
+    if (tr.z > 0.0) {
+      vec2 q = xz + 0.5 * (vec2(texture(uSandN, xz * 0.11).g, texture(uSandN, xz * 0.11 + 0.5).g) - 0.5);
+      float m = texture(uSandN, q * 0.19 + 0.13).g - 0.5 + 0.4 * fine;
+      vec3 deep = mix(mix(rampAt(pt - 0.03, uMinRow.y), rampAt(pt, uMinRow.x), 0.5), rampAt(pt - 0.12, uMinRow.x), hot);
+      vec3 pale = mix(rampAt(pt + 0.17, uMinRow.y), mix(rampAt(pt + 0.18, uMinRow.x), rampAt(pt + 0.08, uMinRow.y), 0.5), hot);
+      pink = mix(pink, mix(deep, pale, smoothstep(-0.22, 0.22, m)), min(0.85 * uMinK.y, 1.0) * smoothstep(0.1, 0.75, tr.z));
+    }
+    c = mix(c, pink, lies);
+  }
+  // ---- the crust ----
+  // where the water has stood and dried the salt has come out white: along the waterline, and along the pink's shore, in soft broken bands
+  float at1 = s.x + 0.3 * mid, at2 = into + 0.3;
+  float crust = smoothstep(0.05, 0.16, at1) * (1.0 - smoothstep(0.24, 0.5, at1)) * smoothstep(-0.16, 0.1, big + 0.6 * mid + 0.3 * fine + 0.06);
+  crust = max(crust, 0.85 * smoothstep(-0.2, 0.0, at2) * (1.0 - smoothstep(0.05, 0.3, at2)) * smoothstep(-0.1, 0.14, 0.05 - big + 0.6 * fine));
+  crust *= (1.0 - smoothstep(0.2, 0.7, tr.z)) * smoothstep(0.0, 0.03, high) * uMinK.z;
+  c = mix(c, mix(rampAt(t + 0.16, uSnowC.y), vec3(dot(rampAt(t + 0.2, uSnowC.y), vec3(0.3, 0.5, 0.2))) * vec3(1.06, 1.03, 1.03), 0.6), 0.9 * clamp(crust, 0.0, 1.0));
+  // the ground at the water is wet, a few centimetres up
+  float wet = smoothstep(0.012 + 0.05 * (fine + 0.5) * uEdgeK.y, 0.004, high) * smoothstep(-0.16, -0.02, high) * min(uEdgeK.y, 1.0);
+  c *= mix(vec3(1.0), vec3(0.86, 0.77, 0.73), wet);
+  c *= skyLit(face, lit);
+  // after dark the salt gives off a faint light, in a slow swell, brighter where it has just been stirred
+  float swell = texture(uSandN, (xz - uWindDir * uTime * 0.12) * 0.021).g;
+  float gl = uMinK.w * lies * (0.35 + 0.9 * swell) * (1.0 + 1.6 * tr.z);
+  c += (1.0 - c) * uMinG * mix(vec3(0.76, 0.42, 0.64), vec3(0.8, 0.28, 0.55), hot) * gl;
+  float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR), fog = max(fogAt(vWP), edge);
+  o = vec4(mix(c, uBg, fog), 1.0 - clamp(gl * 0.6, 0.0, 0.9) * (1.0 - fog));
+}
 #else
 void main() {
 #ifdef SNOW_DIP
@@ -5106,6 +5283,7 @@ uniform float uFlakeT; // world time (for the swirl)
 uniform vec4 uTravel;  // how far the wind has carried them (m at speed 1 of uGrain.z), how far they have fallen (m at speed 1 of uFlake.z), -, -
 uniform vec4 uFlake;   // box width (m), height (m), fall speed (m/s), flake size (m)
 uniform vec4 uFlake2;  // focus xyz, how many of the high ones are out (share of them: sand's dust, falling snow)
+uniform float uPale; // how much lighter than the ground's the grains are (on the ramp: the Exotic Stream's salt)
 uniform float uStreak; // how far a driven flake smears along its flight (0 round .. 3)
 uniform vec4 uGrain;   // 1 the Dunes' flying sand, 2 snow, 3 rain; hop height (m), speed (m/s), how many of the low ones are out (share of them: hopping sand, skimming snow, rain's splashes)
 uniform sampler2D uDyn; // (g: how much of the sun reaches the ground)
@@ -5304,7 +5482,7 @@ void main() {
 #ifdef VIOLET
   // (the Exotic Dunes': grains of the mineral, turning from violet to pale and back as they go, and now and then one flashes)
   float sun = texture(uDyn, (c.xz - uDynRect.xy) / uDynRect.zw).g, turn = 0.5 + 0.5 * sin(uFlakeT * (3.0 + 5.0 * fract(ph * 2.9)) + ph);
-  vOwn = mix(mineralAt(vTone - 0.08 - 0.2 * (1.0 - sun), turn), uSparkCol, 0.9 * pow(turn, 16.0) * min(uSpark.x, 1.0) * sun);
+  vOwn = mix(mineralAt(vTone + uPale - (0.08 + 0.2 * (1.0 - sun)) * step(uPale, 0.0), turn), uSparkCol, 0.9 * pow(turn, 16.0) * min(uSpark.x, 1.0) * sun);
 #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
@@ -5571,7 +5749,8 @@ out vec3 vS; // how far through its flight, a number of its own, what it is
 flat out float vWet;
 #ifdef VIOLET
 uniform sampler2D uLut;
-${MINCOL}flat out vec4 vOwn; // (the Exotic Dunes: the mineral's colour, and 1 if it is a grain of that: iC.w is how much of it lay there)
+${MINCOL}uniform float uByHand; // (1 on the Exotic Stream: see sandFrag)
+flat out vec4 vOwn; // (the Exotic Dunes: the mineral's colour, and 1 if it is a grain of that: iC.w is how much of it lay there. On the Exotic Stream the salt's)
 #endif
 const float REST = 0.35, LIES = 2.4;
 // where a grain or a lump is, t after it left (nothing yet in its way)
@@ -5655,7 +5834,9 @@ void main() {
   vSky = skyLit(normalize(n + vec3(way.x, 0.0, way.y) * 0.4), dyn.g);
 #ifdef VIOLET
   // (it turns as it flies: now violet, now pale)
-  vOwn = vec4(mineralAt(vTone - 0.03, fract(iC.z * 11.3) + 0.35 * sin(age * 11.0 + iC.z * 60.0)), step(fract(iC.z * 3.7 + 0.13), iC.w));
+  // (the salt's single grains are light: darker than the ground they were specks)
+  float own = uByHand < 0.5 ? vTone - 0.03 : iC.x < 0.5 ? max(vTone, 0.72) : vTone - 0.14;
+  vOwn = vec4(mineralAt(own, fract(iC.z * 11.3) + 0.35 * sin(age * 11.0 + iC.z * 60.0)), step(fract(iC.z * 3.7 + 0.13), iC.w));
   vWet = 0.0;
 #endif
   vFog = fogAt(p);
@@ -5715,6 +5896,9 @@ void main() {
   }
   a *= vAlpha;
   if (a <= 0.004) discard;
+#ifdef VIOLET
+  if (uByHand > 0.5 && vS.z < 0.5) t = max(t, 0.72); // (light, as the salt's: sandVert)
+#endif
   // (wet, as groundFrag has it)
   vec3 c = texture(uLut, vec2(clamp(t, 0.002, 0.998), (uSnowC.y + 0.5) / uSpK.w)).rgb * mix(vec3(1.0), vec3(0.66, 0.635, 0.61), vWet);
   c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.3 * vWet) * vSky;
@@ -6874,6 +7058,9 @@ uniform vec4 uClear;      // the clear water: sunlight on the bed, ripple light 
 uniform sampler2D uWave; // the stirred water's height (waveSimFrag)
 uniform vec4 uWaveRect;
 uniform vec4 uWaveK2;  // how much its slopes tilt the surface, how much its crests catch the light, its texel (m), -
+#ifdef SALT
+uniform float uDyeRow; // (the ramp's row, as a v coordinate, of the pink that strokes let into the river: waveSimFrag)
+#endif
 // the stirred water here: slope xz, height
 vec3 waveAt(vec2 xz) {
   vec2 uv = (xz - uWaveRect.xy) / uWaveRect.zw;
@@ -7008,7 +7195,7 @@ float streamPatchH(vec2 sc, float fsp) {
 // metres along the course (times k, which is the same all along a streamline, over the mean half-width)
 float streamDrift(float hs, float rho) {
   float k = 0.9375 * (1.0 - 0.75 * rho * rho);
-  return (hs - uFlowT * k) / 1.2;
+  return (hs - uFlowT * k) / STREAM_W;
 }
 
 // The Stream's rocks where they break its current: x white water, y the light lines of the waves standing
@@ -7160,8 +7347,9 @@ void main() {
 #ifdef SANDY
   if (dugNear(S.xz)) {   // (sand dug out here lies lower, and its walls are steep)
     const float DE = 0.04;
-    float d0 = dugAt(S.xz);
-    vec2 down = ln.xz / max(ln.y, 0.05) + (vec2(dugAt(S.xz + vec2(DE, 0.0)), dugAt(S.xz + vec2(0.0, DE))) - d0) / DE;
+    float d0 = dugAt(S.xz), on = DUG_ON(land.r);
+    vec2 down = ln.xz / max(ln.y, 0.05) + (vec2(dugAt(S.xz + vec2(DE, 0.0)), dugAt(S.xz + vec2(0.0, DE))) - d0) * on / DE;
+    d0 *= on;
     ln = normalize(vec3(down.x, 1.0, down.y));
     land.r -= d0;
   }
@@ -7386,6 +7574,10 @@ void main() {
   float dn = 1.0 - exp(-under * 2.2);
   vec3 scat = mix(ramp(0.7), ramp(0.56), smoothstep(0.0, 0.45, dn));
   scat = mix(scat, ramp(0.14), smoothstep(0.5, 0.95, dn));
+#ifdef SALT
+  // (the Exotic Stream: a pale green over the sand, emerald over the shelf, and a dark petrol in the middle)
+  scat = mix(mix(ramp(0.78), ramp(0.6), smoothstep(0.0, 0.06, under)), mix(ramp(0.5), ramp(0.22), smoothstep(0.16, 0.42, under)), smoothstep(0.04, 0.16, under));
+#endif
   scat *= mix(vec3(1.0), vec3(0.86, 1.06, 0.9), 0.45 * (1.0 - smoothstep(0.6, 0.95, dn)));   // (a little greener over the shelf)
   float bodyL = mix(0.25, 1.0, sunLit);
   // (clear as glass over the first hand's breadth, so the bed lies plain to see along the banks and over the
@@ -7394,11 +7586,22 @@ void main() {
   // as the bed all the way down, it stood in the water like a box of glass)
   float sunk = flank * smoothstep(0.03, 0.26, path * -v.y);
   bedc = mix(bedc, uBed * mix(0.45, 0.75, sunLit), sunk);
-  vec3 trans = exp(-mix(under, mix(path, under / max(-v.y, 0.2), sunk), 0.35) * uWater.x * mix(0.12, 0.72, smoothstep(0.15, 0.65, under)) * vec3(1.9, 0.9, 0.8));
+#ifdef SALT
+  const vec4 CLOSES = vec4(0.5, 1.5, 0.02, 0.16); // (its colour closes over the bed within a hand's breadth: the pale sand through it went violet)
+#else
+  const vec4 CLOSES = vec4(0.12, 0.72, 0.15, 0.65);
+#endif
+  vec3 trans = exp(-mix(under, mix(path, under / max(-v.y, 0.2), sunk), 0.35) * uWater.x * mix(CLOSES.x, CLOSES.y, smoothstep(CLOSES.z, CLOSES.w, under)) * vec3(1.9, 0.9, 0.8));
   float tA = dot(trans, vec3(0.3333));
   // (clear to the very edge, where the wet bed shows through: there was a pale veil over the first
   // 10 cm, which read as a milky band cut off hard at the bank)
   vec3 col = bedc * trans + scat * bodyL * (1.0 - tA);
+#ifdef SALT
+  // the pink that a stroke has let into it, in a cloud with soft folds
+  float dye = textureLod(uWave, (S.xz - uWaveRect.xy) / uWaveRect.zw, 0.0).b;
+  dye = smoothstep(0.02, 0.95, dye * (0.45 + 1.1 * ph));
+  if (dye > 0.0) col = mix(col, textureLod(uLut, vec2(0.68 + 0.12 * ph, uDyeRow), 0.0).rgb * mix(0.55, 1.0, sunLit), 0.3 * dye);
+#endif
 
   vec3 r = reflect(v, n);
   r.y = max(r.y, 0.03);
@@ -7446,6 +7649,11 @@ void main() {
   // hold strongest toward a grazing view and fade looking down into the water near the eye (gz), where
   // it is mostly what lies under it that shows
   float gz = mix(0.3, 1.0, smoothstep(0.3, 0.75, 1.0 + v.y));
+#ifdef SALT
+  // (the Exotic Stream lies calm and dark: its own colour shows, not the sky's)
+  F = mix(F * 0.18, F * 0.7, rc.a);
+  pS *= 0.35;
+#endif
   float Fp = mix(F, mix(F * mix(1.0, 0.55, gz), min(1.0, F + 0.21 * gz), p1), min(pS, 1.0) * smoothstep(0.0, 0.04, under));
   // (in the sun they take the water's own light too, so they read as a lighter green, not grey)
   vec3 reflP = mix(refl, mix(refl, ramp(0.8), 0.72), p1 * gz * sunLit * (1.0 - rc.a));

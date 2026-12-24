@@ -167,6 +167,14 @@ export const DEFAULTS = {
   // wall, how dark the shadow of a canyon wall out of view falls over the far ground (0 none)
   exotic: { weather: 'breezy', grass: 0.5, base: 0.85, slope: 0.9, shade: 0.5, ripples: 0, groove: 0.07, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
     sunAz: 318, rocks: 1, tall: 1, spread: 0, slide: 0.5, sparkle: 1, deep: 0.42, glow: 1, mist: 1, glitter: 1, wall: 1 },
+  // the Exotic Stream map (Map list, M): a teal river between sandy banks, through dry pink salt (PINK keys in daylight.js; saltAt in
+  // shaders.js). weather (Weather list, W): calm / breezy / pink haze / salt storm (BRINE in daylight.js). What it shares with the
+  // Dunes' sand is as there: grass .. refill. flow, how fast the river runs; absorb, how fast it closes over its bed. The salt: deep, how
+  // much deeper its pink; stir, how far a stroke turns up paler and deeper salt; crust, the white salt along the shores; glow, how
+  // strongly it glows by night; mist, how much of it hangs in the air, and grains, how much flies (both by the weather); bleed, how
+  // much of it a stroke by the water sets running down the river
+  pink: { weather: 'breezy', grass: 0.6, base: 0.85, slope: 0.9, shade: 0.45, ripples: 0, groove: 0.055, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 0.8, hold: 0.3, refill: 45,
+    flow: 1, absorb: 5, deep: 0, stir: 1, crust: 1, glow: 1, mist: 1, grains: 1, bleed: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

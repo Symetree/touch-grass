@@ -25,6 +25,11 @@ import './dropdown.js'
 import { createMusic } from './music.js'
 import { createBanner } from './banner.js'
 import { SONGS } from './songs.js'
+import { createSound } from './sound.js'
+import { SOUNDS } from './sounds.js'
+import { createAmbience } from './ambience.js'
+import { createHandSounds } from './handsounds.js'
+import { createUiSounds } from './uisounds.js'
 
 THREE.ColorManagement.enabled = false
 
@@ -328,7 +333,7 @@ const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.Doub
   water: (x, z, o) => waterAt(x, z, o),
   keep: (p, i) => { if (world.map === 'stream') current.keep(p, i) },
   level: () => (hasWater() ? marsh.level : -Infinity),
-  burn: (x, y, z) => embers.burn(x, y, z, state.time),
+  burn(x, y, z) { embers.burn(x, y, z, state.time); handSound.touch('sizzle', 1, panAt(x, z)) },
   // over the Volcano's magma the air rises, and draws more in along the ground from both banks: so what is cut beside it is
   // drawn over it, and hangs there a moment
   draught(x, z, o) {
@@ -661,7 +666,7 @@ rainScene.add(sandOver)
 // and what flies off the Volcano's magma and its ash (embers.js), and the tufts that catch fire beside it (fires.js)
 const emberU = { uSplashT: splash.mesh.material.uniforms.uSplashT }
 const embers = createEmbers(mat(S.emberVert, S.emberFrag, GLOWING, emberU), mat(S.emberVert, S.emberFrag, SMOKY, emberU), {
-  ground: terrainHeight, tear: (x, z, R, k) => lava.tear(x, z, x, z, R, k),
+  ground: terrainHeight, tear: (x, z, R, k) => lava.tear(x, z, x, z, R, k), popped: (x, z, k) => handSound.touch('pop', k, panAt(x, z)),
 })
 scene.add(embers.smoke, embers.glow)
 const fires = createFires(U, embers, {
@@ -1516,6 +1521,7 @@ function placeOasis() {
 // it (on the Dunes, the weather already blowing)
 function setMap(name) {
   if (!MAPS[name]) return
+  ambience.leave()
   compileAhead(name)
   world.map = name
   const m = MAPS[name]
@@ -1603,6 +1609,7 @@ function onChange(kind) {
   if (kind === 'size' || kind === 'all') { resize(); paceReset() }
   if (kind === 'ref' || kind === 'all') showRef()
   if (kind === 'music' || kind === 'all') music.sync()
+  if (kind === 'sound' || kind === 'all') sound.sync()
   if (world.map === 'volcano') bakeLava() // (nothing, unless its rocks or its cracks have changed)
   controls.enabled = P.view.camera === 'low'
   syncUniforms()
@@ -1816,18 +1823,24 @@ hudEl.addEventListener('click', (e) => {
   if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.refresh() }
 })
 const keys = new Set()
+// a shortcut sounds as its button does (M and W as what is picked from their lists)
+const keySounds = {
+  c: () => uiSound.play('click'), h: () => uiSound.play('click'), s: () => uiSound.play('sow'), ' ': () => uiSound.play(state.paused ? 'off' : 'on'),
+  t: () => uiSound.press(playEl), f: () => uiSound.press(speedEl), '`': () => uiSound.press(panel.el.querySelector('.head')),
+}
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return
   if (e.key === 'c' || e.key === 'C') toggleCam()
   if (e.key === 't' || e.key === 'T') togglePlay()
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
-  if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMap()
-  if ((e.key === 'w' || e.key === 'W') && !e.repeat) cycleWeather()
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat) { uiSound.play('pick'); toggleMap() }
+  if ((e.key === 'w' || e.key === 'W') && !e.repeat) { uiSound.play('pick'); cycleWeather() }
   if (e.key === '`') panel.toggle()
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
   keys.add(e.key.toLowerCase())
   if (e.key === 's' || e.key === 'S') hud.swatches()
+  if (!e.repeat) keySounds[e.key.toLowerCase()]?.()
 })
 window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === 's' || e.key === 'S') hud.swatches() })
 window.addEventListener('blur', () => keys.clear())
@@ -1951,6 +1964,7 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
       const cur = speciesAt(key)
       if (cur === id) { sown.delete(key); continue }
       sown.set(key, { old: cur === (SP[S.field] ?? SP.fescue) ? -1 : cur, id, at: state.now })
+      handSound.sow(S.sow, CELL * CELL)
     }
   }
 }
@@ -2066,6 +2080,7 @@ function shedReeds(x, z, R, stroke, end) {
       // (what stood over the cut, and no more: it may have been cut a moment ago)
       const from = Math.min(Math.max(1.3 * P.blades.height * U.uMowP.value.x, U.uMarsh.value.y - g + 0.07), 0.8 * H), most = (0.95 * H - from) * grown
       const o = { ...stroke, scale: 1, most, reach: 0.6 + 0.4 * grown, row: ROW.rainreed, count: P.clip.amount * Math.pow(grown, 0.6) }
+      handSound.cut('reeds', 0.05 * grown) // (one counts for as much as that many m² of grass)
       clippings.drop(reedOff, rx, rz, from, from + 0.85 * most, o)
       if (grown > 0.85) for (let q = 0; q < 2; q++) if (rh(h * 37 + q * 1.618 + 100) <= V.w * (q ? 0.45 : 1)) clippings.drop(cattailOff, rx, rz, H * 0.77, H * 0.97, { ...o, count: 1, scale: 0.2 * H * (0.5 + 0.5 * smooth(0.85, 1, grown)), row: ROW.wither, row2: ROW.petalOrange, mix: 0.45, tone: -0.32 })
     }
@@ -2109,7 +2124,9 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     // (it spatters: by how far the stroke has come since it last did, as the sand below)
     const far = spatAt ? Math.hypot(x - spatAt[0], z - spatAt[1]) : Infinity, tap = far === Infinity
     if (far > R * 0.28 && bank < 0.1) {
-      embers.splash(x, z, tap ? 0 : dx, tap ? 0 : dz, R, k * (tap ? 1 : pointer.down ? Math.min(1.3, 0.35 + 0.25 * Math.hypot(trail.vx, trail.vz)) : 0.8) * P.volcano.embers, state.time)
+      const hard = k * (tap ? 1 : pointer.down ? Math.min(1.3, 0.35 + 0.25 * Math.hypot(trail.vx, trail.vz)) : 0.8)
+      embers.splash(x, z, tap ? 0 : dx, tap ? 0 : dz, R, hard * P.volcano.embers, state.time)
+      handSound.touch('magma', hard)
       if (P.volcano.fires > 0) fires.splash(x, z, R)
       spatAt = [x, z]
     }
@@ -2157,7 +2174,9 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       cutAt.set(key, Math.max(last, until))
       if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
       // the grass cut here flies off from this very cell, as tall as it stood
-      if (back - after <= 0.02 || has * seed.share < 0.02 || P.clip.amount <= 0) continue
+      if (back - after <= 0.02 || has * seed.share < 0.02) continue
+      handSound.cut(SPECIES[id].key, has * seed.share * Math.min(1, seed.age) * (back - after) * CELL * CELL, sowId >= 0)
+      if (P.clip.amount <= 0) continue
       let o = plants.get(id)
       if (!o) plants.set(id, (o = plantCut(stroke, id)))
       o.back = back
@@ -2183,6 +2202,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       // (ash is too fine to fly as grains: it billows (embers.js))
       if (n > 0.02 && world.map === 'volcano') embers.puff(x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, state.time)
       else if (n > 0.02) sandSplash[desert ? 'emit' : 'emitSnow'](x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, desert ? dampNow() : 0, state.time)
+      handSound.touch(world.map === 'volcano' ? 'ash' : desert ? 'sand' : 'snow', hard * Math.min(1, n))
       sandAt = [x, z]
     }
   }
@@ -2196,6 +2216,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       const hard = pointer.down ? Math.min(1.15, 0.6 + 0.2 * Math.hypot(trail.vx, trail.vz)) : 0.9, w = P.marsh.spray * k * smooth(0.005, 0.1, wet)
       const n = Math.floor((tap ? 13 : 3.2 * hard) * w + Math.random())
       if (n) splash.emit(x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, state.time, marsh.level)
+      handSound.touch(tap ? 'splash' : 'water', hard * Math.min(1, w))
       if (tap) stirKick = { x, z, k: 0.17 * w } // (and rings run out from it: stepWave)
       splashAt = [x, z]
     }
@@ -2234,7 +2255,10 @@ function onPointer(e) {
   pointer.over = !!h
   if (h) { pointer.x = h.x; pointer.z = h.z }
   const left = (e.buttons & 1) !== 0, right = (e.buttons & 2) !== 0
-  if (left && !pointer.down) { pointer.down = true; pointer.last = null; fieldLast = splashAt = sandAt = tornAt = spatAt = null }
+  if (left && !pointer.down) {
+    pointer.down = true; pointer.last = null; fieldLast = splashAt = sandAt = tornAt = spatAt = null
+    if (h && reachAt(h.x, h.z) > 0.1) handSound.press(sowing() ? 'sow' : P.interact.drag, P.species.sow)
+  }
   if (!left && pointer.down) { pointer.down = false; pointer.last = null; fieldLast = splashAt = sandAt = tornAt = spatAt = null }
   if (pointer.down && h) strokeTo(h)
   document.body.classList.toggle('turning', right)
@@ -2778,6 +2802,7 @@ function frame(now) {
   drawCurrent()
   probeTake()
   probeStart()
+  hear(dt)
   if (asked.size) readyAsked()
   perf.acc += dt
   perf.frames++
@@ -2816,6 +2841,37 @@ function toneStats(arr) {
   return { ramp, bright: share((p) => hsv(p)[2] > 0.75), dark: share((p) => hsv(p)[2] < 0.35), bands: [band(0.1), band(0.5), band(0.9)] }
 }
 
+// ---- what is heard (sound.js) --------------------------------------------------------------------
+const sound = createSound(SOUNDS, P.sound), ambience = createAmbience(sound), handSound = createHandSounds(sound), uiSound = createUiSounds(sound)
+sound.prepare((name) => name.startsWith('ui/') || name === `cut/${P.species.field}`) // (what the first click may be on)
+// from which side (x, z) is heard: by where it is on the screen (SIDE: as far as that goes)
+const SIDE = 0.6, _side = new THREE.Vector3()
+const panAt = (x, z) => SIDE * _side.set(x, 0, z).project(camera()).x
+// how things stand, for the place's own sounds (ambience.js): the weather as it is just now, easing over
+function listen() {
+  const dust = dusty(), x = dust ? sand.wx : rainy() ? marsh.wx : world.map === 'snow' ? snow.wx : meadow.wx, hot = world.map === 'volcano', f = LAVAU.uFireL.value
+  return {
+    map: world.map, hour: P.tod.on ? P.tod.hour : 12, wind: U.uWind.value.x / DEFAULTS.wind.strength, rain: x.rain ?? 0, snow: x.fall ?? 0,
+    drift: dust ? x.drift : 0, grains: dust ? x.grains : 0, ash: hot ? x.ash : 0, embers: hot ? P.volcano.embers * x.embers : 0, heat: hot ? x.heat : 0,
+    flow: hot ? P.volcano.flow * x.flow : world.map === 'stream' ? streamFlow() : 0, fire: hot ? Math.min(1, f.x + f.y + f.z + f.w) : 0,
+  }
+}
+// what the cursor moves through: how high the grass stands there (m), and whether that is water
+const under = {}
+function brushed(x, z) {
+  underAt(x, z, under)
+  if (under.on !== ON.COVER) return under.h
+  // (out of the snow or the sand stands only some of it)
+  const key = cellOf(x, z), id = speciesAt(key), th = 0.85 - 0.6 * dustP().grass
+  return P.blades.height * SPECIES[id].h * grownAt(key, id) * (dusty() ? smooth(th - 0.12, th + 0.12, 0.8 * vegAt(x, z)) : 1 - 0.85 * smooth(0.2, 0.9, snow.s))
+}
+function hear(dt) {
+  ambience.update(dt, listen())
+  const speed = state.cursorK * state.reach * Math.hypot(trail.vx, trail.vz), grass = speed > 0.2 && pointer.over ? brushed(pointer.x, pointer.z) : 0
+  handSound.update(dt, { speed, pan: SIDE * Math.max(-1, Math.min(1, (pointer.sx / window.innerWidth) * 2 - 1)), grass, water: speed > 0.2 && under.on === ON.WATER })
+  sound.update(dt, music.playing && !music.wait)
+}
+
 // ---- go ----------------------------------------------------------------------------------------
 const music = createMusic(SONGS, P.music, createBanner(hudEl))
 const panel = createPanel(P, onChange, music, { clear: () => clearField(), cam: () => toggleCam(), map: () => world.map })
@@ -2833,7 +2889,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
+  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
   setMap,
   clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it

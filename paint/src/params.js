@@ -244,7 +244,11 @@ export const DEFAULTS = {
   interact: { blurLo: 0.05, blurHi: 0.5, drag: 'mow' },
   // the music (the songs in music/, shuffled): how loud; seconds for a song to ease in and to ease out; and
   // the quiet between two songs, a random stretch from gapMin to gapMax seconds
-  music: { volume: 0.8, fadeIn: 3, fadeOut: 4, gapMin: 30, gapMax: 60 },
+  music: { volume: 0.3, fadeIn: 3, fadeOut: 4, gapMin: 30, gapMax: 60 },
+  // the sounds (in sounds/): on or off, and how loud all of them are; and of that, each x what it is made to be: the ambience
+  // (the place's own sounds), the effects (cutting, sowing, what the hand goes through) and the buttons;
+  // underMusic: how much of the ambience is left while a song plays
+  sound: { on: true, volume: 0.3, ambience: 0.14, effects: 0.49, buttons: 1.51, underMusic: 0.6 },
   view: { camera: 'game', renderScale: 1, ref: '', pacing: 'auto', shadowRes: 1024 },
 }
 

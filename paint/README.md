@@ -17,7 +17,9 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 ## Controls
 | | |
 |---|---|
-| left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
+| left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut. What is cut is gathered by the furnace (*Haymaking*) |
+| `G` (or **Dry over hay**) | dries the gathered grass in seconds over a fire of hay, instead of leaving it to the sun |
+| `B`, a click on the furnace (or **Burn all**) | burns all the hay for energy; a click on a species in the card burns only that one |
 | `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
 | wheel | zoom (5–13 m); the tilt is set in the panel |
@@ -29,11 +31,13 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
-| **Clear field** in the panel | clears mowing, sowing and hand paint |
+| **Clear field** in the panel | clears mowing, sowing and hand paint (what was gathered stays) |
 | `` ` `` / `H` / space | open or shut the panel / hide HUD / pause wind |
 
 The HUD is two bars: the tools (Mow / Sow, with the grass to sow under them while sowing) and the world (its map,
-weather, speed and time of day). In windows under 1254 px the tools go under the world's bar. It uses the proto game's dark theme (near-black glass card with a faint border and blur, light
+weather, speed and time of day). In windows under 1254 px the tools go under the world's bar. At the bottom right is a card
+for *Haymaking* (`src/haycard.js`): the energy, the grass that is drying and the hay by species; a click on its first line folds it, as small windows
+have it at the start. The HUD uses the proto game's dark theme (near-black glass card with a faint border and blur, light
 grey text, muted grey labels, amber and lime accents) and one typeface, Inter
 (`@fontsource-variable/inter`), for every word in the HUD and the panel, at 12 px and up. Icons are
 [Lucide](https://lucide.dev)'s line icons (`lucide`). The time slider's track is the day itself: night, blue hour,
@@ -503,7 +507,8 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   whole patches yellow, cyan or white; a species keeps their direction at a fraction of their size
   (hue ×0.35 up to 25°, lightness halfway, chroma ¾ of the way down but only halfway up), so all
   stay one green family. Ashgrass keeps its full shift: its dusky violet is its trick. Heads and
-  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged). All rows sit in
+  withering use accent ramps turned further (straw, pale straw, foxtail, ash plume, clover white, clover aged); the haystack and the
+  furnace's enamel hold a hue of their own, as the petals do. All rows sit in
   one ramp texture (row 0 the live ramp, then a row per species and per accent), rebuilt with the
   day; Fescue's row is an exact copy of row 0.
 - **Its cuttings.** A species sheds what its growth form does (`SHEDS` in cut.js, and `HEADS_OFF` for what stands on its stalks), in
@@ -518,8 +523,8 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   with stems, and Ashgrass's plumes lose some of their down. A new *kind* of piece is a line in `PARTS`: its outline, how it folds and
   curls, and how it falls. The four forms not built yet have theirs (straw and ears; blades and canes; lances; needles), which were looked
   at by throwing them over the Meadow; they want another look beside the plants themselves.
-- **HUD.** While sowing, a list of the species you can sow: a square in its colour as the light has it now, and
-  its name. **Sow** turns sowing on and off, or hold `S`; **Mow** puts the list away.
+- **HUD.** While sowing, a list of the species you can sow: a square in its colour as the light has it now, its name, and
+  how rare it is. **Sow** turns sowing on and off, or hold `S`; **Mow** puts the list away.
 - **Cost.** Nothing measurable for the tufts: 7.2 ms a frame default, 6.5 ms with the near field
   sown Wild (the most seed stalks), 6.85 ms with the whole field Ashgrass (RTX 4070 laptop,
   2709×1842). Seed stalks are one card per clump (18k, near tile only, and none past the clumps that
@@ -531,6 +536,46 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   clover patch (3.4k leaves), 7.35 ms with the whole field clover. With today's leaves and floret
   heads, at 2709×1842: 7.0–7.3 ms default, 7.1 ms with a 1.5 m clover patch, 8.2 ms with the whole
   field clover.
+
+## Haymaking
+
+What is mown is fuel. The grass dries into hay, and the hay burns in the furnace for energy, which the ship will run on.
+
+1. **Mow.** What is cut flies over to the heap beside the furnace: 10 grass off a square metre of full-grown Fescue, more off a taller
+   species (by its height), less off what has only partly grown back. The sow brush gathers what it cuts down too.
+2. **Dry it,** in one of two ways. Each grass makes one hay; nothing rots and nothing is lost.
+   - *In the sun,* by itself and for nothing: 45 s in full sun, longer under cloud or a low sun. By night, in the rain and in
+     thick snowfall it waits, as dry as it has got.
+   - *Over a fire of hay* (`G`): 4 s, at any hour and in any weather. The water in the grass asks for heat, 0.5 energy for each grass
+     fresh off the mower and less the drier it already is, and hay is burnt for that, the poorest first. With too little hay it dries
+     part of the grass. It never costs as much as it makes: even Wild, the poorest, gives 1.
+3. **Burn the hay** (`B`, or a click on the furnace), all of it or one species. It burns for 3 s and gives its energy as it goes.
+
+How much energy each hay gives is its species' own, much more the rarer it is (`rarity` and `fuel` in `species.js`). The ones in
+brackets can't be sown yet, so there is no hay of them:
+
+| | |
+|---|---|
+| common | Wild 1, Fescue 2, Ryegrass 3, Clover 3 |
+| rare | Moonfescue 10, Snowbend 12 (Bamboo 9, Barley 10, Dawnbrome 10, Sunwheat 12, Duskbloom 12) |
+| epic | Stormgrass 36, Ashgrass 40 (Rainreed 36, Caesia 42, Sandthorn 45) |
+| legendary | (Stalwart 150, Halflight 180) |
+
+- **Special effects** have their place, and there are none yet: a line in `EFFECTS` (`hay.js`), `stormgrass: (amount) => { .. }`, runs once
+  that hay has burnt down.
+- **What there is** stays with you from map to map and when the field is cleared. It is not kept between visits, and nothing uses the
+  energy yet.
+- **The numbers** are in *Grass → Haymaking* and in `params.js` (`hay`). The rules are `hay.js`, by themselves, without a picture of them.
+- **The furnace** (`furnace.js`) is a stand-in for the ship's own till there is a model of the ship: a small round stove on three legs. Where it stands
+  is set for each map (`furnace` in `MAPS`, main.js): in the opening view, clear of the controls in windows down to 663×576. Beside it
+  lie the heap that is drying and the haystack, each as big as there is of it, down to nothing, in the colours of the species in it
+  (`hayVert`: one card per strand, up to 7,400). The grass parts round all three, they throw a shadow, and there is nothing to mow
+  under them (`uSolid`, `uSolidH`: `rockField` and `solidShade` in shaders.js).
+- **While it burns** there are flames behind its window, smoke and a few sparks out of the chimney, carried off by the wind, and from dusk
+  to dawn a warm light on the ground before it (`fireLit`); off a heap that dries over the fire comes steam. On the maps with a water pass, and in the
+  Meadow's rain, the smoke is drawn after that pass, as the flying sand is.
+- **Cost.** No difference in the frame time beyond the noise. The first load, with nothing kept, takes about half a second longer (12.1 and 13.0 s
+  of waiting against 11.5 and 12.2 s; Iris Xe laptop, 1280×720).
 
 ## Smooth turning
 
@@ -1769,6 +1814,8 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/turntest.mjs <tag> [deg/frame] [frames]` | flicker while turning at 60 fps (pixels that jump and come back), by screen region, with a heat map; `DRAG=1` turns with a real right-drag (`SOW`, `DOF`, `STILL`, `BOX`, `STRIP`, `PRE`, `JS`) |
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
+| `node scripts/haytest.mjs` | the rules of haymaking by themselves (needs neither the dev server nor Chrome) |
+| `node scripts/furnacetest.mjs` | haymaking in the game: what the mower gathers on each map, drying by the hour and the weather, the furnace, its piles, shadow and smoke, the mouse on it, and the card in windows of all sizes. It takes about three minutes; `--test-name-pattern="the card"` before the file's name runs a part |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |
 | `node scripts/paneltest.mjs` | the panel: every setting in it once and none cut off, setting and putting back, the search, the saved looks (`SHOTS=<folder>` keeps stills of the tabs) |

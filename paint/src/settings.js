@@ -233,6 +233,13 @@ export const TABS = [
       num('species.radius', 'Brush radius', 0.2, 3, 0.05, 'm'),
       num('species.jitter', 'Sprout spread', 0, 3, 0.05, 's', { tip: 'how far apart the plants start' }),
     ]),
+    section('Haymaking', [
+      num('hay.yield', 'Grass gathered', 1, 50, 1, '/m²', { tip: 'off a square metre of full-grown Fescue; taller species give more' }),
+      num('hay.sunDry', 'Dries in the sun', 5, 300, 1, 's', { tip: 'in full sun; slower under cloud or a low sun, not by night or in the rain' }),
+      num('hay.fireDry', 'Dries over a fire', 0.5, 30, 0.5, 's'),
+      num('hay.heat', 'Heat to dry it', 0.05, 0.9, 0.05, '', { tip: 'the energy, in hay burnt, to dry one grass fresh off the mower' }),
+      num('hay.burn', 'Hay burns for', 0.5, 20, 0.5, 's'),
+    ]),
   ] },
 
   { id: 'light', name: 'Light', icon: 'light', sections: [

@@ -1,6 +1,6 @@
 // The HUD's look: its icons and cursors, from Lucide's line icons, and the banner's ribbon. (The tab's icon, a
 // tuft of grass in a low sun, is public/favicon.svg.)
-import { Scissors, Sprout, Broom, Camera, MapPin, CloudRain, FastForward, Play, Pause, SkipBack, SkipForward, EighthNote, HandGrab, Check, NotebookPen, ChevronDown, Search, X, RotateCcw, Leaf, Sun, Eye, Bookmark, Save, Copy, ClipboardPaste, Trash2, Repeat, Shuffle } from 'lucide'
+import { Scissors, Sprout, Broom, Camera, MapPin, CloudRain, FastForward, Play, Pause, SkipBack, SkipForward, EighthNote, HandGrab, Check, NotebookPen, ChevronDown, Search, X, RotateCcw, Leaf, Sun, Eye, Bookmark, Save, Copy, ClipboardPaste, Trash2, Repeat, Shuffle, Flame, Zap } from 'lucide'
 
 export const ICONS = {
   mow: Scissors,
@@ -17,6 +17,8 @@ export const ICONS = {
   note: EighthNote,
   grab: HandGrab,
   check: Check,
+  fire: Flame,
+  energy: Zap,
   // the panel's
   notes: NotebookPen,
   chevron: ChevronDown,

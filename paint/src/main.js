@@ -6,6 +6,9 @@ import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS, quickS } from './species.js'
 import { createClippings, ON } from './clippings.js'
 import { shedOf, petalOff, heartOff, reedOff, cattailOff } from './cut.js'
+import { createHay, drySun, dryStop } from './hay.js'
+import { createFurnace } from './furnace.js'
+import { createHayCard, rarityOf } from './haycard.js'
 import { createCurrent, noiseD } from './flow.js'
 import { createRocks } from './rocks.js'
 import { createSplash } from './splash.js'
@@ -50,8 +53,12 @@ const D2R = Math.PI / 180
 // ---- fields ----------------------------------------------------------------------------------
 const lut = createLut()
 const spTable = createSpeciesTable()
-// the rock field (rocks.js): how far off the nearest rock is, its shadow and its white water
-const ROCKU = { uRock: { value: null }, uRockRect: { value: new THREE.Vector4() } }
+// the rock field (rocks.js): how far off the nearest rock is, its shadow and its white water. And the furnace with its two piles
+// (furnace.js), which the grass makes room for too: x of each, z, radius; how tall
+const ROCKU = {
+  uRock: { value: null }, uRockRect: { value: new THREE.Vector4() },
+  uSolid: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uSolidH: { value: new THREE.Vector3() },
+}
 const fields = createFields(renderer, ROCKU)
 // the Marsh's water as the cursor stirs it (fields.stepWave): read by the water pass and the lily pads
 const WAVEU = { uWave: { value: fields.waveTex() }, uWaveRect: { value: fields.W.wave.rect } }
@@ -146,6 +153,8 @@ const U = {
   uGrassSh: { value: null }, uGrassShRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGrassK: { value: new THREE.Vector4(0, 0.14, 0, 0) },
   // and those each plant casts (drawCast)
   uCast: { value: null }, uCastRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uCastK: { value: new THREE.Vector4() }, uCastL: { value: 1 },
+  // the light of the fire in the furnace (furnace.js): from where, how strong (0: out); and which way
+  uFireAt: { value: new THREE.Vector4() }, uFireTo: { value: new THREE.Vector2(0, 1) },
   ...ROCKU,
 }
 const mat = (vert, frag, extra = {}, own = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...U, ...own }, vertexShader: vert, fragmentShader: frag, ...extra })
@@ -197,12 +206,14 @@ function compileAhead(map) {
   }
   if (map === 'snow' || sandy) drawn.push(flakes)
   if (map === 'snow' || sandy) drawn.push(sandSplash.mesh)
+  drawn.push(...furnace.parts)
   if (map === 'meadow') { drawn.push(fireflies); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
   for (const o of drawn) ask(o, sceneRT)
   if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
   for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || wet)) ask(m, castRT, castCam, castScene)
   ground.material = was
   if (wet || sandy) for (const o of sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
+  if (map !== 'snow') ask(furnace.fumes[1], waterRT, camera(), rainScene)
   if (sandy) for (const [i, m] of [airMat, airBlurMat].entries()) askPass(m, airRT[i])
   for (const [m, target] of [[cocMat, halfRT], [gatherMat, blurRT], [brightMat, bloomRT[0]], [blurMat, bloomRT[0]], [compMat, null]]) askPass(m, target)
   // (what the first frame doesn't draw comes after what it waits for: there is nothing cut yet)
@@ -583,6 +594,10 @@ sandOver.frustumCulled = sandOver.visible = false
 sandOver.onAfterRender = sandSplash.mesh.onAfterRender
 scene.add(sandSplash.mesh)
 rainScene.add(sandOver)
+// the furnace, its hay and its smoke (furnace.js): the smoke over the water pass too, as the sand
+const furnace = createFurnace(mat, U, (x, z) => terrainHeight(x, z), sceneRT.depthTexture)
+scene.add(furnace.group)
+rainScene.add(furnace.fumes[1])
 // what floats down the Stream, its foam and leaves (flow.js): carried round its rocks by its current,
 // drawn over the water after its pass and before the rain, hidden by hand where the scene stands in front
 const current = createCurrent()
@@ -1089,15 +1104,18 @@ const _bg = new THREE.Vector3()
 // Three maps, each its own stretch of country (land: where in the terrain and paint noise it lies;
 // kind: 0 rolling hills, 1 dunes): the summer Meadow, the winter Snowfield and the Dunes. Switching
 // starts the field afresh (no mowing or sowing carried over). The Dunes grow marram (Stormgrass) in
-// their hollows; the field's own species comes back on leaving them.
+// their hollows; the field's own species comes back on leaving them. furnace: where that stands (x, z), and which way from it
+// the haystack and the drying grass lie (degrees, 0 to the right in the opening view, 270 away from it): ground in the sharp
+// part of that view, over the highest water and clear of the rocks, where neither the controls nor the edge of the window hide it, be
+// the window as small as 663 x 576
 const MAPS = {
-  meadow: { name: 'Meadow', land: [0, 0], kind: 0 },
-  snow: { name: 'Snowfield', land: [173.3, -91.7], kind: 0 },
-  desert: { name: 'Dunes', land: S.DUNE.AT, kind: 1, field: 'stormgrass' },
+  meadow: { name: 'Meadow', land: [0, 0], kind: 0, furnace: [1.75, -1.25, 315, 180] },
+  snow: { name: 'Snowfield', land: [173.3, -91.7], kind: 0, furnace: [1.75, -1.25, 315, 180] },
+  desert: { name: 'Dunes', land: S.DUNE.AT, kind: 1, field: 'stormgrass', furnace: [1.25, 1.5, 315, 165] },
   // its stretch was picked so the focus stands on a shore, with about 40% of the view under water
-  marsh: { name: 'Marsh', land: [-393.2, 917.8], kind: 2 },
+  marsh: { name: 'Marsh', land: [-393.2, 917.8], kind: 2, furnace: [2.125, -1, 315, 50] },
   // a winding creek through meadow (streamC in shaders.js), passing just by the middle
-  stream: { name: 'Stream', land: STREAM_LAND, kind: 3 },
+  stream: { name: 'Stream', land: STREAM_LAND, kind: 3, furnace: [1.375, -1.5, 325, 245] },
 }
 const MAP_ORDER = ['meadow', 'snow', 'desert', 'marsh', 'stream']
 // oasis: the lowest ground by the middle of the Dunes (placeOasis), while on them
@@ -1420,6 +1438,7 @@ function setMap(name) {
     marsh.lowest, 0)
   if (!world.oasis) U.uOasisK.value.set(0, ROW.lush, -100, 0)
   G.y = groundY(G.cur.x, G.cur.z)
+  furnace.place(m.furnace)
   snowUniforms()
   syncUniforms()
   readyCut(name)
@@ -1575,7 +1594,7 @@ mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
 weatherEl.addEventListener('change', () => { setWeather(weatherEl.value); weatherEl.blur() })
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.seeds')
 // the species you can sow so far (forms not built yet are left out)
-swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"><i></i><span>${s.name}</span>${icon('check', 14)}</button>`).join('')
+swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real}): each hay of it gives ${s.fuel} energy"><i></i><span>${s.name}</span> ${rarityOf(s)}${icon('check', 14)}</button>`).join('')
 const sow = { on: false }
 const sowing = () => sow.on || keys.has('s')
 todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; syncUniforms(); hud.clock() })
@@ -1667,6 +1686,10 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
   if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMap()
   if ((e.key === 'w' || e.key === 'W') && !e.repeat) cycleWeather()
+  if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) { // (not the browser's own shortcuts)
+    if (e.key === 'g' || e.key === 'G') hay.dry()
+    if (e.key === 'b' || e.key === 'B') hay.burn()
+  }
   if (e.key === '`') panel.toggle()
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
@@ -1691,7 +1714,18 @@ function pick(cx, cy) {
   }
   return hitV.distanceTo(ray.ray.origin) < 120 ? { x: hitV.x, z: hitV.z } : null
 }
-const pointer = { over: false, down: false, last: null, x: 0, z: 0, turnX: null, sx: -1, sy: -1, inside: false, moving: 0 }
+// (on: it points at the furnace; press: where on the screen it was pressed there)
+const pointer = { over: false, down: false, last: null, x: 0, z: 0, turnX: null, sx: -1, sy: -1, inside: false, moving: 0, on: false, press: null }
+// what the cursor is over: the ground there (or null), and whether the furnace stands before it, the one thing in the field to
+// click on. A stroke that comes past it goes on behind it
+function pointAt(cx, cy) {
+  const h = pick(cx, cy)
+  pointer.on = !pointer.down && furnace.hit(ray.ray)
+  pointer.over = !!h && !pointer.on
+  if (h) { pointer.x = h.x; pointer.z = h.z }
+  document.body.classList.toggle('at-furnace', pointer.on)
+  return h
+}
 // What each pass of the mower cut, on a coarse grid of "fully regrown at" times kept beside the GPU's
 // mow texture, so clippings fly only where there was standing grass to cut.
 const CELL = 0.125
@@ -1771,11 +1805,13 @@ function seedAt(key) {
   const S = P.species, age = state.now - c.at - SOW_CUT
   return { age: Math.max(0, age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed), share: Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) }
 }
+// how much of the brush a sowing cuts first (its radius), and how much of it the plants then grow on (its area)
+const SOW_MOW = 0.8, SOWN = 0.6
 function sowStamp(x, z, R, dx = 0, dz = 0) {
   const S = P.species, id = SP[S.sow]
   if (id === undefined) return
   // cut what grows here first: clippings fly from every cell of another species with grass to cut
-  mowStamp(x, z, R * 0.8, dx, dz, 1, id)
+  mowStamp(x, z, R * SOW_MOW, dx, dz, 1, id)
   if (SPECIES[id].form === 'runner') {
     const m = R + 0.2, a0 = Math.floor((x - m) / CELL), a1 = Math.floor((x + m) / CELL), b0 = Math.floor((z - m) / CELL), b1 = Math.floor((z + m) / CELL)
     for (let i = a0; i <= a1; i++) for (let j = b0; j <= b1; j++) {
@@ -1789,7 +1825,7 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
   for (let i = i0; i <= i1; i++) {
     for (let j = j0; j <= j1; j++) {
       const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
-      if (cx * cx + cz * cz > R * R * 0.6) continue
+      if (cx * cx + cz * cz > R * R * SOWN) continue
       const key = cellKey(i, j), c = sown.get(key)
       if (c && c.id === id) continue
       const cur = speciesAt(key)
@@ -1797,6 +1833,17 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
       sown.set(key, { old: cur === (SP[S.field] ?? SP.fescue) ? -1 : cur, id, at: state.now })
     }
   }
+}
+// ---- haymaking (hay.js): what the mower cuts is gathered, dries, and burns for energy ---------------------------
+// (what there is stays with you from map to map, and when the field is cleared)
+const hay = createHay(P)
+// how well the sun dries it now: by its height, and the weather of the map you're on
+const hayWx = () => (world.map === 'snow' ? snow.wx : world.map === 'desert' ? sand.wx : rainy() ? marsh.wx : meadow.wx)
+const drySunNow = () => drySun(sky.sunEl, hayWx())
+const hayCard = createHayCard(hudEl, hay, () => ({ sun: drySunNow(), stop: dryStop(sky.sunEl, hayWx()), speed: state.speed }))
+function stepHay(dt) {
+  hay.step(dt, drySunNow())
+  furnace.update(dt, state.time, hay, { day: smooth(-5, 10, sky.sunEl), point: pointer.on })
 }
 // ---- the cuttings: what they come off, and what they come down on (clippings.js; what each plant sheds: cut.js) ----
 // What lies under (x, z), into o: y how high, on what (on), how tall the grass stands there (h, m), floor the land's
@@ -1964,7 +2011,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   // what lies about there already is chopped as it is swept up again, and what is cut now comes off it
   const swift = pointer.down ? Math.min(6, Math.hypot(trail.vx, trail.vz)) : 2.2 // (m/s)
   if (dx || dz) clippings.stir(x, z, R, dx * swift, dz * swift, k * P.clip.stir, k > 0.3)
-  const stroke = cutBy(x, z, R, dx, dz, swift), plants = new Map()
+  const stroke = cutBy(x, z, R, dx, dz, swift), plants = new Map(), got = new Map()
   // under snow only the tufts standing through it have tops to lose; on the Dunes only the low ground's
   // grass (roughly: where it can grow against the threshold the shaders use)
   const above = 1 - 0.85 * smooth(0.2, 0.9, snow.s), th = 0.85 - 0.6 * P.sand.grass
@@ -1973,7 +2020,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   for (let i = i0; i <= i1; i++) {
     for (let j = j0; j <= j1; j++) {
       const cx = (i + 0.5) * CELL - x, cz = (j + 0.5) * CELL - z
-      if (cx * cx + cz * cz > R * R) continue
+      if (cx * cx + cz * cz > R * R || furnace.holds(x + cx, z + cz)) continue
       // how what grows here stood: how far it had grown back since it was last cut, how far it had come from seed
       const key = cellKey(i, j), id = speciesAt(key), last = cutAt.get(key) ?? -Infinity, back = grownAt(key, id), seed = seedAt(key)
       const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * duneVeg((i + 0.5) * CELL, (j + 0.5) * CELL))) : rainy()
@@ -1982,8 +2029,11 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       if (sowId >= 0 ? id === sowId : last >= until) continue
       cutAt.set(key, Math.max(last, until))
       if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
-      // the grass cut here flies off from this very cell, as tall as it stood
-      if (back - after <= 0.02 || has * seed.share < 0.02 || P.clip.amount <= 0) continue
+      if (back - after <= 0.02 || has * seed.share < 0.02) continue
+      // the grass cut here is gathered, as much as stood (a sowing's rim is cut but not sown: each stamp would take it again)
+      if (sowId < 0 || cx * cx + cz * cz <= (R * R * SOWN) / (SOW_MOW * SOW_MOW)) got.set(id, (got.get(id) ?? 0) + P.hay.yield * CELL * CELL * SPECIES[id].h * (back - after) * has * seed.share * Math.min(1, seed.age))
+      // and flies off from this very cell, as tall as it stood
+      if (P.clip.amount <= 0) continue
       let o = plants.get(id)
       if (!o) plants.set(id, (o = plantCut(stroke, id)))
       o.back = back
@@ -1994,6 +2044,10 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       clippings.shed(o.sheds.plant, (i + 0.5) * CELL, (j + 0.5) * CELL, CELL, has * seed.share * P.clip.amount, o)
       if (k > 0.5 && has > 0.5) shedOwn(i, j, id, o)
     }
+  }
+  for (const [id, n] of got) {
+    hay.gather(SPECIES[id].key, n)
+    furnace.send(x, z, R, SPECIES[id].key, n, state.time)
   }
   if (rainy() && reeds.visible && k > 0.5 && sowId < 0) shedReeds(x, z, R, stroke, until)
   // the snow or the sand it cuts through splashes (sandsplash.js): the sand not where the rain stands, and lower and in
@@ -2048,17 +2102,22 @@ function strokeTo(h) {
   if (tool !== 'mow' && tool !== 'sow') fields.bakePaint(P, [Math.min(from.x, h.x) - R, Math.min(from.z, h.z) - R, Math.max(from.x, h.x) + R, Math.max(from.z, h.z) + R])
   pointer.last = h
 }
-// left button: mow; right button: turn the game camera (the low camera's OrbitControls turn it there).
+// left button: mow, or on the furnace, a click burns the hay; right button: turn the game camera (the low camera's OrbitControls turn it there).
 // Read from e.buttons on every event, so pressing one button while holding the other works too.
 function onPointer(e) {
   pointer.sx = e.clientX
   pointer.sy = e.clientY
   pointer.inside = true
-  const h = pick(e.clientX, e.clientY)
-  pointer.over = !!h
-  if (h) { pointer.x = h.x; pointer.z = h.z }
+  const h = pointAt(e.clientX, e.clientY)
   const left = (e.buttons & 1) !== 0, right = (e.buttons & 2) !== 0
-  if (left && !pointer.down) { pointer.down = true; pointer.last = null; fieldLast = splashAt = sandAt = null }
+  if (left && !pointer.down && !pointer.press) {
+    if (pointer.on) pointer.press = [e.clientX, e.clientY]
+    else { pointer.down = true; pointer.last = null; fieldLast = splashAt = sandAt = null }
+  }
+  if (!left && pointer.press) {
+    if (pointer.on && Math.hypot(e.clientX - pointer.press[0], e.clientY - pointer.press[1]) < 6) hay.burn()
+    pointer.press = null
+  }
   if (!left && pointer.down) { pointer.down = false; pointer.last = null; fieldLast = splashAt = sandAt = null }
   if (pointer.down && h) strokeTo(h)
   document.body.classList.toggle('turning', right)
@@ -2072,8 +2131,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); onPointer(e) })
 canvas.addEventListener('pointermove', onPointer)
 canvas.addEventListener('pointerup', onPointer)
-canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.last = null; pointer.turnX = null; document.body.classList.remove('turning') })
-canvas.addEventListener('pointerleave', () => { pointer.over = false; pointer.inside = false })
+canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.last = null; pointer.press = null; pointer.turnX = null; document.body.classList.remove('turning') })
+canvas.addEventListener('pointerleave', () => { pointer.over = pointer.on = false; pointer.inside = false; document.body.classList.remove('at-furnace') })
 canvas.addEventListener('wheel', (e) => {
   if (P.view.camera !== 'game') return
   e.preventDefault()
@@ -2103,9 +2162,7 @@ function followCursor(dt) {
   const now = moved / Math.max(dt, 1e-3) > 0.15 || pointer.turnX !== null ? 1 : 0
   pointer.moving = now ? 1 : Math.max(0, pointer.moving - dt / 0.3)
   if (!moved || !pointer.inside) return
-  const h = pick(pointer.sx, pointer.sy)
-  pointer.over = !!h
-  if (h) { pointer.x = h.x; pointer.z = h.z }
+  const h = pointAt(pointer.sx, pointer.sy)
   if (pointer.down && h) strokeTo(h)
 }
 // the cursor's push: its path since last frame, its speed and direction, then one spring step
@@ -2444,6 +2501,8 @@ function frameUniforms() {
     const flying = (desert || world.map === 'snow') && sandSplash.active(state.time), over = hasWater() || rain.visible
     sandSplash.mesh.visible = flying && !over
     sandOver.visible = flying && over
+    furnace.fumes[0].visible = furnace.fuming && !over
+    furnace.fumes[1].visible = furnace.fuming && over
   }
   if (floating) current.update(state.time, _f.x, marsh.level, streamFlow(), P.stream, rocks.along)
   else if (current.state.on) current.off()
@@ -2485,7 +2544,7 @@ function render() {
       renderer.render(floatScene, cam)
       renderer.autoClear = true
     }
-    if (rain.visible || splash.mesh.visible || sandOver.visible) {
+    if (rain.visible || splash.mesh.visible || sandOver.visible || furnace.fumes[1].visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
       renderer.render(rainScene, cam)
@@ -2578,7 +2637,9 @@ function frame(now) {
     stepSand(worldDt)
     stepMarsh(worldDt)
     stepMeadow(worldDt)
+    stepHay(worldDt)
   }
+  hayCard.update()
   const wd = U.uWind.value.x * 0.9 // (as the weather has it: a sandstorm carries them off)
   clippings.update(worldDt, state.now, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
@@ -2636,6 +2697,7 @@ resize()
 if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
 onChange('all')
 setGame()
+furnace.place(MAPS.meadow.furnace)
 if (params.get('map') === 'snow') setMap('snow')
 if (params.get('map') === 'desert' || params.get('map') === 'dunes') setMap('desert')
 if (MAPS[params.get('map')] && params.get('map') !== 'meadow') setMap(params.get('map'))
@@ -2645,7 +2707,8 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music,
+  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, hay, furnace,
+  ground: (x, z) => terrainHeight(x, z),
   setMap,
   clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it
@@ -2721,6 +2784,7 @@ window.__paint = {
       stepSand(dt)
       stepMarsh(dt)
       stepMeadow(dt)
+      stepHay(dt)
       clippings.update(dt, state.now, U.uWindDir.value.x * U.uWind.value.x * 0.9, U.uWindDir.value.y * U.uWind.value.x * 0.9)
       keyMove(dt)
       if (P.view.camera === 'game') placeGame(dt)

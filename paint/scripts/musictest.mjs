@@ -687,7 +687,8 @@ describe('in the game', () => {
     await press(page, 'play')
     await page.waitForFunction(() => document.querySelector('#hud .banner.on'), { timeout: 20000 })
     const { playing, song, title } = await page.evaluate(() => now())
-    assert.ok(playing && files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
+    // (the dev server puts a time after a file that has changed while it runs: ?t=..)
+    assert.ok(playing && files.includes(title) && song.split('?')[0].endsWith(`/${title}.mp3`), `${title} for ${song}`)
 
     await t.test('the panel turns it down', async () => {
       near(await page.evaluate(() => knob.gain.value), 0.8, 0.01, 'level before')

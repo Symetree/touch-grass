@@ -460,8 +460,26 @@ uniform vec4 uTerrRect;
 const int NTREE = 48;
 uniform vec4 uTreeA[NTREE]; // x, z, height, crown radius (height 0: no tree)
 uniform vec4 uTreeB[NTREE]; // 0 pine / 1 birch, seed, crown base (share of the height), trunk radius
+uniform vec3 uSolid[3]; // the furnace, its haystack and its heap (furnace.js): x of each, z, radius (0: it isn't there)
+uniform vec3 uSolidH;   // and how tall each is (m)
 in vec2 vUv;
 out vec4 o;
+// How much of the sun those three keep from p: each a round body as wide and as tall as it is, the furnace's on its legs and with
+// its chimney on top. All three at once
+float solidShade(vec2 p) {
+  float len = max(length(uSunDir.xz), 1e-4);
+  vec2 s = uSunDir.xz / len * min(len / max(uSunDir.y, 0.05), 3.0); // toward the light, for each metre up
+  vec3 dx = p.x - uSolid[0], dz = p.y - uSolid[1], there = step(1e-3, uSolid[2]), R = max(uSolid[2], 1e-3), H = max(uSolidH, 1e-3) * vec3(0.5, 1.0, 1.0);
+  vec3 qx = dx / R, qy = vec3(-1.05, 0.0, 0.0), qz = dz / R, lx = s.x / R, ly = 1.0 / H, lz = s.y / R;
+  vec3 t = -(qx * lx + qy * ly + qz * lz) / (lx * lx + ly * ly + lz * lz);
+  qx += lx * t; qy += ly * t; qz += lz * t;
+  vec3 b = sqrt(qx * qx + qy * qy + qz * qz), soft = 0.1 + 0.3 * min(sqrt(dx * dx + dz * dz) / 1.5, vec3(1.0));
+  vec3 sh = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.6 * soft, b)) * step(0.0, t) * there;
+  vec2 v = vec2(dx.x, dz.x) + s * uSolidH.x;
+  float along = clamp(-dot(v, s) / max(dot(s, s), 1e-4), 0.0, 0.5);
+  sh.x = max(sh.x, 0.8 * there.x * (1.0 - smoothstep(0.03, 0.14, length(v + s * along))));
+  return max(sh.x, max(sh.y, sh.z));
+}
 #ifdef TUFTS
 uniform sampler2D uCover;
 uniform vec4 uCoverRect;
@@ -717,7 +735,8 @@ void main() {
 #ifdef TUFTS
   if (uDirect > 0.0 && length(p - uStand.zw) < 24.0) over = tuftsOver(p) * uDirect;
 #endif
-  o = vec4(g, 1.0 - (1.0 - light) * uDirect, over, 1.0);
+  // (a: the light there would be without the furnace and its piles, which stand in it themselves)
+  o = vec4(g, 1.0 - (1.0 - light * (1.0 - (length(p - vec2(uSolid[0].x, uSolid[1].x)) < 7.0 ? 0.85 * solidShade(p) : 0.0))) * uDirect, over, 1.0 - (1.0 - light) * uDirect);
 }
 `
 
@@ -1514,7 +1533,25 @@ uniform vec3 uBed;   // the silt under the water, at this hour
 // ---- the rocks (rocks.js) ----
 uniform sampler2D uRock;  // r: 0.6 m less how far off the nearest rock's edge is (more inside it), g the shadow it casts, ba the Stream's white water at it
 uniform vec4 uRockRect;   // its window (z 0: no rocks on this map)
-vec4 rockField(vec2 xz) { return uRockRect.z > 0.0 ? textureLod(uRock, rectUv(xz, uRockRect), 0.0) : vec4(0.0); }
+// ---- and the furnace with its two piles (furnace.js), which the grass makes room for as it does for a rock ----
+uniform vec3 uSolid[3]; // the furnace, its haystack and its heap: x of each, z, radius (0: it isn't there)
+uniform vec4 uFireAt;   // the furnace's window, and how strongly the fire in it lights what lies before it (0: out)
+uniform vec2 uFireTo;   // the way the window faces
+vec4 rocksAt(vec2 xz) { return uRockRect.z > 0.0 ? textureLod(uRock, rectUv(xz, uRockRect), 0.0) : vec4(0.0); } // (the rocks alone: they have bare soil at their foot)
+vec4 rockField(vec2 xz) {
+  vec4 f = rocksAt(xz);
+  vec3 dx = xz.x - uSolid[0], dz = xz.y - uSolid[1], d = (0.6 - sqrt(dx * dx + dz * dz) + uSolid[2]) * step(1e-3, uSolid[2]);
+  f.r = max(f.r, max(d.x, max(d.y, d.z)));
+  return f;
+}
+// what that fire adds to the sky's light (skyLit) at p. (By night the ramps are the moon's blue, so it takes this much red
+// to turn the grass before it gold)
+vec3 fireLit(vec3 p) {
+  if (uFireAt.w <= 0.0) return vec3(0.0);
+  vec3 d = p - uFireAt.xyz;
+  float r2 = dot(d, d);
+  return vec3(3.3, 0.86, 0.1) * uFireAt.w * smoothstep(-0.1, 0.8, dot(d.xz, uFireTo) / sqrt(r2 + 0.01)) / (0.25 + r2);
+}
 // A plant H m tall growing d m from a rock, leaning by lean: turned a little away from the stone, as what grows at
 // its foot reaches out for light, and never let into it (the wind, the comb or the cursor may press it that way):
 // its tip stops at the rock's edge
@@ -1800,7 +1837,7 @@ void main() {
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
   // (a blade faces the way it is turned, over the lie of the land; the light comes through its thin tip)
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh)));
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g * mix(0.8, 1.2, t) * (1.0 - 0.6 * max(gsh, csh))) + fireLit(wp.xyz);
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
 }
@@ -1930,7 +1967,7 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(cos(yaw), 0.0, sin(yaw))), dyn.g) + fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -2069,7 +2106,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz); // (the flower)
-  vSky = skyLit(normalize(ter.yzw), dyn.g);
+  vSky = skyLit(normalize(ter.yzw), dyn.g) + fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 #ifdef CAST
   gl_Position = castPos(p, ter, 0.0);
@@ -2216,7 +2253,7 @@ void main() {
 
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
-  vSky = skyLit(normalize(ter.yzw), dyn.g);
+  vSky = skyLit(normalize(ter.yzw), dyn.g) + fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -2336,7 +2373,7 @@ void main() {
   vSnowTone = 0.0;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vFog = fogAt(wp.xyz);
-  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(camDirXZ(base), 0.0).xzy), dyn.g);
+  vSky = skyLit(normalize(ter.yzw + 0.8 * vec3(camDirXZ(base), 0.0).xzy), dyn.g) + fireLit(wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 #endif
@@ -3126,7 +3163,7 @@ void main() {
   vSnow = buried * 0.92;
   vSnowTone = cover ? coverTone(xz, ter.yzw, dyn, pf) - 0.5 * near + rl : 0.0;
   vFog = fogAt(p);
-  vSky = skyLit(normalize(ter.yzw + (afloat ? 0.3 : 0.7) * n * open), dyn.g * (1.0 - 0.6 * max(gsh, csh)));
+  vSky = skyLit(normalize(ter.yzw + (afloat ? 0.3 : 0.7) * n * open), dyn.g * (1.0 - 0.6 * max(gsh, csh))) + fireLit(p);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 #endif
@@ -3546,7 +3583,7 @@ void main() {
 #endif
   vec4 dyn = dynAt(vXZ);
 #if COVER == 3
-  vec4 rk = rockField(vXZ);
+  vec4 rk = rocksAt(vXZ);
   float rd = 0.6 - rk.r; // (m from the nearest rock)
   dyn.g *= 1.0 - 0.85 * rk.g;
 #endif
@@ -3744,7 +3781,7 @@ void main() {
     c *= 1.0 - 0.6 * exp(-max(rd, 0.0) / 0.05);
   }
 #endif
-  c *= skyLit(face, dyn.g);
+  c *= skyLit(face, dyn.g) + fireLit(hp);
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
 }
@@ -4334,6 +4371,281 @@ void main() {
   vec3 c = texture(uLut, vec2(clamp(t, 0.002, 0.998), (uSnowC.y + 0.5) / uSpK.w)).rgb * mix(vec3(1.0), vec3(0.66, 0.635, 0.61), vWet);
   c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.3 * vWet) * vSky;
   o = vec4(mix(c, uBg, vFog), a);
+}
+`
+
+// ---- the furnace, its hay and its smoke (furnace.js) ----------------------------------------------------
+const PILES = /* glsl */ `
+uniform vec4 uPiles[2]; // the haystack, and the heap of grass that is drying: where (xz), how far across at the ground (its radius, m), how tall
+// the point of pile i that is t of the way up it (0 the ground .. 1 its top), at the angle th round it. down: the way its side
+// falls there, face: the way it looks. (The stack stands steep and rounds over at the top; the grass is a low heap)
+vec3 pileAt(int i, float th, float t, out vec3 down, out vec3 face) {
+  vec4 P = uPiles[i];
+  vec2 k = i == 0 ? vec2(2.0, 0.64) : vec2(1.0, 0.5), a = vec2(cos(th), sin(th));
+  float m = max(1.0 - pow(t, k.x), 0.02), lump = 1.0 + 0.05 * sin(3.0 * th + 1.3) + 0.04 * sin(5.0 * th + 4.0 * t + 0.7);
+  float r = P.z * pow(m, k.y) * lump, dr = P.z * k.y * pow(m, k.y - 1.0) * k.x * pow(max(t, 1e-3), k.x - 1.0); // (how fast it widens on the way down)
+  down = normalize(vec3(a.x * dr, -P.w, a.y * dr));
+  face = normalize(vec3(a.x * P.w, dr, a.y * P.w));
+  vec2 xz = P.xy + a * r;
+  return vec3(xz.x, terrainAt(xz).x + P.w * t, xz.y);
+}
+`
+// The stove: one mesh, each piece of it told what it is made of (furnace.js, MADE), and in it the dark inside of the two
+// piles, which their strands lie on
+export const stoveVert = FIELDS + PILES + /* glsl */ `
+in vec4 aPart; // what it is made of; of a leg: where its foot stands (x, z, from the middle), and how far down the leg this is (0..1)
+uniform vec4 uStove; // where it stands, and the way it faces (radians)
+out vec3 vL, vW, vN; // this point in its own frame, in the world, and the way it faces
+out float vPart;
+void main() {
+  vPart = aPart.x;
+  vL = position;
+  if (aPart.x > 4.5) {
+    int i = int(aPart.x - 4.5);
+    vec3 down;
+    vW = pileAt(i, position.x, position.y, down, vN) - vec3(0.0, 0.02, 0.0);
+    vW -= vN * min(0.05, 0.2 * uPiles[i].z);
+    gl_Position = uPiles[i].w > 0.0 ? projectionMatrix * viewMatrix * vec4(vW, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float c = cos(uStove.w), s = sin(uStove.w);
+  mat3 turn = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+  vec3 p = position;
+  // (each leg reaches down to the ground under its own foot)
+  if (aPart.w > 0.0) p.y += (terrainAt((turn * vec3(aPart.y, 0.0, aPart.z)).xz + uStove.xz).x - uStove.y) * aPart.w;
+  vW = turn * p + uStove.xyz;
+  vN = turn * normal;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+}
+`
+export const stoveFrag = FIELDS + /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uBg;
+uniform vec4 uShade, uStove;
+uniform vec4 uStoveR;  // ramp rows: its enamel, its orange, its iron, the heap's grass
+uniform vec4 uStoveK;  // the fire in it (0 out .. 1), how far it is pointed at (0..1), how dry the heap is (0..1), its flicker
+uniform vec4 uWindow;  // the window in its front: how high (m), how far across (its radius, m), -, -
+uniform float uTime, uHayRow;
+in vec3 vL, vW, vN;
+in float vPart;
+out vec4 o;
+vec3 ramp(float row, float t) { return texture(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row))).rgb; }
+void main() {
+  int part = int(vPart + 0.5);
+  vec3 n = normalize(vN), v = normalize(uCamPos - vW);
+  if (dot(n, v) < 0.0) n = -n;
+  float up = vW.y - terrainAt(vW.xz).x, lit = dynAt(uStove.xz).a, sun = lit * uKey.x, fire = uStoveK.x;
+  float lt = smoothstep(-0.3, 0.85, dot(n, uSunDir)) * sun, open = smoothstep(0.0, 0.5, up); // (open: how much of the sky the grass round it leaves it)
+  // how light it is: its own tone, what the sun adds, what the sky does from above
+  float t = 0.36 * lt + 0.1 * n.y + 0.1 * (1.0 - sun) * (0.5 + 0.5 * n.y) - 0.16 * (1.0 - open) - (1.0 - lit) * uLight.y * 0.4 - 0.05 * uRain.x;
+  t += 0.03 * (spNoise(vL.xy * 9.0 + vL.z * 7.0) - 0.5) + 0.07 * uStoveK.y;
+  vec3 c;
+  float gloss = 0.0, mirror = 0.0; // how brightly it catches the sun, how much of the sky it mirrors at a slant
+  if (part == 0) { c = ramp(uStoveR.x, 0.53 + 1.05 * t); gloss = 0.4; mirror = 0.22; }
+  else if (part == 1) { c = ramp(uStoveR.y, 0.44 + 0.85 * t); gloss = 0.4; mirror = 0.2; }
+  else if (part == 2) { c = ramp(uStoveR.z, 0.1 + 0.5 * t); gloss = 0.22; mirror = 0.28; }
+  else if (part == 3) { c = mix(ramp(uStoveR.y, 0.4 + t), ramp(uStoveR.z, 0.42 + t), 0.42); gloss = 0.8; mirror = 0.4; }
+  else if (part == 4) { c = ramp(uStoveR.z, 0.08 + 0.2 * t); gloss = 0.7; mirror = 0.6; }
+  else {
+    // the inside of the piles, seen only between their strands
+    float dry = part == 5 ? 0.75 : 0.75 * uStoveK.z;
+    c = mix(ramp(uStoveR.w, 0.26 + 0.6 * t), ramp(uHayRow, 0.28 + 0.6 * t), part == 5 ? 1.0 : dry);
+  }
+  c *= skyLit(n, lit) + fireLit(vW) * 0.5;
+  float fr = 1.0 - max(dot(n, v), 0.0);
+  c = mix(c, uBg, mirror * fr * fr * fr);
+  c += vec3(1.0, 0.95, 0.84) * gloss * sun * pow(max(dot(reflect(-uSunDir, n), v), 0.0), 46.0);
+  if (fire > 0.0 && vL.z > 0.0 && part < 5) {
+    vec2 q = (vL.xy - vec2(0.0, uWindow.x)) / uWindow.y;
+    float r = length(q);
+    if (part == 4) {
+      // the fire behind the glass: hottest low down in the middle, its tongues always climbing
+      float a = 0.6 * spNoise(vec2(q.x * 2.1 + 7.0, q.y * 1.5 - uTime * 2.1)) + 0.4 * spNoise(vec2(q.x * 4.7, q.y * 3.5 - uTime * 3.7));
+      float h = a + 0.44 - 0.3 * (q.y + 1.0) - 0.3 * q.x * q.x;
+      vec3 f = mix(vec3(0.6, 0.12, 0.03), vec3(1.0, 0.45, 0.09), smoothstep(0.16, 0.42, h));
+      f = mix(f, vec3(1.0, 0.87, 0.52), smoothstep(0.42, 0.72, h));
+      c = mix(c, f, fire * (0.92 - 0.3 * fr * fr));
+    } else c += c * vec3(2.6, 0.9, 0.2) * fire * uStoveK.w * 0.5 * exp(-max(r - 1.0, 0.0) * 2.6); // (and what it warms round the window)
+  }
+  // (the painter's darker foreground, as the ground has)
+  c *= 1.0 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vW - uCamPos)));
+  o = vec4(mix(c, uBg, fogAt(vW)), 1.0);
+}
+`
+// The hay, and the grass that is drying: strands lying on the sides of their pile (pileAt), the stack's combed down as
+// thatch, the heap's as they fell. Each is one of the species in it, in that one's own colour, and turns to straw as it dries
+export const hayVert = FIELDS + PILES + /* glsl */ `
+in vec4 aHay;  // the angle round the pile, how far up it, its length (x), a number of its own
+in vec4 aHay2; // how far it lies off the way straight down (radians), how far it has rolled about its length, how deep it lies (0 on top .. 1), lighter or darker (-1..1)
+uniform float uWhich;  // 0 the haystack, 1 the heap
+uniform vec4 uKindS, uKindR; // the species in it: up to which share of the strands each has, and its ramp row
+uniform vec4 uHay;     // how dry it is (0 fresh .. 1 hay), a strand's length and width (m), the straw's row
+uniform vec4 uShade;
+uniform float uTime;
+out float vTone, vFog, vMix, vSnow, vSnowTone;
+out vec3 vSky;
+flat out vec2 vRows;
+void main() {
+  int i = int(uWhich + 0.5);
+  vSnow = vSnowTone = vTone = vFog = vMix = 0.0;
+  vRows = vec2(0.0);
+  vSky = vec3(1.0);
+  if (uPiles[i].w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 D, N, p = pileAt(i, aHay.x, aHay.y, D, N), side = cross(N, D);
+  float q = aHay2.x, ro = aHay2.y, u = position.y, len = uHay.y * aHay.z;
+  vec3 A = D * cos(q) + side * sin(q), B = side * cos(q) - D * sin(q); // along it, and across
+  vec3 W = B * cos(ro) + N * sin(ro), F = N * cos(ro) - B * sin(ro);
+  p -= N * aHay2.z * 0.05;
+  p += (A * (u - 0.35) + N * (0.12 + 0.3 * aHay.w * aHay.w) * u * u) * len; // (its end stands off a little)
+  p.xz += uWindDir * uWind.x * 0.02 * u * u * sin(uTime * (3.0 + 2.0 * aHay.w) + aHay.w * 40.0 + dot(p.xz, uWindDir) * 3.0);
+  float g = terrainAt(p.xz).x;
+  p.y = max(p.y, g + 0.008 + 0.02 * aHay.w); // (at the foot they splay out over the ground)
+  float up = p.y - g;
+  p += W * position.x * 0.5 * uHay.z * (0.7 + 0.6 * fract(aHay.w * 7.7)) * (1.0 - 0.75 * u * u);
+
+  float lit = dynAt(uPiles[i].xy).a, sun = lit * uKey.x;
+  if (dot(F, N) < 0.0) F = -F;
+  float d = dot(normalize(N + 0.7 * F), uSunDir);
+  // (the light on it as on the pile's side it lies on; deeper ones, and its feet, in the others' shade)
+  float t = 0.5 + 0.34 * smoothstep(-0.25, 0.95, d) * sun + 0.08 * N.y + 0.1 * (1.0 - sun) * (0.5 + 0.5 * N.y);
+  t += 0.1 * aHay2.w + 0.06 * (u - 0.5) - 0.2 * aHay2.z - 0.14 * (1.0 - smoothstep(0.0, 0.22, up));
+  t -= (1.0 - lit) * uLight.y * 0.6 + uRain.x * 0.09;
+  t -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(p - uCamPos)));
+  vTone = t;
+  float h = fract(aHay.w * 13.7);
+  vRows = vec2(h < uKindS.x ? uKindR.x : h < uKindS.y ? uKindR.y : h < uKindS.z ? uKindR.z : uKindR.w, uHay.w);
+  // (cut grass is paler than standing grass from the start, and hay light all through)
+  float dry = 0.1 + 0.9 * uHay.x;
+  vMix = clamp(dry * (0.72 + 0.35 * fract(aHay.w * 5.3) + 0.14 * dry), 0.0, 1.0); // (some strands keep a little of their green)
+  vTone += 0.04 + 0.09 * dry;
+  vFog = fogAt(p);
+  vSky = skyLit(normalize(N + 0.4 * F), lit) + fireLit(p);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+// The grass on its way from the mower to the heap: wisps of three strands each, thrown up where they were cut and tumbling over
+// in an arc
+export const wispVert = FIELDS + PILES + /* glsl */ `
+in vec4 aFrom; // where it was cut (x, z), when, a number of its own
+in float aRow; // its species' ramp row
+uniform vec4 uShade;
+uniform float uTime;
+out float vTone, vFog, vMix, vSnow, vSnowTone;
+out vec3 vSky;
+flat out vec2 vRows;
+void main() {
+  float h = aFrom.w, h2 = fract(h * 7.31), ang = h * 6.2831853;
+  vec2 to = uPiles[1].xy + vec2(cos(ang), sin(ang)) * uPiles[1].z * 0.6 * h2;
+  float far = distance(aFrom.xy, to), f = (uTime - aFrom.z) / (0.6 + 0.08 * far + 0.25 * h2);
+  vSnow = vSnowTone = vTone = vFog = vMix = 0.0;
+  vRows = vec2(aRow);
+  vSky = vec3(1.0);
+  if (f <= 0.0 || f >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float s = f * f * (3.0 - 2.0 * f);
+  vec2 xz = mix(aFrom.xy, to, s);
+  float y0 = terrainAt(aFrom.xy).x + 0.18, y1 = terrainAt(to).x + 0.7 * uPiles[1].w;
+  vec3 p = vec3(xz.x, mix(y0, y1, s) + (0.35 + 0.14 * far + 0.25 * h) * 4.0 * f * (1.0 - f), xz.y);
+  // its strands lie together at one end and curl apart at the other, and it turns over as it goes
+  float a = ang + f * (2.0 + 3.0 * h2), b = 0.7 * sin(ang * 3.0) + f * (2.4 - 4.8 * h), k = position.z - 1.0;
+  vec3 along = vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b)), over = normalize(cross(along, vec3(0.2, 1.0, 0.3))), v = normalize(uCamPos - p);
+  float u = position.y, big = smoothstep(0.0, 0.12, f) * smoothstep(1.0, 0.88, f), curl = 0.45 * k + 0.35 * (h2 - 0.5);
+  p += (along * (u - 0.4) + over * (0.1 * k * u + curl * u * u)) * (0.26 + 0.12 * h2) * (1.0 - 0.16 * abs(k + 0.3)) * big;
+  vec3 side = normalize(cross(along + over * curl * u, v));
+  p += side * position.x * max(0.008, 0.0009 * length(uCamPos - p)) * (1.0 - 0.7 * u * u) * big;
+  float lit = dynAt(xz).a; // (it flies over the shadow the furnace throws)
+  vTone = 0.68 + 0.1 * k + 0.16 * lit * uKey.x * (0.5 + 0.5 * sin(a * 2.0 + b * 3.0)) - 0.1 * uRain.x - (1.0 - lit) * uLight.y * 0.5;
+  vTone -= uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(p - uCamPos)));
+  vFog = fogAt(p);
+  vSky = skyLit(vec3(0.0, 1.0, 0.0), lit) + fireLit(p);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+// What comes off it: soft smoke out of the chimney while it burns, a few sparks, steam off the grass drying over the fire,
+// and the light at its window. Cards that face the camera, their colours already times how much they cover, so one draw lays
+// smoke over the scene and adds light to it
+export const fumeVert = FIELDS + PILES + /* glsl */ `
+in vec4 aPuff; // when it was let out, what it is (0 smoke, 1 a spark, 2 steam, 3 the light at the window), two numbers of its own
+uniform vec4 uMouth; // the chimney's top, and now
+uniform vec4 uStoveK;
+out vec2 vUv, vSun;
+out vec4 vPuff; // how thick, what it is, a number of its own, how far through its life
+out float vFog, vTone;
+out vec3 vSky;
+void main() {
+  float age = uMouth.w - aPuff.x, kind = aPuff.y, h = aPuff.z, h2 = aPuff.w, life = kind < 0.5 ? 4.6 : kind < 1.5 ? 1.4 : 2.6, f = age / life;
+  vUv = position.xy;
+  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  vSun = vec2(dot(uSunDir, camR), dot(uSunDir, camU));
+  vec3 p = uMouth.xyz, way = vec3(uWindDir.x, 0.0, uWindDir.y);
+  float r, a, ang = h * 6.2831853;
+  if (kind > 2.5) {
+    // (seen from its own side only, and more of it the darker it is round it)
+    vec3 to = normalize(uCamPos - uFireAt.xyz);
+    p = uFireAt.xyz + to * 0.12;
+    r = 0.62;
+    a = uFireAt.w * 0.55 * smoothstep(0.0, 0.6, dot(to.xz, uFireTo));
+    f = 0.0;
+  } else if (age <= 0.0 || f >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  else if (kind < 0.5) {
+    // it leaves with the draught of the chimney, slows, and goes off on the wind, opening as it goes
+    float k = 1.0 - exp(-age * 1.1);
+    p.y += 0.62 * k + 0.13 * age;
+    p += way * uWind.x * 0.85 * (age - k / 1.1);
+    p += vec3(sin(age * 1.6 + ang), 0.0, cos(age * 1.3 + ang * 1.7)) * 0.035 * age;
+    r = 0.065 + 0.12 * age;
+    a = smoothstep(0.0, 0.2, age) * (1.0 - f) * sqrt(1.0 - f) * (0.68 + 0.27 * h2);
+  } else if (kind < 1.5) {
+    p.y += (0.75 + 0.5 * h2) * age - 0.12 * age * age;
+    p += way * uWind.x * 0.6 * age * age + vec3(cos(ang), 0.0, sin(ang)) * (0.12 * age + 0.03 * sin(age * 9.0 + ang));
+    r = max(0.009, 0.0012 * length(p - uCamPos));
+    a = (1.0 - f) * (0.6 + 0.4 * sin(age * 23.0 + ang)) * smoothstep(0.0, 0.05, age);
+  } else {
+    vec3 down, face;
+    p = pileAt(1, ang, 0.35 + 0.6 * h2, down, face);
+    p.y += 0.36 * age;
+    p += way * uWind.x * 0.3 * age * age;
+    r = 0.08 + 0.1 * age;
+    a = smoothstep(0.0, 0.5, age) * (1.0 - f) * 0.3;
+  }
+  p += (camR * position.x + camU * position.y) * r;
+  vPuff = vec4(a, kind, h, f);
+  float lit = dynAt(uMouth.xz).a;
+  // (thin as it is the light goes through it: lighter than anything it rises from, and lit from below by the fire at first)
+  vTone = 0.72 + 0.12 * lit * uKey.x - 0.12 * (kind < 0.5 ? 1.0 - f : 0.0) - 0.05 * uRain.x;
+  vSky = skyLit(vec3(0.0, 1.0, 0.0), lit) + vec3(1.6, 0.6, 0.15) * uFireAt.w * 0.5 * (1.0 - smoothstep(0.0, 0.3, f));
+  vFog = fogAt(p);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`
+export const fumeFrag = /* glsl */ `
+uniform sampler2D uLut, uDepth;
+uniform float uByHand; // 1: hidden by the scene's depth by hand (over the water's pass, as the flying sand: sandFrag)
+uniform float uFumeRow;
+uniform vec4 uSpK;
+uniform vec3 uBg;
+in vec2 vUv, vSun;
+in vec4 vPuff;
+in float vFog, vTone;
+in vec3 vSky;
+out vec4 o;
+float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n2(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), u.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), u.x), u.y);
+}
+void main() {
+  if (uByHand > 0.5 && gl_FragCoord.z > texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+  float r = length(vUv);
+  if (r > 1.0) discard;
+  if (vPuff.y > 2.5) { o = vec4(vec3(1.0, 0.47, 0.13) * vPuff.x * exp(-4.5 * r * r) * (1.0 - r * r), 0.0); return; }
+  if (vPuff.y > 0.5 && vPuff.y < 1.5) { o = vec4(vec3(1.0, 0.56, 0.18) * vPuff.x * smoothstep(1.0, 0.2, r), 0.0); return; }
+  // it curls as it opens and wears away in wisps, light on the side of the sun
+  float curl = 0.65 * n2(vUv * 1.6 + vPuff.z * 41.0 - vec2(0.0, vPuff.w * 1.5)) + 0.35 * n2(vUv * 4.1 + vPuff.z * 17.0 + vec2(vPuff.w, 0.0));
+  float a = smoothstep(1.0, 0.1, r + 0.85 * (curl - 0.42)) * smoothstep(1.0, 0.8, r) * vPuff.x;
+  if (a < 0.004) discard;
+  float t = vTone + 0.13 * dot(vUv, vSun) + 0.16 * (curl - 0.5);
+  vec3 c = texture(uLut, vec2(clamp(t, 0.002, 0.998), (uFumeRow + 0.5) / uSpK.w)).rgb * vSky;
+  o = vec4(mix(c, uBg, vFog) * a, a);
 }
 `
 

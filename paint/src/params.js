@@ -194,6 +194,12 @@ export const DEFAULTS = {
   // how hard they are thrown (x); size (x): how broad, and how large the loose parts; settle: how long they lie (s) before
   // they have wilted into the ground; stir: how readily the cursor sweeps up what lies about (0 not at all)
   clip: { amount: 1, fling: 1, size: 1, settle: 15, stir: 1 },
+  // haymaking (hay.js): what is mown is gathered by the furnace, dries into hay, and the hay burns for energy, the ship's
+  // fuel. yield: how much grass a square metre of full-grown Fescue gives (a taller species more, by its height), each of
+  // which dries to one hay. sunDry: how long that takes in full sun (s), and fireDry over a fire of hay (s). heat: the
+  // energy it takes to dry one grass over that fire, fresh off the mower (less the drier it is already). burn: how long hay
+  // burns in the furnace (s). What each species' hay gives is its own (`fuel` in species.js)
+  hay: { yield: 10, sunDry: 45, fireDry: 4, heat: 0.5, burn: 3 },
   // the sky (daylight.js SKY; shaders: SKY). The game camera never looks up at it: it shows in the water's
   // mirror and in the light. glow: how strongly it gathers toward the sun; wisps: its few thin clouds; haze: how
   // far the distance takes the sky's colour on the side the view faces (warm toward a low sun, dusky

@@ -224,7 +224,8 @@ const cloudFrom = (cover) => {
   const [a, x] = CLOUD_FIT[i - 1], [b, y] = CLOUD_FIT[i]
   return x + (y - x) * Math.min(1, Math.max(0, (cover - a) / (b - a)))
 }
-// rock: the rock field's uniforms (rocks.js), which the stirred water breaks on
+// rock: the rock field's uniforms (rocks.js), which the stirred water breaks on, and the furnace's (furnace.js), which throws a
+// shadow
 export function createFields(renderer, rock) {
   const half = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false }
   const W = {
@@ -306,6 +307,7 @@ export function createFields(renderer, rock) {
     uTreeA: { value: woods.A },
     uTreeB: { value: woods.B },
     uDesert: { value: new THREE.Vector4() },
+    uSolid: rock.uSolid, uSolidH: rock.uSolidH,
     uTerrain: { value: terrainRT.texture },
     uTerrRect: { value: W.terrain.rect },
     // (the Dunes' tussocks and their shadows)
@@ -477,6 +479,7 @@ export function createFields(renderer, rock) {
     u.uDirect.value = direct // how strong the sun's or the moon's own light is: at 0 (the blue hours) nothing casts a shadow
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
     u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, 0)
+    if (sun) u.uSunDir.value.copy(sun)
     if (woods) u.uSunDir.value.copy(woods.sun)
     u.uTime.value = time
     u.uCloudT.value = cloudTime

@@ -19,7 +19,11 @@ before(async () => {
 })
 after(() => browser?.close())
 
-const settle = () => page.evaluate(() => new Promise((r) => setTimeout(r, 200)))
+// (what moves has come to rest too: it only moves as the page is drawn, which a busy computer does late)
+const settle = () => page.evaluate(async () => {
+  await new Promise((r) => setTimeout(r, 200))
+  await Promise.allSettled(document.getAnimations().map((a) => a.finished))
+})
 const seen = () => page.evaluate(() => {
   const list = document.querySelector('.dropdown .list')
   if (!list) return null
@@ -146,7 +150,7 @@ test('the grass to sow is listed while sowing, and only then', async () => {
   const rows = await page.$$eval('.seeds button', (l) => l.map((b) => { const [i, s] = [b.children[0], b.children[1]].map((e) => e.getBoundingClientRect()); return [s.x > i.right, s.width > 20, b.getBoundingClientRect().y, i.width === i.height] }))
   assert.ok(rows.length > 1 && rows.every(([right, name, y, square], k) => right && name && square && (!k || y > rows[k - 1][2])))
   await page.click('.seeds [data-sp=clover]')
-  assert.deepEqual(await page.$$eval('.seeds .on', (l) => l.map((b) => b.textContent)), ['Clover'])
+  assert.deepEqual(await page.$$eval('.seeds .on', (l) => l.map((b) => b.children[1].textContent)), ['Clover'])
   await shot('seeds')
   await page.click('[data-act=mow]')
   assert.equal(await shown(), false)

@@ -1,4 +1,4 @@
-// The music player in the panel's Music tab: any song is a click away, with the keys of any player. The music is off
+// The music player in the panel's Sound tab: any song is a click away, with the keys of any player. The music is off
 // until something here is played. What it returns: its element, the row of keys, and draw(), to be called while it
 // can be seen.
 import { icon } from './ui.js'

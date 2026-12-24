@@ -21,8 +21,9 @@ const over = { transparent: true, depthWrite: false, blending: THREE.CustomBlend
 export const GLOWING = { ...over, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }
 export const SMOKY = { ...over, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, defines: { SMOKY: 1 } }
 
-// ground(x, z): the land's height; tear(x, z, R, k): opens the magma's crust there (lava.js)
-export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
+// ground(x, z): the land's height; tear(x, z, R, k): opens the magma's crust there (lava.js); popped(x, z, k): gas has broken
+// through it there, k strong
+export function createEmbers(glowing, smoky, { ground, tear, popped = () => {} }, max = 1536) {
   const geo = new THREE.InstancedBufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 2, 1, 3])
@@ -94,6 +95,7 @@ export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
   }
   function pop(x, z, t, k) {
     tear(x, z, 0.16 + 0.14 * k, 0.17 + 0.07 * k)
+    popped(x, z, k)
     for (let i = some(4 * k); i > 0; i--) spark(x + (rnd() - 0.5) * 0.1, 0.02, z + (rnd() - 0.5) * 0.1, t + 0.35 * rnd() * rnd(), 0.9 + 0.9 * k)
     for (let i = some(1.7 * k); i > 0; i--) blob(x + (rnd() - 0.5) * 0.06, 0.01, z + (rnd() - 0.5) * 0.06, t + 0.06 * rnd(), 1 + 0.9 * k)
   }

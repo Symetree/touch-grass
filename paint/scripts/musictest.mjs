@@ -641,12 +641,13 @@ describe('the music', { concurrency: 3 }, () => { // (more at once queue up for 
   })
 })
 
-// A page for the game itself; in it, now() is how the music stands, and `knob` the last one before the speakers
+// A page for the game itself; in it, now() is how the music stands, and `knob` the music's last one before the speakers
+// (the game's other sounds, which have their own test, come to them by a WaveShaperNode)
 async function gamePage(from) {
   const page = await blank(undefined, from)
   await page.evaluateOnNewDocument(() => {
     const connect = AudioNode.prototype.connect
-    AudioNode.prototype.connect = function (to, ...rest) { if (to === this.context.destination) window.knob = this; return connect.call(this, to, ...rest) }
+    AudioNode.prototype.connect = function (to, ...rest) { if (to === this.context.destination && this instanceof GainNode) window.knob = this; return connect.call(this, to, ...rest) }
     window.now = () => {
       const { audio } = __paint.music, banner = document.querySelector('#hud .banner')
       return { playing: !audio.paused, at: audio.currentTime, song: decodeURIComponent(audio.src), title: banner.classList.contains('on') && banner.textContent }
@@ -690,13 +691,14 @@ describe('in the game', () => {
     assert.ok(playing && files.includes(title) && song.endsWith(`/${title}.mp3`), `${title} for ${song}`)
 
     await t.test('the panel turns it down', async () => {
-      near(await page.evaluate(() => knob.gain.value), 0.8, 0.01, 'level before')
+      const [level, first] = await page.evaluate(() => [knob.gain.value, __paint.P.music.volume])
+      near(level, first, 0.01, 'level before')
       await page.evaluate(() => {
         const input = document.querySelector('.panel [data-key="music.volume"] [type=range]')
-        input.value = 0.25
+        input.value = 0.1
         input.dispatchEvent(new Event('input'))
       })
-      await until(page, () => Math.abs(knob.gain.value - 0.25) < 0.01)
+      await until(page, () => Math.abs(knob.gain.value - 0.1) < 0.01)
     })
 
     await t.test('the player in the panel plays what is picked there, and loops it', async () => {

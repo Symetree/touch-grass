@@ -8,7 +8,7 @@ import { createPlayer } from './player.js'
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
 const LOOKS = 'paint-presets-v1', PLACE = 'paint-panel-v1' // the saved looks; the tab and the sections left open
-const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream' }
+const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream', beach: 'Beach' }
 
 function make(tag, cls = '', html = '') {
   const el = document.createElement(tag)

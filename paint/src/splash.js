@@ -13,15 +13,18 @@
 import * as THREE from 'three'
 
 const G = 9.81, RING = 0.75 // (s, a ring's life: RING_S in splashVert)
+const WHITE = 10 // (a sheet this much wider than it is, is of foam: splashVert's)
 export function createSplash(material, terrainHeight, max = 1200) {
   const geo = new THREE.InstancedBufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 2, 1, 3])
   const attr = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage)
   // where from (x, z), when, a drop's radius (< 0: a sheet, its half width); its velocity, how long it flies (< 0: onto land)
-  const iA = attr(), iB = attr()
+  // and how high the water stood there
+  const iA = attr(), iB = attr(), iL = new THREE.InstancedBufferAttribute(new Float32Array(max), 1).setUsage(THREE.DynamicDrawUsage)
   geo.setAttribute('iA', iA)
   geo.setAttribute('iB', iB)
+  geo.setAttribute('iL', iL)
   geo.instanceCount = 0
   const mesh = new THREE.Mesh(geo, material)
   mesh.frustumCulled = false
@@ -34,9 +37,10 @@ export function createSplash(material, terrainHeight, max = 1200) {
     head = (head + 1) % max // (full: the oldest make way)
     iA.setXYZW(i, x, z, t, r)
     iB.setXYZW(i, vx, vy, vz, r < 0 || terrainHeight(x + vx * T, z + vz * T) < level - 0.004 ? T : -T)
+    iL.setX(i, level)
     geo.instanceCount = Math.max(geo.instanceCount, i + 1)
     until = Math.max(until, t + T + RING)
-    iA.needsUpdate = iB.needsUpdate = true
+    iA.needsUpdate = iB.needsUpdate = iL.needsUpdate = true
   }
   // water thrown up at (x, z), R across, along (dx, dz), or all round if that is 0 (a tap); e: how hard (1 a brisk
   // stroke); n: how many sheets, each with its drops; t: now; level: the water's
@@ -58,8 +62,22 @@ export function createSplash(material, terrainHeight, max = 1200) {
     }
     if (tap) for (let j = 0; j < 4; j++) drop(x, z, 0.12 * (rnd() - 0.5), (1.3 + 0.35 * j) * Math.sqrt(e), 0.12 * (rnd() - 0.5), 0.012 - 0.002 * j, t + 0.09, level)
   }
+  // a wave going up against a boulder at (x, z), R m across from its middle, from the side (ox, oz): a fan of sheets up that face of it, their
+  // tops falling back with it, and drops off them. e: how hard
+  function burst(x, z, R, ox, oz, e, t, level) {
+    const n = Math.round(2 + 6 * Math.min(e, 1.3))
+    for (let k = 0; k < n; k++) {
+      const a = (rnd() + rnd() - 1) * 1.35, c = Math.cos(a), s = Math.sin(a), cx = ox * c - oz * s, cz = oz * c + ox * s, late = 0.1 * (1 - c) + 0.12 * rnd()
+      const up = (1.5 + 1.5 * rnd()) * Math.sqrt(e) * (0.5 + 0.5 * c), out = 0.12 + 0.3 * rnd(), px = x + cx * R, pz = z + cz * R
+      drop(px, pz, cx * out, up, cz * out, -WHITE - (0.16 + 0.14 * rnd()) * (0.6 + R), t + late, level) // (beaten white, all air)
+      for (let j = 3 + Math.floor(rnd() * 5); j > 0; j--) {
+        const al = (rnd() - 0.5) * 0.34, v = 0.7 + 0.8 * rnd(), w = rnd() - 0.5, big = rnd()
+        drop(px - cz * al, pz + cx * al, (cx - cz * w) * out * v * 1.8, up * (0.8 + 0.4 * rnd()), (cz + cx * w) * out * v * 1.8, 0.004 + 0.005 * rnd() + (big > 0.8 ? 0.007 : 0), t + late + 0.05 * rnd(), level)
+      }
+    }
+  }
   // whether any is still to be seen
   function update(t) { mesh.visible = t < until }
   function clear() { geo.instanceCount = head = 0; until = -Infinity; mesh.visible = false }
-  return { mesh, emit, update, clear }
+  return { mesh, emit, burst, update, clear }
 }

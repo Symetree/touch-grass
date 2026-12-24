@@ -327,6 +327,45 @@ export const PINK = [
 for (const k of PINK) if (k.same !== undefined) Object.assign(k, { ...PINK[k.same], h: k.h, name: k.name })
 for (const k of PINK) k.ownGrass = true // (what else is sown there is the Meadow's own green)
 
+// The Beach (P.beach): pale sand and a turquoise sea, in natural colours, in the Dunes' light and air. cover is the sand's ramp: cream in the
+// sun, over a peach, down to a mauve in its shade (a shadow on pale sand takes the sky's blue); water the sea's, from the deep blue far out
+// through turquoise to the pale green over the sand. bed: how bright the hour is under the water (as the Marsh's), sky: what the water mirrors
+// overhead, mist: what rain fills the distance with. Its grass is the Meadow's own, as its species has it (Stormgrass: beach grass)
+export const COAST = [
+  { h: 0, name: 'night', shade: 0.9, rays: 0, rayCol: '#c4d8ee', bg: '#17324c', dust: '#283b4f', bed: '#0f2230', sky: '#4a7392', mist: '#2c4356', glow: '#c2dcf2', bloom: 0.9, thresh: 1.2, corner: '#0a1f3a', sat: 1.04, fog: 1.1, haze: 0.16, sparkle: 0, lift: '#041528', gain: '#d2def0', split: 0.7, leak: 0.7, drift: 0.2,
+    cover: ['#0d1a2e', '#16263c', '#22344c', '#33465e', '#495d72', '#627687', '#7f919c', '#a0afb3'],
+    water: ['#03101f', '#061b30', '#0a2a44', '#103c58', '#1a516b', '#32707f', '#66969f', '#abc6cc'] },
+  { h: 4.5, name: 'night', same: 0 },
+  { h: 5.5, name: 'first light', shade: 0.4, rays: 0, rayCol: '#f6d0bc', bg: '#a3a9bf', dust: '#9394a8', bed: '#33333f', sky: '#a9b0cc', mist: '#7e87a0', glow: '#f8dccf', bloom: 0.85, thresh: 1.15, corner: '#3c4566', sat: 1.04, fog: 1.12, haze: 0.12, sparkle: 0, lift: '#1c2745', gain: '#f8dcc6', split: 0.8, leak: 1, drift: 0.2,
+    cover: ['#3a3450', '#524863', '#6f5f74', '#907a83', '#b29690', '#cfb19f', '#e6ccb2', '#f5e3cb'],
+    water: ['#17294d', '#1e3d63', '#2a5675', '#3e7286', '#5f9297', '#8cb2a9', '#bccfbd', '#ead9c6'] },
+  { h: 6.7, name: 'morning gold', shade: 1.05, rays: 0, rayCol: '#ffe0b0', bg: '#e4d5bd', dust: '#d3c1aa', bed: '#4b4533', sky: '#c4d2cf', mist: '#b8b4a6', glow: '#ffe6c0', bloom: 0.85, thresh: 1.3, corner: '#7c6a68', sat: 1.04, fog: 1.02, haze: 0.09, sparkle: 0, lift: '#3a3048', gain: '#fdebc8', split: 0.8, leak: 1.15, drift: 0.2,
+    cover: ['#5c4658', '#7c606c', '#a07f78', '#c19d82', '#dcb98d', '#edd09f', '#f8e3bb', '#fef2d8'],
+    water: ['#123a5a', '#175273', '#1f7087', '#2f8f96', '#55aba0', '#8cc6ab', '#c3dcb9', '#f3ecd0'] },
+  { h: 10, name: 'midday', shade: 1, rays: 0, rayCol: '#fdf2d8', bg: '#b5d8e4', dust: '#b9c8cf', bed: '#4a4740', sky: '#79b9dc', mist: '#a7b4b8', glow: '#fff6e4', bloom: 0.5, thresh: 1.5, corner: '#8a9aa8', sat: 1.04, fog: 0.85, haze: 0.1, sparkle: 0, lift: '#2c3a52', gain: '#fff4e0', split: 0.6, leak: 0.8, drift: 0.2,
+    cover: ['#6d5a6b', '#8c7480', '#ab8f92', '#c6a99e', '#ddc4ad', '#eed9bf', '#f8e9d2', '#fef5e6'],
+    water: ['#123f6b', '#17598a', '#1c7ba0', '#249bab', '#3cb5b2', '#6accbd', '#a3e0cd', '#dcf3e6'] },
+  { h: 15, name: 'midday', same: 4 },
+  { h: 17.5, name: 'evening gold', shade: 1.1, rays: 0, rayCol: '#ffcf94', bg: '#e8c7a0', dust: '#d8b08e', bed: '#4e3f30', sky: '#b4c2ba', mist: '#b29a8a', glow: '#ffd9a6', bloom: 0.9, thresh: 1.25, corner: '#74566a', sat: 1.05, fog: 1, haze: 0.08, sparkle: 0, lift: '#37284a', gain: '#fce3bd', split: 0.85, leak: 1.25, drift: 0.2,
+    cover: ['#57404f', '#785863', '#9d746b', '#c09172', '#deaf7c', '#f0c98d', '#fbdfac', '#fff0cf'],
+    water: ['#143a5e', '#185173', '#1c6f88', '#2a8f96', '#4aab9f', '#79c0a9', '#aed3b7', '#ede6c8'] },
+  { h: 18.5, name: 'sunset', shade: 1.05, rays: 0, rayCol: '#fbb792', bg: '#dca08a', dust: '#c48c84', bed: '#3e3036', sky: '#b9a0aa', mist: '#9a7e88', glow: '#ffcdb0', bloom: 0.95, thresh: 1.2, corner: '#5c4166', sat: 1.05, fog: 1.05, haze: 0.08, sparkle: 0, lift: '#2e2148', gain: '#fbd5b2', split: 0.9, leak: 1.3, drift: 0.2,
+    cover: ['#4a3450', '#6a4a62', '#8e636c', '#b27f74', '#d29b7d', '#e8b78d', '#f5d0a6', '#fde5c5'],
+    water: ['#1c2f58', '#234670', '#2a6286', '#387f95', '#529a9f', '#7bafa7', '#abc2b2', '#e8d7c0'] },
+  { h: 18.95, name: 'afterglow', shade: 0.52, rays: 0, rayCol: '#f4bfa6', bg: '#a58a9c', dust: '#937c90', bed: '#30293a', sky: '#9a90b0', mist: '#7d7389', glow: '#f6cdbd', bloom: 0.9, thresh: 1.2, corner: '#463a62', sat: 1.05, fog: 1.05, haze: 0.1, sparkle: 0, lift: '#231d42', gain: '#f4cfb6', split: 0.85, leak: 1.05, drift: 0.2,
+    cover: ['#3a2b4a', '#543c5b', '#725168', '#936a72', '#b4867d', '#cfa28c', '#e3bda1', '#f2d6bd'],
+    water: ['#182a50', '#1f3c66', '#275477', '#346d88', '#4e8893', '#749d9d', '#a0b3aa', '#d8cbbb'] },
+  { h: 19.4, name: 'blue hour', shade: 0.42, rays: 0, rayCol: '#c4d2e8', bg: '#4c6488', dust: '#54637c', bed: '#1f2735', sky: '#7185a8', mist: '#4c5c76', glow: '#cfdcee', bloom: 0.85, thresh: 1.22, corner: '#1a2b50', sat: 1.04, fog: 1.05, haze: 0.18, sparkle: 0, lift: '#0c1d3a', gain: '#dcd8da', split: 0.8, leak: 0.9, drift: 0.2,
+    cover: ['#1a2340', '#283250', '#3b4563', '#525b77', '#6e758a', '#8f919c', '#b5aeac', '#dccbbc'],
+    water: ['#0a1b38', '#10294a', '#193b5d', '#28526f', '#436d80', '#6c8b91', '#9daaa1', '#d0c7b2'] },
+  { h: 20.6, name: 'night', same: 0 },
+  { h: 24, name: 'night', same: 0 },
+]
+for (const k of COAST) if (k.same !== undefined) Object.assign(k, { ...COAST[k.same], h: k.h, name: k.name })
+for (const k of COAST) k.ownGrass = true
+// its boulders, dark and a little violet, on a ramp that follows the sand's through the day
+export const wornStone = (cover) => cover.map((c) => { const [L, a, b] = oklab(c); return fromOklab([L * 0.75 - 0.08, a * 0.48 + 0.004, b * 0.22 - 0.012]) })
+
 // The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
 // water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through clear turquoise, up to
 // the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and
@@ -439,6 +478,15 @@ export const BRINE = [
   { key: 'breezy', name: 'breezy', sun: 1, haze: 0.05, wind: 1.1, drift: 0.6, grains: 0.14, lift: 0.2, shimmer: 0, fill: 1, bury: 0.2, rain: 0, mist: 0.22, glint: 0 },
   { key: 'haze', name: 'pink haze', sun: 0.64, haze: 0.5, wind: 0.5, drift: 0.15, grains: 0.03, lift: 0.6, shimmer: 0, fill: 0.4, bury: 0.25, rain: 0, mist: 0.9, glint: 0 },
   { key: 'storm', name: 'salt storm', sun: 0.42, haze: 0.85, wind: 2.2, drift: 1.4, grains: 0.8, lift: 0.7, shimmer: 0, fill: 3, bury: 0.4, rain: 0, mist: 0.75, glint: 0 },
+]
+
+// The Beach's weather. As the Dunes' (DUST), but no sand flies, and rain comes in off the sea; and surf (0 the small waves of a calm day .. 1 a storm's: how high they stand,
+// how far apart they come and how far up the sand they run: setSurf in beach.js)
+export const SURF = [
+  { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.35, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.15, rain: 0, surf: 0 },
+  { key: 'breezy', name: 'breezy', sun: 1, haze: 0.04, wind: 1, drift: 0.35, grains: 0, lift: 0, shimmer: 0, fill: 1, bury: 0.3, rain: 0, surf: 0.4 },
+  { key: 'shower', name: 'passing shower', sun: 0.6, haze: 0.22, wind: 0.9, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.15, bury: 0.25, rain: 0.45, surf: 0.5 },
+  { key: 'storm', name: 'storm', sun: 0.26, haze: 0.65, wind: 2.2, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.3, bury: 0.3, rain: 1, surf: 1 },
 ]
 
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE, COURSES } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
+import { beachH, beachVeg } from './beach.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
 export function ihash(x, y) {
@@ -146,7 +147,7 @@ export function lavaVeg(wx, wz) {
   return sstep(t0, t0 + 0.07, tfbm(px * 1.25 + 5, pz * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream); bare: on the Dunes, the heights between which the grass thins out to
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream, 7 the Beach: beach.js); bare: on the Dunes, the heights between which the grass thins out to
 // the lowest ground, where the rain stands
 export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
 export function terrainHeight(x, z) {
@@ -158,6 +159,7 @@ export function terrainHeight(x, z) {
   if (land.kind === 4) return lavaH(wx, wz, x, z)
   if (land.kind === 5) return exoH(wx, wz)
   if (land.kind === 6) return saltH(wx, wz)
+  if (land.kind === 7) return beachH(wx, wz)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 // the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
@@ -180,7 +182,7 @@ export function duneVeg(x, z) {
 }
 
 // how well the grass of a map with a loose cover (loose, below) grows at (x, z) (0..1)
-export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : land.kind === 6 ? saltVeg(x, z) : duneVeg(x, z))
+export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : land.kind === 6 ? saltVeg(x, z) : land.kind === 7 ? beachVeg(x, z) : duneVeg(x, z))
 // the lands under sand or ash, which the grass stands in as tussocks (the cover bake: coverBakeFrag)
 const loose = (kind) => kind === 1 || kind >= 4
 
@@ -318,6 +320,8 @@ export function createFields(renderer, rock) {
   const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
   // (nothing is kept on the card for it until the Dunes are first opened)
   const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  // (nor for this until the Beach is) how the sea lies to its shore, 12.5 cm, round the origin
+  const shoreRT = new THREE.WebGLRenderTarget(512, 512, half), shoreRect = new THREE.Vector4(-32, -32, 64, 64)
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
@@ -341,7 +345,7 @@ export function createFields(renderer, rock) {
   const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }, uPlan = { value: exotic.tex } // (uPlan: the Exotic Dunes')
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
   const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan }
-  const terrainMats = [0, 1, 2, 3, 4, 5, 6].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
+  const terrainMats = [0, 1, 2, 3, 4, 5, 6, 7].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
     uLand, uBare, uPlan,
     uRect: { value: W.paint.rect },
@@ -353,8 +357,8 @@ export function createFields(renderer, rock) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   }
-  const paintMats = [0, 1, 4, 5, 6].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (the others: the Dunes', the Volcano's and the two exotic maps', with where their grass grows)
-  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5, 6].indexOf(kind))]
+  const paintMats = [0, 1, 4, 5, 6, 7].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (the others: the Dunes', the Volcano's, the two exotic maps' and the Beach's, with where their grass grows)
+  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5, 6, 7].indexOf(kind))]
   const coverU = {
     uLand, uPlan,
     uRect: { value: W.cover.rect },
@@ -362,7 +366,8 @@ export function createFields(renderer, rock) {
     uPaintRect: { value: W.paint.rect },
     uWindDir: { value: new THREE.Vector2(1, 0) },
   }
-  const coverMats = Object.fromEntries([1, 4, 5, 6].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
+  const coverMats = Object.fromEntries([1, 4, 5, 6, 7].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
+  const shoreMat = mat(shoreBakeFrag, { uRect: { value: shoreRect }, uLand }, bakeVert, { defines: { LAND: 7 } })
   const woods = forest()
   const dynU = {
     uRect: { value: W.dyn.rect },
@@ -414,6 +419,8 @@ export function createFields(renderer, rock) {
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
   const slumpMat = mat(slumpFrag, { uSrc: { value: null }, uNear: { value: new THREE.Vector4() }, uSlump: { value: new THREE.Vector4() } })
+  const washMat = mat(washFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uRect: { value: W.edit.rect }, uTerrRect: { value: W.terrain.rect }, uWash: { value: new THREE.Vector4() },
+    uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
   const handStamp = mat(handStampFrag, { uStamp: { value: stamp }, uAmount: { value: 0 } }, stampVert, {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
@@ -472,6 +479,7 @@ export function createFields(renderer, rock) {
     const prev = renderer.getRenderTarget()
     const all = [[dynMats[loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
     if (loose(kind)) all.push([coverMats[kind], coverRT])
+    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]])
     for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
     for (const [m, rt] of all) {
       quad.material = m
@@ -503,6 +511,7 @@ export function createFields(renderer, rock) {
     const n = loose(kind) ? 1024 : 512
     if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
+    if (kind === 7) bake(shoreMat, shoreRT)
     bakePaint(P)
     bakeCover()
   }
@@ -705,6 +714,16 @@ export function createFields(renderer, rock) {
     cur.mow = 1 - cur.mow
     bake(slumpMat, mowRT[cur.mow])
   }
+  // and the Beach's waves smooth over what was raked where they run (washFrag). k: how much this step; surf: its uSurf, uSurf2; level: the sea's
+  function wash(k, fills, clock, level, surf, surf2) {
+    const u = washMat.uniforms
+    u.uSrc.value = mowRT[cur.mow].texture
+    u.uSurf.value = surf
+    u.uSurf2.value = surf2
+    u.uWash.value.set(k, fills, clock, level)
+    cur.mow = 1 - cur.mow
+    bake(washMat, mowRT[cur.mow])
+  }
   // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
   // species, and when a sowing counts as come in (`settle`), which decide what already stands there
   // settle: seconds after which a sowing counts as come in (sowing again over it then cuts the new plants)
@@ -745,7 +764,7 @@ export function createFields(renderer, rock) {
 
   return {
     W, dynRT, paintRT, terrainRT, setDynRes,
-    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture,
+    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture, shoreTex: shoreRT.texture, shoreRect,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],
@@ -757,6 +776,6 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, paintAt, clearHand, clearMow,
+    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, paintAt, clearHand, clearMow,
   }
 }

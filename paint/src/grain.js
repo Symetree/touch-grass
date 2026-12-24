@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
-// Three small tiles of detail the Dunes read per pixel, drawn once when they are first opened and repeated over
-// the land.
+// Small tiles of detail read per pixel, drawn once when a map that needs them is first opened and repeated over the
+// land: three of the sand's, and the foam on the Beach's sea.
 const GRAIN = 256, RIPPLE = 512 // (texels)
 
 function rng(seed) {
@@ -120,6 +120,57 @@ export function createPits() {
   for (let i = 1; i < hist.length; i++) hist[i] += hist[i - 1]
   const data = new Uint8Array(N * N * 4), byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)
   for (let i = 0; i < N * N; i++) { data[i * 4] = byte(hist[Math.floor(first[i])] / (N * N)); data[i * 4 + 1] = byte(tone[i]); data[i * 4 + 3] = 255 }
+  return tile(data, N, 8)
+}
+
+// Spent foam on the Beach's sea, LACE_TILE m across: a web, round holes of clear water, large and small, with threads of foam between them,
+// thick here and drawn out thin there. r a broad web, g a finer one: how near the nearest thread is, spread evenly over 0..1, so what is over
+// 1 - x is just x of the water (the threads alone while that is little, closing over as it grows); b slow patches, where it is thick or gone
+export const LACE_TILE = 4
+export function createLace() {
+  const N = 512, rand = rng(20261224), M = N * N
+  const field = (n) => { const l = lattice(n, rand), f = new Float32Array(M); for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) f[i] = l(x / N, y / N) - 0.5; return f }
+  const bend = [field(6), field(6), field(15), field(15)], thick = field(13), frayed = field(37), slow = field(5), slower = field(11)
+  // how far a place lies from the nearest border between the cells of n x n scattered points, some of them larger than others (k), the cells'
+  // corners rounded off; the plane they lie on bent by b cells
+  const web = (n, b, k) => {
+    const px = new Float32Array(n * n), py = new Float32Array(n * n), big = new Float32Array(n * n), out = new Float32Array(M)
+    for (let i = 0; i < n * n; i++) { px[i] = 0.06 + 0.88 * rand(); py[i] = 0.06 + 0.88 * rand(); big[i] = k * rand() }
+    const near = new Float32Array(75) // (the points round a place: which way, and how far, less how large its cell is)
+    for (let y = 0, o = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+      const u = (x / N) * n + b * (bend[0][o] + 0.4 * bend[2][o]), v = (y / N) * n + b * (bend[1][o] + 0.4 * bend[3][o]), i = Math.floor(u), j = Math.floor(v)
+      let best = 9, m = 0
+      for (let q = -2, t = 0; q <= 2; q++) {
+        const row = ((((j + q) % n) + n) % n) * n
+        for (let p = -2; p <= 2; p++, t += 3) {
+          const c = row + ((((i + p) % n) + n) % n), dx = i + p + px[c] - u, dy = j + q + py[c] - v, d = Math.sqrt(dx * dx + dy * dy) - big[c]
+          near[t] = dx; near[t + 1] = dy; near[t + 2] = d
+          if (d < best) { best = d; m = t }
+        }
+      }
+      let sum = 0
+      for (let t = 0; t < 75; t += 3) {
+        const far = near[t + 2] - best
+        if (t === m || far > 1.1) continue
+        const ex = near[t] - near[m], ey = near[t + 1] - near[m + 1]
+        sum += Math.exp((-4 * far * (near[t + 2] + best + k)) / Math.max(Math.sqrt(ex * ex + ey * ey), 0.15))
+      }
+      out[o] = -Math.log(sum + 1e-9) / 8
+    }
+    return out
+  }
+  const even = (f) => {
+    let lo = Infinity, hi = -Infinity
+    for (const v of f) { if (v < lo) lo = v; if (v > hi) hi = v }
+    const B = 4096, hist = new Float64Array(B + 1), bin = (v) => Math.min(B - 1, Math.floor(((v - lo) / (hi - lo)) * B))
+    for (const v of f) hist[bin(v) + 1]++
+    for (let i = 1; i <= B; i++) hist[i] += hist[i - 1]
+    return f.map((v) => hist[bin(v)] / M)
+  }
+  const drawn = (f, k) => even(f.map((v, i) => v + k * (0.75 * thick[i] + 0.35 * frayed[i])))
+  const broad = drawn(web(8, 1.5, 0.34), 0.26), fine = drawn(web(21, 2.4, 0.3), 0.2), patch = even(slow.map((v, i) => v + 0.55 * slower[i]))
+  const data = new Uint8Array(M * 4), byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)
+  for (let i = 0; i < M; i++) { data[i * 4] = byte(1 - broad[i]); data[i * 4 + 1] = byte(1 - fine[i]); data[i * 4 + 2] = byte(patch[i]); data[i * 4 + 3] = 255 }
   return tile(data, N, 8)
 }
 

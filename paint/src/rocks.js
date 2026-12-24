@@ -14,7 +14,7 @@
 // and now and then a cluster out in its current. The rest are lone small stones. Each family belongs to a cell
 // of the land and comes from that cell's hash, so it is always the same one there. The Volcano's are basalt, broken and
 // hardly worn: flat-topped slabs standing in its magma, piles of blocks along the banks, and some half buried in the ash
-// (lavaRocks).
+// (lavaRocks). The Beach's are boulders the sea has rolled smooth, in a few families where its waves break (SURFED).
 //
 // The field (uRock, 2.6 cm a texel, following the focus): each rock drawn from above as a quad that keeps
 // the most of what is there. r: 0.6 m less the distance to the nearest rock's edge, where it meets the ground
@@ -27,12 +27,13 @@
 import * as THREE from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ihash, terrainHeight, streamC, streamDC, streamHW, lavaC, lavaDC, lavaHW, lavaEdge } from './fields.js'
-import { rockVert, rockFrag, basaltFrag, rockFieldVert, rockFieldFrag } from './shaders.js'
+import { beachAt } from './beach.js'
+import { rockVert, rockFrag, basaltFrag, boulderFrag, rockFieldVert, rockFieldFrag } from './shaders.js'
 
 const TAU = Math.PI * 2
 export const NP = 16, NV = 12          // faces to a shape, shapes
-const NB = 14, NSLAB = 7, NALL = NV + NB // and the Volcano's own, after those: slabs with flat tops and steep sides, then broken blocks
-const SOFT = { big: 23, small: 10, sharp: 40 } // how sharp the edges are: a boulder's, a small water-rolled stone's; and a Volcano's, that nothing has worn
+const NB = 14, NSLAB = 7, NS = 7, ROLLED = NV + NB, NALL = ROLLED + NS // and the Volcano's own, after those: slabs with flat tops and steep sides, then broken blocks; then the Beach's
+const SOFT = { big: 23, small: 10, sharp: 40, rolled: 6.5 } // how sharp the edges are: a boulder's, a small water-rolled stone's; a Volcano's, that nothing has worn; and the Beach's
 export const BIG = 0.13                // (m) from this radius up a rock has a boulder's edges and the finer mesh
 const FIELD = 40, FRES = 1536          // the field's window (m) and texels
 export const REACH = 18.5              // how far from the focus rocks are kept (m)
@@ -60,7 +61,7 @@ function makeShape(i) {
     P[k++] = c * Math.cos(az); P[k++] = Math.sin(e); P[k++] = c * Math.sin(az); P[k++] = d
   }
   // a top that tilts (some hardly, some as a wedge), four shoulders, six flanks, an underside
-  const own = i >= NV, slab = own && i < NV + NSLAB
+  const own = i >= NV && i < ROLLED, slab = own && i < NV + NSLAB
   const tip = slab ? 2 + 7 * r() : own ? 14 + 24 * r() : i % 3 === 2 ? 24 + 10 * r() : 6 + 12 * r(), a0 = r() * TAU
   face(90 - tip, a0, slab ? 0.4 + 0.12 * r() : own ? 0.46 + 0.16 * r() : (i % 3 === 2 ? 0.5 : 0.58) + 0.12 * r())
   const s0 = r() * TAU
@@ -104,7 +105,7 @@ export function rockF(sh, x, y, z, k) {
   return m + Math.log(s) / k
 }
 export const shapeOf = (rk) => shapes[rk.v]
-export const softOf = (rk) => (rk.v >= NV ? SOFT.sharp : rk.r >= BIG ? SOFT.big : SOFT.small)
+export const softOf = (rk) => (rk.v >= ROLLED ? SOFT.rolled : rk.v >= NV ? SOFT.sharp : rk.r >= BIG ? SOFT.big : SOFT.small)
 
 let planeTex = null
 const meshes = {}
@@ -124,7 +125,7 @@ function buildShapes() {
         const x = u.getX(j), y = u.getY(j), z = u.getZ(j)
         let t = 0.9
         for (let it = 0; it < 7; it++) {
-          const f = rockF(shapes[i], x * t, y * t, z * t, i >= NV ? SOFT.sharp : SOFT[name])
+          const f = rockF(shapes[i], x * t, y * t, z * t, i >= ROLLED ? SOFT.rolled : i >= NV ? SOFT.sharp : SOFT[name])
           t = Math.min(1.6, Math.max(0.2, t - f / Math.max(G[0] * x + G[1] * y + G[2] * z, 0.25)))
         }
         const o = (i * n + j) * 4
@@ -154,10 +155,10 @@ function buildShapes() {
 // ---- where they lie ------------------------------------------------------------------------------------
 // One rock, r across from its middle, its top standing `stand` m over the ground or the pools' lowest water,
 // whichever is higher (bed: over the ground, wherever that is), its foot always in the ground
-// (slab: on the Volcano, true for one of its slabs, false for one of its blocks)
+// (slab: on the Volcano, true for one of its slabs, false for one of its blocks; rolled: one of the Beach's)
 function place(out, r01, o) {
-  const { x, z, r, stand, kind, moss, lowest, bed, slab } = o
-  const g = terrainHeight(x, z), h = r01(), v = slab === undefined ? Math.floor(r01() * NV) % NV : NV + (slab ? 0 : NSLAB) + (Math.floor(r01() * 7) % 7), sh = shapes[v]
+  const { x, z, r, stand, kind, moss, lowest, bed, slab, rolled } = o
+  const g = terrainHeight(x, z), h = r01(), v = rolled ? ROLLED + (Math.floor(r01() * 7) % NS) : slab === undefined ? Math.floor(r01() * NV) % NV : NV + (slab ? 0 : NSLAB) + (Math.floor(r01() * 7) % 7), sh = shapes[v]
   let sx = r * lerp(1.02, 1.3, r01()), sz = r * lerp(0.8, 1.02, r01())
   let sy = r * lerp(0.78, 1.05, r01())
   const top = (bed ? g : Math.max(g, lowest)) + stand
@@ -171,12 +172,12 @@ function place(out, r01, o) {
 }
 // a family round (x, z): R its big one's radius; along: the way the shore runs there (a unit vector), which
 // its stones string out along; wet: how they stand in water
-function family(out, r01, { x, z, R, along, lowest, mids, smalls, calm = 1 }) {
+function family(out, r01, { x, z, R, along, lowest, mids, smalls, calm = 1, rolled }) {
   const kr = r01(), kind = kr < 0.42 ? 0 : kr < 0.7 ? 1 : kr < 0.9 ? 2 : 3
   const mossy = r01() < 0.62 ? 0.35 + 0.65 * r01() : 0.12 * r01()
   const kin = () => (r01() < 0.82 ? kind : Math.floor(r01() * 3))
   const dry = (px, pz) => terrainHeight(px, pz) > lowest + 0.03
-  const big = place(out, r01, { x, z, r: R, stand: R * (dry(x, z) ? lerp(1.0, 1.25, r01()) : lerp(0.6, 0.95, r01())), kind, moss: mossy, lowest })
+  const big = place(out, r01, { x, z, r: R, stand: R * (dry(x, z) ? lerp(1.0, 1.25, r01()) : lerp(0.6, 0.95, r01())), kind, moss: mossy, lowest, rolled })
   const near = (d, sp) => {
     // mostly up and down the shore from it, fewer in front and behind
     let a = Math.atan2(along[1], along[0]) + (r01() < 0.5 ? 0 : Math.PI) + (r01() + r01() - 1) * sp
@@ -184,11 +185,11 @@ function family(out, r01, { x, z, R, along, lowest, mids, smalls, calm = 1 }) {
   }
   for (let i = 0; i < mids; i++) {
     const r = R * lerp(0.36, 0.62, r01()), [px, pz] = near((R + r) * lerp(0.82, 1.12, r01()), 1.5)
-    place(out, r01, { x: px, z: pz, r, stand: r * (dry(px, pz) ? lerp(0.7, 1, r01()) : lerp(0.15, 0.75, r01())), kind: kin(), moss: mossy * lerp(0.4, 1, r01()), lowest })
+    place(out, r01, { x: px, z: pz, r, stand: r * (dry(px, pz) ? lerp(0.7, 1, r01()) : lerp(0.15, 0.75, r01())), kind: kin(), moss: mossy * lerp(0.4, 1, r01()), lowest, rolled })
   }
   for (let i = 0; i < smalls; i++) {
     const r = lerp(0.035, 0.1, r01() ** 1.6), [px, pz] = near(R * 1.05 + r + (r01() ** 1.4) * (0.35 + R) * calm, 2.4)
-    place(out, r01, { x: px, z: pz, r, stand: r * lerp(0.55, 1.0, r01()), kind: kin(), moss: 0.3 * mossy, lowest, bed: true })
+    place(out, r01, { x: px, z: pz, r, stand: r * lerp(0.55, 1.0, r01()), kind: kin(), moss: 0.3 * mossy, lowest, bed: true, rolled })
   }
   return big
 }
@@ -306,6 +307,19 @@ function ashCell(i, j, amount) {
   return out
 }
 
+// the Beach: where its families lie (x, z), how large the biggest of each is (m), and how many middling ones and small stones lie by it
+const SURFED = [
+  [5.9, -4.9, 0.56, 3, 5], [-2.6, -8.6, 0.6, 2, 3], [-10.4, -9.6, 0.72, 3, 4], [11.4, -6.9, 0.62, 3, 5], [-6.4, 6.7, 0.42, 2, 5], [8.2, 6.5, 0.36, 2, 4], [2.4, -11.8, 0.5, 1, 1],
+]
+function surfRocks(amount) {
+  const out = []
+  SURFED.slice(0, Math.round(amount * SURFED.length)).forEach(([x, z, R, mids, smalls], i) => {
+    const e = 0.2, dx = beachAt(x + e, z)[0] - beachAt(x - e, z)[0], dz = beachAt(x, z + e)[0] - beachAt(x, z - e)[0], l = Math.hypot(dx, dz) || 1
+    family(out, rng(4099 + i * 977), { x, z, R, along: [-dz / l, dx / l], lowest: 0.03, mids, smalls, rolled: true })
+  })
+  return out
+}
+
 // ---- drawn --------------------------------------------------------------------------------------------
 const MAX = { big: 260, small: 900 }
 export function createRocks(renderer, mat, U) {
@@ -325,7 +339,7 @@ export function createRocks(renderer, mat, U) {
   }
   const group = new THREE.Group()
   group.visible = false
-  const parts = {}, stone = {}, basalt = {}
+  const parts = {}, stone = {}, basalt = {}, boulder = {}
   const fieldScene = new THREE.Scene(), fieldCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   let field = null
   function build() {
@@ -336,6 +350,7 @@ export function createRocks(renderer, mat, U) {
       const u = { ...own, uRockV: { value: meshes[name].tex } }
       stone[name] = mat(rockVert, rockFrag, {}, u)
       basalt[name] = mat(rockVert, basaltFrag, {}, u)
+      boulder[name] = mat(rockVert, boulderFrag, {}, u)
       const m = new THREE.Mesh(geo(meshes[name].geo, sets[name]), stone[name])
       m.frustumCulled = false
       parts[name] = m
@@ -372,7 +387,7 @@ export function createRocks(renderer, mat, U) {
   // which stone they are of, on this map
   function wear(map) {
     build()
-    for (const name in parts) parts[name].material = (map === 'volcano' ? basalt : stone)[name]
+    for (const name in parts) parts[name].material = (map === 'volcano' ? basalt : map === 'beach' ? boulder : stone)[name]
   }
   // the Stream's, from x0 to x1 along it (flow.js)
   function along(x0, x1, out = []) {
@@ -386,6 +401,7 @@ export function createRocks(renderer, mat, U) {
       for (let i = Math.floor((x - R) / LC); i <= Math.floor((x + R) / LC); i++) out.push(...kept(i, 9999, () => lavaCell(i, S.amount)))
       for (let j = Math.floor((z - R) / AC); j <= Math.floor((z + R) / AC); j++) for (let i = Math.floor((x - R) / AC); i <= Math.floor((x + R) / AC); i++) out.push(...kept(i, j, () => ashCell(i, j, S.amount)))
     } else if (S.map === 'stream') along(x - R, x + R, out)
+    else if (S.map === 'beach') out.push(...kept(0, 0, () => surfRocks(S.amount)))
     else for (let j = Math.floor((z - R) / MC); j <= Math.floor((z + R) / MC); j++) for (let i = Math.floor((x - R) / MC); i <= Math.floor((x + R) / MC); i++) out.push(...cell(i, j))
     return out.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < R * R)
   }
@@ -413,7 +429,7 @@ export function createRocks(renderer, mat, U) {
     parts.small.geometry.instanceCount = n.small
     field.geometry.instanceCount = n.all
   }
-  // map: 'marsh', 'stream', 'volcano' or '' for none; amount: how many (0..1); lowest: the pools' lowest level; sun: how
+  // map: 'marsh', 'stream', 'volcano', 'beach' or '' for none; amount: how many (0..1); lowest: the pools' lowest level; sun: how
   // clear the weather's sun is; flow: how fast the Stream runs
   function update({ map, amount, lowest, x, z, level, sun, flow, mossRow }) {
     if (!map || amount <= 0) { group.visible = false; rect.z = rect.w = 0; S.map = ''; key = ''; return }

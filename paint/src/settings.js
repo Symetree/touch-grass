@@ -19,7 +19,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const DUSTY = ['desert', 'volcano', 'exotic', 'pink'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], RAINS = ['meadow', 'desert', ...WATER]
+const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach'], RAINS = ['meadow', 'desert', ...WATER, 'beach']
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -194,6 +194,31 @@ export const TABS = [
       num('pink.ripples', 'Wind ripples', 0, 3, 0.01),
       num('pink.shade', 'Shadow depth', 0, 0.8, 0.01),
     ], { maps: ['pink'] }),
+    // the Beach
+    section('Sea and tide', [
+      num('beach.surf', 'Waves', 0, 1.6, 0.01, '×', { tip: 'how high they stand and how far up the sand they run, beside what the weather makes of them' }),
+      num('beach.foam', 'Foam', 0, 1.6, 0.01, '×'),
+      num('beach.tide', 'Tide', 0, 2, 0.01, '×', { tip: 'high a little after noon and midnight, low about six; 0: none' }),
+      num('beach.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it' }),
+    ], { maps: ['beach'] }),
+    section('Palms and sand', [
+      num('beach.palms', 'Palms', 0, 1, 0.25),
+      num('beach.boulders', 'Boulders', 0, 1, 0.01),
+      num('beach.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how much of its patches the grass covers' }),
+      num('beach.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the sand holds the grass standing in it' }),
+      num('beach.dries', 'Dries after', 5, 200, 1, 's', { tip: 'of rain, in clear sun' }),
+      'Its light',
+      num('beach.base', 'Tone', 0.3, 1, 0.01),
+      num('beach.slope', 'Slope light', 0, 2, 0.01),
+      num('beach.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('beach.shade', 'Shadow depth', 0, 0.8, 0.01),
+    ], { maps: ['beach'] }),
+    section('Raked sand', [
+      num('beach.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('beach.spray', 'Sand thrown up', 0, 3, 0.01),
+      num('beach.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'in a breeze; where a wave runs over it, at once' }),
+      num('beach.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['beach'] }),
     // the Stream, and the water it shares with the Marsh (and, some of it, with the Exotic Stream)
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
@@ -213,9 +238,9 @@ export const TABS = [
       'Surface',
       num('marsh.ripples', 'Wind ripples', 0, 4, 0.01),
       num('marsh.patches', 'Light blotches', 0, 2, 0.01),
-      num('marsh.sparkle', 'Sun glints', 0, 2, 0.01),
+      num('marsh.sparkle', 'Sun glints', 0, 2, 0.01, '', { maps: WATERS }),
       num('marsh.mist', 'Mist', 0, 2, 0.01, '', { maps: WATER }),
-    ], { maps: WATERS }),
+    ], { maps: SEAS }),
     section("Water's edge", [
       num('marsh.stones', 'Boulders', 0, 1, 0.01, '', { maps: WATER }),
       num('marsh.foam', 'Foam', 0, 2, 0.01, '', { maps: WATER }),
@@ -244,13 +269,13 @@ export const TABS = [
       num('marsh.stir', 'Push', 0, 3, 0.01, '', { tip: 'how hard the cursor pushes the water' }),
       num('marsh.wake', 'Rings and wake', 0, 3, 0.01),
       num('marsh.spray', 'Splash', 0, 3, 0.01),
-    ], { maps: WATERS }),
+    ], { maps: SEAS }),
     // the rain is one for all the maps it falls on
     section('Rain', [
       num('marsh.drops', 'Streaks', 0, 4800, 50, '', { tip: 'in a downpour; fewer in lighter rain' }),
       num('marsh.splashes', 'Splashes', 0, 2400, 25),
       num('marsh.veils', 'Veils far off', 0, 2, 0.01),
-      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER] }),
+      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER, 'beach'] }),
       num('marsh.wet', 'Wet grass', 0, 2, 0.01, '', { tip: 'how much the rain deepens it' }),
       num('meadow.dries', 'Dries after', 1, 120, 1, 's', { maps: ['meadow'] }),
     ], { maps: RAINS, tip: 'shared by every map it rains on' }),
@@ -346,7 +371,7 @@ export const TABS = [
       num('sky.glow', 'Glow to the sun', 0, 2, 0.01),
       num('sky.wisps', 'Thin clouds', 0, 2, 0.01),
       num('sky.back', 'Backlit grass', 0, 2, 0.01, '', { tip: 'a low sun behind the grass lights its tips' }),
-      num('sky.glade', 'Path on water', 0, 2, 0.01, '', { tip: "the sun's and the moon's light on the water", maps: ['desert', ...WATERS] }),
+      num('sky.glade', 'Path on water', 0, 2, 0.01, '', { tip: "the sun's and the moon's light on the water", maps: ['desert', ...SEAS] }),
       'Haze',
       num('light.fog', 'Thickness', 0, 0.1, 0.001),
       num('light.fogStart', 'Starts at', 0, 30, 0.5, 'm'),

@@ -82,6 +82,7 @@ export const PLACES = {
     calls: (s) => ({ raven: 0.4 * (1 - s.night) * (1 - s.heat) * (1 - 0.6 * s.ash) }),
   },
 }
+PLACES.exotic = PLACES.desert // (the Exotic Dunes: wind over sand, there as here)
 const placeOf = (map) => PLACES[map] ?? PLACES.meadow
 
 // what is to be heard now: { layer: how loud (0 .. 1 of its full, less where there would be too much of everything) }

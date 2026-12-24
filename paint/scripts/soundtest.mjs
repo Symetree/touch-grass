@@ -10,6 +10,8 @@ import { TOUCHES } from '../src/handsounds.js'
 
 const SITE = process.env.SITE || 'http://localhost:5190'
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000))
+const BORROW = ['opalgrass'] // the grasses with no sound of their own yet: they have fescue's (handsounds.js)
+const voice = (grass) => (BORROW.includes(grass) ? 'fescue' : grass)
 const dB = (power) => 10 * Math.log10(power + 1e-12)
 
 let browser
@@ -183,7 +185,7 @@ describe('the sounds', { concurrency: 3 }, () => {
     })
     await t.test('are there for all the game asks for', async () => {
       const { SPECIES, built } = await import('../src/species.js')
-      const grass = SPECIES.filter(built).map((s) => s.key), want = [
+      const grass = SPECIES.filter(built).map((s) => s.key).filter((n) => !BORROW.includes(n)), want = [
         ...Object.keys(LAYERS).map((n) => `ambience/${n}`), ...Object.keys(CALLS).map((n) => `calls/${n}`), ...Object.keys(TOUCHES).map((n) => `touch/${n}`), 'touch/brush', 'touch/stir',
         ...grass.map((n) => `cut/${n}`), 'cut/reeds', ...grass.map((n) => `plant/${n}`),
         ...['click', 'pick', 'open', 'close', 'on', 'off', 'tick', 'mow', 'sow'].map((n) => `ui/${n}`),
@@ -205,7 +207,8 @@ describe('the sounds', { concurrency: 3 }, () => {
     await page.goto(SITE, { timeout: 60000 })
     assert.equal(await up, 'UP 0')
     await page.mouse.click(480, 330)
-    await wait(0.6)
+    await page.waitForFunction(() => __paint.sound.heard.length, { timeout: 10000 }) // (in a browser just opened it can take 2 s)
+    await wait(0.3)
     assert.deepEqual(await heard(page), ['cut/fescue'])
     await page.waitForFunction(() => __paint.sound.layers.some((l) => l.name === 'ambience/meadow' && l.now > 0.5), { timeout: 10000 })
     assert.equal(await page.evaluate(() => window.opened), 1)
@@ -216,18 +219,18 @@ describe('the sounds', { concurrency: 3 }, () => {
   test('each grass is cut and sown with its own sound', async () => {
     const page = await awake()
     const grass = await page.$$eval('[data-sp]', (l) => l.map((b) => b.dataset.sp))
-    assert.equal(grass.length, 8)
+    assert.equal(grass.length, 8 + BORROW.length)
     for (const key of grass) {
       // the field is of this grass; and then another is sown on it
       await page.evaluate((key) => { __paint.clear(); __paint.P.species.field = key }, key)
       await stroke(page)
-      const other = grass[(grass.indexOf(key) + 1) % 8], cut = await heard(page)
-      assert.deepEqual(cut.filter((n) => /^(cut|plant)/.test(n)), [`cut/${key}`])
+      const other = grass[(grass.indexOf(key) + 1) % grass.length], cut = await heard(page)
+      assert.deepEqual(cut.filter((n) => /^(cut|plant)/.test(n)), [`cut/${voice(key)}`])
       await page.click('[data-act=sow]')
       await page.click(`[data-sp=${other}]`)
       assert.deepEqual((await heard(page)).filter((n) => n.startsWith('ui/')), ['ui/sow'])
       await stroke(page, 0.42)
-      assert.ok((await heard(page)).includes(`plant/${other}`), other)
+      assert.ok((await heard(page)).includes(`plant/${voice(other)}`), other)
       await page.click('[data-act=mow]')
       await heard(page)
     }
@@ -239,6 +242,7 @@ describe('the sounds', { concurrency: 3 }, () => {
   for (const [map, where, what] of [
     ['snow', [0.5], ['touch/snow', 'cut/fescue']], ['desert', [0.2, 0.3], ['touch/sand', 'cut/stormgrass']], ['marsh', [0.4, 0.6, 0.75], ['touch/splash', 'touch/water', 'cut/reeds']],
     ['stream', [0.4, 0.6, 0.75], ['touch/water', 'cut/fescue']], ['volcano', [0.4, 0.6, 0.75], ['touch/magma', 'touch/ash', 'cut/ashgrass']],
+    ['exotic', [0.4, 0.55, 0.7], ['touch/sand']],
   ]) test(`what a stroke goes through is heard: ${map}`, async () => {
     const page = await awake(map)
     for (const y of where) await stroke(page, y)

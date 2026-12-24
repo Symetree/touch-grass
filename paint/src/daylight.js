@@ -183,6 +183,74 @@ for (const k of VOLCANO) if (k.same !== undefined) Object.assign(k, { ...VOLCANO
 // just come up. It is its own light, so no hour changes it
 export const MAGMA = ['#1d1418', '#3a1a1c', '#7a1f16', '#c23a12', '#ee6a14', '#ffa02a', '#ffd25e', '#fff0b0']
 
+// The Exotic Dunes (P.exotic): peach sand under a clear sky, whose shade is the sky's own slate blue (not the Dunes' umber: the
+// light here falls between rocks). As the Dunes' keys: cover is the sand's ramp, rock the rocks' rust; violet and cyan are the
+// two colours the mineral slides between; grass what the summer's turns to there, and tuft what the grass that grows
+// there has (Opalgrass: teal in its shade, violet where the light is on it). dust is the violet haze.
+export const EXOTIC = [
+  { h: 0, name: 'night', shade: 0.9, rays: 0, rayCol: '#b9cbea', bg: '#141f38', dust: '#2b2c4c', glow: '#b9b4ff', bloom: 1.15, thresh: 1.12, corner: '#0a1230', sat: 1.05, fog: 1.1, haze: 0.2, sparkle: 0.8, lift: '#070f2a', gain: '#d2d6ea', split: 0.7, leak: 0.7, drift: 0.3,
+    cover: ['#0d1726', '#152238', '#1d2c49', '#2c375a', '#33486a', '#425b75', '#67737e', '#9b9a93'],
+    rock: ['#08070e', '#120d12', '#1c1114', '#251617', '#291d1f', '#382a2b', '#584543', '#886d63'],
+    violet: ['#050b17', '#0e1524', '#161e34', '#1d2549', '#2b3262', '#3d4277', '#5b5a87', '#8a87aa'],
+    cyan: ['#071325', '#0f243c', '#1a3859', '#264d78', '#335e89', '#497397', '#6a8ea5', '#a0b6bf'],
+    grass: ['#05111b', '#071d26', '#0c272f', '#0f3438', '#163f40', '#224c49', '#335a52', '#476a5d'],
+    tuft: ['#040d18', '#051824', '#062430', '#092f40', '#0a374e', '#13455f', '#2c5c78', '#6170a0'] },
+  { h: 4.5, name: 'night', same: 0 },
+  { h: 5.5, name: 'first light', shade: 0.4, rays: 0, rayCol: '#f4cdbb', bg: '#a898b0', dust: '#8f86ab', glow: '#f3cfe0', bloom: 0.9, thresh: 1.15, corner: '#3d3a62', sat: 1.04, fog: 1.12, haze: 0.28, sparkle: 0.4, lift: '#1b1f45', gain: '#f8dccb', split: 0.85, leak: 1, drift: 0.3,
+    cover: ['#1b2439', '#273352', '#344368', '#595876', '#92747d', '#bf8b82', '#dfa18a', '#f1bc9c'],
+    rock: ['#130f19', '#20171f', '#311f22', '#452825', '#5e3831', '#7e4b41', '#a26a5b', '#c18c77'],
+    violet: ['#0d1525', '#192237', '#25304c', '#323b69', '#4f4f88', '#6e65a1', '#9382b2', '#bbaacc'],
+    cyan: ['#102138', '#1a3657', '#2a5380', '#4075aa', '#5c90bd', '#80abca', '#aac8d6', '#d5e2e3'],
+    grass: ['#0b252d', '#103639', '#184644', '#28564b', '#3c6651', '#537656', '#6e845a', '#8e9865'],
+    tuft: ['#081727', '#0b2635', '#0e3848', '#154a5c', '#1d5769', '#2c6879', '#4d8194', '#868bb9'] },
+  { h: 6.7, name: 'morning gold', shade: 1.05, rays: 0, rayCol: '#ffd9ac', bg: '#ecc4a8', dust: '#cfaabb', glow: '#ffdcc0', bloom: 0.85, thresh: 1.3, corner: '#6d5276', sat: 1.04, fog: 1.02, haze: 0.28, sparkle: 0.9, lift: '#33274a', gain: '#fde6c8', split: 0.85, leak: 1.2, drift: 0.3,
+    cover: ['#202737', '#2d374e', '#3e4762', '#6a5e6d', '#aa8373', '#d5a282', '#edb893', '#fbcfac'],
+    rock: ['#151019', '#24191f', '#382223', '#502e27', '#6c4033', '#8e5746', '#af7663', '#cc9882'],
+    violet: ['#0e1625', '#1c2438', '#28324e', '#373f6b', '#59588d', '#7b72ae', '#a192c2', '#c8b9dd'],
+    cyan: ['#122239', '#1d3858', '#2e5781', '#467bab', '#689ec4', '#91c3dc', '#bbe0ec', '#e5f6f8'],
+    grass: ['#05312a', '#144637', '#295c40', '#427148', '#5d874f', '#7e9d54', '#a0b15c', '#c3c874'],
+    tuft: ['#0a1927', '#0d2836', '#113a47', '#194e5b', '#22626a', '#337882', '#5591a3', '#8f98ca'] },
+  { h: 10, name: 'midday', shade: 1, rays: 0, rayCol: '#fdeedb', bg: '#ecc9b3', dust: '#c9b0cb', glow: '#fff0e6', bloom: 0.5, thresh: 1.5, corner: '#77658a', sat: 1.04, fog: 0.85, haze: 0.13, sparkle: 1, lift: '#2f2f50', gain: '#fdf1e2', split: 0.7, leak: 0.85, drift: 0.3,
+    cover: ['#1f2838', '#2c3850', '#3d4a66', '#6b6478', '#b08d86', '#daaa93', '#efbca2', '#fbd0b5'],
+    rock: ['#15111a', '#241a20', '#382324', '#52302a', '#724539', '#925b4c', '#b27969', '#cd9985'],
+    violet: ['#0e1726', '#1c2539', '#293450', '#3a4372', '#5f5f9c', '#8179bb', '#a596cc', '#c9bbe2'],
+    cyan: ['#12233a', '#1d3a5a', '#2f5a85', '#4a83b8', '#6fabd8', '#97cdec', '#bfe6f7', '#e6f8fd'],
+    grass: ['#193729', '#294c36', '#3d613f', '#527448', '#67884f', '#819b56', '#9daf5f', '#bbc271'],
+    tuft: ['#0a1a28', '#0d2937', '#113c4a', '#1a5362', '#256a77', '#357f8e', '#5796ad', '#9099d0'] },
+  { h: 15, name: 'midday', same: 4 },
+  { h: 17.5, name: 'evening gold', shade: 1.1, rays: 0, rayCol: '#ffca95', bg: '#e8b592', dust: '#cb9cab', glow: '#ffcfae', bloom: 0.9, thresh: 1.25, corner: '#654467', sat: 1.05, fog: 1, haze: 0.28, sparkle: 1, lift: '#332046', gain: '#fce0c0', split: 0.88, leak: 1.3, drift: 0.3,
+    cover: ['#222433', '#2f334a', '#40435c', '#6c5864', '#ad7a64', '#d99a70', '#f1b386', '#fccba3'],
+    rock: ['#151018', '#25181e', '#382122', '#502b25', '#6c3d30', '#8d5441', '#b0755f', '#cb967e'],
+    violet: ['#0e1524', '#1c2336', '#27304a', '#363b64', '#555282', '#786ea2', '#9f8eba', '#c6b6d7'],
+    cyan: ['#122036', '#1c3654', '#2d537a', '#4473a0', '#6394b4', '#8cb9cc', '#b9dbe2', '#e2f2f1'],
+    grass: ['#042e28', '#144435', '#28593e', '#406e45', '#5e8349', '#80994e', '#a5ae57', '#cbc36e'],
+    tuft: ['#0a1724', '#0d2532', '#103643', '#184954', '#215a5f', '#317276', '#548d9a', '#8e95c3'] },
+  { h: 18.5, name: 'sunset', shade: 1.02, rays: 0, rayCol: '#f9b08e', bg: '#cf8f8a', dust: '#b3839f', glow: '#ffc0b4', bloom: 0.95, thresh: 1.2, corner: '#553560', sat: 1.05, fog: 1.05, haze: 0.3, sparkle: 0.8, lift: '#2b1a46', gain: '#fbd0b4', split: 0.92, leak: 1.3, drift: 0.3,
+    cover: ['#222137', '#2f2f4e', '#403d61', '#695069', '#a56f64', '#d18c69', '#eca67b', '#fac296'],
+    rock: ['#150e18', '#24171e', '#371f22', '#4d2825', '#66392d', '#864e3d', '#aa6e5a', '#c79078'],
+    violet: ['#0d1323', '#1b2035', '#262d49', '#333862', '#514c7c', '#716597', '#9886af', '#c0afcd'],
+    cyan: ['#111f35', '#1c3353', '#2b4e78', '#416d9d', '#5d89ab', '#84abbe', '#b0cdd4', '#dce8e5'],
+    grass: ['#0a262b', '#0e3b39', '#1c5042', '#366345', '#577746', '#7d8b46', '#a8a04e', '#ceb669'],
+    tuft: ['#091625', '#0d2333', '#0f3242', '#164353', '#1e535c', '#2e686e', '#50848f', '#8a8eb8'] },
+  { h: 18.95, name: 'afterglow', shade: 0.52, rays: 0, rayCol: '#f2b3a4', bg: '#94718e', dust: '#8a6c92', glow: '#f2b9d6', bloom: 0.95, thresh: 1.18, corner: '#42305c', sat: 1.05, fog: 1.05, haze: 0.26, sparkle: 0.6, lift: '#241a46', gain: '#f5ccc0', split: 0.9, leak: 1.1, drift: 0.3,
+    cover: ['#1c1e35', '#282b4c', '#36375e', '#5b4765', '#915f64', '#bc7966', '#db9174', '#edaf8b'],
+    rock: ['#120c16', '#1f141c', '#301b1f', '#422321', '#593029', '#774337', '#9b6152', '#ba846e'],
+    violet: ['#0b1120', '#171d31', '#212843', '#2d315a', '#474272', '#645889', '#8a779f', '#b2a0bd'],
+    cyan: ['#0e1c32', '#182f4e', '#264771', '#396292', '#52789d', '#7495ab', '#9fb6bf', '#ccd5d4'],
+    grass: ['#061e26', '#0d2f35', '#124141', '#1c534a', '#306550', '#4c7854', '#768a54', '#a19f62'],
+    tuft: ['#081323', '#0a1f30', '#0c2d3e', '#133c4d', '#1a4855', '#285a64', '#487482', '#8181aa'] },
+  { h: 19.4, name: 'blue hour', shade: 0.4, rays: 0, rayCol: '#bfc4ea', bg: '#3d4a74', dust: '#51527e', glow: '#c5b8ff', bloom: 1, thresh: 1.15, corner: '#1a2350', sat: 1.05, fog: 1.05, haze: 0.22, sparkle: 0.6, lift: '#0f1a42', gain: '#d9d2ea', split: 0.85, leak: 0.9, drift: 0.3,
+    cover: ['#121c35', '#1c294c', '#253561', '#384374', '#435983', '#5b7188', '#8e8285', '#cba088'],
+    rock: ['#0c0a14', '#181119', '#24171c', '#2e1d1f', '#352628', '#493636', '#6f504b', '#a27665'],
+    violet: ['#08101f', '#131b2f', '#1c2641', '#252f5c', '#38407a', '#4d528e', '#6c6795', '#9e90ae'],
+    cyan: ['#0b1a30', '#142c4c', '#21456f', '#305f96', '#4175a9', '#5b8cb4', '#7fa0b6', '#b5c0c3'],
+    grass: ['#071622', '#0a242e', '#11323a', '#163f44', '#1d4d4d', '#2d5b55', '#40695d', '#577867'],
+    tuft: ['#061222', '#071e2f', '#092c3e', '#0d3a51', '#104661', '#1a5672', '#366883', '#71759f'] },
+  { h: 20.6, name: 'night', same: 0 },
+  { h: 24, name: 'night', same: 0 },
+]
+for (const k of EXOTIC) if (k.same !== undefined) Object.assign(k, { ...EXOTIC[k.same], h: k.h, name: k.name })
+
 // The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
 // water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through clear turquoise, up to
 // the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and
@@ -279,6 +347,15 @@ export const SMOKE = [
   { key: 'eruption', name: 'eruption', sun: 0.34, haze: 0.7, wind: 1.7, drift: 0.7, grains: 0.2, lift: 0.8, shimmer: 0.8, fill: 1.4, bury: 0.6, rain: 0, ash: 0.45, embers: 4.5, heat: 0.7, flow: 1.9 },
 ]
 
+// The Exotic Dunes' weather. As the Dunes' (DUST), of the shimmering mineral in place of sand; and mist (how much violet haze lies
+// low between the rocks), glint (how much the mineral sparkles)
+export const SHIMMER = [
+  { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.3, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.05, bury: 0.2, rain: 0, mist: 0.1, glint: 1 },
+  { key: 'breezy', name: 'shimmer', sun: 1, haze: 0.05, wind: 1.1, drift: 0.8, grains: 0.2, lift: 0.2, shimmer: 0, fill: 1, bury: 0.5, rain: 0, mist: 0.3, glint: 1 },
+  { key: 'haze', name: 'violet haze', sun: 0.62, haze: 0.5, wind: 0.5, drift: 0.15, grains: 0.04, lift: 0.6, shimmer: 0, fill: 0.4, bury: 0.65, rain: 0, mist: 1, glint: 0.6 },
+  { key: 'storm', name: 'glitter storm', sun: 0.42, haze: 0.85, wind: 2.2, drift: 1.6, grains: 1, lift: 0.7, shimmer: 0, fill: 3, bury: 1, rain: 0, mist: 0.7, glint: 1.6 },
+]
+
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
 const hexRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255) }
 const rgbHex = (c) => '#' + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')
@@ -344,13 +421,14 @@ const step = (a, b, x) => smooth(Math.min(1, Math.max(0, (x - a) / (b - a))))
 //  k: how strong that direct light is (0 in the blue hours); lvl: the sine of its height, passing
 //  smoothly from the one to the other, for how high the light lies on the ramp; night: 1 the moon's
 // low (0..1): the winter sun's height as a share of the summer one's
-export function skyAt(P, hour, out, low = 1) {
+// az: where it stands at noon (a map's own: the Exotic Dunes')
+export function skyAt(P, hour, out, low = 1, az = P.light.sunAz) {
   const L = P.light, at12 = L.sunEl * low
   // (its height at its highest, half an hour after 12:00, from its height at 12:00)
   let top = at12, dec = 0
   for (let i = 0; i < 3; i++) { dec = declination(top); top += at12 - onCircle(90 - top + dec, dec, 12 - NOON)[0] }
   dec = declination(top)
-  const lat = 90 - top + dec, az0 = L.sunAz - onCircle(lat, dec, 12 - NOON)[1]
+  const lat = 90 - top + dec, az0 = az - onCircle(lat, dec, 12 - NOON)[1]
   const since = (h) => ((((h + 12) % 24) + 24) % 24) - 12
   const [sEl, sAz] = onCircle(lat, dec, since(hour - NOON))
   const [mEl, mAz] = onCircle(lat, L.moonEl - (90 - lat), since(hour - NOON - 12))
@@ -486,6 +564,8 @@ export function keyAt(P, hour, winter = 0, straw = 0, keys = WINTER, label = 'sn
     dust: W.dust,
     rock: ramp('rock'),
     tuft: ramp('tuft'),
+    violet: ramp('violet'),
+    cyan: ramp('cyan'),
     bed: extra('bed'),
     sky: extra('sky'),
     mist: extra('mist'),

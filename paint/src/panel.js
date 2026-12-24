@@ -8,7 +8,7 @@ import { createPlayer } from './player.js'
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
 const LOOKS = 'paint-presets-v1', PLACE = 'paint-panel-v1' // the saved looks; the tab and the sections left open
-const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano' }
+const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes' }
 
 function make(tag, cls = '', html = '') {
   const el = document.createElement(tag)
@@ -21,7 +21,8 @@ const same = (a, b) => (Array.isArray(a) ? a.every((v, i) => v === b[i]) : a ===
 const clamp = (v, r) => Math.min(r.max, Math.max(r.min, v))
 
 // Every change calls onChange(kind) with what must be redone (`redo` in settings.js; 'all' for a whole look).
-// tools: { clear, cam } what the two buttons at its top do, and map(): the map you are on
+// tools: { clear, cam } what the two buttons at its top do, map(): the map you are on, and grass(): on a map with a grass of
+// its own, { here: that, elsewhere: what grows on the others }
 export function createPanel(P, onChange, music, tools = {}) {
   const place = { tab: 'map', open: ['Wildflowers', 'Field', 'Colours', 'Game camera', 'Ambience and effects'], ...stored(PLACE) }
   const get = (r, from = P) => r.key.split('.').reduce((o, k) => o[k], from)
@@ -57,13 +58,14 @@ export function createPanel(P, onChange, music, tools = {}) {
     if (r.tip) name.title = r.tip
     undo.title = 'put it back as it was'
     undo.setAttribute('aria-label', `reset ${r.name}`)
-    undo.onclick = () => set(r, clone(first))
+    const was = () => (r.key === 'species.field' && tools.grass?.()?.here) || first
+    undo.onclick = () => set(r, clone(was()))
     el.append(undo, name)
     const show = FIELDS[r.type](r, el, (v) => set(r, v))
     const it = {
       r, el,
-      get changed() { return !same(get(r), first) },
-      reset: () => { if (it.changed) set(r, clone(first)) },
+      get changed() { return !same(get(r), was()) },
+      reset: () => { if (it.changed) set(r, clone(was())) },
       show() { el.classList.toggle('changed', it.changed); show(get(r)) },
     }
     rows.push(it)
@@ -272,6 +274,8 @@ export function createPanel(P, onChange, music, tools = {}) {
       }
     }
     const say = (b, text) => { const s = b.querySelector('span'), was = s.dataset.was ??= s.textContent; s.textContent = text; setTimeout(() => { s.textContent = was }, 1500) }
+    // the look as it is now. (A map's own grass stays with the map)
+    const now = () => { const look = clone(P), g = tools.grass?.(); if (g) look.species.field = g.elsewhere; return look }
     function draw() {
       const all = stored(LOOKS)
       list.replaceChildren(...Object.keys(all).map((k) => {
@@ -290,12 +294,12 @@ export function createPanel(P, onChange, music, tools = {}) {
       e.preventDefault()
       const k = name.value.trim()
       if (!k) return name.focus()
-      store(LOOKS, { ...stored(LOOKS), [k]: clone(P) })
+      store(LOOKS, { ...stored(LOOKS), [k]: now() })
       name.blur()
       draw()
     }
     const [copy, paste, reset] = ['copy', 'paste', 'reset'].map((k) => el.querySelector(`[data-do=${k}]`))
-    copy.onclick = () => navigator.clipboard.writeText(JSON.stringify(P, null, 2)).then(() => say(copy, 'Copied'), () => say(copy, 'Not allowed'))
+    copy.onclick = () => navigator.clipboard.writeText(JSON.stringify(now(), null, 2)).then(() => say(copy, 'Copied'), () => say(copy, 'Not allowed'))
     paste.onclick = async () => {
       try {
         const look = JSON.parse(await navigator.clipboard.readText())

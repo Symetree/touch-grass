@@ -1486,8 +1486,9 @@ Anything else can be sown there too, but nothing grows on the magma.
   ash turned up has not bleached yet, till the wind has filled it (45 s in drifting ash, about six minutes in calm).
 - *Cuttings burn up.* The air that rises off the magma draws in what is cut beside it. What comes down on the magma
   flares, gives off a few sparks and is gone in under two seconds.
-- *Tufts can catch fire* (`fires.js`). About once a minute (*Embers and fires → Tufts catch fire*; 0 for never) one
-  beside the magma smoulders for a few seconds, burns down from the side it caught on, glows a while in its stubble, and
+- *Tufts can catch fire* (`fires.js`). Its heat tries places along the magma 18 times a second (`PACE`; × *Embers and
+  fires → Tufts catch fire*, 0 for never), a third as often for every 32 cm further off, none past 2.4 m. So the grass close by burns
+  again and again, about as often as it grows back, up to twice as quick, and a stride off it seldom does. One that catches smoulders for a few seconds, burns down from the side it caught on, glows a while in its stubble, and
   grows back. Melt thrown up by a stroke can light one too, and mowing a burning tuft puts it out.
 
 **Weather** (`W`; `SMOKE` in daylight.js):
@@ -1497,7 +1498,15 @@ Anything else can be sown there too, but nothing grows on the magma.
 | Calm | the clearest light, hardly any wind, the hot air wavering most |
 | Drifting ash (the default) | ash streaming over the ground in low banks, the grass swaying harder |
 | Ashfall | grey, flat light, flakes of ash coming down, and grooves filling in fast |
-| Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks |
+| Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks; and it rises (below) |
+
+**It rises in an eruption** (`riseLava` in main.js): by 20 cm (*Magma → Rises in an eruption*) in 20 s, and sinks back in 34 once
+the weather turns. It climbs its banks, spills over them in lobes where they are lower than that, and drowns the low slabs.
+How far out it reaches at each height is worked out from the bank's own shape (`lavaReach`, in fields.js and shaders.js: keep the two
+in step), and all else goes by that: its edge, its light, the rocks' hot feet, where one can sow. `lavaEdge` stays its edge
+on a calm day, which the banks, the rocks and the grass are laid out by; `lavaEdgeNow` is where it has got to. The grass its edge
+comes to is burnt down (`scorch`), in flames if it is in view and fewer than eight fires are burning, and grows back once the magma
+has left. The rock it leaves lies bare till ash has settled on it again, about a minute.
 
 The hours are `VOLCANO` in daylight.js: a grey-violet noon, an amber evening, a red sunset, and nights lit by the magma.
 
@@ -2258,7 +2267,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
 | `node scripts/soundtest.mjs` | tests the sounds: on every map, in every weather, at every hour that there is something to hear, not too loud and not muddy; every file; each grass, map, button and shortcut by its own sound; the settings; and what comes out at the speakers. Run it after putting in sounds of your own |
-| `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what its settings and weathers do, and none of it on the other maps |
+| `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, how it rises in an eruption, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/exotictest.mjs` | the Exotic Dunes: where the rocks stand and that none hides the middle, the mineral raked and drawn back over, its dust, its light after dark and at a touch, that nothing jumps between the sun's light and the moon's, Opalgrass, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/pinktest.mjs` | the Exotic Stream: its land the same to the code as on the screen, no rocks, the salt stirred and settling, pink let into the river and carried off, its light after dark, Glasswort, its weathers, and none of it on the other maps |
 | `node scripts/beachtest.mjs` | the Beach: its land the same to the code as on the screen, the tide by the hour, the waves in each weather and that none lies past the crest of the sand, what a stroke leaves on dry sand and where they run, spray at the boulders, the palms seen through, the grass, that nothing jumps between the sun's light and the moon's, and none of it on the other maps (`SHOW=1` prints what it measured) |

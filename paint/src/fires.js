@@ -1,17 +1,19 @@
-// Tufts on fire (the Volcano). Now and then one that stands close by the magma catches from its heat: it smoulders for a few
-// seconds, then burns down, from the side it caught on across to the other; its stubble glows and smokes a while, and stands
+// Tufts on fire (the Volcano). One that stands by the magma may catch from its heat at any moment: close by it does so again and again, as
+// often as it grows back, and burns quicker; a stride off, seldom (HEAT). And one the magma reaches as it rises catches at once: it smoulders for a few seconds, then burns down, from the side it caught on across to the other; its stubble glows and smokes a while, and stands
 // black till the tuft grows again.
 //
 // A fire is a few round patches that catch one after another, so it creeps over the tuft and leaves no neat circle. The
 // grass there is cut lower as each burns (the mow field, as the mower does it), and how hot, how charred and how bright it is goes to the
-// shaders as one component of six vectors (fireAt in shaders.js): four can burn at once.
+// shaders as one component of six pairs of vectors (fireAt in shaders.js): eight can burn at once.
 import * as THREE from 'three'
 import { KIND } from './embers.js'
-import { lavaEdge } from './fields.js'
+import { lavaC, lavaDC, lavaHW, lavaEdgeNow as lavaEdge } from './fields.js'
 
-const MOST = 4
+const MOST = 8
 const SMOULDER = 3.2, ACROSS = 3.4, DOWN = 4.2 // s: till it is alight, till the flames have crossed it, till a patch has burnt down
 const COOLS = 9 // s its stubble glows after that
+const HEAT = 0.32, FAR = 2.4 // m: at each so much further from the magma's edge a tuft is a third as likely to catch; past this none does
+const PACE = 18 // how many places by the magma its heat tries in a second (find)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 const lerp = (a, b, t) => a + (b - a) * t
 
@@ -21,15 +23,16 @@ const lerp = (a, b, t) => a + (b - a) * t
 export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground, seen }) {
   const rnd = Math.random
   const fires = Array.from({ length: MOST }, () => null)
-  const put = (name, i, v) => U[name].value.setComponent(i, v)
-  let next = 14, spared = 0 // s till the next one, and till melt a stroke has thrown may light another
+  const put = (name, i, v) => U[name].value[i >> 2].setComponent(i & 3, v)
+  let calm = 14, due = 0, spared = 0, full = false // s till the first may catch, places still to try, and s till melt a stroke has thrown may light another
 
   function light(x, z, R) {
     const i = fires.indexOf(null)
-    if (i < 0) return null
+    if (i < 0) { full = true; return null }
     // (from the side toward the magma)
     const e = 0.15, gx = lavaEdge(x + e, z) - lavaEdge(x - e, z), gz = lavaEdge(x, z + e) - lavaEdge(x, z - e), l = Math.hypot(gx, gz) || 1
-    const f = { x, z, R, t: 0, H: Math.max(0.2, tall(x, z)), back: regrow(x, z), spots: [], due: 0, puffs: 0, own: rnd() * 60, end: 0, done: 0 }
+    // (and the closer it stands the quicker all of it goes)
+    const f = { x, z, R, t: 0, fast: 1 + 0.9 * Math.exp(-Math.max(lavaEdge(x, z) - 0.12, 0) / HEAT), H: Math.max(0.2, tall(x, z)), back: regrow(x, z), spots: [], due: 0, puffs: 0, own: rnd() * 60, end: 0, done: 0 }
     const n = 5 + Math.round(9 * Math.min(1, R / 0.5))
     for (let k = 0; k < n; k++) {
       // (spread evenly: a sunflower's seeds)
@@ -43,12 +46,18 @@ export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground,
     put('uFireX', i, x); put('uFireZ', i, z); put('uFireR', i, R)
     return f
   }
-  // one that would do: close by the magma, grown, in view. Returns whether it found any
-  function find(w) {
-    for (let k = 0; k < 90; k++) {
-      let x = w.x + (rnd() - 0.5) * 17, z = w.z + (rnd() - 0.5) * 13
-      const e = lavaEdge(x, z)
-      if (e < 0.15 || e > 0.6 + 1.7 * rnd() || tuft(x, z) < 0.6) continue
+  // one that would do: by the magma, grown, in view. It looks at places the likelier the closer they lie to the magma's edge, wherever that
+  // has got to: how far off (e) is drawn first, and then where along it. Returns whether it found any
+  // (in so many tries. One try finds each tuft by a chance that goes by its distance alone, and not by how many others there are)
+  function find(w, tries = 90) {
+    for (let k = 0; k < tries; k++) {
+      const x0 = w.x + (rnd() - 0.5) * 17, side = rnd() < 0.5 ? -1 : 1, e = 0.12 - HEAT * Math.log(1 - rnd()), dc = lavaDC(x0), il = 1 / Math.sqrt(1 + dc * dc)
+      if (e > FAR) continue
+      let ac = lavaHW(x0) + e, x, z
+      const at = () => { x = x0 - dc * il * side * ac; z = lavaC(x0) + il * side * ac }
+      for (let i = 0; i < 3; i++) { at(); ac += e - lavaEdge(x, z) } // (its edge is uneven)
+      at()
+      if (Math.abs(z - w.z) > 6.5 || lavaEdge(x, z) < 0.1 || tuft(x, z) < 0.6) continue
       // (to its middle, and how far it reaches round that)
       for (let it = 0; it < 2; it++) {
         let sx = 0, sz = 0, s = 0
@@ -57,10 +66,16 @@ export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground,
       }
       let R = 0.16
       for (const r of [0.22, 0.32, 0.42]) { let s = 0; for (let a = 0; a < 8; a++) s += tuft(x + r * Math.cos(a * 0.785), z + r * Math.sin(a * 0.785)); if (s < 3.2) break; R = r }
-      if (R < 0.2 || !seen(x, z) || fires.some((f) => f && Math.hypot(f.x - x, f.z - z) < f.R + R + 0.4)) continue
+      if (R < (e < 0.7 ? 0.16 : 0.2) || lavaEdge(x, z) < 0.1 || !seen(x, z) || fires.some((f) => f && Math.hypot(f.x - x, f.z - z) < f.R + R + 0.4)) continue
       return light(x, z, R)
     }
     return null
+  }
+
+  // the magma has risen to the grass at (x, z): it catches there, if that is in view and there is room for another fire
+  function reach(x, z) {
+    if (!seen(x, z) || fires.some((f) => f && Math.hypot(f.x - x, f.z - z) < f.R + 0.6)) return null
+    return light(x, z, lerp(0.24, 0.36, rnd()))
   }
 
   // melt has splashed about at (x, z), on the magma: it may light a tuft within reach
@@ -76,12 +91,16 @@ export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground,
   }
 
   function step(dt, t, w) { // w: x, z the focus; rate: how often (1 a middling day's); grow: s the grass has grown by (the world's clock)
-    if (w.rate > 0 && (next -= dt * w.rate) < 0) next = find(w) ? lerp(38, 85, rnd()) : 6
+    if (w.rate > 0 && (calm -= dt) < 0) for (due += dt * PACE * w.rate; due >= 1; due--) find(w, 1)
     spared -= dt
+    // (all of them taken and another wanted: what the longest burnt one left goes sooner)
+    let old = -1
+    if (full && !fires.includes(null)) for (let i = 0; i < MOST; i++) if (fires[i].t > fires[i].end + COOLS && (old < 0 || fires[i].t - fires[i].end > fires[old].t - fires[old].end)) old = i
+    if (old < 0 && fires.includes(null)) full = false
     for (let i = 0; i < MOST; i++) {
       const f = fires[i]
       if (!f) continue
-      f.t += f.t < f.end ? dt : w.grow // (it burns by the picture's clock, and what it leaves goes as the grass grows back)
+      f.t += f.t < f.end ? dt * f.fast : i === old ? Math.max(w.grow, (dt * f.back) / 8) : w.grow // (it burns by the picture's clock, and what it leaves goes as the grass grows back)
       const a = f.t
       let live = 0, n = 0
       for (const s of f.spots) {
@@ -120,13 +139,13 @@ export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground,
   }
   function clear() {
     fires.fill(null)
-    next = lerp(9, 20, rnd())
-    for (const k of ['uFireH', 'uFireC', 'uFireL']) U[k].value.set(0, 0, 0, 0)
+    full = false
+    calm = lerp(4, 10, rnd())
+    due = 0
+    for (const k of ['uFireH', 'uFireC', 'uFireL']) for (const v of U[k].value) v.set(0, 0, 0, 0)
   }
   // which tufts burn, or have lately, and how many of them are alight
-  return { step, clear, light, find, splash, get list() { return fires.filter(Boolean) } }
+  return { step, clear, light, find, reach, splash, get list() { return fires.filter(Boolean) } }
 }
-export const FIREU = () => ({
-  uFireX: { value: new THREE.Vector4() }, uFireZ: { value: new THREE.Vector4() }, uFireR: { value: new THREE.Vector4(0.01, 0.01, 0.01, 0.01) },
-  uFireH: { value: new THREE.Vector4() }, uFireC: { value: new THREE.Vector4() }, uFireL: { value: new THREE.Vector4() },
-})
+const pair = (v = 0) => ({ value: [0, 1].map(() => new THREE.Vector4(v, v, v, v)) })
+export const FIREU = () => ({ uFireX: pair(), uFireZ: pair(), uFireR: pair(0.01), uFireH: pair(), uFireC: pair(), uFireL: pair() })

@@ -26,7 +26,7 @@
 
 import * as THREE from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { ihash, terrainHeight, streamC, streamDC, streamHW, lavaC, lavaDC, lavaHW, lavaEdge } from './fields.js'
+import { ihash, landHeight, terrainHeight, streamC, streamDC, streamHW, lavaC, lavaDC, lavaHW, lavaEdge } from './fields.js'
 import { beachAt } from './beach.js'
 import { rockVert, rockFrag, basaltFrag, boulderFrag, rockFieldVert, rockFieldFrag } from './shaders.js'
 
@@ -158,7 +158,7 @@ function buildShapes() {
 // (slab: on the Volcano, true for one of its slabs, false for one of its blocks; rolled: one of the Beach's)
 function place(out, r01, o) {
   const { x, z, r, stand, kind, moss, lowest, bed, slab, rolled } = o
-  const g = terrainHeight(x, z), h = r01(), v = rolled ? ROLLED + (Math.floor(r01() * 7) % NS) : slab === undefined ? Math.floor(r01() * NV) % NV : NV + (slab ? 0 : NSLAB) + (Math.floor(r01() * 7) % 7), sh = shapes[v]
+  const g = landHeight(x, z), h = r01(), v = rolled ? ROLLED + (Math.floor(r01() * 7) % NS) : slab === undefined ? Math.floor(r01() * NV) % NV : NV + (slab ? 0 : NSLAB) + (Math.floor(r01() * 7) % 7), sh = shapes[v]
   let sx = r * lerp(1.02, 1.3, r01()), sz = r * lerp(0.8, 1.02, r01())
   let sy = r * lerp(0.78, 1.05, r01())
   const top = (bed ? g : Math.max(g, lowest)) + stand

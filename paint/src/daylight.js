@@ -454,12 +454,12 @@ export const DUST = [
 
 // The Volcano's weather. As the Dunes' (DUST), of ash in place of sand; and ash (how much of it falls out of the smoke),
 // embers (how many sparks the magma throws up), heat (how much hotter than on a calm day it runs, its crust torn
-// open), flow (how fast it runs: x P.volcano.flow).
+// open), flow (how fast it runs: x P.volcano.flow), rise (how high it stands over its calm level: x P.volcano.rise).
 export const SMOKE = [
   { key: 'calm', name: 'calm', sun: 0.9, haze: 0.06, wind: 0.35, drift: 0, grains: 0, lift: 0, shimmer: 1, fill: 0.1, bury: 0.1, rain: 0, ash: 0.03, embers: 0.6, heat: 0, flow: 1 },
   { key: 'breezy', name: 'drifting ash', sun: 0.82, haze: 0.18, wind: 1.15, drift: 0.9, grains: 0.12, lift: 0.6, shimmer: 0.6, fill: 1, bury: 0.4, rain: 0, ash: 0.12, embers: 1, heat: 0, flow: 1 },
   { key: 'ashfall', name: 'ashfall', sun: 0.42, haze: 0.6, wind: 0.6, drift: 0.2, grains: 0.04, lift: 0.8, shimmer: 0.2, fill: 1.8, bury: 0.8, rain: 0, ash: 1, embers: 0.7, heat: 0, flow: 0.9 },
-  { key: 'eruption', name: 'eruption', sun: 0.34, haze: 0.7, wind: 1.7, drift: 0.7, grains: 0.2, lift: 0.8, shimmer: 0.8, fill: 1.4, bury: 0.6, rain: 0, ash: 0.45, embers: 4.5, heat: 0.7, flow: 1.9 },
+  { key: 'eruption', name: 'eruption', sun: 0.34, haze: 0.7, wind: 1.7, drift: 0.7, grains: 0.2, lift: 0.8, shimmer: 0.8, fill: 1.4, bury: 0.6, rain: 0, ash: 0.45, embers: 4.5, heat: 0.7, flow: 1.9, rise: 1 },
 ]
 
 // The Exotic Dunes' weather. As the Dunes' (DUST), of the shimmering mineral in place of sand; and mist (how much violet haze lies

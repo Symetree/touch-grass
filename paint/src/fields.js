@@ -132,10 +132,25 @@ export function lavaFrame(wx, wz) {
   return [lavaU(wx) + (dc * ac * hw) / LAVA_W, (ac * LAVA_W) / hw]
 }
 const lavaHump = (px, pz) => sstep(0.55, 0.76, tfbm(px * 0.42 + 19, pz * 0.42 + 5))
+const lavaBank = (px, pz) => 0.14 + 0.3 * tnoise(px * 0.55 + 31, pz * 0.55 + 12)
+// how far out over its banks the magma lies when it has risen L m (as lavaReach() in shaders.js, with lavaLobe())
+export function lavaReach(wx, wz, L = land.lava) {
+  if (L <= 0) return 0
+  const px = wx + LAVA_LAND[0], pz = wz + LAVA_LAND[1], bank = lavaBank(px, pz)
+  return 0.34 * (0.5 - Math.sin(Math.asin(1 - 2 * Math.min(L / bank, 1)) / 3)) + Math.max(L - bank, 0) * (2 + 9 * sstep(0.25, 0.75, tnoise(px * 1.7 + 3, pz * 1.7 + 27)))
+}
+// how far outside its edge (wx, wz) lies now (m; less than 0 on it): lavaEdge is where that is on a calm day, which the banks, the rocks
+// and the grass were laid out by
+export const lavaEdgeNow = (wx, wz) => lavaEdge(wx, wz) - lavaReach(wx, wz)
 function lavaH(wx, wz, px, pz) {
-  const e = lavaEdge(wx, wz)
+  const e = lavaEdge(wx, wz), h = lavaDry(e, px, pz), L = land.lava
+  if (L <= 0) return h
+  const d = lavaReach(wx, wz) - e
+  return d <= 0 ? h : h + Math.max(L - h, 0) * sstep(0, 0.03 + Math.min(1.6 * Math.max(L - lavaBank(px, pz), 0), 0.14), d)
+}
+function lavaDry(e, px, pz) {
   if (e <= 0) return 0
-  const bank = 0.14 + 0.3 * tnoise(px * 0.55 + 31, pz * 0.55 + 12)
+  const bank = lavaBank(px, pz)
   const plain = 0.15 + 0.3 * (tfbm(px * 0.22 + 5, pz * 0.22 + 9) - 0.5) + 0.2 * lavaHump(px, pz) * sstep(0.7, 2.2, e)
   const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 1.9 * sstep(2, 9, e)
   return sstep(0, 0.34, e) * (bank + (plain - bank) * sstep(0.45, 2.3, e)) + hills
@@ -149,7 +164,12 @@ export function lavaVeg(wx, wz) {
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
 // what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream, 7 the Beach: beach.js); bare: on the Dunes, the heights between which the grass thins out to
 // the lowest ground, where the rain stands
-export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
+// (lava: how far the Volcano's magma has risen, m)
+export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99], lava: 0 }
+// the land as it lies under the Volcano's magma, where that has risen over it: what the rocks were set in
+export function landHeight(x, z) {
+  return land.kind === 4 ? lavaDry(lavaEdge(x, z), x + land.x, z + land.z) : terrainHeight(x, z)
+}
 export function terrainHeight(x, z) {
   const wx = x, wz = z
   x += land.x; z += land.z
@@ -348,7 +368,8 @@ export function createFields(renderer, rock) {
 
   const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }, uPlan = { value: exotic.tex } // (uPlan: the Exotic Dunes')
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
-  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan }
+  const uMagL = { value: new THREE.Vector4() } // (the Volcano's magma: how high it stands)
+  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan, uMagL }
   const terrainMats = [0, 1, 2, 3, 4, 5, 6, 7].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
     uLand, uBare, uPlan,
@@ -517,6 +538,7 @@ export function createFields(renderer, rock) {
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
     land.x = x; land.z = z; land.kind = kind; land.bare = [-100, -99]
+    land.lava = uMagL.value.x = uMagL.value.y = 0
     uLand.value.set(x, z)
     uBare.value.set(-100, -99)
     // (the Dunes' twice as fine, 12.5 cm: a brink that crosses the texels at a slant would bead, and its shadow scallop; and
@@ -527,6 +549,13 @@ export function createFields(renderer, rock) {
     if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1024, 1024); bakeFroth() }
     bakePaint(P)
     bakeCover()
+  }
+  // the Volcano: its magma has risen L m, and had risen as far as mark where the ash it took is still gone
+  function raise(L, mark) {
+    uMagL.value.y = mark
+    if (L === land.lava) return
+    land.lava = uMagL.value.x = L
+    bakeTerrain()
   }
   // the Dunes: no grass on ground lower than lo, thinning out to it from hi (m)
   function setBare(lo, hi) {
@@ -804,6 +833,6 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, soak, paintAt, clearHand, clearMow,
+    uMagL, raise, compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, soak, paintAt, clearHand, clearMow,
   }
 }

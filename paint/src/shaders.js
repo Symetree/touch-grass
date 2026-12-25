@@ -127,6 +127,16 @@ vec2 streamAcross(vec3 s, float bend) {
   return vec2(q > t ? (q - t) / (1.0 - t) : (t - q) / (1.0 + t), abs(bend) * smoothstep(0.0, 0.35, (t - q) * sign(bend)));
 }
 `
+// How far out over its banks the Volcano's magma lies when it has risen L m (0 as it lies on a calm day): up to where the bank stands as
+// high as that (lavaH), and where the bank is lower it spills over and creeps on in lobes. k: how high the bank is here, how far
+// a lobe gets (0..1). (also lavaReach() in fields.js: keep the two in step)
+const RISEN = /* glsl */ `
+uniform vec4 uMagL; // how far it has risen (m), how far it had when the ash it laid bare was last covered, -, -
+float lavaReach(float L, vec2 k) {
+  if (L <= 0.0) return 0.0;
+  return 0.34 * (0.5 - sin(asin(1.0 - 2.0 * min(L / k.x, 1.0)) / 3.0)) + max(L - k.x, 0.0) * (2.0 + 9.0 * k.y);
+}
+`
 // The Volcano's river of magma (also lavaC() .. in fields.js: keep the two in step). As the Stream's, its course is in world
 // xz (LAVA_LAND, the map's stretch of the noise, taken off first): the centre line z = lavaC(x), running toward +x and
 // winding up to ~47° off it; its half-width wanders 1.2 .. 2.1 m
@@ -376,17 +386,24 @@ float streamH(vec2 w, vec2 p) {
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 2.2 * smoothstep(1.5, 7.0, e);
   return (e < 0.0 ? bed : bank) + hills;
 }
-${LAVA}// The Volcano's land: the magma lies level at 0 in its channel. It has built its own banks out of what it spilled and
+${LAVA}${RISEN}// The Volcano's land: the magma lies level at 0 in its channel, and rises over its banks in an eruption (uMagL). It has built its own banks out of what it spilled and
 // what cooled at its sides: they rise a hand's breadth to two over a stride (lavaBank), and fall off behind to a plain of ash that
 // rolls a little, with humps of older rock standing through it (lavaHump), and farther off low hills
 float lavaBank(vec2 p) { return 0.14 + 0.3 * tnoise(p * 0.55 + vec2(31.0, 12.0)); }
 float lavaHump(vec2 p) { return smoothstep(0.55, 0.76, tfbm(p * 0.42 + vec2(19.0, 5.0))); }
-float lavaH(vec2 w, vec2 p) {
-  float e = lavaAt(w, p).w;
+vec2 lavaLobe(vec2 p) { return vec2(lavaBank(p), smoothstep(0.25, 0.75, tnoise(p * 1.7 + vec2(3.0, 27.0)))); }
+float lavaDry(float e, vec2 p) {
   if (e <= 0.0) return 0.0;
   float plain = 0.15 + 0.3 * (tfbm(p * 0.22 + vec2(5.0, 9.0)) - 0.5) + 0.2 * lavaHump(p) * smoothstep(0.7, 2.2, e);
   float hills = max(tfbm(p * 0.06 + vec2(2.0, 7.0)) - 0.3, 0.0) * 1.9 * smoothstep(2.0, 9.0, e);
   return smoothstep(0.0, 0.34, e) * mix(lavaBank(p), plain, smoothstep(0.45, 2.3, e)) + hills;
+}
+float lavaH(vec2 w, vec2 p) {
+  float e = lavaAt(w, p).w, h = lavaDry(e, p), L = uMagL.x;
+  if (L <= 0.0) return h;
+  vec2 k = lavaLobe(p);
+  float d = lavaReach(L, k) - e;
+  return d <= 0.0 ? h : h + max(L - h, 0.0) * smoothstep(0.0, 0.03 + min(1.6 * max(L - k.x, 0.0), 0.14), d); // (where it has spilled over it ends in a rounded lip)
 }
 #ifdef SALT
 ${SALTY}// The Exotic Stream's land (also saltH() and saltVeg() in fields.js: keep the two in step). A smooth bed of sand, shelving gently
@@ -1100,7 +1117,7 @@ void main() {
 // ash would lie here over the rock (-1 .. 1: it shows where that is more than the rock's own unevenness), b how far from the nearest crack's edge
 // (m; less than 0 in it), a how hot that crack is here. Layer 1, on the magma: where it is in its own frame (lavaFrame:
 // r along, less uAlong x; g across), b how much hotter than elsewhere what stands in it leaves it; a the nearest piece of crack (its row in
-// uSegs + 1; 0 none near)
+// uSegs + 1; 0 none near). Layer 2: how high its bank is here (m), how far it creeps on from there where it spills over (lavaLobe)
 export const lavaChartFrag = LOOPS + TERRAIN + /* glsl */ `
 uniform vec4 uRect;
 uniform float uAlong;     // (what is taken off the run along the course, for the sake of its precision: x this)
@@ -1117,6 +1134,8 @@ void main() {
   float cd = cr.r, ch = cr.g;
   float ash = 1.2 * smoothstep(0.25, 1.35, a.w) - 0.75 * (1.0 - smoothstep(0.0, 0.2, cd)) * smoothstep(0.004, 0.03, ch) + 1.1 * (tfbm(p * 0.75 + vec2(41.0, 3.0)) - 0.5) - 0.18;
   o = vec4(a.w, ash, cd, ch);
+#elif LAYER == 2
+  o = vec4(lavaLobe(p), 0.0, 0.0);
 #else
   vec2 f = lavaFrame(w, a), along = normalize(vec2(1.0, a.z));
   float heat = 0.0, push = 0.0;
@@ -1163,7 +1182,7 @@ void main() {
   o = vec4(uTear.z + uSkinK.z * uTear.y * (1.0 - smoothstep(0.55, 1.2, q)), 0.0, 0.0, 0.0);
 }
 `
-export const lavaLightFrag = LOOPS + /* glsl */ `
+export const lavaLightFrag = LOOPS + RISEN + /* glsl */ `
 uniform sampler2D uSrc;
 uniform sampler2DArray uChart;
 uniform vec4 uDir;   // a step (uv), -, -
@@ -1173,6 +1192,7 @@ out vec4 o;
 void main() {
 #if PASS == 0
   vec4 a = textureLod(uChart, vec3(vUv, 0.0), 0.0);
+  a.r -= lavaReach(uMagL.x, textureLod(uChart, vec3(vUv, 2.0), 0.0).rg);
   float hot = smoothstep(0.03, -0.1, a.r) * (0.75 + 0.35 * exp(min(a.r, 0.0) / 0.3) + 0.2 * clamp(textureLod(uChart, vec3(vUv, 1.0), 0.0).b, -1.0, 1.5));
   float crack = a.a * smoothstep(0.06, -0.03, a.b);
   o = vec4(max(hot, crack));
@@ -2168,13 +2188,28 @@ float fogAt(vec3 wp) { return 1.0 - exp(-max(length(wp - uCamPos) - uLight2.w, 0
 #define FIRES
 #endif
 #ifdef FIRES
+// ---- how high the Volcano's magma stands ----
+` + RISEN + `
+uniform sampler2DArray uChart; // what lies where (lavaChartFrag: its layers), over
+uniform vec4 uChartR;
+// how far outside its edge xz lies, as far as it reaches now (m; less than 0 on it)
+float lavaEdgeNow(vec2 xz) {
+  vec2 uv = rectUv(xz, uChartR);
+  return textureLod(uChart, vec3(uv, 0.0), 0.0).r - lavaReach(uMagL.x, textureLod(uChart, vec3(uv, 2.0), 0.0).rg);
+}
 // ---- tufts on fire (fires.js; the Volcano) ----
-// up to four of them, one to a component: where, how far across (m), how hot it burns there now, how charred it is, how much light it gives
-uniform vec4 uFireX, uFireZ, uFireR, uFireH, uFireC, uFireL;
+// up to eight of them, one to a component: where, how far across (m), how hot it burns there now, how charred it is, how much light it gives
+uniform vec4 uFireX[2], uFireZ[2], uFireR[2], uFireH[2], uFireC[2], uFireL[2];
 // at xz: how hot, how charred, how much light from them falls there
 vec3 fireAt(vec2 xz) {
-  vec4 dx = uFireX - xz.x, dz = uFireZ - xz.y, d2 = dx * dx + dz * dz, k = 1.0 - smoothstep(uFireR * 0.75, uFireR * 1.15, sqrt(d2)), h = k * uFireH, c = k * uFireC;
-  return vec3(max(max(h.x, h.y), max(h.z, h.w)), max(max(c.x, c.y), max(c.z, c.w)), dot(uFireL / (1.0 + d2 * 3.5), vec4(1.0)));
+  vec4 h = vec4(0.0), c = vec4(0.0), l = vec4(0.0);
+  for (int i = 0; i < 2; i++) {
+    vec4 dx = uFireX[i] - xz.x, dz = uFireZ[i] - xz.y, d2 = dx * dx + dz * dz, k = 1.0 - smoothstep(uFireR[i] * 0.75, uFireR[i] * 1.15, sqrt(d2));
+    h = max(h, k * uFireH[i]);
+    c = max(c, k * uFireC[i]);
+    l += uFireL[i] / (1.0 + d2 * 3.5);
+  }
+  return vec3(max(max(h.x, h.y), max(h.z, h.w)), max(max(c.x, c.y), max(c.z, c.w)), dot(l, vec4(1.0)));
 }
 #endif
 ` + RAYS + /* glsl */ `
@@ -2325,7 +2360,7 @@ float snowDip(vec2 xz) {
   float c = smoothstep(0.0, 1.0, clearedSoft(xz));
 #ifdef COVER
 #if COVER == 4
-  c *= smoothstep(0.004, 0.045, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x); // (no groove is cut in the magma, which lies at 0; the lowest ash at 0.06)
+  c *= smoothstep(0.03, 0.12, lavaEdgeNow(xz)); // (no groove is cut in the magma)
 #elif COVER == 6
   c *= smoothstep(-0.13, 0.05, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x); // (it runs out under the river: DUG_ON)
 #elif COVER == 7
@@ -2585,7 +2620,7 @@ void main() {
 
   vec4 ter = terrainAt(r);
 #ifdef EMBERLIT
-  if (ter.x < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; } // (nor does any on the magma)
+  if (lavaEdgeNow(r) < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; } // (nor does any on the magma, wherever that has got to)
 #endif
   // on the Marsh nothing grows in the pools that never dry (the clump goes as one)
   if (uMarsh.x > 0.0 && inPool(terrainAt(cpos).x, aClump.w)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
@@ -3775,7 +3810,7 @@ void main() {
 // Black when it broke, and dusted with ash since on whatever faces up. As few and as plain tones as the other rocks have,
 // on the bare rock's ramp and the ash's. What the magma does to it: it throws its light up under it and on the side
 // it is on, no higher than a stride; where one stands in the magma its foot is red hot, and it shows in the seams above
-export const basaltFrag = FIELDS + ROCKF + /* glsl */ `
+export const basaltFrag = '#define FIRES\n' + FIELDS + ROCKF + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
 uniform vec4 uRockK, uShade, uMag, uMagK;
@@ -3812,7 +3847,7 @@ void main() {
   n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
   vec3 nf = normalize(n);
   n = normalize(nf + (vec3(med, fine, big) - 0.5) * vec3(0.34, 0.2, 0.34));
-  float over = vWP.y - uMarsh.y, up = vWP.y - vF.y, onLand = smoothstep(0.005, 0.05, vF.y - uMarsh.y);
+  float over = vWP.y - uMagL.x, up = vWP.y - vF.y, onLand = smoothstep(0.02, 0.09, lavaEdgeNow(vWP.xz));
   float lit = vF.z, sun = uRockK.z * mix(0.2, 1.0, lit) * uKey.x, nl = dot(n, uSunDir);
   float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
 
@@ -5181,8 +5216,6 @@ vec3 bedAt(vec3 P, vec3 vn, float sun, vec4 k, vec2 along, vec2 dx, vec2 dy, out
 #if COVER == 4
 // ---- the Volcano: magma, the rock it leaves as it cools, and ash (lava.js) ----
 uniform sampler2DArray uMagS;  // the tile of its surface (lavaTileFrag: its passes)
-uniform sampler2DArray uChart; // what lies where (lavaChartFrag: its layers), over
-uniform vec4 uChartR;
 uniform sampler2D uSegs; // the cracks, in straight pieces, two texels each: its ends; its half-width and its heat at each
 uniform vec3 uMagT; // the tile's size (m), uAlong
 uniform vec2 uMagRow; // their rows of the ramp: the magma's by how hot it is, the rock's
@@ -5276,6 +5309,11 @@ void main() {
 #endif
   vec2 xz = hp.xz, cuv = rectUv(xz, uChartR);
   vec4 c0 = textureLod(uChart, vec3(cuv, 0.0), 0.0), c1 = textureLod(uChart, vec3(cuv, 1.0), 0.0), L = textureLod(uFlyL, cuv, 0.0);
+  // (it has risen: its edge lies further out. And where it has been and gone, the ash it took is only slowly laid again)
+  vec2 lobe = textureLod(uChart, vec3(cuv, 2.0), 0.0).rg;
+  float been = c0.r - lavaReach(uMagL.y, lobe);
+  c0.g -= 1.2 * (smoothstep(0.25, 1.35, c0.r) - smoothstep(0.25, 1.35, been)) + 0.5 * smoothstep(0.04, -0.04, been) * step(1e-4, uMagL.y);
+  c0.r -= lavaReach(uMagL.x, lobe);
   vec2 P = vec2(c1.r + uMagT.z * xz.x - uMag.x, c1.g), Px = dFdx(P), Py = dFdy(P), Bx = dFdx(vXZ), By = dFdy(vXZ);
   float we = max(fwidth(c0.r), 1e-4), wc = max(max(length(Bx), length(By)), 1e-4);
   float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos))); // (the painter's darker foreground)

@@ -153,10 +153,10 @@ export const DEFAULTS = {
   // weather (Weather list, W): calm / drifting ash / ashfall / eruption (SMOKE in daylight.js). Its ash is the Dunes'
   // sand by another name, and what they share is as there: grass .. refill. The magma: flow, how fast it runs (× about
   // 0.3 m/s); heat, how much of its crust is torn open (0 as it is .. 1 all but gone; less than 0, more crust); crust,
-  // how much of it there is; cracks, how many run off it into the banks. glow: how much of its light falls on the
+  // how much of it there is; cracks, how many run off it into the banks; rise, how high it comes up over its calm level in an eruption (m). glow: how much of its light falls on the
   // land; bloom, how far it glows in the finish
   volcano: { weather: 'breezy', grass: 0.5, base: 0.6, slope: 0.65, shade: 0.34, ripples: 0.14, groove: 0.13, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
-    flow: 1, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
+    flow: 1, rise: 0.2, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
   // the Exotic Dunes map (Map list, M): peach sand with rust-red rocks standing in it, and a shimmering mineral drifted among
   // them (EXOTIC keys in daylight.js; exotic.js, formations.js). weather (Weather list, W): calm / shimmer / violet haze /
   // glitter storm (SHIMMER in daylight.js). What it shares with the Dunes' sand is as there: grass .. refill. sunAz: where its sun

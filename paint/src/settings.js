@@ -106,6 +106,7 @@ export const TABS = [
     // the Volcano
     section('Magma', [
       num('volcano.flow', 'Speed', 0, 3, 0.01, '×'),
+      num('volcano.rise', 'Rises in an eruption', 0, 0.3, 0.01, 'm', { tip: 'over its banks, and into the grass' }),
       num('volcano.crust', 'Crust on it', 0, 2, 0.01, '', { tip: 'how much of it has skinned over with dark plates' }),
       num('volcano.heat', 'Hotter', 0, 1, 0.01, '', { tip: 'brighter, and its crust gives way' }),
       num('volcano.cracks', 'Cracks', 0, 1, 0.01, '', { tip: 'that run off it into the ash, glowing' }),
@@ -116,7 +117,7 @@ export const TABS = [
     ], { maps: ['volcano'] }),
     section('Embers and fires', [
       num('volcano.embers', 'Sparks', 0, 3, 0.01, '×', { tip: 'most in an eruption' }),
-      num('volcano.fires', 'Tufts catch fire', 0, 5, 0.05, '×', { tip: 'how often one beside the magma does; 0 never' }),
+      num('volcano.fires', 'Tufts catch fire', 0, 5, 0.05, '×', { tip: 'how often: those close by the magma again and again, a stride off seldom; 0 never' }),
     ], { maps: ['volcano'] }),
     section('Ash and rocks', [
       num('volcano.rocks', 'Rocks', 0, 1, 0.01),

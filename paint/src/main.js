@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { DEFAULTS, clone, merged } from './params.js'
-import { lavaEdge, lavaC, lavaDC, lavaHW, createLut, createFields, createSpeciesTable, terrainHeight, tfbm, vegAt, landShares, land, STREAM_LAND, SALT_LAND, saltAt, streamC, streamDC, streamHW, LAVA_LAND } from './fields.js'
+import { lavaEdgeNow, lavaReach, lavaC, lavaDC, lavaHW, createLut, createFields, createSpeciesTable, terrainHeight, tfbm, vegAt, landShares, land, STREAM_LAND, SALT_LAND, saltAt, streamC, streamDC, streamHW, LAVA_LAND } from './fields.js'
 import { exotic, EXO_LAND } from './exotic.js'
 import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
 import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS, quickS, turn } from './species.js'
@@ -70,7 +70,7 @@ const fields = createFields(renderer, ROCKU)
 const LAVAU = {
   uMagS: { value: null }, uSegs: { value: null }, uMagT: { value: new THREE.Vector3() }, uMagRow: { value: new THREE.Vector2(ROW.magma, ROW.water) },
   uChart: { value: null }, uChartR: { value: new THREE.Vector4(0, 0, 1, 1) },
-  uMag: { value: new THREE.Vector4(0, 0, 0, 1) }, uMagK: { value: new THREE.Vector4() },
+  uMagL: fields.uMagL, uMag: { value: new THREE.Vector4(0, 0, 0, 1) }, uMagK: { value: new THREE.Vector4() },
   uSkin: { value: null }, uSkinK: { value: new THREE.Vector4() },
   ...FIREU(), // (and the tufts that burn beside it: fires.js)
 }
@@ -388,7 +388,7 @@ const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.Doub
   // drawn over it, and hangs there a moment
   draught(x, z, o) {
     if (world.map !== 'volcano') return false
-    const dc = lavaDC(x), q = 1 / Math.sqrt(1 + dc * dc), ac = (z - lavaC(x)) * q, e = Math.abs(ac) - lavaHW(x)
+    const dc = lavaDC(x), q = 1 / Math.sqrt(1 + dc * dc), ac = (z - lavaC(x)) * q, e = Math.abs(ac) - lavaHW(x) - lavaReach(x, z)
     if (e > 2.2) return false
     const v = 1.3 * (e > 0 ? Math.exp(-e / 0.8) : Math.max(0, 1 + e / 0.9)) * -Math.sign(ac)
     o.x = -dc * q * v
@@ -1679,9 +1679,45 @@ function hearWaves() {
 // stands while that is paused; and so does what flies off it
 let lavaClock = 0
 const bakeLava = () => lava.bake(P.volcano.cracks, rocks.inLava(P.volcano.rocks))
+// In an eruption it rises (P.volcano.rise), over its banks and into the grass, in about 20 s, and sinks back more slowly once that is over.
+// up: how far along it is (0..1); mark: how high it had stood where the ash has not been laid again since; round: how far along the river its
+// edge has been looked over for grass (scorch)
+const RISES = 20, SINKS = 34, LAID = 50 // s
+const tideL = { up: 0, mark: 0, round: 0 }
+const eruptL = () => P.volcano.rise * smooth(0, 1, tideL.up)
+function settleLava() { // (all at once)
+  tideL.up = smokeOf(P.volcano.weather).rise ?? 0
+  tideL.mark = eruptL()
+  fields.raise(tideL.mark, tideL.mark)
+}
+function riseLava(dt) {
+  const to = smokeOf(P.volcano.weather).rise ?? 0, was = land.lava
+  tideL.up = to > tideL.up ? Math.min(to, tideL.up + dt / RISES) : Math.max(to, tideL.up - dt / SINKS)
+  const L = eruptL()
+  tideL.mark = Math.max(L, tideL.mark - dt * Math.max(0.0004, (tideL.mark - L) / LAID))
+  if (Math.abs(L - was) > 0.0008 || (L !== was && tideL.up === to)) fields.raise(L, tideL.mark)
+  else U.uMagL.value.y = tideL.mark
+  if (land.lava !== was || tideL.up !== to) scorch(dt)
+}
+// what grass its edge comes to as it moves is burnt down there: all along the river as far as is in view, a stretch at a time, once over in
+// about half a second
+function scorch(dt) {
+  const n = 130, step = 0.15
+  for (let i = Math.min(n, Math.ceil((n * dt) / 0.5)); i > 0; i--) {
+    const x0 = _f.x + ((tideL.round = (tideL.round + 1) % n) - n / 2) * step, dc = lavaDC(x0), il = 1 / Math.sqrt(1 + dc * dc)
+    for (const side of [-1, 1]) {
+      let ac = lavaHW(x0) + 0.05, x, z
+      for (let k = 0; k < 4; k++) { x = x0 - dc * il * side * ac; z = lavaC(x0) + il * side * ac; ac -= lavaEdgeNow(x, z) - 0.06 }
+      if (tuftAt(x, z) < 0.3) continue
+      if (P.volcano.fires > 0 && tideL.up > 0.05) fires.reach(x, z)
+      burnDown(x, z, 0.13, 1)
+    }
+  }
+}
 function stepLava(grow = 0) { // (grow: s the world has gone on by)
   const V = P.volcano, x = sand.wx, dt = Math.max(0, Math.min(0.25, state.time - lavaClock))
   lavaClock = state.time
+  if (dt > 0) riseLava(dt)
   lava.step(dt, 0.3 * V.flow * x.flow)
   U.uMag.value.z = V.heat + 0.6 * x.heat
   U.uMag.value.w = V.crust
@@ -1693,7 +1729,7 @@ function stepLava(grow = 0) { // (grow: s the world has gone on by)
 const cellOf = (x, z) => cellKey(Math.floor(x / CELL), Math.floor(z / CELL))
 function tuftAt(x, z) {
   const key = cellOf(x, z), id = speciesAt(key), th = 0.85 - 0.6 * dustP().grass, seed = seedAt(key), o = {}
-  if (magmaAt(x, z) < 0.05 || rocks.topAt(x, z, o)) return 0
+  if (magmaAt(x, z) < 0.04 || rocks.topAt(x, z, o)) return 0
   return (sown.has(key) ? 1 : smooth(th, th + 0.1, 0.8 * vegAt(x, z))) * smooth(0.7, 0.98, grownAt(key, id)) * seed.share * Math.min(1, seed.age)
 }
 // a fire has taken so much of what stands within r of (x, z): it is as cut there, and grows back as that does
@@ -1777,7 +1813,7 @@ function setMap(name) {
   U.uSurf2.value.w = name === 'beach' ? 1 : 0
   U.uDusk.value = U.uSurf2.value.w
   const hot = name === 'volcano'
-  if (hot) bakeLava()
+  if (hot) { settleLava(); bakeLava() }
   U.uFlyL.value = hot ? lava.light.texture : name === 'exotic' ? forms.glow.texture : name === 'pink' ? saltGlow : flyRT.texture
   if (hot) U.uFlyR.value.copy(lava.rect)
   if (name === 'exotic') U.uFlyR.value.copy(forms.glowRect)
@@ -2376,7 +2412,7 @@ const _g2 = [0, 0]
 // where the mow field was last stamped in this stroke (null: a new stroke)
 let fieldLast = null
 let tornAt = null, spatAt = null // and where one last tore the magma's crust, and made it spatter
-const magmaAt = (x, z) => (world.map === 'volcano' ? lavaEdge(x, z) : Infinity) // how far outside the Volcano's magma (m; less than 0 on it)
+const magmaAt = (x, z) => (world.map === 'volcano' ? lavaEdgeNow(x, z) : Infinity) // how far outside the Volcano's magma, wherever that has got to (m; less than 0 on it)
 let cutUntil = 0 // when the last of what the mower has cut will have grown back
 let splashAt = null // where a stroke through water last splashed (null: it comes down into it afresh)
 let sandAt = null // and where one last threw up sand
@@ -2966,7 +3002,7 @@ function frameUniforms() {
   const stony = rainy() || world.map === 'volcano' || coast
   const redraw = rocks.update({
     map: stony ? world.map : '', amount: world.map === 'stream' ? P.stream.rocks : world.map === 'volcano' ? P.volcano.rocks : coast ? P.beach.boulders : P.marsh.stones,
-    lowest: marsh.lowest, x: _f.x, z: _f.z, level: marsh.level, sun: dry ? sand.wx.sun : marsh.wx.sun, flow: world.map === 'stream' ? P.stream.riffles && streamFlow() : 0,
+    lowest: marsh.lowest, x: _f.x, z: _f.z, level: world.map === 'volcano' ? land.lava : marsh.level, sun: dry ? sand.wx.sun : marsh.wx.sun, flow: world.map === 'stream' ? P.stream.riffles && streamFlow() : 0,
     mossRow: (ROW.base + 0.5) / LUT_ROWS,
   })
   palms.update(coast ? P.beach.palms : 0, camera())
@@ -3198,11 +3234,11 @@ const SIDE = 0.6, _side = new THREE.Vector3()
 const panAt = (x, z) => SIDE * _side.set(x, 0, z).project(camera()).x
 // how things stand, for the place's own sounds (ambience.js): the weather as it is just now, easing over
 function listen() {
-  const dust = dusty(), x = dust ? sand.wx : rainy() ? marsh.wx : world.map === 'snow' ? snow.wx : meadow.wx, hot = world.map === 'volcano', f = LAVAU.uFireL.value
+  const dust = dusty(), x = dust ? sand.wx : rainy() ? marsh.wx : world.map === 'snow' ? snow.wx : meadow.wx, hot = world.map === 'volcano', lit = LAVAU.uFireL.value.reduce((s, f) => s + f.x + f.y + f.z + f.w, 0)
   return {
     map: world.map, hour: P.tod.on ? P.tod.hour : 12, wind: U.uWind.value.x / DEFAULTS.wind.strength, rain: x.rain ?? 0, snow: x.fall ?? 0,
     drift: dust ? x.drift : 0, grains: dust ? x.grains : 0, ash: hot ? x.ash : 0, embers: hot ? P.volcano.embers * x.embers : 0, heat: hot ? x.heat : 0,
-    flow: hot ? P.volcano.flow * x.flow : world.map === 'stream' || world.map === 'pink' ? streamFlow() : 0, fire: hot ? Math.min(1, f.x + f.y + f.z + f.w) : 0,
+    flow: hot ? P.volcano.flow * x.flow : world.map === 'stream' || world.map === 'pink' ? streamFlow() : 0, fire: hot ? Math.min(1, lit) : 0,
     surf: world.map === 'beach' ? Math.min(1, sand.wx.surf * P.beach.surf) : 0,
   }
 }
@@ -3260,7 +3296,7 @@ window.__paint = {
     if (world.map === 'volcano') {
       const c = smokeOf(key)
       P.volcano.weather = c.key
-      if (settle) { for (const k in STILL) sand.wx[k] = c[k]; sand.applied = ''; stepLava(0); syncUniforms() }
+      if (settle) { for (const k in STILL) sand.wx[k] = c[k]; sand.applied = ''; settleLava(); stepLava(0); syncUniforms() }
       hud.map()
       return
     }

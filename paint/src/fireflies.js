@@ -12,8 +12,8 @@
 import * as THREE from 'three'
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-export const FLY_R = 10.5 // how far from the focus they keep (m)
-const MALES = 330, N = 420
+export const FLY_R = 15 // how far from the focus they keep (m)
+const MALES = 560, N = 710
 const RISE = 0.17, HOLD = 0.36, GONE = 1.05 // a flash (s): it is up by RISE, starts to fade at HOLD (about 3/4 s between half lit and half gone)
 const flash = (a) => (a < 0 || a >= GONE ? 0 : smooth(0, RISE, a) * (1 - smooth(HOLD, GONE, a)))
 const LOOK = 0.35 // how often each looks at how tall the grass under it stands (s)

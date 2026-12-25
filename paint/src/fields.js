@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, DUNE, COURSES } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, frothFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
+import { beachH, beachVeg } from './beach.js'
 
 // ---- terrain height on the CPU: bit-identical to theight() in shaders.js -------------------------
 export function ihash(x, y) {
@@ -131,10 +132,25 @@ export function lavaFrame(wx, wz) {
   return [lavaU(wx) + (dc * ac * hw) / LAVA_W, (ac * LAVA_W) / hw]
 }
 const lavaHump = (px, pz) => sstep(0.55, 0.76, tfbm(px * 0.42 + 19, pz * 0.42 + 5))
+const lavaBank = (px, pz) => 0.14 + 0.3 * tnoise(px * 0.55 + 31, pz * 0.55 + 12)
+// how far out over its banks the magma lies when it has risen L m (as lavaReach() in shaders.js, with lavaLobe())
+export function lavaReach(wx, wz, L = land.lava) {
+  if (L <= 0) return 0
+  const px = wx + LAVA_LAND[0], pz = wz + LAVA_LAND[1], bank = lavaBank(px, pz)
+  return 0.34 * (0.5 - Math.sin(Math.asin(1 - 2 * Math.min(L / bank, 1)) / 3)) + Math.max(L - bank, 0) * (2 + 9 * sstep(0.25, 0.75, tnoise(px * 1.7 + 3, pz * 1.7 + 27)))
+}
+// how far outside its edge (wx, wz) lies now (m; less than 0 on it): lavaEdge is where that is on a calm day, which the banks, the rocks
+// and the grass were laid out by
+export const lavaEdgeNow = (wx, wz) => lavaEdge(wx, wz) - lavaReach(wx, wz)
 function lavaH(wx, wz, px, pz) {
-  const e = lavaEdge(wx, wz)
+  const e = lavaEdge(wx, wz), h = lavaDry(e, px, pz), L = land.lava
+  if (L <= 0) return h
+  const d = lavaReach(wx, wz) - e
+  return d <= 0 ? h : h + Math.max(L - h, 0) * sstep(0, 0.03 + Math.min(1.6 * Math.max(L - lavaBank(px, pz), 0), 0.14), d)
+}
+function lavaDry(e, px, pz) {
   if (e <= 0) return 0
-  const bank = 0.14 + 0.3 * tnoise(px * 0.55 + 31, pz * 0.55 + 12)
+  const bank = lavaBank(px, pz)
   const plain = 0.15 + 0.3 * (tfbm(px * 0.22 + 5, pz * 0.22 + 9) - 0.5) + 0.2 * lavaHump(px, pz) * sstep(0.7, 2.2, e)
   const hills = Math.max(tfbm(px * 0.06 + 2, pz * 0.06 + 7) - 0.3, 0) * 1.9 * sstep(2, 9, e)
   return sstep(0, 0.34, e) * (bank + (plain - bank) * sstep(0.45, 2.3, e)) + hills
@@ -146,9 +162,14 @@ export function lavaVeg(wx, wz) {
   return sstep(t0, t0 + 0.07, tfbm(px * 1.25 + 5, pz * 1.25 + 11)) * sstep(0.04, 0.2, dens)
 }
 // where in the noise the map's land lies (each map is its own stretch of country; the meadow at 0), and
-// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream); bare: on the Dunes, the heights between which the grass thins out to
+// what land it is (kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 the Exotic Dunes: exotic.js, 6 the Exotic Stream, 7 the Beach: beach.js); bare: on the Dunes, the heights between which the grass thins out to
 // the lowest ground, where the rain stands
-export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99] }
+// (lava: how far the Volcano's magma has risen, m)
+export const land = { x: 0, z: 0, kind: 0, bare: [-100, -99], lava: 0 }
+// the land as it lies under the Volcano's magma, where that has risen over it: what the rocks were set in
+export function landHeight(x, z) {
+  return land.kind === 4 ? lavaDry(lavaEdge(x, z), x + land.x, z + land.z) : terrainHeight(x, z)
+}
 export function terrainHeight(x, z) {
   const wx = x, wz = z
   x += land.x; z += land.z
@@ -158,6 +179,7 @@ export function terrainHeight(x, z) {
   if (land.kind === 4) return lavaH(wx, wz, x, z)
   if (land.kind === 5) return exoH(wx, wz)
   if (land.kind === 6) return saltH(wx, wz)
+  if (land.kind === 7) return beachH(wx, wz)
   return (tfbm(x * 0.11 + 4, z * 0.11 + 9) - 0.5) * 1.1 + (tfbm(x * 0.32 + 21, z * 0.32) - 0.5) * 0.25
 }
 // the land's heights below which each share of it lies (shares 0..1, sorted or not), measured at the
@@ -180,7 +202,7 @@ export function duneVeg(x, z) {
 }
 
 // how well the grass of a map with a loose cover (loose, below) grows at (x, z) (0..1)
-export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : land.kind === 6 ? saltVeg(x, z) : duneVeg(x, z))
+export const vegAt = (x, z) => (land.kind === 4 ? lavaVeg(x, z) : land.kind === 5 ? exoVeg(x, z) : land.kind === 6 ? saltVeg(x, z) : land.kind === 7 ? beachVeg(x, z) : duneVeg(x, z))
 // the lands under sand or ash, which the grass stands in as tussocks (the cover bake: coverBakeFrag)
 const loose = (kind) => kind === 1 || kind >= 4
 
@@ -307,28 +329,34 @@ export function createFields(renderer, rock) {
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
-    cover: fieldWindow(56, 1024), // 5.5 cm: the Dunes' sand's relief, and the tussocks in it
+    cover: fieldWindow(72, 1280), // 5.6 cm: the Dunes' sand's relief, and the tussocks in it
     dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
-    edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
-    push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
-    wave: fieldWindow(24, 384), // 6.25 cm: the Marsh's water as the cursor stirs it
+    edit: fieldWindow(72, 1536), // 4.7 cm: mowing (hand paint at half that)
+    push: fieldWindow(48, 768), // 6.25 cm: the cursor's push (only acts where the view is sharp)
+    wave: fieldWindow(48, 768), // 6.25 cm: the Marsh's water as the cursor stirs it
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
   const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
   // (nothing is kept on the card for it until the Dunes are first opened)
-  const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  const coverRT = new THREE.WebGLRenderTarget(1280, 1280, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  // (nor for this until the Beach is) how the sea lies to its shore, 12.5 cm, round the origin
+  const shoreRT = new THREE.WebGLRenderTarget(640, 640, half), shoreRect = new THREE.Vector4(-40, -40, 80, 80)
+  const wetRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)) // (how wet its waves have left the sand: seaWetFrag; its own size once the map opens)
+  const frothRT = new THREE.WebGL3DRenderTarget(96, 96, 96, { depthBuffer: false }) // (its waves' white water: frothFrag)
+  frothRT.texture.wrapS = frothRT.texture.wrapT = frothRT.texture.wrapR = THREE.RepeatWrapping
+  let frothed = false
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
-  const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
-  const handRT = [new THREE.WebGLRenderTarget(512, 512, half), new THREE.WebGLRenderTarget(512, 512, half)]
+  const mowRT = [new THREE.WebGLRenderTarget(1536, 1536, mowOpts), new THREE.WebGLRenderTarget(1536, 1536, mowOpts)]
+  const handRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   // what grows where, over the edit window at 9.4 cm: r old species + 1 (0 = the field's species),
   // g incoming species + 1 (0 = none), b when it was sown. Float, for the time.
-  const spRT = [new THREE.WebGLRenderTarget(512, 512, mowOpts), new THREE.WebGLRenderTarget(512, 512, mowOpts)]
+  const spRT = [new THREE.WebGLRenderTarget(768, 768, mowOpts), new THREE.WebGLRenderTarget(768, 768, mowOpts)]
   // the push spring steps every frame, reading last frame's state
-  const pushRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const pushRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   // the stirred water steps too (only on the Marsh): r height, g last step's
-  const waveRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const waveRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   const cur = { mow: 0, hand: 0, push: 0, sp: 0, wave: 0 }
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -340,8 +368,9 @@ export function createFields(renderer, rock) {
 
   const uLand = { value: new THREE.Vector2() }, uBare = { value: new THREE.Vector2(-100, -99) }, uPlan = { value: exotic.tex } // (uPlan: the Exotic Dunes')
   // one shader for each kind of land (LAND), compiled when a map of that kind is first opened
-  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan }
-  const terrainMats = [0, 1, 2, 3, 4, 5, 6].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
+  const uMagL = { value: new THREE.Vector4() } // (the Volcano's magma: how high it stands)
+  const terrainU = { uRect: { value: W.terrain.rect }, uTexel: { value: W.terrain.texel }, uLand, uPlan, uMagL }
+  const terrainMats = [0, 1, 2, 3, 4, 5, 6, 7].map((LAND) => mat(terrainBakeFrag, terrainU, bakeVert, { defines: { LAND } }))
   const paintU = {
     uLand, uBare, uPlan,
     uRect: { value: W.paint.rect },
@@ -353,8 +382,8 @@ export function createFields(renderer, rock) {
     uComb: { value: new THREE.Vector4() },
     uHand: { value: handRT[0].texture },
   }
-  const paintMats = [0, 1, 4, 5, 6].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (the others: the Dunes', the Volcano's and the two exotic maps', with where their grass grows)
-  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5, 6].indexOf(kind))]
+  const paintMats = [0, 1, 4, 5, 6, 7].map((LAND) => mat(paintBakeFrag, paintU, bakeVert, { defines: { LAND } })) // (the others: the Dunes', the Volcano's, the two exotic maps' and the Beach's, with where their grass grows)
+  const paintMat = (kind) => paintMats[Math.max(0, [0, 1, 4, 5, 6, 7].indexOf(kind))]
   const coverU = {
     uLand, uPlan,
     uRect: { value: W.cover.rect },
@@ -362,7 +391,8 @@ export function createFields(renderer, rock) {
     uPaintRect: { value: W.paint.rect },
     uWindDir: { value: new THREE.Vector2(1, 0) },
   }
-  const coverMats = Object.fromEntries([1, 4, 5, 6].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
+  const coverMats = Object.fromEntries([1, 4, 5, 6, 7].map((LAND) => [LAND, mat(coverBakeFrag, coverU, bakeVert, { defines: { LAND } })]))
+  const shoreMat = mat(shoreBakeFrag, { uRect: { value: shoreRect }, uLand }, bakeVert, { defines: { LAND: 7 } })
   const woods = forest()
   const dynU = {
     uRect: { value: W.dyn.rect },
@@ -414,6 +444,11 @@ export function createFields(renderer, rock) {
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
   const slumpMat = mat(slumpFrag, { uSrc: { value: null }, uNear: { value: new THREE.Vector4() }, uSlump: { value: new THREE.Vector4() } })
+  const washMat = mat(washFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uRect: { value: W.edit.rect }, uTerrRect: { value: W.terrain.rect }, uWash: { value: new THREE.Vector4() }, uDeep: { value: 0 },
+    uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
+  const wetMat = mat(seaWetFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uTerrRect: { value: W.terrain.rect }, uDugOut: { value: null }, uDugRect: { value: W.edit.rect }, uWet: { value: new THREE.Vector4() }, uFill: { value: new THREE.Vector2() },
+    uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
+  const frothMat = mat(frothFrag, { uZ: { value: 0 }, uCount: { value: 27 } })
   const handStamp = mat(handStampFrag, { uStamp: { value: stamp }, uAmount: { value: 0 } }, stampVert, {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
@@ -453,13 +488,13 @@ export function createFields(renderer, rock) {
       o = any(lessThan(s, vec2(0.0))) || any(greaterThan(s, vec2(1.0))) ? vec4(0.0) : texture(uSrc, s);
     }`, { uSrc: { value: null }, uOff: { value: new THREE.Vector2() } })
 
-  function bake(material, rt, scissor) {
+  function bake(material, rt, scissor, slice) {
     quad.material = material
     const prev = renderer.getRenderTarget()
     if (scissor) { rt.scissor.copy(scissor); rt.scissorTest = true }
     const auto = renderer.autoClear
     renderer.autoClear = false // full-screen bakes overwrite everything; brush stamps must keep it
-    renderer.setRenderTarget(rt)
+    renderer.setRenderTarget(rt, slice)
     renderer.render(scene, cam)
     renderer.autoClear = auto
     rt.scissorTest = false
@@ -472,6 +507,7 @@ export function createFields(renderer, rock) {
     const prev = renderer.getRenderTarget()
     const all = [[dynMats[loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
     if (loose(kind)) all.push([coverMats[kind], coverRT])
+    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]], [frothMat, frothRT])
     for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
     for (const [m, rt] of all) {
       quad.material = m
@@ -493,9 +529,16 @@ export function createFields(renderer, rock) {
     coverU.uWindDir.value.set(Math.cos((coverDir * Math.PI) / 180), Math.sin((coverDir * Math.PI) / 180))
     bake(coverMats[land.kind], coverRT)
   }
+  // (once, a slice at a time)
+  function bakeFroth() {
+    if (frothed) return
+    frothed = true
+    for (let i = 0; i < 96; i++) { frothMat.uniforms.uZ.value = (i + 0.5) / 96; bake(frothMat, frothRT, null, i) }
+  }
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
     land.x = x; land.z = z; land.kind = kind; land.bare = [-100, -99]
+    land.lava = uMagL.value.x = uMagL.value.y = 0
     uLand.value.set(x, z)
     uBare.value.set(-100, -99)
     // (the Dunes' twice as fine, 12.5 cm: a brink that crosses the texels at a slant would bead, and its shadow scallop; and
@@ -503,8 +546,16 @@ export function createFields(renderer, rock) {
     const n = loose(kind) ? 1024 : 512
     if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
+    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1536, 1536); bakeFroth() }
     bakePaint(P)
     bakeCover()
+  }
+  // the Volcano: its magma has risen L m, and had risen as far as mark where the ash it took is still gone
+  function raise(L, mark) {
+    uMagL.value.y = mark
+    if (L === land.lava) return
+    land.lava = uMagL.value.x = L
+    bakeTerrain()
   }
   // the Dunes: no grass on ground lower than lo, thinning out to it from hi (m)
   function setBare(lo, hi) {
@@ -705,6 +756,31 @@ export function createFields(renderer, rock) {
     cur.mow = 1 - cur.mow
     bake(slumpMat, mowRT[cur.mow])
   }
+  // and the Beach's waves take away what was raked where they run (washFrag). k: how much this step; level: the sea's; deep: a groove (m); surf: its uSurf, uSurf2
+  function wash(k, fills, clock, level, deep, surf, surf2) {
+    const u = washMat.uniforms
+    u.uSrc.value = mowRT[cur.mow].texture
+    u.uSurf.value = surf
+    u.uSurf2.value = surf2
+    u.uWash.value.set(k, fills, clock, level)
+    u.uDeep.value = deep
+    cur.mow = 1 - cur.mow
+    bake(washMat, mowRT[cur.mow])
+  }
+  // and wet it (seaWetFrag). dries: how much of that goes in this step; slowly: and of where they have smoothed it; settle: as if they had long run so. Gives the texture it is in now
+  let wetAt = 0
+  function soak(dries, slowly, fills, clock, level, deep, surf, surf2, settle) {
+    const u = wetMat.uniforms
+    u.uSrc.value = wetRT[wetAt].texture
+    u.uDugOut.value = mowRT[cur.mow].texture
+    u.uSurf.value = surf
+    u.uSurf2.value = surf2
+    u.uWet.value.set(dries, level, deep, settle ? -1 : slowly)
+    u.uFill.value.set(fills, clock)
+    wetAt = 1 - wetAt
+    bake(wetMat, wetRT[wetAt])
+    return wetRT[wetAt].texture
+  }
   // sow `id` around (x, z): texels near the centre all, thinning out over the rim (soft edge). v: field
   // species, and when a sowing counts as come in (`settle`), which decide what already stands there
   // settle: seconds after which a sowing counts as come in (sowing again over it then cuts the new plants)
@@ -745,7 +821,7 @@ export function createFields(renderer, rock) {
 
   return {
     W, dynRT, paintRT, terrainRT, setDynRes,
-    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture,
+    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture, shoreTex: shoreRT.texture, shoreRect, frothTex: frothRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],
@@ -757,6 +833,6 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     sowAt, clearSpecies,
-    compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, paintAt, clearHand, clearMow,
+    uMagL, raise, compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, follow, mowAt, burnAt, rakeAt, slump, wash, soak, paintAt, clearHand, clearMow,
   }
 }

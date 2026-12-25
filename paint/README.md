@@ -20,16 +20,17 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
 | `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
-| wheel | zoom (5–13 m); the tilt is set in the panel |
+| wheel | zoom (5–20 m, from 16 to begin with); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → the Exotic Stream → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=exotic` or `?map=pink` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm. Exotic Stream: calm → breezy → pink haze → salt storm |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → the Exotic Stream → the Beach → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=exotic`, `?map=pink` or `?map=beach` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm. Exotic Stream: calm → breezy → pink haze → salt storm. Beach: calm → breezy → passing shower → storm, the waves rising with it |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
 | left-drag on the Exotic Dunes | rakes the shimmering mineral aside to the bare sand, and the wind draws it back over |
 | left-drag on the Exotic Stream | rakes the pink salt and turns paler and deeper colour up in it, till the wind has smoothed it; across the river it lets a wisp of pink into the water |
+| left-drag on the Beach | rakes the sand and cuts its grass: on dry sand a groove stays till the wind has filled it, and where the waves run the next two or three smooth it over |
 | hover over a rock there | a ring of light runs out through the mineral on it and round it |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
@@ -284,7 +285,7 @@ and a fifth deep shade):
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
 
 **Fireflies** (`src/fireflies.js`; `fireflyVert`, `flyLightVert` and `flyLight` in shaders.js; Meadow, dusk to dawn). Big dippers
-(*Photinus pyralis*), 330 males on the wing and 90 females in the grass within 10.5 m of the focus, each living its own evening. A
+(*Photinus pyralis*), 560 males on the wing and 150 females in the grass within 15 m of the focus, each living its own evening. A
 dozen or so are alight at a time, a handful of them in view, and each lights the grass round it.
 
 - **The flash.** Dark but for one slow flash every 5-7 s (up to a quarter longer in the cool of the small hours): up in 0.17 s, held, then a long
@@ -333,10 +334,10 @@ follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A w
 Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
 ## The game camera, the endless field and the blur
-- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 9 m from a fixed focus point
-  on the ground (zoom 5–13 m). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
+- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 16 m from a fixed focus point
+  on the ground (zoom 5–20 m; until 2026-12-24 it began at 9 m and went to 13, and most costs and measures in this file were taken there). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
   all easing in.
-- **Cursor bend** (`push`). A 24 m window at 6.25 cm around the focus holds a damped spring per texel:
+- **Cursor bend** (`push`). A 48 m window at 6.25 cm around the focus holds a damped spring per texel:
   how far the grass there is bent, and how fast that is changing. Under the cursor the spring's rest
   point is the parted shape (out from the centre, peaking at a third of the radius, plus a sweep along
   the cursor's motion that grows with its speed) and it is stiff (*give way*), so the grass parts at
@@ -430,7 +431,8 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
   foreground blurs fast and the distance approaches a maximum. A band of ±0.2 stays fully sharp
   (about the middle third of the screen at any zoom). A half-resolution scatter-as-gather disc blur
   (64 taps, reading the scene's depth texture) lets blurred foreground spread over sharp grass behind it, and never haloes sharp grass
-  with blurred background. *show blur map* tints near blur blue and far blur orange.
+  with blurred background. All of it, the side blur too, is whole up to 9 m from the focus and weakens as the view zooms out, to half of
+  that from 16 m (*Zoomed out*, `dof.wide`; `lens` in main.js), and the tools reach the further for it. *show blur map* tints near blur blue and far blur orange.
 - **Side blur.** The left and right also soften: from 45% of the way out (*side blur starts*) to 0.55
   at the edges (*side blur at the edge*). The side blur tapers to 30% of that toward the bottom
   (*side blur kept at the bottom*), where the foreground is already blurred, and it doesn't stack
@@ -438,22 +440,24 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
   It costs nothing measurable.
 - **Bounded map.** The focus stays at the origin, so the ground ends where the camera's widest view
   does: the top corners of the screen at the farthest zoom, on a 16:9 or wider screen, plus 25% for
-  terrain dips and the edge fade (about 37 m at the default tilt). It saves nothing per frame. The
+  terrain dips and the edge fade (about 45 m at the default tilt; the corners themselves lie 27 m off at the usual zoom, 34 m at
+  the farthest). What is kept only round the focus reaches as far: the edits, rocks (small stones to 24 m), reeds, the lava's chart, the Stream's foam. It saves nothing per frame. The
   distant ground and far blades were already almost free; the cost is the near blades the close
   camera shows large, which is why the near density is 650/m² with 0.09 m blades (950/m² at
   0.075 m looked nearly the same and cost 1.4 ms more).
 - **Field windows.** Every field texture is a window that follows the focus and recentres in whole
   texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, gusts and clouds 80 m (every
-  frame), and mowing and hand paint 48 m. Edits are carried along when the edit window recentres;
-  ones more than ~24 m behind are dropped. The terrain height is an integer-hash noise computed the
+  frame), and mowing and hand paint 72 m. Edits are carried along when the edit window recentres;
+  ones more than ~36 m behind are dropped. The terrain height is an integer-hash noise computed the
   same way in JS and GLSL, so picking lands exactly on the drawn ground.
-- **Level of detail** (`lod`). All of it fades blade by blade, and all of it sits inside the blur.
-  - Near blades: 650/m², on a 21 m tile that wraps around the focus. They fill a squared ellipse
+- **Level of detail** (`lod`). All of it fades blade by blade, and close to, all of it sits inside the blur.
+  - Near blades: 650/m², on a 28 m tile that wraps around the focus. They fill a squared ellipse
     sized from the camera each frame, from the screen's bottom edge out to where blur reaches 0.5.
     When the tile caps it, the foreground stays covered and the far end comes in sooner. Across, it
-    stops where the side blur reaches the same amount.
+    stops where the side blur reaches the same amount. Up to 9 m from the focus it reaches 8.6 m at most (`NEAR_R`), and further
+    in step with the zoom, so the close view costs what it did; the shadows' windows are 24 and 22 m then, and the whole tile's further out.
   - Past the focus, near blades thin by (F / d)² and the survivors widen, down to 30% kept.
-  - Far blades: 110/m², 2.4× wider, 3 rows, on a 36 m tile, in a ring beyond the near zone.
+  - Far blades: 110/m², 2.4× wider, 3 rows, on a 56 m tile, in a ring beyond the near zone, past the screen's top corners at any zoom.
   - Past that, the ground takes the canopy's tone, fading into haze at 64 m.
   - A clip that turns 144° while zooming 6–12 m shows no pops: no frame changes more than 1% beyond
     its neighbours.
@@ -1213,7 +1217,7 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
 
 **The plants** (stage 3). Each is drawn only on the Marsh, as a mesh of its own on a tile that wraps
 around the focus, like the snow's flakes; the vertex shader places, grows and culls each instance.
-- *Reed beds* (`reedVert`, `buildReeds`): a clump every 60 cm or so over a 40 m tile. One stands where
+- *Reed beds* (`reedVert`, `buildReeds`): a clump every 60 cm or so over a 64 m tile. One stands where
   the land lies from 17 cm under the pools' lowest level (after rain's, so they stand in the shallows) to
   5 cm over it, and where a slow noise has a bed (*reed beds*: how much of that margin they take). Clumps
   thin out toward a bed's edge and come up smaller there. A clump is seven strap leaves arching out, some
@@ -1222,7 +1226,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   (Rainreed's), darker low down and lighter up the leaf; they sway in the wind, more in gusts, catch the
   godrays and darken a little in the rain. The heads mix the withered straw's ramp with the orange petals'
   low down, a deep rust brown. The water mirrors them like the banks.
-- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 36 m tile, where
+- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 60 m tile, where
   the land lies 5 cm or more under the pools' lowest level (water that never dries) and a slow noise has a
   colony (*lily pad colonies*). Each floats just over the water's level, so it rides the level up and down
   with the weather, and turns and drifts a little. A pad (*lily pad radius*, 17 cm, larger and smaller)
@@ -1232,7 +1236,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   the sun's height). The flowers are a second mesh, built only for the pads that may flower.
 
 **The cursor in the water** (stage 4):
-- *Stirring and the wake* (`waveSimFrag`, `fields.stepWave`): a height field over a 24 m window around
+- *Stirring and the wake* (`waveSimFrag`, `fields.stepWave`): a height field over a 48 m window around
   the focus (6.25 cm texels, like the cursor's push), stepped by the wave equation every frame (in steps
   of at most 1/60 s). Each step the cursor's path presses the water down under a soft footprint by how
   fast it moves: moving over the water it leaves a trail of small rings (*cursor stirs the water*);
@@ -1485,8 +1489,9 @@ Anything else can be sown there too, but nothing grows on the magma.
   ash turned up has not bleached yet, till the wind has filled it (45 s in drifting ash, about six minutes in calm).
 - *Cuttings burn up.* The air that rises off the magma draws in what is cut beside it. What comes down on the magma
   flares, gives off a few sparks and is gone in under two seconds.
-- *Tufts can catch fire* (`fires.js`). About once a minute (*Embers and fires → Tufts catch fire*; 0 for never) one
-  beside the magma smoulders for a few seconds, burns down from the side it caught on, glows a while in its stubble, and
+- *Tufts can catch fire* (`fires.js`). Its heat tries places along the magma 18 times a second (`PACE`; × *Embers and
+  fires → Tufts catch fire*, 0 for never), a third as often for every 32 cm further off, none past 2.4 m. So the grass close by burns
+  again and again, about as often as it grows back, up to twice as quick, and a stride off it seldom does. One that catches smoulders for a few seconds, burns down from the side it caught on, glows a while in its stubble, and
   grows back. Melt thrown up by a stroke can light one too, and mowing a burning tuft puts it out.
 
 **Weather** (`W`; `SMOKE` in daylight.js):
@@ -1496,7 +1501,15 @@ Anything else can be sown there too, but nothing grows on the magma.
 | Calm | the clearest light, hardly any wind, the hot air wavering most |
 | Drifting ash (the default) | ash streaming over the ground in low banks, the grass swaying harder |
 | Ashfall | grey, flat light, flakes of ash coming down, and grooves filling in fast |
-| Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks |
+| Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks; and it rises (below) |
+
+**It rises in an eruption** (`riseLava` in main.js): by 20 cm (*Magma → Rises in an eruption*) in 20 s, and sinks back in 34 once
+the weather turns. It climbs its banks, spills over them in lobes where they are lower than that, and drowns the low slabs.
+How far out it reaches at each height is worked out from the bank's own shape (`lavaReach`, in fields.js and shaders.js: keep the two
+in step), and all else goes by that: its edge, its light, the rocks' hot feet, where one can sow. `lavaEdge` stays its edge
+on a calm day, which the banks, the rocks and the grass are laid out by; `lavaEdgeNow` is where it has got to. The grass its edge
+comes to is burnt down (`scorch`), in flames if it is in view and fewer than eight fires are burning, and grows back once the magma
+has left. The rock it leaves lies bare till ash has settled on it again, about a minute.
 
 The hours are `VOLCANO` in daylight.js: a grey-violet noon, an amber evening, a red sunset, and nights lit by the magma.
 
@@ -1718,10 +1731,121 @@ Not measured: how long its first load takes. Not looked at: other graphics cards
 For stills: `__paint.setMap('pink')` and `__paint.weather(key, settle)`; `__paint.saltAt(x, z)`: how far from the water
 (m, less than 0 in it), how far into the pink, how far into a patch of grass, and which side of the river (+ the flow's left).
 
+## The Beach (a ninth map)
+**Map** (`M`) goes on from the Exotic Stream to the Beach; `?map=beach` opens straight into it. A winding bar of pale
+sand lies between the open sea and a shallow lagoon, in natural colours: turquoise water, cream sand with mauve shadows,
+green grass. Waves run up the sand and draw off again, larger the rougher the weather, and the tide comes and goes with
+the hour. Beach grass grows in patches on the dry sand, four coconut palms lean out over it, and dark boulders lie in
+the surf. There is nothing else on it: no soil, no shells, no driftwood. The sand, its grooves, the water, the boulders
+and the grass are the systems the other maps had, taken further; the waves, the foam, the tide and the palms are new.
+
+**The land** (`beachAt`, `beachH`, `beachVeg` in shaders.js, and the same in `beach.js`: keep them in step).
+
+- *Two distances say it all:* how far out to sea a place lies from its edge at half tide, and how far in from the
+  lagoon's. The land's height, where the grass grows, the wet sand and the waves all go by those.
+- *The shore* swings in long bends into a bay in front of the camera, and has a row of small scallops along it, about
+  3.5 m apart (beach cusps). Farther out the bends straighten, so the waves come in straight and turn into the bay.
+- *It climbs one in ten* and stands about half a metre over the sea, so the middle of the view is dry at every tide;
+  only a storm's waves at high water run over it, and none past the top of the slope. Nowhere is the bed steeper than
+  the camera looks.
+
+**The tide** (`tideAt`). The sea rises and falls 16 cm with the hour, high at half past twelve by day and by night and
+low at half past six, which moves its edge by nearly 4 m. What the waves wet pales as soon
+as they draw off it and is dry in about 12 s (*Dries after a wave*, `beach.drains`; `soakSand`, `seaWetFrag`), so the dark sand follows each
+wave and the falling tide, and no strip above the water stays wet; the wind's ripples come back there as slowly as after rain. With
+the time of day standing still the sea stands still too. (*Sea and tide → Tide*: 0 for none.)
+
+**The waves** (`SURF` in shaders.js, and `beach.js`).
+
+- *How they come.* Over the shallows they slow down, so they draw closer together, and one that stands higher than about
+  0.6 of the depth breaks. Each is of its own size, and along its length it breaks here sooner, there later.
+- *Up the sand* each runs as a thin sheet, fast at first, and draws back more slowly; often the next one meets it. Its
+  edge rises and falls as a ball thrown up a slope does.
+- *Foam* is a web that closes over the more of it there is (`createLace` in grain.js): thick and white where a crest
+  breaks and at the front of the wash, then drawn out into threads round holes of clear water, and gone after a few
+  seconds. In the sun it is a warm white, in the shade and where it is thin a pale blue.
+- *What they do.* They smooth over whatever was raked where they run, lift cuttings and carry them up the sand and back,
+  and break on the boulders, which throws up spray. Those that come up the sand in front of the camera are heard one by
+  one, as they are seen.
+- *Behind them* the sand is a mirror for a few seconds, and then dark and dull as it drains.
+
+**The sea's colour** goes by its depth: the sand seen through it, pale aqua, turquoise, and blue far out, with soft
+darker patches as over weed. It mirrors the sky and the palms, and its waves' faces glow a little greener where they
+stand up. With the sun low, the sand under the shallows and the sky in them are one orange, so it shows more of its own
+green then and mirrors less (`seaLight` in main.js).
+
+**Where grass stands before the water** (`seaFrag`). The sea is drawn over the finished picture, by its depth. That has
+one depth to a pixel, but colours smoothed over four samples, so along a blade's thin tip mostly sand was left standing
+on the white foam, as brown specks. So the Beach's ground leaves 0 in the picture's alpha: what is there is how much of
+the pixel a blade, a frond or a boulder covers. The sea is laid behind that share.
+
+**The palms** (`palms.js`; `palmVert`, `palmFrag` in shaders.js). Four, each where it was put by hand, 1.6 to 2.4 m
+tall. A bent trunk ringed by its old fronds' scars; sixteen to eighteen fronds, upright in the middle, hanging at the
+sides and withered under them; a few nuts. A frond is a midrib with some two dozen pairs of leaflets, lit in two tones
+that meet along it. They sway, cast their shadows and are mirrored in the sea. Under a low sun a palm's shadow grows no
+longer than about three times its height, and is soft, so it still reads as a palm's. One that comes between the lens
+and the middle is seen through round the middle of the picture, trunk and all, as the Exotic Dunes' rocks are (`SEE`).
+
+**The boulders** (`SURFED` in rocks.js) are the Marsh's rocks with rounder shapes of their own: seven families, fifty
+stones, sixteen of them large. They stand where the waves run, and none on the dry sand.
+
+**The grass** is Stormgrass, which is beach grass, greyer and a little yellower here. It grows in patches on about a
+ninth of the sand, where no tide comes, and is cut and grows back as everywhere; any other grass can be sown.
+
+**Weather** (`W`; `SURF` in daylight.js):
+
+| Weather | Look | Waves: height, up the sand, one every |
+|---|---|---|
+| Calm | the clearest light, hardly any wind | 5 cm, 0.3 m, 4.4 s |
+| Breezy (the default) | sun and wind, a groove filling in within a minute | 14 cm, 1.2 m, 4.8 s |
+| Passing shower | the sun half gone, rain on the sea, the sand going darker | 17 cm, 1.4 m, 4.9 s |
+| Storm | grey, driving rain, the open water white with foam | 34 cm, 2.8 m, 5.4 s |
+
+(The usual wave's; the largest run nearly twice as far.) A sea gets up and lies down again within about ten seconds of
+the weather's change. The hours are `COAST` in daylight.js.
+
+**What it goes by.**
+
+- Two pictures (not kept here): a painting of a cove, for the flat bright sea with a few long strokes of foam, the wet
+  sand in soft tongues, the smooth dark boulders and the thin leaning palms; and one looking down on a winding sandbar,
+  for the emerald shallows, foam like marbled lace and a palm's long blue-lavender shadow. Taken as references, not
+  copied.
+- The edge of a wash moves nearly as a thrown ball does; it runs up faster and for less time than it runs back, as a
+  thin sheet; the next wave may overtake it
+  ([swash zone dynamics](https://www.coastalwiki.org/introduced/Swash_zone_dynamics),
+  [swash](https://en.wikipedia.org/wiki/Swash)). Scallops along a beach lie about one and a half times as far apart as
+  the wash runs up ([beach cusps](https://www.coastalwiki.org/introduced/Beach_Cusps)).
+- Shallows over pale sand are turquoise because water takes the reds first and the sand sends the rest back
+  ([why the ocean is blue](https://www.whoi.edu/know-your-ocean/did-you-know/why-is-the-ocean-blue)).
+- Painted foam is not plain white: bluish or lavender in the shade, a warm off-white in the light, white only on the
+  sunlit tops, with lacy edges, and little of it
+  ([painting waves](https://scienceinsights.org/how-to-paint-ocean-water-waves-color-light/),
+  [how to paint water](https://drawpaintacademy.com/how-to-paint-water/)).
+- A coconut palm has a slender, often leaning trunk and 25 to 35 arching fronds with 80 to 100 pairs of leaflets
+  ([Hawaii](https://www.ctahr.hawaii.edu/gsp/doc/Forestry/Little_Skolmen_CFT/CFT_Cocos_nucifera.pdf),
+  [Singapore](https://nparks.gov.sg/florafaunaweb/flora/5/6/5618)). Here there are fewer and broader ones, so they read
+  as shapes.
+
+**Cost.** Game camera, 1920×1080, noon, RTX 4070 laptop, by turns with the other maps, the best of three each: 8.3 ms a
+frame (9.3 in a storm, 8.1 at night, 8.6 zoomed right out), with the Meadow at 7.0, the Exotic Stream at 8.4, the Marsh
+at 10.7 and the Stream at 11.2. Once the sound has started, the first rake, cut, splash or change of weather takes no
+frame longer than about 30 ms.
+
+**Where it stands.** Looked at from the game camera from eight sides, at 5 to 13 m, from first light to night, and in
+all four weathers (not each with every other). `scripts/beachtest.mjs` tests how it behaves. The other eight maps were
+compared with the commit before, four views each (noon, a path mown, the evening in their roughest weather, the night):
+they come out the same, but for rounding (at most 0.05% of the pixels, by no more than 3 in 255: as much as one version
+differs from itself, run to run). Its sounds were chosen by what they were recorded from and measured, but nobody has
+listened to them yet. Not looked at: other graphics cards and other browsers.
+
+For stills: `__paint.setMap('beach')` and `__paint.weather(key, settle)`; `__paint.beachAt(x, z)`: how far out to sea,
+and how far in from the lagoon (m); `__paint.surf`: the waves and the tide now; `__paint.waterOver(x, z, height)`: how
+high the water stands there.
+
 ## The rocks
-On the Marsh's shores and the Stream's banks (`rocks.js`; `rockVert`, `rockFrag` in shaders.js). The first ones were
-smooth balls set down on the map: the grass stood through them, the ground ran up to them unchanged and
-the water only drew a line round them.
+On the Marsh's shores and the Stream's banks, and rounder ones in the Beach's surf (`rocks.js`; `rockVert`,
+`rockFrag` in shaders.js). The first ones were smooth balls set down on the map: the grass stood through them, the
+ground ran up to them unchanged and the water only drew a line round them.
 
 - *Shape.* A boulder worn down from a broken block: sixteen flat faces (a tilted top, shoulders, flanks, an
   underside) that meet at softly worn edges, each swayed a little so none is quite flat. Twelve shapes, each stretched
@@ -1967,7 +2091,7 @@ Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two vers
 | now | 5.8 | 4.9 | 4.6 | 8.6 | 11.8 |
 
 (The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run. And the Exotic Dunes after it: 6.9,
-with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0.)
+with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0. And the Beach: 8.3, with the Meadow at 7.0 and the Marsh at 10.7.)
 
 - **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
   and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
@@ -2000,22 +2124,27 @@ in the sand, froze the game for about a minute more, as the ground's trench shad
 | Stream | not measured | 11 s |
 | Volcano | (came later) | 6 s |
 | Exotic Dunes | (came later) | 7 s |
+| Exotic Stream | 20 s | 15.5 s |
+| Beach | 15.5 s | 12.5 s |
 
-(The times before are with each shader compiled on its own, to time it; without that the Meadow took 91 s.)
+(The times before are with each shader compiled on its own, to time it; without that the Meadow took 91 s. The last two rows were
+timed on another day, before and after more of the water went into loops (below); that day the Marsh went from 13 s to 11, the Stream from 16 to 13 and the Dunes from 8 to 7.)
 
 What keeps it short, for new shader code too:
 
 - **Loops the compiler can't count.** What is worked out several times over (a height at five points, a path's
   edge at nine) is a loop whose length comes from a uniform or `LOOP_N`, not several calls.
 - **Only the map's own code.** Materials set `LAND` (terrain and paint bakes), `COVER` and `SNOW_DIP` (the
-  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water,
+  ground), and `FLOWING` (the Stream) and `SANDY` (the Dunes' puddles, which run into what is raked beside them) on the water, with `SEA` (the Beach),
   `HOT` (the Volcano) or `MIST` (the Exotic Dunes) on the air and the finish, `VIOLET` (the Exotic Dunes, and what flies on the Exotic Stream) on the grass and what flies, and `SALT` (the Exotic Stream) on its grass and water, so a map compiles only what it draws. Before `SANDY` the grooves came along on the other water maps too, and the Marsh took 14 s, the Stream 16.
 - **All at once.** `compileAhead` (main.js) asks for everything a map draws with as it opens, and the browser
   compiles it in parallel. It covers what shows only later too: a path's trench, the cuttings, the Dunes' rain. What is drawn
   then and there (the bed's tile of stones) goes last: whatever is asked for after it waits for its shader.
 
-The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow.
-Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s; to the Exotic Dunes, 4). Between the Marsh and the Dunes the one's
+The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow. What it works out several
+times over (the ripples at four points, the grooves beside it, and on the Beach the waves along the ray) is in such loops since the Beach came, which took
+an eighth off the Marsh's first load, a sixth off the Dunes' and about a fifth off the others'.
+Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s; to the Exotic Dunes, 4; to the Beach, 7). Between the Marsh and the Dunes the one's
 water draws the other's till that has compiled (`waterNow`), so the game stands still for 3.3 s there, as before they were two, and not for 7.6.
 
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
@@ -2089,6 +2218,7 @@ over a few seconds, as the weather itself eases over:
 | **Marsh** | small water | marsh birds; frogs and crickets after dusk | rain, and with it the frogs by day too | blackbirds, a snipe, a frog |
 | **Stream** | the stream, louder as it rises | birds; crickets | a breeze, rain | a songbird, an owl |
 | **Exotic Stream** | the river | crickets, faintly | a breeze, salt blowing, a storm's gale | a raven, a poorwill at night |
+| **Beach** | the far surf, and each wave as it comes up the sand | crickets, faintly | a breeze, a rough sea's weight, rain, a storm's gale | gulls by day |
 | **Volcano** | magma, a rumble under it | | blowing ash, an eruption; tufts on fire | gas breaking through, a raven |
 
 It thunders only in a downpour. However many sound at once, they stay apart and don't turn to mud (`src/ambience.js`):
@@ -2142,9 +2272,10 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `npm run music -- <song> ...` | readies songs for the game (*The music*; needs ffmpeg, not the dev server) |
 | `node scripts/musictest.mjs` | tests the music as it is heard: records what Chrome plays, with short tones for songs, and checks that it is off until play is pressed, the fades, the pauses, the titles, the ribbon and the player in the panel; then a real song in the game itself |
 | `node scripts/soundtest.mjs` | tests the sounds: on every map, in every weather, at every hour that there is something to hear, not too loud and not muddy; every file; each grass, map, button and shortcut by its own sound; the settings; and what comes out at the speakers. Run it after putting in sounds of your own |
-| `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, what its settings and weathers do, and none of it on the other maps |
+| `node scripts/lavatest.mjs` | the Volcano: how the magma runs, the crust torn and closing, the ash raked, cuttings that burn up, tufts that catch fire, how it rises in an eruption, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/exotictest.mjs` | the Exotic Dunes: where the rocks stand and that none hides the middle, the mineral raked and drawn back over, its dust, its light after dark and at a touch, that nothing jumps between the sun's light and the moon's, Opalgrass, what its settings and weathers do, and none of it on the other maps |
 | `node scripts/pinktest.mjs` | the Exotic Stream: its land the same to the code as on the screen, no rocks, the salt stirred and settling, pink let into the river and carried off, its light after dark, Glasswort, its weathers, and none of it on the other maps |
+| `node scripts/beachtest.mjs` | the Beach: its land the same to the code as on the screen, the tide by the hour, the waves in each weather and that none lies past the crest of the sand, what a stroke leaves on dry sand and where they run, spray at the boulders, the palms seen through, the grass, that nothing jumps between the sun's light and the moon's, and none of it on the other maps (`SHOW=1` prints what it measured) |
 | `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |

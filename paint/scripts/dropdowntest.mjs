@@ -41,7 +41,7 @@ const search = (key) => page.evaluate((key) => {
   find.value = document.querySelector(`.panel [data-key="${key}"] .name`).textContent
   find.dispatchEvent(new Event('input'))
 }, key)
-const MAPS = ['Meadow', 'Snowfield', 'Dunes', 'Marsh', 'Stream', 'Volcano', 'Exotic Dunes', 'Exotic Stream']
+const MAPS = ['Meadow', 'Snowfield', 'Dunes', 'Marsh', 'Stream', 'Volcano', 'Exotic Dunes', 'Exotic Stream', 'Beach']
 
 test('a press opens the list under its box, a click on a row picks it', async () => {
   await page.mouse.click(...await middle('.pick'))

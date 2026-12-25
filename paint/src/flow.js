@@ -138,9 +138,9 @@ export function createCurrent() {
     life: 9,      // how long a flake lasts (s): its bubbles pop one after another all the while (floatFrag)
     crowd: 0.3,   // where flakes crowd together they run into each other and pop sooner (for each one touching)
     leaves: 0.12, // leaves per m² of water
-    back: 20, ahead: 20, // the stretch kept (m upstream and downstream of the focus)
+    back: 34, ahead: 34, // the stretch kept (m upstream and downstream of the focus)
   }
-  const MAXF = 2400, MAXL = 96
+  const MAXF = 4000, MAXL = 160
   // flakes and leaves: where (x, z), their drift (vx, vz), age, how long they last, size, seed, turn
   const mk = (n) => ({ n: 0, crowd: new Uint8Array(n), x: new Float32Array(n), z: new Float32Array(n), vx: new Float32Array(n), vz: new Float32Array(n), age: new Float32Array(n),
     life: new Float32Array(n), size: new Float32Array(n), seed: new Float32Array(n), ang: new Float32Array(n), max: n })

@@ -56,7 +56,8 @@ function strip() {
 //            stands there (m), floor the land's own height, and with slope how what is there rises (gx, gz);
 //          water(x, z, o): the water there, into o: x, z how it runs (m/s), turn (rad/s), level;
 //          keep(p, i): p.x[i], p.z[i] moved off the rocks and banks it has floated into;
-//          level(): how high the water stands (-Infinity: there is none) }
+//          level(): how high the water stands (-Infinity: there is none), at most;
+//          runs(): where it runs up the land and back (the Beach), how high it stands at (x, z) now, as (x, z) => m; else null }
 export function createClippings(material, world, max = 4096) {
   const geo = strip()
   const attr = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage)
@@ -98,7 +99,7 @@ export function createClippings(material, world, max = 4096) {
   // ---- made ------------------------------------------------------------------------------------------------
   // the ones whose places will be wanted in the next second and a half go now, so none is seen to be taken away: that is
   // the more of them the faster new ones come (rate, a second), and past what the ring can turn over fewer do (thin)
-  let born = 0, told = 0, rate = 0, fresh = 0
+  let born = 0, told = 0, rate = 0, fresh = 0, turn = 0
   const BUSY = max / 4.2
   const ahead = () => Math.min(max * 0.62, Math.max(max / 7, rate * 1.6)), thin = () => Math.min(1, BUSY / Math.max(rate, 1))
   function take() {
@@ -519,14 +520,15 @@ export function createClippings(material, world, max = 4096) {
     now = clock
     if (dt > 0) { rate += (fresh / dt - rate) * (1 - Math.exp(-2.5 * dt)); fresh = 0 }
     if (!alive) return
-    const n = Math.max(1, Math.ceil(dt * 30)), h = dt / n, level = world.level()
+    const n = Math.max(1, Math.ceil(dt * 30)), h = dt / n, level = world.level(), runs = world.runs?.()
+    turn++
     for (let i = 0; i < hi; i++) {
       const s = st[i]
       if (s === DEAD) continue
       const k = i * 4
       if (s === LIES) {
         if (now > C[k + 3]) kill(i)
-        else if (A[k + 1] < level - 0.02) { // (the water has risen over it: it lifts off)
+        else if (A[k + 1] < level - 0.02 && (!runs || (((i + turn) & 3) === 0 && A[k + 1] < runs(A[k], A[k + 2])))) { // (the water has risen over it: it lifts off)
           sample(i)
           if (onto[i] === ON.WATER) { st[i] = FLOATS; C[k + 2] = ON.WATER; vx[i] = vz[i] = 0; afloat(i); moved(i) }
         }
@@ -537,7 +539,7 @@ export function createClippings(material, world, max = 4096) {
         else if (dt > 0) {
           float(i, Math.min(dt, 0.2))
           // (and when it sinks away from under it, it is left on the ground)
-          if (level < gy[i] - 0.03) { sample(i, true); if (onto[i] !== ON.WATER) { st[i] = COMES; C[k + 2] = onto[i]; ty[i] = gy[i] + over(i); A[k + 3] = now; lie(i, U.gx, U.gz, onto[i]) } }
+          if (runs ? W.level < gy[i] - 0.002 : level < gy[i] - 0.03) { sample(i, true); if (onto[i] !== ON.WATER) { st[i] = COMES; C[k + 2] = onto[i]; ty[i] = gy[i] + over(i); A[k + 3] = now; lie(i, U.gx, U.gz, onto[i]) } }
         }
         moved(i)
         continue

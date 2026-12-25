@@ -5,14 +5,15 @@ import { LAVA_LAND, LAVA_W, lavaC, lavaDC, lavaHW, lavaEdge, lavaFrame } from '.
 // The Volcano's magma: a river of it a stride or two wide, and cracks that run off it into its banks, glowing. The
 // ground's shader draws it (magma, in groundFrag); here is what that reads, baked once as the map opens:
 //   the tile   the magma's surface: its plates of crust, its marbling, how both lie (lavaTileFrag)
-//   the chart  what lies where: the magma's edge, the ash, the cracks, its own frame round the rocks standing in it (lavaChartFrag)
+//   the chart  what lies where: the magma's edge, the ash, the cracks, its own frame round the rocks standing in it, and its
+//              banks' height, for how far it reaches when it rises (lavaChartFrag)
 //              (the cracks themselves are drawn from their lines, uSegs: a picture of them would be too coarse)
 //   the light  what all of it sheds on the land round it (lavaLightFrag)
 // and what moves: how far the surface has run, and where a stroke has torn its crust (tear, lavaTearFrag).
 
 const TILE = [12, 4.125] // m along the flow, across it
 const TRES = [2048, 704]
-const CHART = 64, CRES = 1024 // m, texels
+const CHART = 72, CRES = 1152 // m, texels
 const LRES = 512
 const SKIN = [48, 5.28], SRES = [1200, 132] // the crust as it is torn: m (along the flow it repeats, long after a tear has closed), texels
 const HEALS = 55 // s till a tear has closed
@@ -111,7 +112,7 @@ export function createLava(renderer, U) {
     return Object.assign(rt.texture, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }, o), rt
   }
   const tileRT = stack(TRES[0], TRES[1], 3, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 })
-  const chartRT = stack(CRES, CRES, 2, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping })
+  const chartRT = stack(CRES, CRES, 3, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping })
   const shrink = (tex) => { // (three makes no smaller copies of a stack it has drawn)
     const gl = renderer.getContext()
     renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, renderer.properties.get(tex).__webglTexture)
@@ -125,8 +126,8 @@ export function createLava(renderer, U) {
   const tileU = { uSize: { value: new THREE.Vector2(...TILE) }, uSrc: { value: dummy } }
   const tileM = [0, 1, 2].map((PASS) => mat(lavaTileFrag, tileU, { PASS }))
   const chartU = { uRect: { value: rect }, uAlong: { value: ALONG }, uNear: { value: dummy }, uStones: { value: dummy }, uCount: { value: 0 } }
-  const chartM = [0, 1].map((LAYER) => mat(lavaChartFrag, chartU, { LAYER, LAND: 4 }))
-  const lightU = { uSrc: { value: dummy }, uChart: { value: chartRT.texture }, uDir: { value: new THREE.Vector4() }, uNear: { value: lightRT[1].texture }, uMid: { value: lightRT[2].texture }, uWide: { value: lightRT[3].texture } }
+  const chartM = [0, 1, 2].map((LAYER) => mat(lavaChartFrag, chartU, { LAYER, LAND: 4 }))
+  const lightU = { uSrc: { value: dummy }, uChart: { value: chartRT.texture }, uDir: { value: new THREE.Vector4() }, uNear: { value: lightRT[1].texture }, uMid: { value: lightRT[2].texture }, uWide: { value: lightRT[3].texture }, uMagL: U.uMagL }
   const lightM = [0, 1, 2].map((PASS) => mat(lavaLightFrag, lightU, { PASS }))
 
   U.uMagS.value = tileRT.texture
@@ -174,7 +175,12 @@ export function createLava(renderer, U) {
     chartM.forEach((m, i) => draw(m, chartRT, i))
     chartU.uNear.value.dispose()
     chartU.uNear.value = dummy
-    // its light
+    shine()
+  }
+  // its light, from as far out as it reaches now
+  let shone = 0
+  function shine() {
+    shone = U.uMagL.value.x
     lightU.uSrc.value = dummy
     draw(lightM[0], lightRT[0])
     const blur = (from, to, m) => {
@@ -194,6 +200,9 @@ export function createLava(renderer, U) {
   // run: how far the surface has gone (m in its own frame); slow: the clock its crust gathers and breaks up by
   const at = { run: 0, slow: 0 }
   function step(dt, speed) {
+    // (its light is worked out again for every centimetre it rises or falls)
+    const L = U.uMagL.value.x
+    if (made && (Math.abs(L - shone) > 0.01 || (L === 0 && shone !== 0))) shine()
     at.run += dt * speed
     at.slow += dt
     // (kept small, for the shader's floats: a whole number of tiles, for every scale the tile is read at)

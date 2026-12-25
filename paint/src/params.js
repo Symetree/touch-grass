@@ -76,7 +76,7 @@ export const DEFAULTS = {
   // within `spread` of the focus. Each of `count` beams shows for `life` of its cycle (about `period` s),
   // easing in, holding with a slow flicker, easing out, then lands on another light spot; on average
   // count x life are in view. A beam is a bundle of finer shafts (`streaks` sets how much they vary).
-  rays: { count: 4, period: 26, life: 0.6, spread: 7, step: 5.5, radius: 0.85, height: 3.5, air: 0.5, ground: 0.08, streaks: 0.75, color: '#f7e98a' },
+  rays: { count: 4, period: 26, life: 0.6, spread: 10, step: 5.5, radius: 0.85, height: 3.5, air: 0.5, ground: 0.08, streaks: 0.75, color: '#f7e98a' },
   blades: {
     density: 650, // blades per m^2 (lighter: 950 looked nearly the same and cost 1.4 ms more)
     perClump: 8,
@@ -153,10 +153,10 @@ export const DEFAULTS = {
   // weather (Weather list, W): calm / drifting ash / ashfall / eruption (SMOKE in daylight.js). Its ash is the Dunes'
   // sand by another name, and what they share is as there: grass .. refill. The magma: flow, how fast it runs (× about
   // 0.3 m/s); heat, how much of its crust is torn open (0 as it is .. 1 all but gone; less than 0, more crust); crust,
-  // how much of it there is; cracks, how many run off it into the banks. glow: how much of its light falls on the
+  // how much of it there is; cracks, how many run off it into the banks; rise, how high it comes up over its calm level in an eruption (m). glow: how much of its light falls on the
   // land; bloom, how far it glows in the finish
   volcano: { weather: 'breezy', grass: 0.5, base: 0.6, slope: 0.65, shade: 0.34, ripples: 0.14, groove: 0.13, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
-    flow: 1, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
+    flow: 1, rise: 0.2, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
   // the Exotic Dunes map (Map list, M): peach sand with rust-red rocks standing in it, and a shimmering mineral drifted among
   // them (EXOTIC keys in daylight.js; exotic.js, formations.js). weather (Weather list, W): calm / shimmer / violet haze /
   // glitter storm (SHIMMER in daylight.js). What it shares with the Dunes' sand is as there: grass .. refill. sunAz: where its sun
@@ -175,6 +175,13 @@ export const DEFAULTS = {
   // much of it a stroke by the water sets running down the river
   pink: { weather: 'breezy', grass: 0.6, base: 0.85, slope: 0.9, shade: 0.45, ripples: 0, groove: 0.055, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 0.8, hold: 0.3, refill: 45,
     flow: 1, absorb: 5, deep: 0, stir: 1, crust: 1, glow: 1, mist: 1, grains: 1, bleed: 1 },
+  // the Beach map (Map list, M): a bay of pale sand between the sea and a shallow lagoon, with beach grass on its dune (COAST keys in
+  // daylight.js; BEACH in shaders.js; beach.js). weather (Weather list, W): calm / breezy / passing shower / storm (SURF in daylight.js), which the
+  // waves go by too. What it shares with the Dunes' sand is as there: grass .. dries. drains, how long what a wave has wet takes to dry (s). tide, how far the sea rises and falls with the hour (x
+  // BEACH.TIDE m); surf, how high the waves stand and how far they run up the sand; foam, how much of it they leave; absorb, how fast the water's
+  // colour closes over the sand; palms, how many of its four stand (PALMS in palms.js); boulders, how many of its families of them (SURFED in rocks.js)
+  beach: { weather: 'breezy', grass: 0.5, base: 0.84, slope: 0.72, shade: 0.42, ripples: 0.42, groove: 0.1, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 0.9, hold: 0.5, refill: 45, dries: 40, drains: 12,
+    tide: 1, surf: 1, foam: 1, absorb: 2.4, palms: 0, boulders: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
@@ -201,7 +208,7 @@ export const DEFAULTS = {
   // the bank and back with the wavelets (1; 0 still), which the glint and the foam at it ride
   // look: how the rocks and the bed are drawn: 'natural' (worn, pitted stone; packed cobbles and gravel) or 'painted'
   // (each face a clean tone, warm with blue-lilac shade; a few large soft stones on smooth sand)
-  marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 4800, splashes: 1800, rings: 1, veils: 1, mist: 1, wet: 1,
+  marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 8000, splashes: 3900, rings: 1, veils: 1, mist: 1, wet: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
     stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1,
     margin: 1, under: 0.8, moss: 1 }, // where the grass meets the water: how far it steps down to it, the shade under its edge, moss on the bank
@@ -249,14 +256,15 @@ export const DEFAULTS = {
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does
-  cam: { pitch: 32, dist: 9, fov: 35, minDist: 5, maxDist: 13 },
+  cam: { pitch: 32, dist: 16, fov: 35, minDist: 5, maxDist: 20 },
   // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
-  // does: the foreground blurs fast, the distance approaches a maximum.
-  dof: { on: true, band: 0.28, aperture: 1.15, maxBlur: 14, sideFrom: 0.5, sideAmt: 0.32, sideBottom: 0.3, debug: false, lowCam: false },
+  // does: the foreground blurs fast, the distance approaches a maximum. All of it is so from close to (up to 9 m);
+  // zoomed out it weakens, to `wide` of that from 16 m.
+  dof: { on: true, wide: 0.5, band: 0.28, aperture: 1.15, maxBlur: 14, sideFrom: 0.5, sideAmt: 0.32, sideBottom: 0.3, debug: false, lowCam: false },
   // level of detail. Near blades fill a squared ellipse around the focus that is sized from the
   // camera each frame (screen bottom to where blur has set in); far blades, sparse and wide, fill
   // a ring beyond; past that the ground takes the canopy's tone. All of it fades by dithering.
-  lod: { nearTile: 21, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 36, farRadius: 17, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
+  lod: { nearTile: 28, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 56, farRadius: 27.5, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
   // interaction fades with blur: full strength where sharp, none where the blur is at blurHi
   // drag: what a left-drag does (mow; the paint tools are for tuning the look)
   interact: { blurLo: 0.05, blurHi: 0.5, drag: 'mow' },

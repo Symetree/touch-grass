@@ -132,7 +132,7 @@ describe('the sounds', { concurrency: 3 }, () => {
         assert.equal(calling(a).thunder > 0, a.rain > 0.8, `thunder: ${at(a)}`)
         for (const b of states) if (b.map === a.map && b.hour === a.hour && b.rain > a.rain) assert.ok(rain(b) > rain(a), `${at(b)} against ${a.sky}`)
       }
-      assert.deepEqual([...new Set(states.filter((a) => a.rain).map((a) => a.map))], ['meadow', 'desert', 'marsh', 'stream', 'beach'])
+      assert.deepEqual([...new Set(states.filter((a) => a.rain).map((a) => a.map))], ['meadow', 'desert', 'marsh', 'stream', 'beach', 'basalt'])
     })
     await t.test('has birds by day and crickets after dusk, which make way for the rain', () => {
       for (const a of states) {
@@ -243,7 +243,7 @@ describe('the sounds', { concurrency: 3 }, () => {
     ['snow', [0.5], ['touch/snow', 'cut/fescue']], ['desert', [0.2, 0.3], ['touch/sand', 'cut/stormgrass']], ['marsh', [0.4, 0.6, 0.75], ['touch/splash', 'touch/water', 'cut/reeds']],
     ['stream', [0.4, 0.6, 0.75], ['touch/water', 'cut/fescue']], ['volcano', [0.4, 0.6, 0.75], ['touch/magma', 'touch/ash', 'cut/ashgrass']],
     ['exotic', [0.4, 0.55, 0.7], ['touch/sand']], ['pink', [0.2, 0.4, 0.6, 0.75], ['touch/water', 'touch/sand']],
-    ['beach', [0.12, 0.45, 0.75], ['touch/water', 'touch/sand', 'cut/stormgrass']],
+    ['beach', [0.12, 0.45, 0.75], ['touch/water', 'touch/sand', 'cut/stormgrass']], ['basalt', [0.2, 0.45, 0.75], ['touch/water', 'cut/fescue']],
   ]) test(`what a stroke goes through is heard: ${map}`, async () => {
     const page = await awake(map)
     for (const y of where) await stroke(page, y)

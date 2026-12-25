@@ -43,7 +43,9 @@ test('every setting is in the panel once, but for those the HUD has', async () =
   assert.deepEqual([twice, unknown, off], [[], [], []])
   // (and what the cut blades of the Snowfield, the Dunes, the Volcano, the Exotic Dunes, the Exotic Stream and the Beach have of their own, but for their height)
   const own = ['beach.stubble.foot', 'beach.stubble.tuft', 'pink.stubble.foot', 'pink.stubble.tuft', 'exotic.stubble.foot', 'exotic.stubble.tuft', 'volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
-  assert.deepEqual(missing.sort(), ['beach.weather', 'cam.dist', 'exotic.weather', 'marsh.weather', 'meadow.weather', 'pink.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
+  // (nor what the Exotic Beach's stone has no use for: it takes no rake, no wind and no ripples)
+  own.push('basalt.stubble.foot', 'basalt.stubble.tuft', ...['base', 'groove', 'hold', 'refill', 'ripples', 'shade', 'slope', 'spray'].map((k) => `basalt.${k}`))
+  assert.deepEqual(missing.sort(), ['basalt.weather', 'beach.weather', 'cam.dist', 'exotic.weather', 'marsh.weather', 'meadow.weather', 'pink.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
 })
 
 test('it is shut at first; its chip and ` open and shut it', async () => {
@@ -58,7 +60,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)
@@ -161,8 +163,8 @@ test('switches and colours', async () => {
 
 test('the search finds a setting in any tab and on any map, and lets go of it', async () => {
   await search('foam')
-  assert.deepEqual(await seen('.row'), ['beach.foam', 'stream.foam', 'marsh.foam'])
-  assert.deepEqual(await seen('.where'), ['Beach', 'Stream', 'Marsh, Stream, Exotic Stream'])
+  assert.deepEqual(await seen('.row'), ['beach.foam', 'basalt.foam', 'stream.foam', 'marsh.foam'])
+  assert.deepEqual(await seen('.where'), ['Beach', 'Exotic Beach', 'Stream', 'Marsh, Stream, Exotic Stream'])
   await search('wind strength')
   assert.deepEqual(await seen('.row'), ['wind.strength'])
   await search('volume')

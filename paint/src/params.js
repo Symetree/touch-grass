@@ -182,6 +182,12 @@ export const DEFAULTS = {
   // colour closes over the sand; palms, how many of its four stand (PALMS in palms.js); boulders, how many of its families of them (SURFED in rocks.js)
   beach: { weather: 'breezy', grass: 0.5, base: 0.84, slope: 0.72, shade: 0.42, ripples: 0.42, groove: 0.1, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 0.9, hold: 0.5, refill: 45, dries: 40, drains: 12,
     tide: 1, surf: 1, foam: 1, absorb: 2.4, palms: 0, boulders: 1 },
+  // the Exotic Beach map (Map list, M): a headland of basalt columns standing in deep water, grown over on top (BASALT keys in daylight.js; basalt.js). weather
+  // (Weather list, W) as the Beach's, and its swell goes by it. grass, how far it closes over the tops; dries, how long the stone stays wet (s); surf, how high
+  // the swell runs; foam, how much of it is beaten white; absorb, how soon the deep water hides what stands in it; shafts, how strongly the sun's beams show in it;
+  // fish, how often a few of them come by (fish.js; 0 never); glow, how strongly the sea lights up at night
+  basalt: { weather: 'breezy', grass: 0.8, base: 0.3, slope: 0, shade: 0, ripples: 0, groove: 0, stubble: { height: 1.4, foot: 0.1, tuft: 0.6 }, spray: 0, hold: 0.4, refill: 45, dries: 14,
+    surf: 1, foam: 1, absorb: 1, shafts: 1, fish: 1, glow: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

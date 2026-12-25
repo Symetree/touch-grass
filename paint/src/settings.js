@@ -19,7 +19,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach'], RAINS = ['meadow', 'desert', ...WATER, 'beach']
+const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach', 'basalt'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach', 'basalt'], RAINS = ['meadow', 'desert', ...WATER, 'beach', 'basalt']
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -220,6 +220,20 @@ export const TABS = [
       num('beach.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'in a breeze; where a wave runs over it, at once' }),
       num('beach.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
     ], { maps: ['beach'] }),
+    // the Exotic Beach
+    section('Deep sea', [
+      num('basalt.surf', 'Waves', 0, 1.6, 0.01, '×', { tip: 'how high the swell stands and how far up the steps it washes, beside what the weather makes of it' }),
+      num('basalt.foam', 'Foam', 0, 1.6, 0.01, '×'),
+      num('basalt.absorb', 'Murkiness', 0.2, 3, 0.01, '×', { tip: 'how soon the columns are lost in the deep' }),
+      num('basalt.shafts', 'Light shafts', 0, 1.6, 0.01, '×', { tip: 'the sun standing in the deep in beams' }),
+      num('basalt.fish', 'Fish', 0, 3, 0.05, '×', { tip: 'how often a few come by; 0 keeps them away' }),
+      num('basalt.glow', 'Glow by night', 0, 2, 0.01, '×', { tip: 'the light the sea gives off after dark where it is stirred' }),
+    ], { maps: ['basalt'] }),
+    section('Basalt', [
+      num('basalt.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how far it closes over the columns' }),
+      num('basalt.dries', 'Dries after a wave', 5, 200, 1, 's', { tip: 'in clear sun' }),
+      num('basalt.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['basalt'] }),
     // the Stream, and the water it shares with the Marsh (and, some of it, with the Exotic Stream)
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
@@ -276,7 +290,7 @@ export const TABS = [
       num('marsh.drops', 'Streaks', 0, 8000, 50, '', { tip: 'in a downpour; fewer in lighter rain' }),
       num('marsh.splashes', 'Splashes', 0, 5200, 25),
       num('marsh.veils', 'Veils far off', 0, 2, 0.01),
-      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER, 'beach'] }),
+      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER, 'beach', 'basalt'] }),
       num('marsh.wet', 'Wet grass', 0, 2, 0.01, '', { tip: 'how much the rain deepens it' }),
       num('meadow.dries', 'Dries after', 1, 120, 1, 's', { maps: ['meadow'] }),
     ], { maps: RAINS, tip: 'shared by every map it rains on' }),

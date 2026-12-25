@@ -28,7 +28,7 @@ before(async () => {
     window.half = (h) => { const e = (h >> 10) & 31, f = h & 1023, s = h & 32768 ? -1 : 1; return s * (e ? 2 ** (e - 15) * (1 + f / 1024) : (2 ** -14 * f) / 1024) }
     // how much pink there is in the river, and where along it that is, on average (m)
     window.dye = () => {
-      const w = g.fields.W.wave, N = 384, seen = g.fields.waveRT()
+      const w = g.fields.W.wave, N = Math.round(w.size / w.texel), seen = g.fields.waveRT()
       const a = window.floats(seen)
       let sum = 0, at = 0, most = 0
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = window.half(a[(j * N + i) * 4 + 2]); sum += v; at += v * (w.rect.x + (i + 0.5) / N * w.rect.z); most = Math.max(most, v) }

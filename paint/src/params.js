@@ -76,7 +76,7 @@ export const DEFAULTS = {
   // within `spread` of the focus. Each of `count` beams shows for `life` of its cycle (about `period` s),
   // easing in, holding with a slow flicker, easing out, then lands on another light spot; on average
   // count x life are in view. A beam is a bundle of finer shafts (`streaks` sets how much they vary).
-  rays: { count: 4, period: 26, life: 0.6, spread: 7, step: 5.5, radius: 0.85, height: 3.5, air: 0.5, ground: 0.08, streaks: 0.75, color: '#f7e98a' },
+  rays: { count: 4, period: 26, life: 0.6, spread: 10, step: 5.5, radius: 0.85, height: 3.5, air: 0.5, ground: 0.08, streaks: 0.75, color: '#f7e98a' },
   blades: {
     density: 650, // blades per m^2 (lighter: 950 looked nearly the same and cost 1.4 ms more)
     perClump: 8,
@@ -208,7 +208,7 @@ export const DEFAULTS = {
   // the bank and back with the wavelets (1; 0 still), which the glint and the foam at it ride
   // look: how the rocks and the bed are drawn: 'natural' (worn, pitted stone; packed cobbles and gravel) or 'painted'
   // (each face a clean tone, warm with blue-lilac shade; a few large soft stones on smooth sand)
-  marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 4800, splashes: 1800, rings: 1, veils: 1, mist: 1, wet: 1,
+  marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 8000, splashes: 3900, rings: 1, veils: 1, mist: 1, wet: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
     stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1,
     margin: 1, under: 0.8, moss: 1 }, // where the grass meets the water: how far it steps down to it, the shade under its edge, moss on the bank
@@ -256,14 +256,15 @@ export const DEFAULTS = {
   // the game camera: perspective, low and close, orbiting a focus point on the ground
   // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
   // and the map ends where the widest view does
-  cam: { pitch: 32, dist: 9, fov: 35, minDist: 5, maxDist: 13 },
+  cam: { pitch: 32, dist: 16, fov: 35, minDist: 5, maxDist: 20 },
   // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
-  // does: the foreground blurs fast, the distance approaches a maximum.
-  dof: { on: true, band: 0.28, aperture: 1.15, maxBlur: 14, sideFrom: 0.5, sideAmt: 0.32, sideBottom: 0.3, debug: false, lowCam: false },
+  // does: the foreground blurs fast, the distance approaches a maximum. All of it is so from close to (up to 9 m);
+  // zoomed out it weakens, to `wide` of that from 16 m.
+  dof: { on: true, wide: 0.5, band: 0.28, aperture: 1.15, maxBlur: 14, sideFrom: 0.5, sideAmt: 0.32, sideBottom: 0.3, debug: false, lowCam: false },
   // level of detail. Near blades fill a squared ellipse around the focus that is sized from the
   // camera each frame (screen bottom to where blur has set in); far blades, sparse and wide, fill
   // a ring beyond; past that the ground takes the canopy's tone. All of it fades by dithering.
-  lod: { nearTile: 21, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 36, farRadius: 17, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
+  lod: { nearTile: 28, fade: 0.3, blurReach: 0.5, thinFrom: 1.1, thinMin: 0.3, farTile: 56, farRadius: 27.5, farDensity: 110, farWidth: 2.4, farHeight: 1.05 },
   // interaction fades with blur: full strength where sharp, none where the blur is at blurHi
   // drag: what a left-drag does (mow; the paint tools are for tuning the look)
   interact: { blurLo: 0.05, blurHi: 0.5, drag: 'mow' },

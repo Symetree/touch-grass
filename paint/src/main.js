@@ -293,7 +293,7 @@ const groundGrid = (N) => {
   }
   return g
 }
-const grids = { coarse: groundGrid(220), fine: null } // (fine: the Volcano's and the exotic maps', whose banks rise within a stride; made when it is first opened)
+const grids = { coarse: groundGrid(300), fine: null } // (fine: the Volcano's and the exotic maps', whose banks rise within a stride; made when it is first opened)
 const ground = new THREE.Mesh(grids.coarse, groundMats.meadow)
 ground.frustumCulled = false
 scene.add(ground)
@@ -325,8 +325,8 @@ dressed(stalks)
 scene.add(stalks)
 // clover's trefoil leaves, three per near clump (only drawn where clover grows)
 // the Marsh's reed beds and lily pads (only there), each on a tile of its own around the focus
-const reeds = new THREE.Mesh(buildReeds(), mat(S.reedVert, S.toneFrag, { side: THREE.DoubleSide }, {
-  uReedTile: { value: new THREE.Vector4(0, 0, 40, 0.72) }, uReed: { value: new THREE.Vector4() },
+const reeds = new THREE.Mesh(buildReeds(64), mat(S.reedVert, S.toneFrag, { side: THREE.DoubleSide }, {
+  uReedTile: { value: new THREE.Vector4(0, 0, 64, 0.88) }, uReed: { value: new THREE.Vector4() },
   uReedRows: { value: new THREE.Vector4(ROW.rainreed, ROW.petalOrange, ROW.wither, 0) },
 }))
 reeds.frustumCulled = false
@@ -353,8 +353,8 @@ const palms = createPalms(renderer, {
 scene.add(palms.group)
 const forms = createFormations(renderer, mat, U) // (and the Exotic Dunes': formations.js)
 scene.add(forms.group)
-const lilies = new THREE.Mesh(buildLilies(), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
-  uLilyTile: { value: new THREE.Vector4(0, 0, 36, 0.72) }, uLily: { value: new THREE.Vector4() },
+const lilies = new THREE.Mesh(buildLilies(60), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
+  uLilyTile: { value: new THREE.Vector4(0, 0, 60, 0.88) }, uLily: { value: new THREE.Vector4() },
   uLilyRows: { value: new THREE.Vector4(ROW.base, ROW.cloverWhite, ROW.petalPink, ROW.petalGold) },
   ...WAVEU,
 }))
@@ -402,7 +402,9 @@ scene.add(clippings.mesh)
 // snowflakes and flying sand: a quad each, as many as P.snow.flakes or P.sand.grains can ask for; each
 // is out or not by its own threshold against its part's share (uFlake2.w, uGrain.w). Rain takes the
 // first RAIN_DROPS as its streaks and the rest, in order, as its splashes' droplets (six to a drop)
-const FLAKES_MAX = 7200, RAIN_DROPS = 4800
+const FLAKES_MAX = 13200, RAIN_DROPS = 8000
+// (how wide a box round the focus they fill, m; and of what the wind carries, so many more than P says, which is for one 26 m wide)
+const RAIN_BOX = 27, BLOWN_BOX = 36, BLOWN_MORE = 1.5
 const flakes = (() => {
   const g = new THREE.InstancedBufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
@@ -435,7 +437,7 @@ ashes.frustumCulled = ashes.visible = false
 ashes.renderOrder = 5
 scene.add(ashes)
 // fireflies over the Meadow at night (fireflies.js), and the picture their light is gathered in
-const FLYL = 2 * FLY_R + 3, flyRT = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false })
+const FLYL = 2 * FLY_R + 3, flyRT = new THREE.WebGLRenderTarget(384, 384, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false })
 const FLY_LIT = [0.51, 0.71, 0.3] // the colour of the grass they light
 const FLYU = { uFlySize: { value: 0.27 }, uFlyReach: { value: 1.7 } }
 const fireflies = createFireflies(
@@ -486,8 +488,9 @@ function mirrorOf(blades) {
 // how high its tufts stand over the near tile (clumpTops); what stands round the focus now; and how high the
 // shadows reach there. The window holds the near tile and moves by 75 cm at a time, whole texels of both and of the softer copies the
 // shadows are read from, so nothing in it crawls as the view turns
-const TOPS = 1024, SHADE_WIN = 24, SHADE_SNAP = SHADE_WIN / 32
-const tops = { value: new THREE.DataTexture(new Uint8Array(TOPS * TOPS), TOPS, TOPS, THREE.RedFormat, THREE.UnsignedByteType) }, topTile = { value: 21 }
+// (from close to, 24 m of it; zoomed out, the whole of the tile)
+const TOPS = 1024, nearIs = () => Math.max(U.uNearC.value.z, U.uNearC.value.w) > 8.6
+const tops = { value: new THREE.DataTexture(new Uint8Array(TOPS * TOPS), TOPS, TOPS, THREE.RedFormat, THREE.UnsignedByteType) }, topTile = { value: 28 }
 Object.assign(tops.value, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
 const shadeOpts = { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }
 const topRT = new THREE.WebGLRenderTarget(1024, 1024, { ...shadeOpts, format: THREE.RedFormat })
@@ -500,7 +503,7 @@ U.uGrassSh.value = shadeRT.texture
 const shadesGrass = (map = world.map) => map === 'meadow' || rainy(map)
 function drawGrassShade() {
   if (U.uGrassK.value.x <= 0) return
-  const c = U.uNearC.value, s = SHADE_SNAP, d = U.uSunDir.value
+  const c = U.uNearC.value, SHADE_WIN = nearIs() ? P.lod.nearTile + 3 : 24, s = SHADE_WIN / 32, d = U.uSunDir.value
   U.uGrassK.value.w = 1.18 - 0.075 * Math.min(1.5, d.y / Math.max(Math.hypot(d.x, d.z), 1e-3)) // (measured: the mean of shadeRT.r over its grass's height)
   U.uGrassShRect.value.set(Math.round(c.x / s) * s - SHADE_WIN / 2, Math.round(c.y / s) * s - SHADE_WIN / 2, SHADE_WIN, SHADE_WIN)
   pass(topMat, topRT)
@@ -509,7 +512,7 @@ function drawGrassShade() {
 // ---- the shadows the plants cast (shaders: CAST) -------------------------------------------------------------
 // The near plants drawn again, laid down along the light onto the ground round the focus (seen from straight above). The
 // window moves by whole texels of its softer copies too, so nothing in it crawls
-const CAST = 2048, CAST_WIN = 22, CAST_SNAP = (CAST_WIN / CAST) * 32
+const CAST = 2048
 const castRT = new THREE.WebGLRenderTarget(CAST, CAST, { type: THREE.UnsignedByteType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true })
 const castScene = new THREE.Scene(), castCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 const casters = [near, stalks, trefoils, reeds, clippings.mesh].map((of) => {
@@ -527,7 +530,8 @@ function drawCast() {
   const K = U.uCastK.value
   // (an untouched Meadow shows no open ground for them to fall on)
   if ((K.x <= 0 && K.y <= 0) || (world.map === 'meadow' && !sown.size && state.now > cutUntil)) { U.uCastRect.value.z = 0; return }
-  const c = U.uNearC.value, s = CAST_SNAP
+  const c = U.uNearC.value, CAST_WIN = nearIs() ? P.lod.nearTile + 1 : 22, s = (CAST_WIN / CAST) * 32
+  K.w = CAST_WIN / CAST
   U.uCastRect.value.set(Math.round(c.x / s) * s - CAST_WIN / 2, Math.round(c.y / s) * s - CAST_WIN / 2, CAST_WIN, CAST_WIN)
   if (castOf !== near.geometry) {
     castOf = near.geometry
@@ -952,7 +956,7 @@ function syncUniforms() {
   U.uStub3.value.set(St.tuft, world.map === 'snow' ? P.snow.floor : 0, quickS(P), 0)
   U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
   const gs = P.grassShade, shades = shadesGrass()
-  U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, CAST_WIN / CAST)
+  U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, U.uCastK.value.w || 22 / CAST)
   U.uCastL.value = 1
   U.uGrassK.value.set(shades ? gs.amount : 0, gs.depth, shades ? gs.tufts : 0, 1.1)
   spTable.set(P)
@@ -1923,12 +1927,14 @@ const _f = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3
 // the lens: how blurred a point at view distance d is (0 sharp .. 1 fully), exactly as the DOF pass sees it
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
 // sideways blur at screen x, y (-1 .. 1; y = -1 is the bottom), as cocAt() in the shader
-const sideBlur = (x, y = 0) => (blurOn() ? smooth(P.dof.sideFrom, 1, Math.abs(x)) * P.dof.sideAmt * (P.dof.sideBottom + (1 - P.dof.sideBottom) * smooth(0, 0.55, (y + 1) / 2)) : 0)
+// (F: how far off the focus is. The further the view is zoomed out, the weaker all of it: dof.wide)
+const lens = (F) => 1 + (P.dof.wide - 1) * smooth(9, 16, F)
+const sideBlur = (F, x, y = 0) => (blurOn() ? smooth(P.dof.sideFrom, 1, Math.abs(x)) * P.dof.sideAmt * lens(F) * (P.dof.sideBottom + (1 - P.dof.sideBottom) * smooth(0, 0.55, (y + 1) / 2)) : 0)
 const blurOn = () => P.dof.on && (P.view.camera === 'game' || P.dof.lowCam)
 function blurAt(d, F, x = 0, y = 0) {
   const rel = Math.abs(d - F) / Math.max(d, 1e-3)
-  const a = Math.min(1, Math.max(0, (rel - P.dof.band) * P.dof.aperture))
-  return Math.max(a, sideBlur(x, y))
+  const a = Math.min(1, Math.max(0, (rel - P.dof.band) * P.dof.aperture * lens(F)))
+  return Math.max(a, sideBlur(F, x, y))
 }
 // how strongly the tools act at a ground point: full where sharp, easing out through the blur
 function reachAt(x, z) {
@@ -1941,6 +1947,7 @@ function reachAt(x, z) {
 }
 // Size the near zone from the camera each frame: from the screen's bottom edge (where the ground
 // first shows) out to where the blur reaches lod.blurReach. Far blades take over beyond, in the blur.
+const NEAR_R = 8.57 // (m: how far it reaches from close to)
 function updateZones() {
   const cam = camera(), L = P.lod
   focusPoint(_f)
@@ -1955,20 +1962,21 @@ function updateZones() {
   const pitch = Math.atan2(h, fh), half = (cam.fov * D2R) / 2
   const bottom = pitch + half < Math.PI / 2 - 0.01 ? h / Math.tan(pitch + half) : 0
   const back = Math.max(1.5, fh - bottom + 1.2) // focus to the screen's bottom edge, plus blade lean
-  const rel = P.dof.band + L.blurReach / Math.max(P.dof.aperture, 0.01)
+  const k = lens(F), rel = P.dof.band + L.blurReach / Math.max(P.dof.aperture * k, 0.01)
   const dReach = rel < 0.95 ? F / (1 - rel) : F * 20
   const ahead = Math.max(2, Math.sqrt(Math.max(0, dReach * dReach - h * h)) - fh + 1)
   // the squared ellipse reaches 2^(1/4) x its radius on the diagonal: keep that inside the tile at any yaw
-  const maxR = (L.nearTile / 2 - 0.3) / 1.19
+  // (and close to, no further than there is need of: what is past that would be drawn for nothing)
+  const maxR = Math.min((L.nearTile / 2 - 0.3) / 1.19, NEAR_R * Math.max(1, F / 9))
   // radius so the fully dense part (inside the edge fade) spans back..ahead; when the tile caps it,
   // keep the foreground covered and let the far end come in sooner
   const solid = 1 - L.fade
   const along = Math.min(maxR, (back + ahead) / 2 / solid)
   // across: out to where the side blur reaches the same amount (or the screen edge)
   let xReach = 1
-  if (blurOn() && P.dof.sideAmt > L.blurReach) {
+  if (blurOn() && P.dof.sideAmt * k > L.blurReach) {
     let lo = P.dof.sideFrom, hi = 1
-    for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (sideBlur(m) < L.blurReach) lo = m; else hi = m }
+    for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (sideBlur(F, m) < L.blurReach) lo = m; else hi = m }
     xReach = lo
   }
   const wide = Math.min(maxR, (dReach * Math.tan(half) * cam.aspect * xReach + 1) / solid)
@@ -1989,10 +1997,10 @@ function updateZones() {
   // thin the near blades past the focus (lod.thinFrom x the focus distance)
   U.uThin.value.set(F * L.thinFrom, L.thinMin, _f.y, 0)
   // the lens
-  DOF.uDof.value.set(F, P.dof.band, P.dof.aperture, (P.dof.maxBlur / 2) * (sceneRT.height / 1080))
+  DOF.uDof.value.set(F, P.dof.band, P.dof.aperture * k, (P.dof.maxBlur / 2) * (sceneRT.height / 1080))
   DOF.uClip.value.set(cam.near, cam.far)
   groundClip.value.set(cam.near, cam.far)
-  DOF.uSide.value.set(P.dof.sideFrom, P.dof.sideAmt, P.dof.sideBottom, 0)
+  DOF.uSide.value.set(P.dof.sideFrom, P.dof.sideAmt * k, P.dof.sideBottom, 0)
 }
 
 // ---- HUD, tools, input ------------------------------------------------------------------------
@@ -2916,7 +2924,7 @@ function frameUniforms() {
     // rain on the dunes: as on the Marsh (below), as hard as it falls (its splashes off the bare sand)
     const x = sand.wx, R = Math.min(1, x.rain)
     fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.marsh.drops * x.rain / 1.2 / RAIN_DROPS))
-    fu.uFlake.value.set(20, 7, 4 + 4.5 * R, 0)
+    fu.uFlake.value.set(RAIN_BOX, 7, 4 + 4.5 * R, 0)
     fu.uGrain.value.set(3, 0, 0.6 + 1.5 * x.wind, Math.min(1, P.marsh.splashes / (FLAKES_MAX - RAIN_DROPS)))
     fu.uSplash.value.set(Math.min(x.rain * 0.8, 0.95), R, 0, RAIN_DROPS)
     U.uDrop.value.set(fu.uSplash.value.x, R, state.time, PIT_TILE) // (each leaves its mark in the sand)
@@ -2924,9 +2932,9 @@ function frameUniforms() {
     // flying sand: grains hopping low (higher and faster in a stronger wind), in a storm much of it dust
     // carried high; each drawn as a short dash along its flight (on the Exotic Dunes, of the mineral; on the Beach there is none)
     const x = sand.wx
-    const n = P.sand.grains * (exo ? P.exotic.glitter : salt ? P.pink.grains : 1) * x.grains * (1 - dampNow()) / (FLAKES_MAX * 0.5) // half of them hop, half fly as dust
+    const n = P.sand.grains * (exo ? P.exotic.glitter : salt ? P.pink.grains : 1) * x.grains * BLOWN_MORE * (1 - dampNow()) / (FLAKES_MAX * 0.5) // half of them hop, half fly as dust
     fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, n * x.lift))
-    fu.uFlake.value.set(26, 6, 0, 0.011 * (1 + 0.5 * x.lift))
+    fu.uFlake.value.set(BLOWN_BOX, 6, 0, 0.011 * (1 + 0.5 * x.lift))
     fu.uGrain.value.set(1, 0.12 + 0.1 * x.wind, 1.2 + 2 * x.wind, Math.min(1, n * (1 - x.lift)))
     fu.uStreak.value = 2.5
     if (exo || salt) { fu.uFlake.value.w = 0.0036; fu.uStreak.value = 1.6 }
@@ -2938,9 +2946,9 @@ function frameUniforms() {
     const x = snow.wx
     const fall = x.fall, skim = x.skim
     // 65% of them fall, 35% skim
-    fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.snow.flakes * fall / (FLAKES_MAX * 0.65)))
-    fu.uFlake.value.set(26, 4.5, 0.5 * (1 + 0.8 * x.haze), 0.012 * (1 + 0.3 * x.haze))
-    fu.uGrain.value.set(2, 0.08 + 0.06 * x.wind, 0.5 + 1.6 * x.wind, Math.min(1, P.snow.flakes * skim / (FLAKES_MAX * 0.35)))
+    fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.snow.flakes * BLOWN_MORE * fall / (FLAKES_MAX * 0.65)))
+    fu.uFlake.value.set(BLOWN_BOX, 4.5, 0.5 * (1 + 0.8 * x.haze), 0.012 * (1 + 0.3 * x.haze))
+    fu.uGrain.value.set(2, 0.08 + 0.06 * x.wind, 0.5 + 1.6 * x.wind, Math.min(1, P.snow.flakes * BLOWN_MORE * skim / (FLAKES_MAX * 0.35)))
     fu.uStreak.value = 2.2
   } else if (rainy() || meadow.wx.rain > 0.005) {
     // rain: streaks falling fast in a box around the focus (faster, longer and slanting more in heavier
@@ -2948,7 +2956,7 @@ function frameUniforms() {
     // the water's drop rings start, as many as they (more in heavier rain), off the grass tops on land
     const x = rainy() ? marsh.wx : meadow.wx, R = Math.min(1, x.rain)
     fu.uFlake2.value.set(_f.x, _f.y, _f.z, Math.min(1, P.marsh.drops * x.rain / 1.2 / RAIN_DROPS))
-    fu.uFlake.value.set(20, 7, 4 + 4.5 * R, 0)
+    fu.uFlake.value.set(RAIN_BOX, 7, 4 + 4.5 * R, 0)
     fu.uGrain.value.set(3, 0, 0.6 + 1.5 * x.wind, x.rain > 0.005 ? Math.min(1, P.marsh.splashes / (FLAKES_MAX - RAIN_DROPS)) : 0)
     fu.uSplash.value.set(Math.min(x.rain * 0.8, 0.95), R, P.blades.height * 0.85, RAIN_DROPS)
   } else {
@@ -2960,7 +2968,7 @@ function frameUniforms() {
   ashes.visible = world.map === 'volcano' && P.volcano.ashfall * sand.wx.ash > 0.002
   if (ashes.visible) {
     const x = sand.wx, au = ashes.material.uniforms
-    au.uFall.value.w = Math.min(1, (P.volcano.ashfall * x.ash * 5200) / FLAKES_MAX)
+    au.uFall.value.w = Math.min(1, (P.volcano.ashfall * x.ash * 5200 * BLOWN_MORE) / FLAKES_MAX)
     au.uFallAt.value.set(_f.x, _f.y, _f.z, state.time)
     au.uFallen.value.x += fdt * (0.1 + 0.55 * U.uWind.value.x)
     au.uFallen.value.y += fdt * 0.36

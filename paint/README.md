@@ -20,7 +20,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
 | `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
 | right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
-| wheel | zoom (5–13 m); the tilt is set in the panel |
+| wheel | zoom (5–20 m, from 16 to begin with); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
@@ -285,7 +285,7 @@ and a fifth deep shade):
   camera so none degrade into aliasing slivers. 4× MSAA at full resolution.
 
 **Fireflies** (`src/fireflies.js`; `fireflyVert`, `flyLightVert` and `flyLight` in shaders.js; Meadow, dusk to dawn). Big dippers
-(*Photinus pyralis*), 330 males on the wing and 90 females in the grass within 10.5 m of the focus, each living its own evening. A
+(*Photinus pyralis*), 560 males on the wing and 150 females in the grass within 15 m of the focus, each living its own evening. A
 dozen or so are alight at a time, a handful of them in view, and each lights the grass round it.
 
 - **The flash.** Dark but for one slow flash every 5-7 s (up to a quarter longer in the cool of the small hours): up in 0.17 s, held, then a long
@@ -334,10 +334,10 @@ follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A w
 Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
 ## The game camera, the endless field and the blur
-- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 9 m from a fixed focus point
-  on the ground (zoom 5–13 m). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
+- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 16 m from a fixed focus point
+  on the ground (zoom 5–20 m; until 2026-12-24 it began at 9 m and went to 13, and most costs and measures in this file were taken there). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
   all easing in.
-- **Cursor bend** (`push`). A 24 m window at 6.25 cm around the focus holds a damped spring per texel:
+- **Cursor bend** (`push`). A 48 m window at 6.25 cm around the focus holds a damped spring per texel:
   how far the grass there is bent, and how fast that is changing. Under the cursor the spring's rest
   point is the parted shape (out from the centre, peaking at a third of the radius, plus a sweep along
   the cursor's motion that grows with its speed) and it is stiff (*give way*), so the grass parts at
@@ -431,7 +431,8 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
   foreground blurs fast and the distance approaches a maximum. A band of ±0.2 stays fully sharp
   (about the middle third of the screen at any zoom). A half-resolution scatter-as-gather disc blur
   (64 taps, reading the scene's depth texture) lets blurred foreground spread over sharp grass behind it, and never haloes sharp grass
-  with blurred background. *show blur map* tints near blur blue and far blur orange.
+  with blurred background. All of it, the side blur too, is whole up to 9 m from the focus and weakens as the view zooms out, to half of
+  that from 16 m (*Zoomed out*, `dof.wide`; `lens` in main.js), and the tools reach the further for it. *show blur map* tints near blur blue and far blur orange.
 - **Side blur.** The left and right also soften: from 45% of the way out (*side blur starts*) to 0.55
   at the edges (*side blur at the edge*). The side blur tapers to 30% of that toward the bottom
   (*side blur kept at the bottom*), where the foreground is already blurred, and it doesn't stack
@@ -439,22 +440,24 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
   It costs nothing measurable.
 - **Bounded map.** The focus stays at the origin, so the ground ends where the camera's widest view
   does: the top corners of the screen at the farthest zoom, on a 16:9 or wider screen, plus 25% for
-  terrain dips and the edge fade (about 37 m at the default tilt). It saves nothing per frame. The
+  terrain dips and the edge fade (about 45 m at the default tilt; the corners themselves lie 27 m off at the usual zoom, 34 m at
+  the farthest). What is kept only round the focus reaches as far: the edits, rocks (small stones to 24 m), reeds, the lava's chart, the Stream's foam. It saves nothing per frame. The
   distant ground and far blades were already almost free; the cost is the near blades the close
   camera shows large, which is why the near density is 650/m² with 0.09 m blades (950/m² at
   0.075 m looked nearly the same and cost 1.4 ms more).
 - **Field windows.** Every field texture is a window that follows the focus and recentres in whole
   texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, gusts and clouds 80 m (every
-  frame), and mowing and hand paint 48 m. Edits are carried along when the edit window recentres;
-  ones more than ~24 m behind are dropped. The terrain height is an integer-hash noise computed the
+  frame), and mowing and hand paint 72 m. Edits are carried along when the edit window recentres;
+  ones more than ~36 m behind are dropped. The terrain height is an integer-hash noise computed the
   same way in JS and GLSL, so picking lands exactly on the drawn ground.
-- **Level of detail** (`lod`). All of it fades blade by blade, and all of it sits inside the blur.
-  - Near blades: 650/m², on a 21 m tile that wraps around the focus. They fill a squared ellipse
+- **Level of detail** (`lod`). All of it fades blade by blade, and close to, all of it sits inside the blur.
+  - Near blades: 650/m², on a 28 m tile that wraps around the focus. They fill a squared ellipse
     sized from the camera each frame, from the screen's bottom edge out to where blur reaches 0.5.
     When the tile caps it, the foreground stays covered and the far end comes in sooner. Across, it
-    stops where the side blur reaches the same amount.
+    stops where the side blur reaches the same amount. Up to 9 m from the focus it reaches 8.6 m at most (`NEAR_R`), and further
+    in step with the zoom, so the close view costs what it did; the shadows' windows are 24 and 22 m then, and the whole tile's further out.
   - Past the focus, near blades thin by (F / d)² and the survivors widen, down to 30% kept.
-  - Far blades: 110/m², 2.4× wider, 3 rows, on a 36 m tile, in a ring beyond the near zone.
+  - Far blades: 110/m², 2.4× wider, 3 rows, on a 56 m tile, in a ring beyond the near zone, past the screen's top corners at any zoom.
   - Past that, the ground takes the canopy's tone, fading into haze at 64 m.
   - A clip that turns 144° while zooming 6–12 m shows no pops: no frame changes more than 1% beyond
     its neighbours.
@@ -1214,7 +1217,7 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
 
 **The plants** (stage 3). Each is drawn only on the Marsh, as a mesh of its own on a tile that wraps
 around the focus, like the snow's flakes; the vertex shader places, grows and culls each instance.
-- *Reed beds* (`reedVert`, `buildReeds`): a clump every 60 cm or so over a 40 m tile. One stands where
+- *Reed beds* (`reedVert`, `buildReeds`): a clump every 60 cm or so over a 64 m tile. One stands where
   the land lies from 17 cm under the pools' lowest level (after rain's, so they stand in the shallows) to
   5 cm over it, and where a slow noise has a bed (*reed beds*: how much of that margin they take). Clumps
   thin out toward a bed's edge and come up smaller there. A clump is seven strap leaves arching out, some
@@ -1223,7 +1226,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   (Rainreed's), darker low down and lighter up the leaf; they sway in the wind, more in gusts, catch the
   godrays and darken a little in the rain. The heads mix the withered straw's ramp with the orange petals'
   low down, a deep rust brown. The water mirrors them like the banks.
-- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 36 m tile, where
+- *Lily pads* (`lilyVert`, `lilyFrag`, `buildLilies`; **off for now**: *lily pad colonies* defaults to 0, and 0.5 brings them back): a pad every 50 cm or so over a 60 m tile, where
   the land lies 5 cm or more under the pools' lowest level (water that never dries) and a slow noise has a
   colony (*lily pad colonies*). Each floats just over the water's level, so it rides the level up and down
   with the weather, and turns and drifts a little. A pad (*lily pad radius*, 17 cm, larger and smaller)
@@ -1233,7 +1236,7 @@ around the focus, like the snow's flakes; the vertex shader places, grows and cu
   the sun's height). The flowers are a second mesh, built only for the pads that may flower.
 
 **The cursor in the water** (stage 4):
-- *Stirring and the wake* (`waveSimFrag`, `fields.stepWave`): a height field over a 24 m window around
+- *Stirring and the wake* (`waveSimFrag`, `fields.stepWave`): a height field over a 48 m window around
   the focus (6.25 cm texels, like the cursor's push), stepped by the wave equation every frame (in steps
   of at most 1/60 s). Each step the cursor's path presses the water down under a soft footprint by how
   fast it moves: moving over the water it leaves a trail of small rings (*cursor stirs the water*);

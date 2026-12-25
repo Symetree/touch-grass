@@ -13,7 +13,7 @@ const MOST = 8
 const SMOULDER = 3.2, ACROSS = 3.4, DOWN = 4.2 // s: till it is alight, till the flames have crossed it, till a patch has burnt down
 const COOLS = 9 // s its stubble glows after that
 const HEAT = 0.32, FAR = 2.4 // m: at each so much further from the magma's edge a tuft is a third as likely to catch; past this none does
-const PACE = 18 // how many places by the magma its heat tries in a second (find)
+const PACE = 32 // how many places by the magma its heat tries in a second (find)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 const lerp = (a, b, t) => a + (b - a) * t
 
@@ -51,13 +51,13 @@ export function createFires(U, embers, { tuft, grown, low, regrow, tall, ground,
   // (in so many tries. One try finds each tuft by a chance that goes by its distance alone, and not by how many others there are)
   function find(w, tries = 90) {
     for (let k = 0; k < tries; k++) {
-      const x0 = w.x + (rnd() - 0.5) * 17, side = rnd() < 0.5 ? -1 : 1, e = 0.12 - HEAT * Math.log(1 - rnd()), dc = lavaDC(x0), il = 1 / Math.sqrt(1 + dc * dc)
+      const x0 = w.x + (rnd() - 0.5) * 30, side = rnd() < 0.5 ? -1 : 1, e = 0.12 - HEAT * Math.log(1 - rnd()), dc = lavaDC(x0), il = 1 / Math.sqrt(1 + dc * dc)
       if (e > FAR) continue
       let ac = lavaHW(x0) + e, x, z
       const at = () => { x = x0 - dc * il * side * ac; z = lavaC(x0) + il * side * ac }
       for (let i = 0; i < 3; i++) { at(); ac += e - lavaEdge(x, z) } // (its edge is uneven)
       at()
-      if (Math.abs(z - w.z) > 6.5 || lavaEdge(x, z) < 0.1 || tuft(x, z) < 0.6) continue
+      if (Math.abs(z - w.z) > 13 || lavaEdge(x, z) < 0.1 || tuft(x, z) < 0.6) continue
       // (to its middle, and how far it reaches round that)
       for (let it = 0; it < 2; it++) {
         let sx = 0, sz = 0, s = 0

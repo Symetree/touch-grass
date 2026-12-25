@@ -35,8 +35,9 @@ export const NP = 16, NV = 12          // faces to a shape, shapes
 const NB = 14, NSLAB = 7, NS = 7, ROLLED = NV + NB, NALL = ROLLED + NS // and the Volcano's own, after those: slabs with flat tops and steep sides, then broken blocks; then the Beach's
 const SOFT = { big: 23, small: 10, sharp: 40, rolled: 6.5 } // how sharp the edges are: a boulder's, a small water-rolled stone's; a Volcano's, that nothing has worn; and the Beach's
 export const BIG = 0.13                // (m) from this radius up a rock has a boulder's edges and the finer mesh
-const FIELD = 40, FRES = 1536          // the field's window (m) and texels
-export const REACH = 18.5              // how far from the focus rocks are kept (m)
+const FIELD = 70, FRES = 2560          // the field's window (m) and texels
+export const REACH = 33.5              // how far from the focus rocks are kept (m)
+const FINE = 24                        // (and those under a boulder's size: further off they would be specks)
 const lerp = (a, b, t) => a + (b - a) * t
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 function rng(seed) {
@@ -321,7 +322,7 @@ function surfRocks(amount) {
 }
 
 // ---- drawn --------------------------------------------------------------------------------------------
-const MAX = { big: 260, small: 900 }
+const MAX = { big: 700, small: 1500 }
 export function createRocks(renderer, mat, U) {
   // the field, read by everything else (U.uRock, U.uRockRect; its size is 0 on a map without rocks)
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false })
@@ -403,7 +404,7 @@ export function createRocks(renderer, mat, U) {
     } else if (S.map === 'stream') along(x - R, x + R, out)
     else if (S.map === 'beach') out.push(...kept(0, 0, () => surfRocks(S.amount)))
     else for (let j = Math.floor((z - R) / MC); j <= Math.floor((z + R) / MC); j++) for (let i = Math.floor((x - R) / MC); i <= Math.floor((x + R) / MC); i++) out.push(...cell(i, j))
-    return out.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < R * R)
+    return out.filter((k) => (k.x - x) ** 2 + (k.z - z) ** 2 < (k.r < BIG ? FINE * FINE : R * R))
   }
 
   // ---- each frame ------------------------------------------------------------------------------------------

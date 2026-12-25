@@ -13,7 +13,7 @@ import { LAVA_LAND, LAVA_W, lavaC, lavaDC, lavaHW, lavaEdge, lavaFrame } from '.
 
 const TILE = [12, 4.125] // m along the flow, across it
 const TRES = [2048, 704]
-const CHART = 64, CRES = 1024 // m, texels
+const CHART = 72, CRES = 1152 // m, texels
 const LRES = 512
 const SKIN = [48, 5.28], SRES = [1200, 132] // the crust as it is torn: m (along the flow it repeats, long after a tear has closed), texels
 const HEALS = 55 // s till a tear has closed

@@ -14,7 +14,7 @@ import * as THREE from 'three'
 import { lavaC, lavaDC, lavaHW, lavaReach, lavaEdgeNow } from './fields.js'
 
 export const KIND = { SPARK: 0, MELT: 1, FLAME: 2, SMOKE: 3, PUFF: 4 } // (emberVert's)
-const FAR = 9.5 // how far off the focus they start (m): past that the blur has them
+const FAR = 15 // how far off the focus they start (m): past that the blur has them
 const lerp = (a, b, t) => a + (b - a) * t
 // how each lies over the scene (premultiplied); the scene's alpha is 1 less what glows there
 const over = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }
@@ -77,11 +77,11 @@ export function createEmbers(glowing, smoky, { ground, tear, popped = () => {} }
   let pops = 0.5, strays = 0.3
   function step(dt, t, w) { // w: x, z the focus; sparks: how many (1 a middling day's)
     if (w.sparks > 0) {
-      for (pops -= dt * 0.55 * w.sparks; pops < 0; pops += 0.4 + 1.3 * rnd()) {
+      for (pops -= dt * 0.85 * w.sparks; pops < 0; pops += 0.4 + 1.3 * rnd()) {
         const [x, z] = spot(w, 0.35)
         pop(x, z, t, lerp(0.6, 1.25, rnd()))
       }
-      for (strays -= dt * 3 * w.sparks; strays < 0; strays += 0.35 + 1.3 * rnd()) {
+      for (strays -= dt * 4.7 * w.sparks; strays < 0; strays += 0.35 + 1.3 * rnd()) {
         const [x, z] = spot(w, 0.86)
         spark(x, ground(x, z) + 0.02, z, t + 0.2 * rnd(), 0.5, 0.7)
       }

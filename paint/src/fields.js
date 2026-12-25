@@ -329,34 +329,34 @@ export function createFields(renderer, rock) {
   const W = {
     terrain: fieldWindow(128, 512), // 25 cm: the ground rolls over metres
     paint: fieldWindow(96, 1536), // 6.25 cm: one tone per blade root
-    cover: fieldWindow(56, 1024), // 5.5 cm: the Dunes' sand's relief, and the tussocks in it
+    cover: fieldWindow(72, 1280), // 5.6 cm: the Dunes' sand's relief, and the tussocks in it
     dyn: fieldWindow(80, 1024), // 7.8 cm: gusts, the leaf shade's outline and its sunflecks
-    edit: fieldWindow(48, 1024), // 4.7 cm: mowing (hand paint at half that)
-    push: fieldWindow(24, 384), // 6.25 cm: the cursor's push (only acts where the view is sharp)
-    wave: fieldWindow(24, 384), // 6.25 cm: the Marsh's water as the cursor stirs it
+    edit: fieldWindow(72, 1536), // 4.7 cm: mowing (hand paint at half that)
+    push: fieldWindow(48, 768), // 6.25 cm: the cursor's push (only acts where the view is sharp)
+    wave: fieldWindow(48, 768), // 6.25 cm: the Marsh's water as the cursor stirs it
   }
   const terrainRT = new THREE.WebGLRenderTarget(512, 512, half)
   const paintRT = new THREE.WebGLRenderTarget(1536, 1536, half)
   const dynRT = new THREE.WebGLRenderTarget(1024, 1024, half)
   // (nothing is kept on the card for it until the Dunes are first opened)
-  const coverRT = new THREE.WebGLRenderTarget(1024, 1024, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  const coverRT = new THREE.WebGLRenderTarget(1280, 1280, { ...half, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   // (nor for this until the Beach is) how the sea lies to its shore, 12.5 cm, round the origin
-  const shoreRT = new THREE.WebGLRenderTarget(512, 512, half), shoreRect = new THREE.Vector4(-32, -32, 64, 64)
+  const shoreRT = new THREE.WebGLRenderTarget(640, 640, half), shoreRect = new THREE.Vector4(-40, -40, 80, 80)
   const wetRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)) // (how wet its waves have left the sand: seaWetFrag; its own size once the map opens)
   const frothRT = new THREE.WebGL3DRenderTarget(96, 96, 96, { depthBuffer: false }) // (its waves' white water: frothFrag)
   frothRT.texture.wrapS = frothRT.texture.wrapT = frothRT.texture.wrapR = THREE.RepeatWrapping
   let frothed = false
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
-  const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
-  const handRT = [new THREE.WebGLRenderTarget(512, 512, half), new THREE.WebGLRenderTarget(512, 512, half)]
+  const mowRT = [new THREE.WebGLRenderTarget(1536, 1536, mowOpts), new THREE.WebGLRenderTarget(1536, 1536, mowOpts)]
+  const handRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   // what grows where, over the edit window at 9.4 cm: r old species + 1 (0 = the field's species),
   // g incoming species + 1 (0 = none), b when it was sown. Float, for the time.
-  const spRT = [new THREE.WebGLRenderTarget(512, 512, mowOpts), new THREE.WebGLRenderTarget(512, 512, mowOpts)]
+  const spRT = [new THREE.WebGLRenderTarget(768, 768, mowOpts), new THREE.WebGLRenderTarget(768, 768, mowOpts)]
   // the push spring steps every frame, reading last frame's state
-  const pushRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const pushRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   // the stirred water steps too (only on the Marsh): r height, g last step's
-  const waveRT = [new THREE.WebGLRenderTarget(384, 384, half), new THREE.WebGLRenderTarget(384, 384, half)]
+  const waveRT = [new THREE.WebGLRenderTarget(768, 768, half), new THREE.WebGLRenderTarget(768, 768, half)]
   const cur = { mow: 0, hand: 0, push: 0, sp: 0, wave: 0 }
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -546,7 +546,7 @@ export function createFields(renderer, rock) {
     const n = loose(kind) ? 1024 : 512
     if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
-    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1024, 1024); bakeFroth() }
+    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1536, 1536); bakeFroth() }
     bakePaint(P)
     bakeCover()
   }

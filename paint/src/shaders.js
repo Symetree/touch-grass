@@ -5873,8 +5873,8 @@ void main() {
     } else {
       // a splash where a drop lands: the very drops that ring the water (waterFrag's dropRings: in each
       // 1.2 m cell of its three offset grids a drop lands at its own spot and time, a new spot each time),
-      // so on the water each ring starts with its splash. Six droplets to a drop, in 121 cells of each
-      // grid round the focus (13 m across), flying as thrown things do (falling at g). On the water a
+      // so on the water each ring starts with its splash. Six droplets to a drop, in 289 cells of each
+      // grid round the focus (20 m across), flying as thrown things do (falling at g). On the water a
       // crown of droplets thrown up and out, and from its middle a jet that rises a moment later; on the
       // grass a spray off the blade tops it strikes, on bare sand a low one. The harder it rains the
       // bigger the drops and the higher and wider they throw (in drizzle hardly a hop). Painted larger
@@ -5883,7 +5883,7 @@ void main() {
       int gk = slot % 3, cc = slot / 3;
       float fk = float(gk);
       const float CELL = 1.2;
-      vec2 id = floor(uFlake2.xz / CELL + vec2(0.37, 0.71) * fk) - 5.0 + vec2(float(cc % 11), float(cc / 11));
+      vec2 id = floor(uFlake2.xz / CELL + vec2(0.37, 0.71) * fk) - 8.0 + vec2(float(cc % 17), float(cc / 17));
       float per = 0.75 + 0.2 * fk;
       float tt = uFlakeT / per + sHash(id * 1.17 + fk * 31.7), cyc = floor(tt), age = fract(tt) * per; // (s since it landed)
       vec2 hc = id + fk * 7.3 + cyc * vec2(0.123, 0.311);
@@ -5903,7 +5903,7 @@ void main() {
         }
         fj = float(jd % 3); jn = 3.0;
       }
-      if (cc >= 121 || sHash(hc + 5.1) >= uSplash.x) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      if (cc >= 289 || sHash(hc + 5.1) >= uSplash.x) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       float hv = uSplash.y;
       float s1 = sHash(hc + fj * 3.37 + 0.71), s2 = sHash(hc + fj * 5.91 + 2.3);
       bool jet = onW && jd == 0;

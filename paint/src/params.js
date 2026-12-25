@@ -177,10 +177,10 @@ export const DEFAULTS = {
     flow: 1, absorb: 5, deep: 0, stir: 1, crust: 1, glow: 1, mist: 1, grains: 1, bleed: 1 },
   // the Beach map (Map list, M): a bay of pale sand between the sea and a shallow lagoon, with beach grass on its dune (COAST keys in
   // daylight.js; BEACH in shaders.js; beach.js). weather (Weather list, W): calm / breezy / passing shower / storm (SURF in daylight.js), which the
-  // waves go by too. What it shares with the Dunes' sand is as there: grass .. dries. tide, how far the sea rises and falls with the hour (x
+  // waves go by too. What it shares with the Dunes' sand is as there: grass .. dries. drains, how long what a wave has wet takes to dry (s). tide, how far the sea rises and falls with the hour (x
   // BEACH.TIDE m); surf, how high the waves stand and how far they run up the sand; foam, how much of it they leave; absorb, how fast the water's
   // colour closes over the sand; palms, how many of its four stand (PALMS in palms.js); boulders, how many of its families of them (SURFED in rocks.js)
-  beach: { weather: 'breezy', grass: 0.5, base: 0.84, slope: 0.72, shade: 0.42, ripples: 0.42, groove: 0.1, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 0.9, hold: 0.5, refill: 45, dries: 40,
+  beach: { weather: 'breezy', grass: 0.5, base: 0.84, slope: 0.72, shade: 0.42, ripples: 0.42, groove: 0.1, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 0.9, hold: 0.5, refill: 45, dries: 40, drains: 12,
     tide: 1, surf: 1, foam: 1, absorb: 2.4, palms: 0, boulders: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over

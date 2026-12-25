@@ -1753,19 +1753,21 @@ void main() {
   o.b = d < 0.01 ? min(o.b, uWash.z - uWash.y) : uWash.z - uWash.y * (0.5 - sin(asin(clamp(2.0 * d - 1.0, -1.0, 1.0)) / 3.0));
 }
 `
-// How wet the Beach's waves have left its sand (r: 1 just now .. 0 dry): all they touch, and down a groove as far as they run in it. It dries as
-// after rain on the Dunes (stepDamp in main.js; the pattern it goes in is the ground's: soakedAt)
+// How wet the Beach's waves have left its sand (r: 1 just now .. 0 dry): all they touch, and down a groove as far as they run in it. It dries
+// within seconds (the pattern it goes in is the ground's: soakedAt), so between two waves it pales, and what only the largest reach is dry before
+// the next of those. g: the same, but going as slowly as the wet of rain does: where they have lately smoothed the wind's ripples away
 export const seaWetFrag = TNOISE + SURF + /* glsl */ `
 uniform sampler2D uSrc, uTerrain, uDugOut; // (as it was; the land; the mower's field)
 uniform vec4 uTerrRect, uDugRect;
-uniform vec4 uWet;  // how much of it dries in this step, the sea's level, how deep a groove is (m), 1: as it would be if it had long been like this
+uniform vec4 uWet;  // how much of it dries in this step, the sea's level, how deep a groove is (m), how much of g goes (-1: as it would be if it had long been like this)
 uniform vec2 uFill; // how long a groove takes to fill in (s), the wind's clock
 in vec2 vUv;
 out vec4 o;
 float dugOf(ivec2 t) { return 1.0 - smoothstep(0.0, uFill.x, uFill.y - texelFetch(uDugOut, clamp(t, ivec2(0), textureSize(uDugOut, 0) - 1), 0).b); }
 void main() {
   vec2 xz = uShoreRect.xy + vUv * uShoreRect.zw, uv = (xz - uDugRect.xy) / uDugRect.zw;
-  float was = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).r, sea = seaward(shoreAt(xz));
+  vec2 was = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rg;
+  float sea = seaward(shoreAt(xz));
   float y = texture(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw).r - uWet.y;
   if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
     // (between the four texels round it: the field holds clocks, so it is not blended itself)
@@ -1774,10 +1776,12 @@ void main() {
     y -= uWet.z * mix(mix(dugOf(t), dugOf(t + ivec2(1, 0)), k.x), mix(dugOf(t + ivec2(0, 1)), dugOf(t + 1), k.x), k.y);
   }
   float p = surfPhase(0.0, xz.x), i = floor(p), f = p - i;
-  float rise = uWet.w > 0.5 ? uSurf.w * (0.95 + 0.35 * tnoise(vec2(xz.x * 0.4 + 9.0, 3.0)))
+  bool settle = uWet.w < 0.0;
+  float rise = settle ? uSurf.w * (0.95 + 0.35 * tnoise(vec2(xz.x * 0.4 + 9.0, 3.0)))
     : max(washRise(uSurf.w * surfSize(i, xz.x), f), washRise(uSurf.w * surfSize(i - 1.0, xz.x), f + 1.0));
   float touched = max(sea * smoothstep(-0.009, 0.004, max(rise, 0.0) - y), smoothstep(0.0, -0.01, y));
-  o = vec4(max(touched, uWet.w > 0.5 ? 0.0 : was - uWet.x), 0.0, 0.0, 1.0);
+  // (long so, it is the drier the higher up, where fewer of them come)
+  o = settle ? vec4(touched * mix(1.0, 0.15, smoothstep(0.3, 1.0, y / max(rise, 1e-3))), touched, 0.0, 1.0) : vec4(max(vec2(touched), was - uWet.xw), 0.0, 1.0);
 }
 `
 // hand paint: additive tone, soft falloff
@@ -5521,18 +5525,18 @@ void main() {
 #elif COVER == 7
 ${TNOISE}${SURF}// ---- the Beach: pale sand, darker where the sea or the rain has wet it. (The water, its foam and the shine it leaves on the sand are drawn after the scene: seaFrag) ----
 uniform sampler2D uSeaWet; // (seaWetFrag)
-// how wet the waves have left it at xz, y high: it dries from the high ground down, in the patches the rain's wet goes in (rainedOn)
-float soakedAt(vec2 xz, float y) {
+// how wet the waves have left it at xz (x: paling all the while as it dries, sooner in some patches than in others), and how smooth (y)
+vec2 soakedAt(vec2 xz) {
   // (the wet creeps a little way into the sand beside it: its edge is soft, and nowhere quite straight)
-  float w = 0.0;
+  vec2 w = vec2(0.0);
   vec2 at = xz + 0.1 * (vec2(texture(uSandN, xz * 0.31).g, texture(uSandN, xz * 0.31 + 0.5).g) - 0.5);
   int n = textureSize(uSeaWet, 0).x > 0 ? 8 : 0; // (as LOOP_N)
   for (int i = 0; i < n; i++) {
     float a = float(i) * 0.785398;
-    w += 0.125 * textureLod(uSeaWet, clamp((at + vec2(cos(a), sin(a)) * ((i & 1) > 0 ? 0.13 : 0.06) - uShoreRect.xy) / uShoreRect.zw, vec2(0.002), vec2(0.998)), 0.0).r;
+    w += 0.125 * textureLod(uSeaWet, clamp((at + vec2(cos(a), sin(a)) * ((i & 1) > 0 ? 0.13 : 0.06) - uShoreRect.xy) / uShoreRect.zw, vec2(0.002), vec2(0.998)), 0.0).rg;
   }
-  float wait = 0.7 * clamp((y - uMarsh.y) / 1.7, 0.0, 1.0) + 0.35 * (texture(uSandN, xz * 0.043 + 0.7).g + 0.3 * texture(uSandN, xz * 0.21).g - 0.65);
-  return smoothstep(-0.13, 0.13, w * 1.45 - 0.2 - wait) * min(w * 3.0, 1.0);
+  float wait = 0.6 * (texture(uSandN, xz * 0.043 + 0.7).g + 0.45 * texture(uSandN, xz * 0.21).g - 0.72);
+  return vec2(smoothstep(0.08, 0.95, w.x - wait * (1.0 - w.x)) * min(w.x * 4.0, 1.0), smoothstep(0.1, 0.45, w.y));
 }
 vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
 void main() {
@@ -5558,14 +5562,15 @@ void main() {
   float big = texture(uSandN, xz * 0.013 + 0.31).g - 0.5, mid = texture(uSandN, xz * 0.047 + 0.67).g - 0.5, fine = texture(uSandN, xz * 0.21).r - 0.5;
   float high = vWP.y - uMarsh.y, sea = seaward(shoreAt(xz));
   // ---- how wet it is ----
-  // (what the waves have touched, till it has dried; so a falling tide leaves it damp for a while too)
-  float washed = soakedAt(xz, hp.y);
+  // (what the waves have touched, till it has dried)
+  vec2 soak = soakedAt(xz);
+  float washed = soak.x;
   rainedOn(xz, hp.y, px);
   float near = (1.0 - smoothstep(0.01, 0.02, px)) * smoothstep(-0.02, 0.01, high);
   vec4 dl = dropsLanding(xz, near) * near;
   sandBeaten *= smoothstep(-0.05, 0.0, high);
   sandWet = max(sandWet, 0.85 * dl.z) * smoothstep(-0.02, 0.01, high);
-  sandUnder = max(washed, smoothstep(0.03, -0.03, high)); // (no ripples of the wind's where the sea has been)
+  sandUnder = max(soak.y, smoothstep(0.03, -0.03, high)); // (no ripples of the wind's where the sea has been)
   // ---- the sand ----
   vec4 sd = sandTone(xz, n, dyn, true, tr);
   float lit = sd.y, t = sd.x - dim + 0.12 * mid + 0.09 * big;

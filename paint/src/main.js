@@ -1628,15 +1628,16 @@ function washAway(dt) {
   fields.wash(1 - Math.exp(-7 * unwashed), P.beach.refill, sand.clock, surf.level, U.uSnowC.value.w, U.uSurf.value, U.uSurf2.value)
   unwashed = 0
 }
-// They wet all the sand they touch (fields.soak), and it dries as after rain: over about P.beach.dries s, slower under cloud (stepDamp).
+// They wet all the sand they touch (fields.soak), and it drains and dries over about P.beach.drains s, slower under cloud; the wind draws its ripples
+// on it again as slowly as it dries after rain (P.beach.dries).
 // (in steps long enough for the texture to hold)
 let drying = 0, soaked = false // (soaked: false when it is to be as the waves would long have left it: on arriving, or a settled weather)
 function soakSand(dt) {
   if (dt <= 0 && soaked) return
   drying += dt
-  const goes = drying > 0.2 ? (drying / (1.2 * P.beach.dries)) * (0.25 + 0.75 * sand.wx.sun) : 0
-  if (goes > 0) drying = 0
-  U.uSeaWet.value = fields.soak(goes, P.beach.refill, sand.clock, surf.level, U.uSnowC.value.w, U.uSurf.value, U.uSurf2.value, !soaked)
+  const by = drying > 0.1 ? drying : 0
+  if (by > 0) drying = 0
+  U.uSeaWet.value = fields.soak((by / P.beach.drains) * (0.5 + 0.5 * sand.wx.sun), (by / (1.2 * P.beach.dries)) * (0.25 + 0.75 * sand.wx.sun), P.beach.refill, sand.clock, surf.level, U.uSnowC.value.w, U.uSurf.value, U.uSurf2.value, !soaked)
   soaked = true
 }
 // how wet the sand at (x, z) is with them (0..1), the land there g high: as far up as the last of them ran

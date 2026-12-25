@@ -1750,7 +1750,9 @@ and the grass are the systems the other maps had, taken further; the waves, the 
   the camera looks.
 
 **The tide** (`tideAt`). The sea rises and falls 16 cm with the hour, high at half past twelve by day and by night and
-low at half past six, which moves its edge by nearly 4 m. A falling tide leaves the sand damp for an hour or so. With
+low at half past six, which moves its edge by nearly 4 m. What the waves wet pales as soon
+as they draw off it and is dry in about 12 s (*Dries after a wave*, `beach.drains`; `soakSand`, `seaWetFrag`), so the dark sand follows each
+wave and the falling tide, and no strip above the water stays wet; the wind's ripples come back there as slowly as after rain. With
 the time of day standing still the sea stands still too. (*Sea and tide → Tide*: 0 for none.)
 
 **The waves** (`SURF` in shaders.js, and `beach.js`).

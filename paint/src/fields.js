@@ -767,15 +767,15 @@ export function createFields(renderer, rock) {
     cur.mow = 1 - cur.mow
     bake(washMat, mowRT[cur.mow])
   }
-  // and wet it (seaWetFrag). dries: how much of that goes in this step; settle: as if they had long run so. Gives the texture it is in now
+  // and wet it (seaWetFrag). dries: how much of that goes in this step; slowly: and of where they have smoothed it; settle: as if they had long run so. Gives the texture it is in now
   let wetAt = 0
-  function soak(dries, fills, clock, level, deep, surf, surf2, settle) {
+  function soak(dries, slowly, fills, clock, level, deep, surf, surf2, settle) {
     const u = wetMat.uniforms
     u.uSrc.value = wetRT[wetAt].texture
     u.uDugOut.value = mowRT[cur.mow].texture
     u.uSurf.value = surf
     u.uSurf2.value = surf2
-    u.uWet.value.set(dries, level, deep, settle ? 1 : 0)
+    u.uWet.value.set(dries, level, deep, settle ? -1 : slowly)
     u.uFill.value.set(fills, clock)
     wetAt = 1 - wetAt
     bake(wetMat, wetRT[wetAt])

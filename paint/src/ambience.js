@@ -37,13 +37,14 @@ export const LAYERS = {
   fire: { dB: -9, low: 500, high: 9000 },
   beach: { dB: -8, low: 260, high: 9000, sway: 0.1 },
   surf: { dB: -5, low: 70, high: 3200, sway: 0.15 },
+  basalt: { dB: -7, low: 320, high: 7000, sway: 0.12 },
 }
 const MOST = -2.5 // dB, all of them together
 
 // How things stand, by ear. a: what the game says (main.js: listen): map, hour; wind (1 a fresh breeze .. 2.4 a storm), rain
 // (0.15 a drizzle .. 1.2 a downpour), snow falling, sand drifting (drift) and flying (grains), ash falling; on the two Streams and the
-// Volcano how fast it runs (flow), and there the sparks (embers), the heat and the tufts on fire (fire); on the Beach how rough the
-// sea is (surf: 0 calm .. 1 a storm)
+// Volcano how fast it runs (flow), and there the sparks (embers), the heat and the tufts on fire (fire); on the Beach and the Exotic Beach
+// how rough the sea is (surf: 0 calm .. 1 a storm)
 export function byEar(a) {
   const h = a.hour, wet = smooth(0.04, 0.45, a.rain)
   return {
@@ -96,6 +97,12 @@ PLACES.beach = {
   calls: (s) => ({ gull: (1 - s.night) * s.dry * (1 - s.storm) }),
 }
 PLACES.exotic = PLACES.desert // (the Exotic Dunes: wind over sand, there as here)
+// (the Exotic Beach: deep water heaving against the foot of the stone, slapping into its joints and running out of them again, and the sea's weight under it the more
+// the rougher it is; the swells that are seen to strike are heard one by one: surge. Nothing chirps out there)
+PLACES.basalt = {
+  air: (s) => ({ basalt: (1 - 0.4 * smooth(0.5, 1, s.surf)) * (1 - 0.35 * s.wet), surf: 0.1 + 0.95 * smooth(0.12, 1, s.surf), wind: 0.4 * s.breeze * (1 - s.storm) * (1 - 0.5 * s.wet), gale: 0.3 * s.storm }),
+  calls: (s) => ({ gull: 0.7 * (1 - s.night) * s.dry * (1 - s.storm) }),
+}
 const placeOf = (map) => PLACES[map] ?? PLACES.meadow
 
 // what is to be heard now: { layer: how loud (0 .. 1 of its full, less where there would be too much of everything) }
@@ -123,6 +130,7 @@ export const CALLS = {
   ice: { dB: -11, gap: [24, 65], far: 6 },
   gull: { dB: -14, gap: [15, 48], far: 9 },
   wave: { dB: -8 }, // (no gap: it comes when the wave does)
+  surge: { dB: -9 }, // (and this when a swell strikes the stone)
   thunder: { dB: -2, gap: [16, 48], far: 9 },
 }
 // how often each calls now (0: not at all .. 1: as often as it does)
@@ -136,7 +144,7 @@ export function createAmbience(sound, random = Math.random) {
   const layers = Object.fromEntries(Object.entries(LAYERS).map(([name, how]) => [name, sound.layer(`ambience/${name}`, how)]))
   const due = Object.fromEntries(Object.entries(CALLS).map(([name, c]) => [name, lerp(0.2, 0.8, random()) * (c.gap?.[0] ?? 0)])) // s to the next of each
   const rnd = ([a, b]) => lerp(a, b, random())
-  let t = 0, since = 0, again = null, voices = [], held = HOLD
+  let t = 0, since = 0, again = null, voices = [], held = HOLD, struck = 0
 
   // one call, from somewhere; or, in a run, the next from the same place
   function call(name, from = { pan: lerp(-0.85, 0.85, random()), off: random(), left: Math.round(rnd(CALLS[name].run ?? [1, 1])) }) {
@@ -150,6 +158,7 @@ export function createAmbience(sound, random = Math.random) {
   // once a frame, with how things stand (byEar)
   function update(dt, a) {
     t += dt
+    struck -= dt
     const k = mix(a), [air] = Object.keys(k)
     // (come from another place: what was heard there goes on until this one's own air is loaded)
     if (held < HOLD) held = layers[air].level ? HOLD : held + dt
@@ -182,6 +191,16 @@ export function createAmbience(sound, random = Math.random) {
     voices = voices.filter((x) => sound.voices.has(x))
     voices.push(v)
   }
+  // a swell strikes the stone, k hard (about 1: a fresh breeze's), at pan, off from here (0 .. 1: far). Somewhere along it one always does: only one every few
+  // seconds is heard by itself, or they would run together into a roar
+  function surge(k, pan = 0, off = 0) {
+    if (struck > 0 || held < HOLD || !sound.running) return
+    struck = lerp(1.9, 4.4, random())
+    const v = sound.play('calls/surge', { bus: 'ambience', dB: CALLS.surge.dB + 9 * Math.log2(clamp(k, 0.3, 1.8)) - 8 * off, pan: 0.8 * pan, high: (3000 + 6500 * Math.min(1, k)) * (1 - 0.5 * off), vary: 0.45 })
+    if (!v) return
+    voices = voices.filter((x) => sound.voices.has(x))
+    voices.push(v)
+  }
   // off to another place: what calls here falls silent, and the air of the one fades into the other's (update)
   function leave() {
     held = 0
@@ -189,5 +208,5 @@ export function createAmbience(sound, random = Math.random) {
     voices = []
     again = null
   }
-  return { update, leave, call, wave, layers, due }
+  return { update, leave, call, wave, surge, layers, due }
 }

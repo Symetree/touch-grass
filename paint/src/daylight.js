@@ -366,6 +366,37 @@ for (const k of COAST) k.ownGrass = true
 // its boulders, dark and a little violet, on a ramp that follows the sand's through the day
 export const wornStone = (cover) => cover.map((c) => { const [L, a, b] = oklab(c); return fromOklab([L * 0.75 - 0.08, a * 0.48 + 0.004, b * 0.22 - 0.012]) })
 
+// The Exotic Beach (P.basalt): in the Beach's light and air, hour for hour, with ramps of its own. cover is the dry stone's, a charcoal that takes the hour's
+// warmth in its lights; hot what the sea has worn and salted pale; rose the weed under water, a lime that glows in the shallows; water the sea's, from
+// the deep's own dark blue through emerald to the palest of its crests
+const HEADED = {
+  night: {
+    cover: ['#060c17', '#0c1524', '#142134', '#1f2f46', '#2f4259', '#45586c', '#637584', '#8a99a1'], hot: ['#0e1828', '#182537', '#263649', '#384a5d', '#4e6172', '#6b7d8a', '#8d9da5', '#b2bfc2'],
+    rose: ['#05131b', '#0a232e', '#113842', '#1a4e54', '#296766', '#43837a', '#6a9f90', '#98bbaa'], water: ['#020a15', '#041322', '#082131', '#0d3242', '#174754', '#2e646c', '#5e8a8c', '#9ebbb8'] },
+  'first light': {
+    cover: ['#141724', '#1e2433', '#2b3445', '#3d4757', '#55606b', '#74797f', '#9c9693', '#c8b9ac'], hot: ['#2c2f40', '#404656', '#5a5f69', '#7a7979', '#9c9288', '#bdaa98', '#d9c4ac', '#eeddc5'],
+    rose: ['#192534', '#273a44', '#3a5050', '#536659', '#737c65', '#989478', '#bbad91', '#dac9af'], water: ['#0f1a32', '#162843', '#203c52', '#30505e', '#4a6869', '#728379', '#a19f90', '#d0c2ae'] },
+  'morning gold': {
+    cover: ['#15181f', '#20252d', '#2f353d', '#42474c', '#5a5c5b', '#7b746a', '#a69680', '#d2be9c'], hot: ['#3a3a40', '#53514f', '#726c63', '#968a76', '#b9a88a', '#d7c49f', '#ecdab8', '#f9ecd3'],
+    rose: ['#1e3322', '#32512a', '#4d7130', '#6f8f36', '#98ab42', '#bfc35a', '#dfd880', '#f3ecb2'], water: ['#0a1f31', '#0e3143', '#144752', '#20635a', '#40835e', '#82a862', '#c5c985', '#f5ecca'] },
+  midday: {
+    cover: ['#13161b', '#1e2228', '#2c3137', '#3d4247', '#525658', '#6c6e6d', '#8c8b85', '#b2aea4'], hot: ['#403e3a', '#5b5750', '#7b766b', '#9b9484', '#b8b09c', '#d0c8b3', '#e4ddca', '#f3eedf'],
+    rose: ['#16301f', '#295026', '#496f2a', '#6f902e', '#96ae36', '#bacb4a', '#d8e173', '#eef3a9'], water: ['#071c2b', '#0a2d3f', '#0e4350', '#165e5b', '#2f8264', '#75ae5f', '#bcd37f', '#eff5da'] },
+  'evening gold': {
+    cover: ['#141720', '#1f232d', '#2d323b', '#41444a', '#5a5856', '#7d7264', '#aa947a', '#d7bc97'], hot: ['#393945', '#525053', '#716a65', '#968474', '#baa286', '#d8be99', '#edd6b1', '#fbeacd'],
+    rose: ['#1f311f', '#344c26', '#50692c', '#747431', '#a09f3e', '#c7b858', '#e5d17e', '#f6e7ae'], water: ['#0d1e33', '#122f43', '#194551', '#285d57', '#49795c', '#87985f', '#c6b981', '#f3e0bd'] },
+  sunset: {
+    cover: ['#131726', '#1d2335', '#2b3144', '#3e4352', '#575560', '#7a6c6b', '#a58b7c', '#d0b092'], hot: ['#34334a', '#4b485a', '#6a6069', '#8f7c77', '#b39984', '#d4b495', '#ecceab', '#f8e3c6'],
+    rose: ['#222b2d', '#364239', '#4f593f', '#6f6e46', '#968552', '#bd9f66', '#dcba84', '#f1d6a8'], water: ['#131d38', '#1b2d49', '#274356', '#38585e', '#557272', '#858a70', '#b9a788', '#e6cdb3'] },
+  afterglow: {
+    cover: ['#121528', '#1c2138', '#2a304a', '#3d435c', '#55586d', '#74707c', '#9a8989', '#c2a79d'], hot: ['#292b46', '#3d405a', '#565669', '#757077', '#978886', '#b9a393', '#d6c0a8', '#ebdac2'],
+    rose: ['#1c2332', '#2b3742', '#3e4c4c', '#575f56', '#767363', '#9a8b76', '#bba690', '#d9c4ad'], water: ['#111a35', '#182846', '#233d54', '#33525f', '#4c6869', '#748078', '#a29c8e', '#d0bfae'] },
+  'blue hour': {
+    cover: ['#0d1325', '#161f35', '#232f48', '#34425c', '#4a5971', '#667486', '#89939c', '#b2b4b1'], hot: ['#1a2438', '#29354c', '#3d4a61', '#566376', '#737e8a', '#939a9d', '#b2b5af', '#d2cfc2'],
+    rose: ['#0e1d2d', '#16313e', '#22484c', '#335e57', '#4d7563', '#718d76', '#9aa58d', '#c1bda6'], water: ['#071227', '#0b1f37', '#133147', '#204654', '#355c63', '#567677', '#84958d', '#b8b4a6'] },
+}
+export const BASALT = COAST.map((k) => ({ ...k, ...HEADED[k.name], ownGrass: true }))
+
 // The Marsh (P.marsh): the same hours keyed for open water among reeds and wet grass. cover is the
 // water's own ramp (shade → light): a deep blue-teal where it is deep and shaded, through clear turquoise, up to
 // the sky's own colour on its lit, reflecting face; at golden hour its light end turns to the gold sky and

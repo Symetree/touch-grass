@@ -39,15 +39,16 @@ free recordings, to be replaced one by one or all at once. (How the game plays t
 | `ui/on`, `ui/off` | a switch; the day let run and held; the wind paused (space) | " |
 | `ui/tick` | a slider, as it goes | " |
 | `ui/mow`, `ui/sow` | the two tools (`sow` also for a grass picked); `mow` faintly, too, for a click that cuts nothing | " |
-| **`ambience/`** (long) `meadow` `snowfield` `dunes` `marsh` `stream` `volcano` `beach` | the air of that map, always | `LAYERS` in `src/ambience.js` |
+| **`ambience/`** (long) `meadow` `snowfield` `dunes` `marsh` `stream` `volcano` `beach` `basalt` (the Exotic Beach) | the air of that map, always | `LAYERS` in `src/ambience.js` |
 | `ambience/wind`, `ambience/gale` | a breeze; a blizzard or a sandstorm | " |
 | `ambience/rain`, `ambience/downpour` | rain, on any map that has it; the weight of it when it pours | " |
 | `ambience/birds`, `ambience/marsh-birds`, `ambience/crickets`, `ambience/frogs` | the morning and the day; after dusk; the Marsh's nights, and its rain | " |
 | `ambience/sand` | sand or ash blowing | " |
-| `ambience/surf` | the weight of the Beach's sea, under its air: faint on a calm day, most in a storm | " |
+| `ambience/surf` | the weight of the Beach's sea, and of the Exotic Beach's, under its air: faint on a calm day, most in a storm | " |
 | `ambience/rumble`, `ambience/eruption`, `ambience/fire` | under the Volcano, always; its eruption; tufts on fire | " |
 | **`calls/`** `songbird` `blackbird` `snipe` `owl` `poorwill` `raven` `frog` `ice` `thunder` `gull` | now and then, one at a time, near or far | `CALLS` in `src/ambience.js` |
 | `calls/wave` | one wave breaking and running up the Beach's sand, as it is seen to: louder the higher it is | " |
+| `calls/surge` | a swell striking the Exotic Beach's stone, as it is seen to, and running off it again: louder the higher it goes up | " |
 
 A new grass needs no files to be heard: until it has its own `cut/<key>` and `plant/<key>`, it takes `cut/any` and `plant/any`
 if you make those, and fescue's if not.
@@ -61,8 +62,8 @@ game; most are made of several.
 [Natural Sounds gallery](https://www.nps.gov/subjects/sound/gallery.htm),
 [Yellowstone sound library](https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm),
 [Rocky Mountain sound library](https://www.nps.gov/romo/learn/photosmultimedia/soundlibrary.htm). From these are all of `calls/`
-but `wave`, the gulls from [western gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm);
-the ambience but for `gale`, `sand`, `rain`, `downpour`, `crickets` and `rumble`, and of `beach` and `surf` a part, from
+but `wave` and `surge`, the gulls from [western gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm);
+the ambience but for `gale`, `sand`, `rain`, `downpour`, `crickets`, `rumble` and `basalt`, and of `beach` and `surf` a part, from
 [ocean](https://www.nps.gov/subjects/sound/sounds-ocean.htm); and parts of `touch/magma`, `touch/pop` and
 `touch/sizzle`.
 
@@ -89,3 +90,7 @@ the ambience but for `gale`, `sand`, `rain`, `downpour`, `crickets` and `rumble`
 | [Beach ocean waves](https://opengameart.org/content/beach-ocean-waves) | jasinski | `ambience/beach`, `ambience/surf`, `calls/wave` |
 | [Water waves](https://opengameart.org/content/water-waves) | transitking | `ambience/beach`, `ambience/surf`, `calls/wave` |
 | [Interface sounds](https://opengameart.org/content/interface-sounds) | Kenney | `ui/` |
+
+**Out of others here.** The Exotic Beach's two were mixed from files in this folder, slowed, filtered and laid over each other:
+`ambience/basalt` from `ambience/surf`, `ambience/stream`, `touch/stir`, `touch/splash` and `touch/water`; `calls/surge` from
+`calls/wave`, `ambience/rumble`, `ambience/stream`, `touch/splash` and `touch/water`.

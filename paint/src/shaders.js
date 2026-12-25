@@ -573,6 +573,43 @@ void main() {
 }
 `
 
+// White water in the round, for the Beach's breaking waves (seaFrag): a block of heaps that repeats every FROTH m, drawn a slice at a time.
+// r broad heaps, g some half as wide, b half of that again, each round on top with soft creases between, and none quite a ball; 0..1
+const FROTH = 0.72
+export const frothFrag = /* glsl */ `
+uniform float uZ;
+uniform int uCount; // (27, in a loop the compiler can't count: README, Compile time)
+in vec2 vUv;
+out vec4 o;
+vec3 hash3(ivec3 c, int n, uint seed) {
+  uvec3 u = uvec3((c % n + n) % n);
+  uint h = u.x * 374761393u + u.y * 668265263u + u.z * 2246822519u + seed * 3266489917u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  h = (h ^ (h >> 16u)) * 2654435769u;
+  h ^= h >> 15u;
+  return vec3(h & 1023u, (h >> 10u) & 1023u, (h >> 20u) & 1023u) / 1023.0;
+}
+void main() {
+  vec3 p = vec3(vUv, uZ);
+  // (each a little out of round)
+  p += 0.035 * sin(6.28318 * (p.yzx * 2.0 + vec3(0.1, 0.4, 0.7))) + 0.02 * sin(6.28318 * (p.zxy * 5.0 + vec3(0.8, 0.2, 0.5)));
+  vec3 r = vec3(1.0);
+  for (int j = 0; j < uCount / 9; j++) {
+    int n = 4 << j;
+    vec3 q = p * float(n);
+    ivec3 i = ivec3(floor(q));
+    float sum = 0.0;
+    for (int k = 0; k < uCount; k++) {
+      ivec3 c = i + ivec3(k % 3, (k / 3) % 3, k / 9) - 1;
+      vec3 d = vec3(c) + 0.1 + 0.8 * hash3(c, n, uint(7 + n)) - q;
+      sum += exp(-11.0 * dot(d, d));
+    }
+    r = j == 0 ? vec3(1.0 + log(sum) / 11.0 / 0.6, r.yz) : j == 1 ? vec3(r.x, 1.0 + log(sum) / 11.0 / 0.6, r.z) : vec3(r.xy, 1.0 + log(sum) / 11.0 / 0.6);
+  }
+  o = vec4(r, 1.0);
+}
+`
+
 // The Beach's waves (also surfPhase() .. washRise() in beach.js: keep the two in step). They come in from deep water one after another, each
 // crest a line along the shore, a little uneven, slower the shallower it gets, till it can stand no higher and breaks; and what is left of
 // it runs up the sand and back. Everything goes by the time: where a wave is, how large, when its wash was here (needs TNOISE)
@@ -6111,7 +6148,6 @@ out vec2 vUv;
 out float vAlpha, vFog;
 out float vRing; // -1 a drop in the air, -2 a sheet; 0..1 how far on its ring is
 out vec2 vSheet; // a sheet: how far through its rise and fall (0..1), a number of its own
-out float vWhite; // (and whether it is of foam: thrown up by a wave against a boulder)
 out float vPx;   // a pixel, across the ring's quad
 const float RING_S = 0.75;
 void main() {
@@ -6119,7 +6155,6 @@ void main() {
   vRing = -1.0;
   vPx = 0.0;
   vSheet = vec2(0.0);
-  vWhite = step(5.0, -iA.w);
   float age = uSplashT - iA.z, T = abs(iB.w);
   if (iA.w < 0.0 && age >= T) age = -1.0;
   if (age <= 0.0 || age >= T + RING_S || (age >= T && (iB.w < 0.0 || iA.w < 0.0055))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -6128,7 +6163,7 @@ void main() {
     // a sheet stands on the water across the way it is thrown; its foot creeps outward, its top flies as a drop would
     vec2 v = iB.xz, across = normalize(vec2(-v.y, v.x) + 1e-5);
     float y = position.y * 0.5 + 0.5, f = age / T;
-    vec2 at = iA.xy + v * age * mix(0.35, 1.0, y) + across * position.x * (-iA.w - 10.0 * vWhite) * (1.0 + 0.5 * f) * mix(0.85, 1.1, y);
+    vec2 at = iA.xy + v * age * mix(0.35, 1.0, y) + across * position.x * -iA.w * (1.0 + 0.5 * f) * mix(0.85, 1.1, y);
     p = vec3(at.x, iL + max(iB.y * age - 4.905 * age * age, 0.0) * y, at.y);
     vRing = -2.0;
     vSheet = vec2(f, fract(iA.x * 7.13 + iA.y * 3.71 + iA.z * 1.9));
@@ -6159,7 +6194,7 @@ export const splashFrag = BEAD + /* glsl */ `
 uniform sampler2D uDepth, uScene;
 uniform vec3 uBg;
 in vec2 vUv;
-in float vAlpha, vFog, vRing, vPx, vWhite;
+in float vAlpha, vFog, vRing, vPx;
 in vec2 vSheet;
 out vec4 o;
 float h11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
@@ -6178,12 +6213,6 @@ void main() {
     float body = smoothstep(-w, w, e), rim = body * (1.0 - smoothstep(0.0, 0.42 + w, e)) * smoothstep(0.05, 0.3, top);
     a = body * (0.38 * smoothstep(0.0, 0.4, y) + 0.38 * rim) * smoothstep(1.0, 0.55, abs(x)) * vAlpha * (1.0 - smoothstep(0.5, 1.0, f));
     c = beadLight(behind, 0.42 + 0.2 * rim, 0.06 + 0.2 * rim * rim);
-    if (vWhite > 0.5) {
-      // (of foam: white and soft, torn into holes as it falls)
-      float holes = n11(x * 5.3 + s * 3.1) * 0.5 + n11(x * 3.1 + y * 6.0 + s * 2.3) * 0.5;
-      c = mix(uSkyHor, vec3(1.0), 0.65 * beadDay()) * mix(0.86, 1.0, y);
-      a = smoothstep(-0.12 - w, 0.16 + w, e) * smoothstep(1.0, 0.6, abs(x)) * vAlpha * smoothstep(0.75 * f, 0.75 * f + 0.25, holes) * (1.0 - smoothstep(0.55, 1.0, f)) * 0.9;
-    }
   } else if (vRing < 0.0) {
     a = (1.0 - smoothstep(0.62, 1.0, r)) * vAlpha;
     c = bead(vUv, behind);
@@ -8308,19 +8337,8 @@ void main() {
 }
 `
 
-// The Beach's sea and its lagoon (P.beach): the water's shader (WATER) with waves. They stand up out of the level, so where a ray meets the
-// water is found along it; past the still water's edge the wash of each lies over the sand, thin, and leaves it wet, a mirror till it drains.
-// Foam: where a crest breaks it is white, and what it leaves on the water draws out into a web (createLace in grain.js), is carried up the
-// sand with the wash and down again, and is gone within a few seconds
-export const seaFrag = WATER + SURF + /* glsl */ `
-uniform sampler2D uLace; // (createLace)
-uniform sampler2D uSandN; // (createGrain)
-const float LACE = 4.0;
-// what goes for the whole of a ray: the waves' phase there but for how far out it is, the number of the last to have passed, and the sizes of
-// the one before it .. the second after
-float gP, gK;
-vec4 gS;
-float sizeOf(float k) { float i = k - gK; return i < -0.5 ? gS.x : i < 0.5 ? gS.y : i < 1.5 ? gS.z : gS.w; }
+// A wave's shape, for both of the shaders that draw the Beach's sea: the water (seaFrag) and the white water on it (bankFrag)
+const SWELL = /* glsl */ `
 // how deep the sea stands x m out from its edge, but for the banks on its bed (m)
 float seaDeep(float x) {
   float e = x + uSurf2.x;
@@ -8331,8 +8349,28 @@ float seaDeep(float x) {
 float gB;
 vec2 stands(float x, float z) {
   float h = uSurf.z * z * mix(1.0, 0.6, smoothstep(2.0, 12.0, x)), m = 0.62 * max(seaDeep(x), 0.0) + 0.012;
-  return vec2(min(h, m), smoothstep(0.75, 1.3, h / m * gB));
+  return vec2(min(h, m), smoothstep(0.66, 1.12, h / m * gB));
 }
+`
+// (the block of froth, frothFrag)
+const FROTHY = /* glsl */ `
+uniform sampler3D uFroth; // (frothFrag)
+const float FROTH = ${glNum(FROTH)};
+const mat3 TURN = mat3(0.746, 0.533, -0.399, -0.192, 0.752, 0.638, 0.638, -0.389, 0.658); // (so no row of the block's own shows)
+`
+// The Beach's sea and its lagoon (P.beach): the water's shader (WATER) with waves. They stand up out of the level, so where a ray meets the
+// water is found along it; past the still water's edge the wash of each lies over the sand, thin, and leaves it wet, a mirror till it drains.
+// Foam: where a crest breaks it is white, and what it leaves on the water draws out into a web (createLace in grain.js), is carried up the
+// sand with the wash and down again, and is gone within a few seconds
+export const seaFrag = WATER + SURF + SWELL + FROTHY + /* glsl */ `
+uniform sampler2D uLace; // (createLace)
+uniform sampler2D uSandN; // (createGrain)
+const float LACE = 4.0;
+// what goes for the whole of a ray: the waves' phase there but for how far out it is, the number of the last to have passed, and the sizes of
+// the one before it .. the second after
+float gP, gK;
+vec4 gS;
+float sizeOf(float k) { float i = k - gK; return i < -0.5 ? gS.x : i < 0.5 ? gS.y : i < 1.5 ? gS.z : gS.w; }
 // the waves x m out: x how high the water stands (m over the level), y the phase, z, w how far the last crest and the next are breaking
 vec4 swell(float x) {
   float th = gP + surfLag(x), k = floor(th), f = th - k, len = uSurf.y * sqrt(max(x, 0.0) + 1.0) / RUN; // (len: m from one crest to the next)
@@ -8349,13 +8387,16 @@ vec3 washOf(float R, float f, float y) {
   if (y > R) return vec3(d, -1.0, -1.0);
   return vec3(d > 0.0 ? min(d, 0.012 + 0.22 * d) : d, f - UP * (1.0 - sqrt(u)), f - UP - DOWN * pow(u, 0.588)) * vec3(1.0, uSurf.y, uSurf.y);
 }
-// how much of the water its foam covers at q (m), of the web that closes over as F goes from 0 to 1. gx, gy: how q runs across the screen
+// How much of the water its foam covers at q (m), of the web that closes over as F goes from 0 to 1: a mat of froth while it is young, in
+// which small holes open, grow and leave the web. gx, gy: how q runs across the screen
+float gFine; // (its small holes: how near the middle of one, 0 .. 1)
 float webbed(vec2 q, float F, vec2 gx, vec2 gy) {
-  if (F < 0.03) return 0.0;
   const vec2 K = vec2(0.85, 1.2) / LACE;
   vec4 t = textureGrad(uLace, q * K, gx * K, gy * K);
-  float f = F * mix(0.55, 1.4, t.b), v = max(t.r, t.g * smoothstep(0.3, 0.75, f) * 0.97), w = 0.07;
-  return smoothstep(1.0 - f - w, 1.0 - f + w, v) * smoothstep(0.02, 0.16, f);
+  float f = F * mix(0.55, 1.4, t.b), v = max(t.r, t.g * smoothstep(0.3, 0.75, f) * 0.97);
+  v += (0.5 - gFine) * mix(0.25, 0.75, smoothstep(0.2, 0.8, f));
+  float d = v - 1.0 + f;
+  return smoothstep(-0.07, 0.07, d) * smoothstep(0.02, 0.16, f) * mix(0.58, 1.0, smoothstep(0.0, 0.42, d));
 }
 vec2 shifted(float k) { return vec2(wHash(vec2(k, 3.1)), wHash(vec2(k, 7.7))) * LACE; } // (each wave's foam its own part of the web)
 
@@ -8508,12 +8549,14 @@ void main() {
   // ---- foam ----
   // What a crest leaves as it goes by: white where it broke, then its web, thinning; and the white water that tumbles down the face of
   // the next one coming. Each wave's keeps to its own part of the web, so one is drawn over the other's as it comes through
-  float foam = 0.0, solid = 0.0;
+  float foam = 0.0, solid = 0.0, shF = 0.0, shS = 0.0; // (shF, shS: how the web shades the bed)
+  vec4 wNow = vec4(0.0), wBy = vec4(0.0), wOut = vec4(0.0), wRock = vec4(0.0), wSand = vec4(0.0), wBed = vec4(0.0); // (the webs there are here: xy where in it, z how far closed, w how much of it is seen)
   float k = floor(w.y), f = w.y - k, len = uSurf.y * sqrt(max(x, 0.0) + 1.0) / RUN, FK = uSurf2.y * sea;
   // (carried in to the shore and out again with the wash, less the farther out it is)
-  vec2 sway = sh.ba * clamp(washRise(uSurf.w, f0) / ${glNum(BEACH.SLOPE)}, -0.3, 1.8) * 0.75;
+  vec2 sway = sh.ba * clamp(max(washRise(uSurf.w, f0), washRise(uSurf.w, f0 + 1.0)) / ${glNum(BEACH.SLOPE)}, -0.3, 1.8) * 0.75;
   vec2 qf = S.xz - sway * exp(-max(x, 0.0) / 4.0);
   float ragged = tnoise(vec2(s * 1.9 + k * 3.7, k * 1.3)) * 0.6 + tnoise(vec2(s * 5.3 + 2.0, k * 2.1)) * 0.4;
+  gFine = mix(0.5, dot(textureLod(uFroth, TURN * vec3(qf.x, 0.012 * uTime, qf.y) / FROTH, 0.0).rgb, vec3(0.25, 0.45, 0.3)), smoothstep(0.05, 0.02, fl));
   if (FK > 0.0) {
     if (y < 0.015) {
       float past = f * len, toGo = (1.0 - f) * len, spent = 2.2 + 3.0 * uSurf2.z; // (spent: s it lasts)
@@ -8521,21 +8564,23 @@ void main() {
       float now = w.z * (heap * exp(-past / (0.16 + 0.5 * ragged)) + (0.62 + 0.2 * uSurf2.z) * exp(-f * uSurf.y / spent));
       float next = w.w * mix(0.75, 1.0, ragged) * clamp(1.5 - toGo / (0.07 + 0.55 * uSurf.z * (0.35 + 1.3 * ragged)), 0.0, 1.3);
       float old = stands(x, sizeOf(k - 1.0)).y * (0.62 + 0.2 * uSurf2.z) * exp(-(f + 1.0) * uSurf.y / spent);
-      foam = max(webbed(qf + shifted(k), now * FK, gx, gy), next > old ? webbed(qf + shifted(k + 1.0), next * FK, gx, gy) : webbed(qf + shifted(k - 1.0), old * FK, gx, gy));
-      solid = clamp(max(now, next) - 0.75, 0.0, 1.0);
+      float out0 = smoothstep(0.015, -0.055, y); // (where the beach is nearly level it goes over into the wash's, with no line between)
+      wNow = vec4(qf + shifted(k), now * FK, out0);
+      wBy = vec4(qf + shifted(next > old ? k + 1.0 : k - 1.0), max(next, old) * FK, out0);
+      solid = clamp(max(now, next) - 0.75, 0.0, 1.0) * out0;
+      // (its shadow on the bed, off to the side away from the sun: it floats, over water one can see into)
+      shS = sun * lit * dayK * smoothstep(0.015, 0.07, under) * exp(-under * 2.4);
+      wBed = vec4(qf + shifted(now > old ? k : k - 1.0) + uSunDir.xz / max(uSunDir.y, 0.35) * (min(under, 0.4) + 0.03), shS > 0.02 ? max(now, old) * FK * out0 : 0.0, 1.0);
       // and out past where they break, threads of it adrift in patches
       float adrift = smoothstep(0.52, 0.8, wNoise(S.xz * 0.16 + vec2(uTime * 0.012, 4.0))) * (0.1 + 0.16 * uSurf2.z) * smoothstep(1.0, 4.0, x);
-      foam = max(foam, 0.6 * webbed(S.xz + vec2(uTime * 0.03, uTime * 0.05) + 1.7, adrift * FK, gx, gy));
-      float out0 = smoothstep(0.015, -0.055, y); // (where the beach is nearly level it goes over into the wash's, with no line between)
-      foam *= out0;
-      solid *= out0;
+      wOut = vec4(S.xz + vec2(uTime * 0.03, uTime * 0.05) + 1.7, adrift * FK, 0.6 * out0);
     }
     // round a boulder: each wave breaks on it as it comes by, highest on the side it comes to, and its white draws off
     if (rd < 0.58) {
       float g = f < 0.86 ? f : f - 1.0, size = clamp(uSurf.z * sizeOf(g < 0.0 ? k + 1.0 : k) * 9.0, 0.15, 1.6) * mix(0.55, 1.0, smoothstep(1.0, -0.6, dot(away, sh.ba)));
-      float come = g < 0.0 ? smoothstep(-0.14, 0.0, g) : exp(-g * uSurf.y / (0.9 + 0.5 * uSurf2.z)), wide = 0.03 + (0.1 + 0.2 * come) * size * (0.6 + 0.8 * ragged);
-      float ring = clamp(1.35 - max(rd, 0.0) / wide, 0.0, 1.25) * (0.42 + 0.75 * come) * smoothstep(-0.12, 0.05, x);
-      foam = max(foam, webbed(qf * 1.15 + shifted(k + 5.0), ring * FK, gx, gy));
+      float come = g < 0.0 ? smoothstep(-0.14, 0.0, g) : exp(-g * uSurf.y / (1.3 + 0.6 * uSurf2.z)), wide = 0.04 + (0.13 + 0.36 * come) * size * (0.6 + 0.8 * ragged);
+      float ring = clamp(1.4 - max(rd, 0.0) / wide, 0.0, 1.3) * (0.45 + 0.85 * come) * smoothstep(-0.12, 0.05, x);
+      wRock = vec4(qf * 1.15 + shifted(k + 5.0), ring * FK, 1.0);
       solid = max(solid, clamp(ring - 0.8, 0.0, 0.6) * come);
     }
     // on the sand: the front of the wash, a thin uneven line; behind it what it carries
@@ -8545,8 +8590,17 @@ void main() {
       float line = clamp(1.6 - behind / ((0.025 + 0.11 * ragged) * mix(0.5, 1.0, go)), 0.0, 1.2) * mix(0.45, 1.0, go);
       float web = 0.95 * exp(-behind / (0.25 + 0.5 * ragged)) * mix(0.55, 1.0, go) + 0.42 * exp(-max(wn.y, 0.0) / 1.7);
       float here = smoothstep(-0.055, 0.005, y);
-      foam = max(foam, here * webbed(qf + shifted(j), max(line, web) * FK, gx, gy));
+      wSand = vec4(qf + shifted(j), max(line, web) * FK, here);
       solid = max(solid, here * clamp(line - 0.7, 0.0, 0.5));
+    }
+    // (one web a turn, so the compiler pastes it in once)
+    int n6 = textureSize(uShore, 0).x > 0 ? 6 : 0;
+    for (int i = 0; i < n6; i++) {
+      vec4 a = i == 0 ? wNow : i == 1 ? wBy : i == 2 ? wOut : i == 3 ? wRock : i == 4 ? wSand : wBed;
+      if (a.z < 0.03) continue;
+      float c = a.w * webbed(a.xy, a.z, gx, gy);
+      if (i < 5) foam = max(foam, c);
+      else shF = c;
     }
   }
   foam *= smoothstep(0.0, 0.004, under) * cov;
@@ -8563,6 +8617,7 @@ void main() {
   }
   vec4 bed4 = texture(uScene, uvB);
   vec3 bedc = part && bed4.a > 0.02 ? behind : bed4.rgb;
+  bedc *= 1.0 - vec3(0.2, 0.16, 0.11) * shS * shF;
   float cK = uClear.x * dayK * sun * lit * (1.0 - steel) * smoothstep(0.02, 0.1, under) * exp(-under * 2.2) * smoothstep(0.03, 0.2, uSunDir.y) * uKey.x;
   if (cK > 0.01) {
     float ca = caustics((uCamPos + v * T).xz * 0.7, fw) * cK;
@@ -8624,7 +8679,7 @@ void main() {
   vec3 white = mix(ramp(0.99), vec3(1.0), 0.72 * dayK) * mix(0.8, 1.0, sun * lit) * mix(vec3(0.95, 0.99, 1.04), vec3(1.0), sun);
   float thick = clamp(solid * 2.0, 0.0, 1.0), nl = dot(normalize(vec3(sh.b * rise, 1.0, sh.a * rise)), uSunDir) / max(uSunDir.y, 0.15);
   float turned = (1.0 - smoothstep(0.45, 1.0, nl + 0.25 * (ragged - 0.5))) * sun * uKey.x;
-  col = mix(col, white * mix(mix(vec3(0.9, 0.95, 1.0), mix(vec3(0.96, 0.99, 1.02), vec3(1.0, 0.99, 0.965), sun * dayK), thick), vec3(0.7, 0.81, 0.93), turned), foam * mix(0.8, 0.96, thick));
+  col = mix(col, white * mix(mix(vec3(0.9, 0.95, 1.0), vec3(0.975, 0.99, 1.0), thick), vec3(0.7, 0.81, 0.93), turned), foam * mix(0.8, 0.96, thick));
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l) * vec3(0.96, 1.0, 1.04), steel * 0.4 * smoothstep(0.0, 0.1, under));
 
@@ -8649,5 +8704,252 @@ void main() {
   col = cov > 0.0 ? mix(col, mix(col, uBg, max(fog, edge)), cov) : col;
   if (part) col = max(sc.rgb + (1.0 - sc.a) * (col - behind), 0.0);
   o = vec4(marshAir(col, v, dist), 1.0);
+}
+`
+
+// White water with a body to it, for the two below: each ray is walked through what within() tells of (how far inside it a place in the world is, m;
+// - outside), so its heaps hide one another, and what the sun reaches is told from what it doesn't
+const LATHER = FROTHY + /* glsl */ `
+float gN, gY; // how full the froth is where within() last looked, and how high over what it stands on
+float within(vec3 at);
+float lClear, lFirst; // how much still shows through it, and how far along the ray it begins (m; - nowhere)
+vec2 lSum;            // the light on what is seen of it: x the sun's, y the sky's
+float lEnd, lSoft;    // how far along the ray something solid stands, and over how much before that it thins out (m), so it isn't cut off there
+// along v from ta to tb, by steps of fine (m) in it and of far at most outside; dense: how soon it hides what is behind it; high: how high it stands (m)
+void walk(vec3 v, float ta, float tb, float fine, float far, float dense, float high) {
+  lClear = 1.0; lFirst = -1.0; lSum = vec2(0.0);
+  float t = ta, tp = ta, dp = -1.0, yp = 1.0, d0 = 0.0, y0 = 0.0, d1 = 0.0, w = 0.0, full = 0.0;
+  // (one look at it a turn, so the compiler pastes it in once: on along the ray, look 0; and where that is in it, a little and farther toward the sun, 1 and 2)
+  int look = 0, nw = textureSize(uTerrain, 0).x > 0 ? 64 : 0;
+  for (int i = 0; i < nw; i++) {
+    float d = within(uCamPos + v * t + uSunDir * (look == 0 ? 0.0 : look == 1 ? 0.035 : 0.1));
+    if (look == 1) { d1 = d; look = 2; continue; }
+    if (look == 0) {
+      y0 = gY;
+      if (i == 0) dp = min(d, -1e-4);
+      // (where it comes into it, it begins again from there, so its steps are counted from the froth's own face and leave no lines on it)
+      if (d > 0.0 && dp < 0.0 && y0 > 0.0) { float k = dp / (dp - d); tp = mix(tp, t, k); yp = mix(yp, y0, k); dp = 0.0; t = min(tp + fine, tb); continue; }
+      // (it ends at the water, or at the sand)
+      if (y0 < 0.0) { float k = clamp(yp / max(yp - y0, 1e-5), 0.0, 1.0); t = mix(tp, t, k); d = mix(dp, d, k); }
+      d0 = d;
+      float in0 = (t - tp) * 0.5 * (d > 0.0 ? (dp > 0.0 ? d + dp : d * d / (d - dp)) : dp > 0.0 ? dp * dp / (dp - d) : 0.0);
+      if (in0 > 0.0) { w = lClear * (1.0 - exp(-dense * in0 * clamp((lEnd - tp) / lSoft, 0.0, 1.0))); full = gN; look = 1; if (lFirst < 0.0) lFirst = t; continue; }
+    } else {
+      lSum += w * vec2(smoothstep(-0.25, 1.05, (d0 - d1) / 0.035) * (1.0 - 0.55 * smoothstep(-0.02, 0.05, d)), smoothstep(0.0, 0.9, y0 / high) * 0.6 + 0.4 * smoothstep(0.25, 0.75, full));
+      lClear -= w;
+      look = 0;
+    }
+    if (t >= tb || y0 < 0.0 || lClear < 0.02) break;
+    tp = t; dp = d0; yp = y0;
+    t = min(t + (d0 > 0.0 ? fine : clamp(-0.7 * d0, 0.7 * fine, far)), tb);
+  }
+  if (lClear < 1.0) lSum /= 1.0 - lClear;
+}
+// its white in that light, over the ground at xz: warm of the sun on top, the sky's blue in its shade; under cloud the whole sky lights it, paler, greyer,
+// brightest on top; by night the palest of the water's own tones. And the air before it
+vec3 latherCol(vec2 xz, vec3 v) {
+  float day = smoothstep(0.45, 0.9, dot(uBed, vec3(0.3333)) / 0.257), sun = uWater2.w, dull = 1.0 - sun, lit = textureLod(uDyn, clamp((xz - uDynRect.xy) / uDynRect.zw, 0.0, 1.0), 0.0).g * sun * day;
+  vec3 white = mix(ramp(0.99), vec3(1.0), 0.72 * day) * mix(vec3(0.95, 0.99, 1.04), vec3(1.0), sun);
+  vec3 c = white * mix(mix(vec3(0.74, 0.85, 0.94), vec3(0.74, 0.81, 0.85), dull) * mix(0.84, 1.08, lSum.y), mix(vec3(0.985, 0.995, 1.0), vec3(0.94, 0.965, 0.97), dull), max(lSum.x * lit, (0.9 * dull * day + 0.6 * (1.0 - day)) * mix(lSum.y, lSum.x, 0.45)));
+  float fog = 1.0 - exp(-max(lFirst - uLight2.w, 0.0) * uLight2.z);
+  return marshAir(mix(c, uBg, max(fog, smoothstep(0.9, 1.0, length(xz - uGroundOrigin) / uGroundR))), v, lFirst);
+}
+`
+// The white water of the Beach's breaking waves: a bank of froth that stands on a crest and tumbles on ahead of it, and runs on up the sand as
+// the front of its wash, till it has thinned away; against a boulder it piles up. Laid over the sea once that is drawn (a shader of its own: the two
+// compile side by side)
+export const bankFrag = WATER + SURF + SWELL + LATHER + /* glsl */ `
+float bX;   // where the line its front goes along lies (m out; - up the sand)
+float bHi;  // how high it stands on the water (m)
+float bF, bK; // how far it reaches ahead of that line, and behind (m)
+float bW, bOn; // how high the wave under it stands, how far it has broken
+vec3 bAt;   // (each wave's its own part of the block)
+vec2 bM, bTo; // (a place on the ground near there, and the way the wave goes there)
+vec2 bE0, bE1; float bE; // which way "along the shore" runs there: the nearest two of a few set ways (0.7 rad apart, so the froth is nowhere pulled aslant by much), and how much of the second
+float bPh, bG; // how far ahead of the line that place is (m), and how high the land lies there over the still water
+// where the line is along which the wave that is lag waves behind the one now at the sea's edge has its front: m out, or - up the sand, by its R
+float frontAt(float lag, float R) {
+  float q = 1.0 + lag * uSurf.y / (2.0 * RUN);
+  return lag > 0.0 ? q * q - 1.0 : -max(washRise(R, -lag), 0.0) / ${glNum(BEACH.SLOPE)};
+}
+// (tongues of it run ahead here, hang back there, and change)
+float tongue(float s) { return 1.7 * tnoise(vec2(s * 2.3, uTime * 0.5) + bAt.xy * 9.0) + 0.8 * tnoise(vec2(s * 6.1, uTime * 0.9) + bAt.yz * 9.0); }
+float tongues(vec2 xz) {
+  xz *= mix(1.0, 0.6, smoothstep(0.15, 0.32, uSurf.z)); // (a high wave's are broad, and no longer than they are broad)
+  return bHi / (1.0 + 5.0 * max(bHi - 0.08, 0.0)) * (mix(bE < 1.0 ? tongue(dot(bE0, xz)) : 0.0, bE > 0.0 ? tongue(dot(bE1, xz)) : 0.0, bE) - 1.25);
+}
+float within(vec3 at) {
+  float on = dot(bTo, at.xz - bM), ph = bPh + on, h = at.y - uMarsh.y, g = bG + ${glNum(BEACH.SLOPE)} * on;
+  float w = ph > 0.0 ? ph / mix(0.5, 0.2, bOn) : ph;
+  w = 1.0 / (1.0 + w * w);
+  float y = h - max(bW * w * w, g), p = ph + tongues(at.xz), u = p > 0.0 ? p / bF : p / bK;
+  float top = p > 0.0 ? sqrt(max(1.0 - u * u, 0.0)) : smoothstep(-2.3, -1.5, u) / (1.0 + u * u);
+  // (its front rolls on with the wave and down; what is behind is left where it was)
+  float left = smoothstep(-0.3, -1.0, u), size = FROTH * mix(1.0, 1.5, smoothstep(0.15, 0.32, uSurf.z)); // (a storm's heaps are bigger)
+  vec3 n = vec3(0.0);
+  vec2 roll = vec2(ph - 0.3 * uTime, y + 0.2 * uTime);
+  if (left > 0.0) n += left * textureLod(uFroth, TURN * vec3(at.xz, y) / size + bAt, 0.0).rgb;
+  if (left < 1.0 && bE < 1.0) n += (1.0 - left) * (1.0 - bE) * textureLod(uFroth, TURN * vec3(dot(bE0, at.xz), roll) / size + bAt, 0.0).rgb;
+  if (left < 1.0 && bE > 0.0) n += (1.0 - left) * bE * textureLod(uFroth, TURN * vec3(dot(bE1, at.xz), roll) / size + bAt, 0.0).rgb;
+  gN = dot(n, mix(mix(vec3(0.3, 0.42, 0.28), vec3(0.7, 0.24, 0.06), smoothstep(0.015, 0.08, bHi)), vec3(0.48, 0.34, 0.18), smoothstep(0.12, 0.3, bHi))); // (a low one is finer, and a storm's more broken)
+  gY = y;
+  float up = bHi * top * (1.35 * gN - 0.1 - 0.45 * left) - 0.003;
+  // (as a wave begins to break it hangs over its face, a lip with the dark water under it, and has tumbled down that by the time it is all white)
+  float hang = 0.75 * bW * (1.0 - smoothstep(0.35, 1.0, bOn)) * smoothstep(0.05, 0.9, u);
+  return min(min(up - y + 0.9 * max(bHi - 0.1, 0.0) * (gN - 0.62), 2.0 * up), hang > 0.002 ? 1.5 * (y - hang * (0.7 + 0.6 * gN)) : 1.0); // (none where it has no height)
+}
+void main() {
+  vec4 q = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dv = normalize(q.xyz / q.w), v = normalize(mat3(uCamWorld) * dv);
+  if (v.y > -1e-3) discard;
+  float L = uMarsh.y, T = viewDepth(vUv) / max(-dv.z, 1e-4), Tn = T, ca = texture(uScene, vUv).a;
+  // (what covers a pixel only in part, a blade's edge, is laid over what is behind it: seaFrag)
+  if (ca > 0.02 && ca < 0.98) {
+    vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
+    int n8 = textureSize(uShore, 0).x > 0 ? 9 : 0;
+    for (int i = 0; i < n8; i++) {
+      float t = (uClip.x * uClip.y) / (uClip.y - textureLod(uDepth, vUv + vec2(float(i % 3 - 1), float(i / 3 - 1)) * px, 0.0).r * (uClip.y - uClip.x)) / max(-dv.z, 1e-4);
+      T = max(T, t); Tn = min(Tn, t);
+    }
+  } else ca = 0.0;
+  // the wave nearest to where the ray comes by it, up at the height of the waves
+  vec2 M = (uCamPos + v * min((L + 0.8 * uSurf.z - uCamPos.y) / v.y, T)).xz;
+  vec4 sm = shoreAt(M);
+  float sea = seaward(sm), x = sm.x - uSurf2.x, lead = surfPhase(x, M.x) - surfLag(x), bn = floor(lead + surfLag(x) + 0.5), bLag = bn - lead;
+  if (sea < 0.01) discard;
+  float bZ = surfSize(bn, M.x) * sea;
+  gB = 0.7 + 0.6 * tnoise(vec2(M.x * 0.7 + 11.0, lead * 0.31));
+  bX = frontAt(bLag, uSurf.w * bZ);
+  vec2 st = stands(max(bX, 0.0), bZ);
+  bW = st.x; bOn = st.y;
+  // (against a boulder it breaks, wherever that stands, and piles up on the side it comes to)
+  float rd = uRockRect.z > 0.0 ? 0.6 - textureLod(uRock, (M - uRockRect.xy) / uRockRect.zw, 0.0).r : 1.0, pile = 0.0;
+  if (rd < 0.55) {
+    vec2 away = vec2(0.0);
+    int nr = textureSize(uRock, 0).x > 0 ? 4 : 0;
+    for (int i = 0; i < nr; i++) {
+      vec2 a = (i < 2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * float(1 - 2 * (i & 1));
+      away -= a * textureLod(uRock, (M + a * 0.05 - uRockRect.xy) / uRockRect.zw, 0.0).r;
+    }
+    pile = smoothstep(0.55, 0.05, rd) * smoothstep(0.7, -0.6, dot(away / max(length(away), 1e-5), sm.ba));
+    bOn = max(bOn, 0.9 * pile);
+  }
+  bHi = 0.85 * uSurf.z * bZ * bOn * (1.0 + 0.9 * pile * smoothstep(0.3, 0.12, uSurf.z)) * min(uSurf2.y, 1.3) * (bLag > 0.0 ? mix(0.45, 1.0, smoothstep(0.0, 1.4, bX)) : 0.45 * pow(max(1.0 + bLag / UP, 0.0), 0.8));
+  bHi *= 0.6 + 0.75 * smoothstep(0.15, 0.85, tnoise(vec2(M.x * 0.9 + bn * 7.3, uTime * 0.2)));
+  if (bHi < 0.004) discard;
+  bF = 0.05 + 0.9 * bHi;
+  bK = min(0.12 + 1.9 * bHi, 0.75);
+  bAt = vec3(wHash(vec2(bn, 1.7)), wHash(vec2(bn, 5.3)), wHash(vec2(bn, 8.9)));
+  // (its line doesn't run quite along the shore, some of it is always ahead: so which way is square to it, from how far ahead of it two places close by are)
+  vec3 by = vec3(bX - x);
+  int n2 = textureSize(uShore, 0).x > 0 ? 3 : 0;
+  for (int i = 1; i < n2; i++) {
+    vec2 m = M + (i == 1 ? vec2(0.1, 0.0) : vec2(0.0, 0.1));
+    float xm = shoreAt(m).x - uSurf2.x;
+    by[i] = frontAt(bn - surfPhase(xm, m.x) + surfLag(xm), uSurf.w * bZ) - xm;
+  }
+  bM = M; bTo = 10.0 * (by.yz - by.x);
+  float even = 1.0 / max(length(bTo), 0.4);
+  bTo *= even;
+  float way = atan(bTo.x, bTo.y) / 0.7;
+  bE = smoothstep(0.3, 0.7, way - floor(way));
+  way = floor(way) * 0.7;
+  bE0 = vec2(cos(way), -sin(way)); bE1 = vec2(cos(way + 0.7), -sin(way + 0.7));
+  bG = textureLod(uTerrain, (M - uTerrRect.xy) / uTerrRect.zw, 0.0).r - L + 0.005;
+  bPh = even * (bX - mix(x, (0.005 - bG) / ${glNum(BEACH.SLOPE)}, smoothstep(0.7, 0.0, bX))); // (up the sand by how high the land lies, as the wash itself runs)
+  // ---- through it ----
+  float ta = (L + max(bW, -${glNum(BEACH.SLOPE)} * bX) + 1.35 * bHi + 0.01 - uCamPos.y) / v.y, tb = T, dph = dot(bTo, v.xz), ph0 = bPh + dot(bTo, uCamPos.xz - M), lo = -2.3 * bK - 1.3 * bHi, hi = bF + 1.3 * bHi;
+  if (abs(dph) > 1e-3) { vec2 r = (vec2(lo, hi) - ph0) / dph; ta = max(ta, min(r.x, r.y)); tb = min(tb, max(r.x, r.y)); }
+  else if (ph0 < lo || ph0 > hi) tb = -1.0;
+  lClear = 1.0;
+  lEnd = T; lSoft = rd < 0.12 ? 0.1 : 1e-3;
+  float fine = mix(0.0068, 0.013, smoothstep(0.5, 1.0, bOn));
+  if (ta < tb) walk(v, ta, tb, fine, 3.8 * fine, 2200.0 * clamp(0.06 / bHi, 1.0, 7.0), bHi); // (a low one no less white)
+  if (lClear < 1.0 && lFirst < Tn - 0.02) ca = 0.0; // (it stands before that)
+  // ---- the shade at its foot: it lies on what is close before it, farther with the sun low behind it ----
+  float shade = 0.0;
+  if (lClear > 0.05) {
+    vec3 at = uCamPos + v * min((L - uCamPos.y) / v.y, T);
+    vec4 sh = shoreAt(at.xz);
+    float xs = sh.x - uSurf2.x, g = textureLod(uTerrain, (at.xz - uTerrRect.xy) / uTerrRect.zw, 0.0).r - L;
+    float fs = frontAt(bn - surfPhase(xs, at.x) + surfLag(xs), uSurf.w * bZ), reach = 0.5 * bF + bHi * clamp(-dot(sh.ba, uSunDir.xz) / max(uSunDir.y, 0.2), 0.0, 1.6) * uWater2.w;
+    float p = even * (fs - mix(xs, -g / ${glNum(BEACH.SLOPE)}, smoothstep(0.7, 0.0, fs))) + tongues(at.xz) - 0.7 * bF;
+    if (at.y - L < max(g, 0.0) + 0.04) shade = 0.26 * smoothstep(reach + 0.12, -0.05, p) * mix(0.35, 1.0, smoothstep(-0.8 * bF, 0.0, p)) * smoothstep(-0.5 * bF - bK, -0.5 * bF, p) * smoothstep(0.0, 0.11, bHi);
+  }
+  float a = (1.0 - lClear) * (1.0 - ca);
+  vec3 col = a > 0.0 ? latherCol(M, v) : vec3(0.0);
+  o = vec4(col * a, 1.0 - (1.0 - a) * (1.0 - shade * (1.0 - ca)));
+  if (o.a < 0.003) discard;
+}
+`
+
+// The splash of a wave against a boulder (createPlumes in splash.js): the white water it throws up that face of it. All of it leaves at once, each
+// part as fast as it does, and then only falls; so what is at a place now is what left at the one speed that brings it there, and the whole fan of
+// it spreads, stretches into fingers, tears and falls back as it would. Walked through as the waves' white water is
+const DRIFT = /* glsl */ `
+const float DRIFT = 0.45; // m/s, how fast the wave carries it on over the rock
+`
+export const plumeVert = DRIFT + /* glsl */ `
+in vec4 iP; // the boulder's middle (x, z), its radius, how high the water stands
+in vec4 iQ; // the way to the sea from it (x, z), when, how fast its fastest is (m/s)
+in vec2 iR; // a number of its own, how far round the boulder it goes (radians to either side)
+uniform float uSplashT;
+flat out vec4 vP, vQ;
+flat out vec3 vR; // iR, and how far through its flight it is
+flat out vec3 vLo, vHi; // the box it is in, as its boulder sees it: along the shore, to the sea, up
+out vec3 vW;
+out vec2 vUv;
+void main() {
+  float a = uSplashT - iQ.z, T = 2.0 * iQ.w / 9.81;
+  vUv = position.xy;
+  vP = iP; vQ = vec4(iQ.xy, a, iQ.w); vR = vec3(iR, a / T);
+  if (a <= 0.0 || a >= T) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float r = iP.z + (0.12 + 0.17 * iQ.w) * a + 0.2, top = max(iQ.w * a - 4.905 * a * a, 0.0), on = DRIFT * a;
+  vLo = vec3(-r * (iR.y > 1.5 ? 1.0 : sin(iR.y)) - 0.1, min(cos(iR.y), 0.0) * r - 0.1 + (iR.y < 1.4 ? iP.z * cos(iR.y) * 0.8 - 0.07 * iQ.w * a : 0.0) - on, -0.04);
+  vHi = vec3(-vLo.x, r - on, top + 0.14);
+  vec3 q = mix(vLo, vHi, position * 0.5 + 0.5);
+  vW = vec3(iP.x, iP.w + q.z, iP.y);
+  vW.xz += iQ.xy * q.y + vec2(-iQ.y, iQ.x) * q.x;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+}
+`
+export const plumeFrag = WATER + LATHER + DRIFT + /* glsl */ `
+flat in vec4 vP, vQ;
+flat in vec3 vR, vLo, vHi;
+in vec3 vW;
+float within(vec3 at) {
+  vec2 h = at.xz - vP.xy + vQ.xy * DRIFT * vQ.z;
+  float R = vP.z, a = vQ.z, V = vQ.w, r = length(h), turn = atan(dot(h, vec2(-vQ.y, vQ.x)), dot(h, vQ.xy)), y = at.y - vP.w;
+  float up = clamp((y + 4.905 * a * a) / (a * V), 0.0, 1.3); // how fast what is here now left (1: as fast as any)
+  // it leaves close to the rock and fans out as it goes, the faster the wider
+  float fan = 0.085 * V * up, mid = R * 0.93 + (0.04 + fan) * a, deep = 0.07 + (0.08 + fan) * a, over = (r - mid) / deep;
+  // (it opens to the sides as well; and no two parts of it go quite the same way)
+  turn = turn / (1.0 + 1.1 * up * a) + 0.55 * a * (tnoise(vec2(up * 4.0 + vR.x * 13.0, turn * 1.7 + over * 0.6)) - 0.5);
+  float side = min(abs(turn / vR.y), 1.0);
+  // the heaps go with it, drawn out as it flies; and it tears, finer and finer, till only shreds of it come down
+  vec3 n = textureLod(uFroth, TURN * vec3(turn * (R + 0.2), r - mid, up * V * 0.24) / (FROTH * max(V / 5.0, 0.8)) + vR.x, 0.0).rgb;
+  gN = dot(n, mix(vec3(0.52, 0.34, 0.14), vec3(0.34, 0.38, 0.28), vR.z));
+  gY = y + 0.03;
+  // the fastest of it here: in fingers, and ever less to the sides
+  float fin = 0.62 * tnoise(vec2(turn * 2.2 + vR.x * 17.0, over * 0.9 + vR.x * 5.0)) + 0.38 * tnoise(vec2(turn * 5.3 + vR.x * 31.0, over * 2.1 + vR.x * 9.0));
+  float most = (0.46 + 0.7 * fin + 0.5 * (gN - 0.6)) * (1.0 - side * side * (0.6 + 0.4 * side)) * (1.0 - 0.3 * over * over);
+  return min(0.8 * (deep - abs(r - mid)), 0.5 * ((most - up) * V * a)) + (0.1 + 0.1 * V * a) * (gN - 0.6) - 0.1 * V * vR.z * sqrt(vR.z) * (0.12 + up * up);
+}
+void main() {
+  vec3 v = normalize(vW - uCamPos);
+  // where the ray is in its box, before what stands there
+  vec3 c = vec3(vP.x, vP.w, vP.y), from = uCamPos - c;
+  vec3 ro = vec3(dot(from.xz, vec2(-vQ.y, vQ.x)), dot(from.xz, vQ.xy), from.y), rd = vec3(dot(v.xz, vec2(-vQ.y, vQ.x)), dot(v.xz, vQ.xy), v.y);
+  rd += vec3(lessThan(abs(rd), vec3(1e-4))) * 1e-4;
+  vec3 t0 = (vLo - ro) / rd, t1 = (vHi - ro) / rd, tn = min(t0, t1), tf = max(t0, t1);
+  vec4 cv = vec4(uCamWorld[2].xyz, 0.0);
+  float T = viewDepth(gl_FragCoord.xy / vec2(textureSize(uDepth, 0))) / max(dot(v, -normalize(cv.xyz)), 1e-4);
+  float ta = max(max(max(tn.x, tn.y), tn.z), 0.0), tb = min(min(min(tf.x, tf.y), tf.z), T);
+  if (ta >= tb) discard;
+  lEnd = T; lSoft = 0.13;
+  walk(v, ta, tb, 0.0036 * max(vQ.w, 4.0), 0.03 * max(vQ.w, 4.0), mix(1500.0, 200.0, vR.z), 0.85 * vHi.z);
+  float a = (1.0 - lClear) * smoothstep(1.0, 0.75, vR.z);
+  if (a < 0.003) discard;
+  o = vec4(latherCol(vP.xy, v) * a, a);
 }
 `

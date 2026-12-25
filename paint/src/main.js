@@ -10,7 +10,7 @@ import { shedOf, petalOff, heartOff, reedOff, cattailOff } from './cut.js'
 import { createCurrent, noiseD } from './flow.js'
 import { createRocks } from './rocks.js'
 import { createPalms } from './palms.js'
-import { createSplash } from './splash.js'
+import { createPlumes, createSplash } from './splash.js'
 import { createSandSplash } from './sandsplash.js'
 import { createFireflies, FLY_R } from './fireflies.js'
 import { createBed } from './bed.js'
@@ -221,6 +221,7 @@ function compileAhead(map) {
   const ask = (o, target, cam = camera(), sc = scene) => { renderer.setRenderTarget(target); renderer.compile(o, cam, sc).forEach((m) => asked.add(m)) }
   const askPass = (m, target) => { postQuad.material = m; ask(postQuad, target, postCam, postScene) }
   if (wet || sandy || salt || coast) askPass(waterOf(map), waterRT) // (the slowest first)
+  if (coast) askPass(bankMat, waterRT)
   ground.material = groundMats[map]
   dressBlades(map)
   dressLoose(map)
@@ -251,7 +252,7 @@ function compileAhead(map) {
   if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
   for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || wet)) ask(m, castRT, castCam, castScene)
   ground.material = was
-  if (wet || sandy || salt || coast) for (const o of salt ? [splash.mesh, sandOver] : sandy || coast ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
+  if (wet || sandy || salt || coast) for (const o of salt ? [splash.mesh, sandOver] : coast ? [rain, splash.mesh, plumes.mesh, sandOver] : sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
   if (dusty(map)) for (const [i, m] of [exo || salt ? airMistMat : hot ? airHotMat : airMat, exo ? airBlurMistMat : airBlurMat].entries()) askPass(m, airRT[i])
   for (const [m, target] of [[cocMat, halfRT], [exo ? gatherMistMat : gatherMat, blurRT], [exo ? brightMistMat : hot || salt ? brightHotMat : brightMat, bloomRT[0]], [blurMat, bloomRT[0]], [exo ? compMistMat : hot ? compHotMat : compMat, null]]) askPass(m, target)
   if (exo) for (const [m, target] of [[thinBlurMat, thinBlurRT], [thinAirMat, thinAirRT[0]], [thinAirBlurMat, thinAirRT[1]]]) askPass(m, target)
@@ -678,7 +679,7 @@ const WATERU = {
   uWater: { value: new THREE.Vector4() }, uWater2: { value: new THREE.Vector4() }, uRain: U.uRain, uBed: U.uBed, uDrops: { value: new THREE.Vector4() }, uEdgeK: U.uEdgeK,
   // the water as the cursor stirs it (fields.stepWave)
   ...WAVEU, uWaveK2: { value: new THREE.Vector4(0, 0, fields.W.wave.texel, 0) },
-  uShore: U.uShore, uShoreRect: U.uShoreRect, uSurf: U.uSurf, uSurf2: U.uSurf2, uSandN: U.uSandN, uLace: { value: null }, // (the Beach's)
+  uShore: U.uShore, uShoreRect: U.uShoreRect, uSurf: U.uSurf, uSurf2: U.uSurf2, uSandN: U.uSandN, uLace: { value: null }, uFroth: { value: fields.frothTex }, // (the Beach's)
 }
 // still water, the Stream's (FLOWING) and the Dunes' puddles (SANDY): each compiled when a map first needs it
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
@@ -691,6 +692,8 @@ const brineMat = post(S.waterFrag, waterMat.uniforms) // (and the Exotic Stream'
 brineMat.defines = { FLOWING: 1, SANDY: 1, SALT: 1 }
 const seaMat = post(S.seaFrag, waterMat.uniforms) // (and the Beach's sea, with its waves)
 seaMat.defines = { SANDY: 1, SEA: 1 }
+const bankMat = post(S.bankFrag, waterMat.uniforms) // (the white water of its waves, laid over it)
+Object.assign(bankMat, { defines: { SEA: 1 }, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })
 const waterOf = (map) => (map === 'stream' ? streamMat : map === 'desert' ? puddleMat : map === 'pink' ? brineMat : map === 'beach' ? seaMat : waterMat)
 // The Marsh's and the Dunes' are the same but for the grooves: coming from one to the other for the first time, the
 // other's draws the water till its own has compiled, so the game doesn't wait for it
@@ -711,8 +714,12 @@ Object.assign(rain.material.uniforms, SKYU) // (its drops take the sky's light)
 rainScene.add(rain)
 // and what a stroke through the water throws up (splash.js)
 const splash = createSplash(mat(S.splashVert, S.splashFrag, { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide },
-  { ...SKYU, uSplashT: { value: 0 }, uDepth: { value: sceneRT.depthTexture }, uScene: { value: sceneRT.texture } }), (x, z) => terrainHeight(x, z))
+  { ...SKYU, uWater2: WATERU.uWater2, uSplashT: { value: 0 }, uDepth: { value: sceneRT.depthTexture }, uScene: { value: sceneRT.texture } }), (x, z) => terrainHeight(x, z))
 rainScene.add(splash.mesh)
+// (and the body of a wave's splash against a boulder, on the Beach)
+const plumes = createPlumes(new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.plumeVert, fragmentShader: S.plumeFrag, uniforms: { ...DOF, ...RAYU, ...WATERU, uSplashT: splash.mesh.material.uniforms.uSplashT },
+  transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }))
+rainScene.add(plumes.mesh)
 // and the sand a stroke throws up on the Dunes (sandsplash.js): in the scene, or, while there is a water pass, over it
 // with the rain (the pass would take it for something under the water behind it)
 const sandMat = (byHand) => mat(S.sandVert, S.sandFrag, { transparent: true, depthTest: !byHand, depthWrite: false, side: THREE.DoubleSide },
@@ -1655,8 +1662,10 @@ function breakOnRocks() {
     const s = rk.shore, out = s.e - surf.out, i = Math.floor(surfPhase(Math.max(out + rk.r, 0), rk.x)), was = rk.wave
     rk.wave = i
     if (s.sea < 0.5 || out < -0.5 || was === undefined || i !== was + 1) continue
-    const e = 5 * surf.H * surfSize(i, rk.x) * Math.min(1, rk.r / 0.5) * P.marsh.spray
-    if (e > 0.3) splash.burst(rk.x, rk.z, rk.r, s.ox, s.oz, Math.min(e, 1.5), state.time, surf.level + 0.3 * surf.H)
+    const V = 5.9 * Math.min(7.5 * surf.H * surfSize(i, rk.x) * Math.min(1, rk.r / 0.4) * P.marsh.spray, 1.1) ** 0.75, level = surf.level + 0.3 * surf.H // (m/s it goes up at)
+    if (V < 1.2) continue
+    plumes.burst(rk.x, rk.z, rk.r, s.ox, s.oz, V, state.time, level)
+    splash.shed(rk.x, rk.z, rk.r, s.ox, s.oz, V, state.time, level)
   }
 }
 // and the waves that come up the sand before the middle are heard as they do, from when they break
@@ -1731,7 +1740,7 @@ function snowUniforms() {
 }
 function clearField() {
   fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
-  clippings.clear(); splash.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = tornAt = spatAt = stirKick = dye = null; onBrush = 0; washes = -Infinity; cutAt.clear(); dugAt.clear(); raked.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
+  clippings.clear(); splash.clear(); plumes.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = tornAt = spatAt = stirKick = dye = null; onBrush = 0; washes = -Infinity; cutAt.clear(); dugAt.clear(); raked.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
   if (world.map === 'volcano') lava.heal()
   embers.clear(); fires.clear()
@@ -2968,6 +2977,7 @@ function frameUniforms() {
   const floating = running()
   splash.mesh.material.uniforms.uSplashT.value = state.time
   splash.update(state.time)
+  plumes.update(state.time)
   embers.update(state.time)
   {
     const flying = (dry || world.map === 'snow') && sandSplash.active(state.time), over = hasWater() || rain.visible
@@ -3009,13 +3019,18 @@ function render() {
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
     pass(world.map === 'meadow' ? showerMat : waterNow(world.map), waterRT)
+    if (world.map === 'beach' && U.uSurf2.value.y > 0) {
+      renderer.autoClear = false
+      pass(bankMat, waterRT)
+      renderer.autoClear = true
+    }
     if (floats.visible) {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
       renderer.render(floatScene, cam)
       renderer.autoClear = true
     }
-    if (rain.visible || splash.mesh.visible || sandOver.visible) {
+    if (rain.visible || splash.mesh.visible || plumes.mesh.visible || sandOver.visible) {
       const coast = world.map === 'beach'
       if (coast) {
         behindRT.setSize(Math.ceil(waterRT.width / 4), Math.ceil(waterRT.height / 4))
@@ -3224,7 +3239,7 @@ requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, palms, forms, exotic, mineralAt: mineralLies, saltAt, surf, washAt, waterOver, beachAt, lie: { streamC, streamDC, streamHW, terrainHeight, vegAt }, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
+  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, plumes, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, palms, forms, exotic, mineralAt: mineralLies, saltAt, surf, washAt, waterOver, beachAt, lie: { streamC, streamDC, streamHW, terrainHeight, vegAt }, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
   setMap,
   clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it

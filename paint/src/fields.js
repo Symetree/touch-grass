@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, frothFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
 import { beachH, beachVeg } from './beach.js'
@@ -323,6 +323,9 @@ export function createFields(renderer, rock) {
   // (nor for this until the Beach is) how the sea lies to its shore, 12.5 cm, round the origin
   const shoreRT = new THREE.WebGLRenderTarget(512, 512, half), shoreRect = new THREE.Vector4(-32, -32, 64, 64)
   const wetRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half)) // (how wet its waves have left the sand: seaWetFrag; its own size once the map opens)
+  const frothRT = new THREE.WebGL3DRenderTarget(96, 96, 96, { depthBuffer: false }) // (its waves' white water: frothFrag)
+  frothRT.texture.wrapS = frothRT.texture.wrapT = frothRT.texture.wrapR = THREE.RepeatWrapping
+  let frothed = false
   // edits ping-pong so their window can shift without losing what was done
   const mowOpts = { ...half, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }
   const mowRT = [new THREE.WebGLRenderTarget(1024, 1024, mowOpts), new THREE.WebGLRenderTarget(1024, 1024, mowOpts)]
@@ -424,6 +427,7 @@ export function createFields(renderer, rock) {
     uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
   const wetMat = mat(seaWetFrag, { uSrc: { value: null }, uTerrain: { value: terrainRT.texture }, uTerrRect: { value: W.terrain.rect }, uDugOut: { value: null }, uDugRect: { value: W.edit.rect }, uWet: { value: new THREE.Vector4() }, uFill: { value: new THREE.Vector2() },
     uShore: { value: shoreRT.texture }, uShoreRect: { value: shoreRect }, uSurf: { value: null }, uSurf2: { value: null } }, bakeVert, { defines: { LAND: 7 } })
+  const frothMat = mat(frothFrag, { uZ: { value: 0 }, uCount: { value: 27 } })
   const handStamp = mat(handStampFrag, { uStamp: { value: stamp }, uAmount: { value: 0 } }, stampVert, {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
@@ -463,13 +467,13 @@ export function createFields(renderer, rock) {
       o = any(lessThan(s, vec2(0.0))) || any(greaterThan(s, vec2(1.0))) ? vec4(0.0) : texture(uSrc, s);
     }`, { uSrc: { value: null }, uOff: { value: new THREE.Vector2() } })
 
-  function bake(material, rt, scissor) {
+  function bake(material, rt, scissor, slice) {
     quad.material = material
     const prev = renderer.getRenderTarget()
     if (scissor) { rt.scissor.copy(scissor); rt.scissorTest = true }
     const auto = renderer.autoClear
     renderer.autoClear = false // full-screen bakes overwrite everything; brush stamps must keep it
-    renderer.setRenderTarget(rt)
+    renderer.setRenderTarget(rt, slice)
     renderer.render(scene, cam)
     renderer.autoClear = auto
     rt.scissorTest = false
@@ -482,7 +486,7 @@ export function createFields(renderer, rock) {
     const prev = renderer.getRenderTarget()
     const all = [[dynMats[loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
     if (loose(kind)) all.push([coverMats[kind], coverRT])
-    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]])
+    if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]], [frothMat, frothRT])
     for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
     for (const [m, rt] of all) {
       quad.material = m
@@ -504,6 +508,12 @@ export function createFields(renderer, rock) {
     coverU.uWindDir.value.set(Math.cos((coverDir * Math.PI) / 180), Math.sin((coverDir * Math.PI) / 180))
     bake(coverMats[land.kind], coverRT)
   }
+  // (once, a slice at a time)
+  function bakeFroth() {
+    if (frothed) return
+    frothed = true
+    for (let i = 0; i < 96; i++) { frothMat.uniforms.uZ.value = (i + 0.5) / 96; bake(frothMat, frothRT, null, i) }
+  }
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
     land.x = x; land.z = z; land.kind = kind; land.bare = [-100, -99]
@@ -514,7 +524,7 @@ export function createFields(renderer, rock) {
     const n = loose(kind) ? 1024 : 512
     if (terrainRT.width !== n) terrainRT.setSize(n, n)
     bakeTerrain()
-    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1024, 1024) }
+    if (kind === 7) { bake(shoreMat, shoreRT); for (const r of wetRT) r.setSize(1024, 1024); bakeFroth() }
     bakePaint(P)
     bakeCover()
   }
@@ -782,7 +792,7 @@ export function createFields(renderer, rock) {
 
   return {
     W, dynRT, paintRT, terrainRT, setDynRes,
-    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture, shoreTex: shoreRT.texture, shoreRect,
+    terrainTex: terrainRT.texture, paintTex: paintRT.texture, coverTex: coverRT.texture, dynTex: dynRT.texture, shoreTex: shoreRT.texture, shoreRect, frothTex: frothRT.texture,
     mowTex: () => mowRT[cur.mow].texture,
     pushTex: () => pushRT[cur.push].texture,
     pushRT: () => pushRT[cur.push],

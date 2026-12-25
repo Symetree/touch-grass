@@ -1,5 +1,5 @@
 // The splash of a stroke through water: the lip it pushes up, the drops that breaks into, and the small rings
-// where they come down.
+// where they come down. And at the end that of a wave against a boulder (createPlumes).
 //
 // Something drawn through water pushes up a thin sheet along its front and sides, which rises leaning outward,
 // tears from its top edge and falls back, and as it tears it sheds drops: most fine, a few large. So there are two
@@ -13,8 +13,7 @@
 import * as THREE from 'three'
 
 const G = 9.81, RING = 0.75 // (s, a ring's life: RING_S in splashVert)
-const WHITE = 10 // (a sheet this much wider than it is, is of foam: splashVert's)
-export function createSplash(material, terrainHeight, max = 1200) {
+export function createSplash(material, terrainHeight, max = 3000) {
   const geo = new THREE.InstancedBufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 2, 1, 3])
@@ -62,22 +61,50 @@ export function createSplash(material, terrainHeight, max = 1200) {
     }
     if (tap) for (let j = 0; j < 4; j++) drop(x, z, 0.12 * (rnd() - 0.5), (1.3 + 0.35 * j) * Math.sqrt(e), 0.12 * (rnd() - 0.5), 0.012 - 0.002 * j, t + 0.09, level)
   }
-  // a wave going up against a boulder at (x, z), R m across from its middle, from the side (ox, oz): a fan of sheets up that face of it, their
-  // tops falling back with it, and drops off them. e: how hard
-  function burst(x, z, R, ox, oz, e, t, level) {
-    const n = Math.round(2 + 6 * Math.min(e, 1.3))
-    for (let k = 0; k < n; k++) {
-      const a = (rnd() + rnd() - 1) * 1.35, c = Math.cos(a), s = Math.sin(a), cx = ox * c - oz * s, cz = oz * c + ox * s, late = 0.1 * (1 - c) + 0.12 * rnd()
-      const up = (1.5 + 1.5 * rnd()) * Math.sqrt(e) * (0.5 + 0.5 * c), out = 0.12 + 0.3 * rnd(), px = x + cx * R, pz = z + cz * R
-      drop(px, pz, cx * out, up, cz * out, -WHITE - (0.16 + 0.14 * rnd()) * (0.6 + R), t + late, level) // (beaten white, all air)
-      for (let j = 3 + Math.floor(rnd() * 5); j > 0; j--) {
-        const al = (rnd() - 0.5) * 0.34, v = 0.7 + 0.8 * rnd(), w = rnd() - 0.5, big = rnd()
-        drop(px - cz * al, pz + cx * al, (cx - cz * w) * out * v * 1.8, up * (0.8 + 0.4 * rnd()), (cz + cx * w) * out * v * 1.8, 0.004 + 0.005 * rnd() + (big > 0.8 ? 0.007 : 0), t + late + 0.05 * rnd(), level)
-      }
+  // the drops off a wave's splash against a boulder at (x, z), R m across from its middle, on the side (ox, oz) it came from; V: how fast its fastest
+  // go (createPlumes has the body of it)
+  function shed(x, z, R, ox, oz, V, t, level) {
+    for (let k = Math.round(14 + 26 * Math.min(V / 4, 1.5)); k > 0; k--) {
+      const a = (rnd() + rnd() - 1) * 1.5, c = Math.cos(a), s = Math.sin(a), cx = ox * c - oz * s, cz = oz * c + ox * s, up = V * (0.55 + 0.5 * rnd()) * (0.6 + 0.4 * c), out = 0.25 + 0.75 * rnd(), w = rnd() - 0.5, big = rnd()
+      drop(x + cx * R, z + cz * R, (cx - cz * w) * out, up, (cz + cx * w) * out, 0.004 + 0.005 * rnd() + (big > 0.85 ? 0.006 : 0), t + 0.02 + 0.16 * rnd(), level)
     }
   }
   // whether any is still to be seen
   function update(t) { mesh.visible = t < until }
   function clear() { geo.instanceCount = head = 0; until = -Infinity; mesh.visible = false }
-  return { mesh, emit, burst, update, clear }
+  return { mesh, emit, shed, update, clear }
+}
+
+// A wave's splash against a boulder: the body of white water it throws up, a few of them one after another (plumeVert, plumeFrag in shaders.js),
+// each in a box of its own that is looked through. Written once as it is thrown, as the drops are
+export function createPlumes(material, max = 48) {
+  const geo = new THREE.InstancedBufferGeometry(), box = new THREE.BoxGeometry(2, 2, 2)
+  geo.setAttribute('position', box.getAttribute('position'))
+  geo.setIndex(box.getIndex())
+  const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage), iP = attr(4), iQ = attr(4), iR = attr(2)
+  for (const [n, a] of [['iP', iP], ['iQ', iQ], ['iR', iR]]) geo.setAttribute(n, a)
+  geo.instanceCount = 0
+  const mesh = new THREE.Mesh(geo, material)
+  mesh.frustumCulled = mesh.visible = false
+  mesh.renderOrder = -1 // (under the drops)
+  let head = 0, until = -Infinity
+  // at (x, z), R m across from its middle, on the side (ox, oz) the wave came from; V m/s the fastest, round m radians of it to either side
+  function plume(x, z, R, ox, oz, V, round, t, level) {
+    const i = head
+    head = (head + 1) % max
+    iP.setXYZW(i, x, z, R, level)
+    iQ.setXYZW(i, ox, oz, t, V)
+    iR.setXY(i, Math.random(), round)
+    geo.instanceCount = Math.max(geo.instanceCount, i + 1)
+    until = Math.max(until, t + (2 * V) / G)
+    iP.needsUpdate = iQ.needsUpdate = iR.needsUpdate = true
+  }
+  // a broad skirt round that face of it, then its tall middle as the water piles in behind
+  function burst(x, z, R, ox, oz, V, t, level) {
+    const tilt = (a) => [ox * Math.cos(a) - oz * Math.sin(a), oz * Math.cos(a) + ox * Math.sin(a)], r = () => Math.random() - 0.5
+    plume(x, z, R, ox, oz, 0.68 * V, 1.9, t, level)
+    plume(x, z, R, ...tilt(0.5 * r()), 0.92 * V, 1.15, t + 0.07, level)
+    plume(x, z, R, ...tilt(0.9 * r()), V, 0.7, t + 0.13 + 0.06 * Math.random(), level)
+  }
+  return { mesh, burst, update: (t) => { mesh.visible = t < until }, clear: () => { geo.instanceCount = head = 0; until = -Infinity; mesh.visible = false } }
 }

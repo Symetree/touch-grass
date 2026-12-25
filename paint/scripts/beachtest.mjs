@@ -169,15 +169,15 @@ test('a groove drawn down into the sea lets it in; one up on the dry sand holds 
 
 test('waves break on the boulders, and throw nothing up while the picture stands still', async () => {
   const r = await page.evaluate(() => {
-    const g = window.__paint, burst = g.splash.burst, spray = g.P.marsh.spray
+    const g = window.__paint, burst = g.plumes.burst, spray = g.P.marsh.spray
     let n = 0, far = 0
-    g.splash.burst = (x, z, ...a) => { n++; if (!g.rocks.list.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 0.5)) far++; return burst(x, z, ...a) }
+    g.plumes.burst = (x, z, ...a) => { n++; if (!g.rocks.list.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 0.5)) far++; return burst(x, z, ...a) }
     const count = (weather, s) => { window.fresh(weather); n = 0; if (s) window.run(s); else g.step(30, 0); return n }
     const out = { storm: count('storm', 12), still: count('storm', 0), far }
     g.P.marsh.spray = 0
     out.off = count('storm', 12)
     g.P.marsh.spray = spray
-    g.splash.burst = burst
+    g.plumes.burst = burst
     return out
   })
   show('burst', r)

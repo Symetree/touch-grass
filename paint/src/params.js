@@ -3,6 +3,10 @@
 // that is either lemon-lime sunlight (hue ~67°, value ~0.94) or deep teal-green shade (hue ~150°, value
 // ~0.2), with saturated olive greens only where the two meet, and small wildflowers in it.
 
+// Maps taken out of the game for now, whole as they are: not in the Map list or on M, not opened by ?map=, and their settings not
+// found by the search. Take one off this list and it is back. (The scripts still open them: __paint.setMap.)
+export const SHELVED = ['exotic']
+
 export const DEFAULTS = {
   // the hue-shifted ramp every grass colour is read from: index 0 deepest shade .. last highlight.
   // Even steps through ref5's own value-sorted ramp (deep green shade, olive edge, lemon-lime light),
@@ -212,8 +216,7 @@ export const DEFAULTS = {
   // third of the way to white at most; 0 none); wetBank, how dark and how high the wet ground at the
   // water is, and the wet feet of the grass standing there (0 dry); lap, how far the waterline runs up
   // the bank and back with the wavelets (1; 0 still), which the glint and the foam at it ride
-  // look: how the rocks and the bed are drawn: 'natural' (worn, pitted stone; packed cobbles and gravel) or 'painted'
-  // (each face a clean tone, warm with blue-lilac shade; a few large soft stones on smooth sand)
+  // look: how the bed is drawn: 'natural' (packed cobbles and gravel) or 'painted' (a few large soft stones on smooth sand)
   marsh: { look: 'painted', weather: 'after', change: 1, absorb: 3, ripples: 1, near: 0.16, far: 0.92, drops: 8000, splashes: 3900, rings: 1, veils: 1, mist: 1, wet: 1,
     reeds: 0.55, reedHeight: 1.5, cattails: 0.45, pads: 0, padSize: 0.17, lilies: 0.2, // (the lily pads are off for now: pads 0.5 brings them back)
     stir: 1, wake: 1, spray: 1, pebbles: 1, algae: 1, caustics: 1, patches: 1, sparkle: 1, broken: 1, foam: 1, stones: 0.5, edge: 1, wetBank: 1, lap: 1,

@@ -126,7 +126,10 @@ ROW.water = ROW.snow + 1
 ROW.lush = ROW.water + 1
 // and the Volcano's magma, by how hot it is (its bare rock has the water's row)
 ROW.magma = ROW.lush + 1
-export const LUT_ROWS = ROW.magma + 1
+// and the rocky maps': the stone in its three hues, the two crusts that grow or weather on it, and the soil round it (rockkinds.js)
+export const STONY = ['stone', 'stone2', 'stone3', 'crust', 'crust2', 'moss', 'soil']
+STONY.forEach((k, i) => (ROW[k] = ROW.magma + 1 + i))
+export const LUT_ROWS = ROW.magma + 1 + STONY.length
 
 const D2R = Math.PI / 180
 // The game's shifts were set for its own colour space and, taken at face value in OKLab, turn whole
@@ -184,6 +187,7 @@ export function rows(stops, snow, water = null, lush = null, dry = null, magma =
   out.push((water || snow || stops).slice())
   out.push((lush || stops).slice())
   out.push((magma || stops).slice())
+  for (const k of STONY) out.push((own?.[k] || stops).slice())
   return out
 }
 

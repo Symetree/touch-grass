@@ -266,7 +266,7 @@ export const TABS = [
       num('marsh.under', 'Shade under it', 0, 1, 0.01, '', { tip: "along the grass's edge, on the bank and the water", maps: WATER }),
       num('marsh.moss', 'Moss on the bank', 0, 1, 0.01, '', { maps: WATER }),
     ], { maps: WATERS }),
-    section('Rocks and bed', [
+    section('Bed', [
       pick('marsh.look', 'Drawn as', LOOKS),
       num('marsh.pebbles', 'Stones', 0, 1, 0.01),
       num('marsh.algae', 'Algae', 0, 2, 0.01),

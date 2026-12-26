@@ -130,6 +130,9 @@ export const DESERT = [
   { h: 24, name: 'night', same: 0 },
 ]
 for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k.same], h: k.h, name: k.name })
+// The Rocky Dunes': the same hours over orange sand, ground from the red rock round it: apricot in the sun, going over rose to violet in the shade. Each hour's light does to it what it does
+// to the Dunes' (their ramp then over their ramp at midday); the air takes on a little of it
+export const RED_SAND = ['#432338', '#653447', '#8d484c', '#b46451', '#d38358', '#e59c67', '#efb480', '#f8cf9e']
 
 // The Volcano (P.volcano): the same hours seen through smoke. The day is dim and grey-violet, the low sun comes through
 // amber, and by night the magma is most of the light there is. As the Dunes' keys: cover is the ash's ramp (cool, lavender in its

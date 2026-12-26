@@ -275,6 +275,7 @@ export function createFormations(renderer, mat, U) {
   const layScene = new THREE.Scene(), nearScene = new THREE.Scene(), thinScene = new THREE.Scene()
   let nearMesh = null
   const give = (g, list) => {
+    g.dispose() // (three never draws more of them than it held the first time, until it is)
     const A = new Float32Array(list.length * 4), B = A.slice(), C = A.slice(), D = new Float32Array(list.length)
     list.forEach((o, i) => {
       A.set([o.x, o.y, o.z, o.yaw], i * 4)
@@ -318,7 +319,7 @@ export function createFormations(renderer, mat, U) {
 
   // ---- what the others read ------------------------------------------------------------------------------------
   const fieldU = { uNear: { value: nearRT.texture }, uFormS: { value: layRT.texture }, uFormL: U.uFormL, uRect: { value: rect }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uKey: U.uKey }
-  const fieldM = bakeMat(formFieldFrag, fieldU)
+  const fieldM = bakeMat(formFieldFrag, { ...fieldU, uCutAt: { value: -1e3 } }) // (no water there)
   const minU = { uPlan: { value: exotic.tex }, uRect: { value: new THREE.Vector4(-MWIN / 2, -MWIN / 2, MWIN, MWIN) }, uNear: { value: nearRT.texture }, uNearR: { value: rect } }
   const minM = bakeMat(mineralFrag, minU, { LAND: 5 })
   const glowM = bakeMat(mineralLightFrag, { uMin: { value: minRT.texture }, uRect: minU.uRect, uMinK: U.uMinK }), readM = bakeMat(mineralReadFrag, { uMin: { value: minRT.texture } })
@@ -366,6 +367,8 @@ export function createFormations(renderer, mat, U) {
     U.uFormL.value.set((sun.x / l) * k, (sun.z / l) * k)
     const low = clamp01((k - 0.9) / 1.3) // (from 48 degrees down to 24)
     layM.uniforms.uLow.value = low * low * (3 - 2 * low)
+    U.uFormS.value = layRT.texture // (the rocky maps have rocks of another make: stones.js)
+    U.uFormSR.value.copy(rect)
     U.uRock.value = fieldRT.texture
     U.uRockRect.value.copy(rect)
     if (!(Math.abs(U.uMinK.value.x - spread) < 0.015)) {

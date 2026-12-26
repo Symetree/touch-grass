@@ -60,7 +60,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']], ['crag', ['map', 'light']], ['scree', ['map']], ['mesa', ['map']], ['frost', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)
@@ -207,6 +207,24 @@ test('a look is kept under its name, taken up again and deleted; everything can 
   await page.click('.panel .drop')
   assert.deepEqual([await seen('.load'), await seen('li.none')], [[], ['No saved looks yet']])
   assert.deepEqual(problems, [])
+})
+
+test('a map that is out of the game is not in the list, not opened by its address, and its settings are not found', async () => {
+  const away = await page.evaluate(async () => (await import('/src/params.js')).SHELVED)
+  const list = await page.$$eval('select[data-act=map] option', (l) => l.map((o) => o.value))
+  assert.deepEqual([away.filter((m) => list.includes(m)), list.length], [[], 14 - away.length])
+  for (const m of away) {
+    const other = await browser.newPage()
+    await other.goto(`${SITE}/?map=${m}`, { timeout: 60000 })
+    await other.waitForFunction(() => window.__paint, { timeout: 60000 })
+    assert.equal(await other.evaluate(() => __paint.world.map), 'meadow')
+    await other.close()
+    await page.bringToFront()
+    await search(m)
+    assert.deepEqual((await seen('.row')).filter((k) => k.startsWith(`${m}.`)), [])
+    await search(' ')
+    await page.keyboard.press('Backspace')
+  }
 })
 
 test('a map with a grass of its own keeps it when a look is taken up or all is put back, and no look carries it off', async () => {

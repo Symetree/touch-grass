@@ -2,7 +2,7 @@
 // to the open sand, and that the cursor meets them as they are drawn; that the mineral parts under a
 // stroke and is drawn back over, and flies in its own colours; its light after dark and at a touch; that its colour passes from the
 // sun's light to the moon's without a jump; their grass; their settings; and that none of it is on the other maps. Needs the dev
-// server.
+// server. (The map is out of the game for now, SHELVED in params.js: the tests go there by setMap.)
 //   node scripts/exotictest.mjs
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,7 +17,7 @@ before(async () => {
   await page.setViewport({ width: 640, height: 360 })
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || m.type().startsWith('warn')) && /THREE|shader|program|WebGL/i.test(m.text()) && problems.push(m.text().slice(0, 400)))
-  await page.goto(`${SITE}/?map=exotic`)
+  await page.goto(SITE)
   await page.waitForFunction(() => window.__paint)
   await page.evaluate(() => {
     const g = window.__paint
@@ -334,12 +334,12 @@ test('each weather has its own: haze, flying grains, and how far the mineral is 
 test('the maps with rocks of their own get their own back after it', async () => {
   const r = await page.evaluate(() => {
     const g = window.__paint, own = {}
-    for (const m of ['marsh', 'stream', 'volcano', 'beach']) { window.fresh(); g.setMap(m); g.step(2, 1 / 30); own[m] = g.U.uRock.value === g.rocks.rt.texture && g.U.uRockRect.value.z > 0 }
+    for (const m of ['marsh', 'stream', 'volcano', 'beach', 'crag']) { window.fresh(); g.setMap(m); g.step(2, 1 / 30); own[m] = g.U.uRock.value === g.stones.fieldRT.texture && g.U.uRockRect.value.z > 0 && g.stones.rocks.length > 5 }
     window.fresh()
     own.here = g.U.uRock.value === g.forms.fieldRT.texture
     return own
   })
-  assert.deepEqual(r, { marsh: true, stream: true, volcano: true, beach: true, here: true })
+  assert.deepEqual(r, { marsh: true, stream: true, volcano: true, beach: true, crag: true, here: true })
 })
 
 test('none of it on another map, and no errors', async () => {

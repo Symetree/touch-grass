@@ -1,14 +1,15 @@
 // Field notes: the panel that tunes the game live. Its settings are listed in settings.js, by tab and section; this
 // draws them, finds them, marks what has been changed and puts it back. Shut, it is a chip in the corner.
 import { icon } from './ui.js'
-import { DEFAULTS, clone, merged } from './params.js'
+import { DEFAULTS, SHELVED, clone, merged } from './params.js'
 import { TABS, VOLUME } from './settings.js'
 import { createPlayer } from './player.js'
 
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
 const LOOKS = 'paint-presets-v1', PLACE = 'paint-panel-v1' // the saved looks; the tab and the sections left open
-const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream', beach: 'Beach', basalt: 'Exotic Beach' }
+const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream', beach: 'Beach', basalt: 'Exotic Beach', crag: 'Rocky Meadow', scree: 'Rocky Highland', mesa: 'Rocky Dunes', frost: 'Rocky Snow' }
+const named = (maps) => maps.filter((m) => !SHELVED.includes(m)).map((m) => MAP_NAMES[m])
 
 function make(tag, cls = '', html = '') {
   const el = document.createElement(tag)
@@ -21,8 +22,8 @@ const same = (a, b) => (Array.isArray(a) ? a.every((v, i) => v === b[i]) : a ===
 const clamp = (v, r) => Math.min(r.max, Math.max(r.min, v))
 
 // Every change calls onChange(kind) with what must be redone (`redo` in settings.js; 'all' for a whole look).
-// tools: { clear, cam } what the two buttons at its top do, map(): the map you are on, and grass(): on a map with a grass of
-// its own, { here: that, elsewhere: what grows on the others }
+// tools: { clear, cam } what the two buttons at its top do, map(): the map you are on, like(): the one whose settings it goes by (its own, or for a rocky map the one it
+// is kin to), and grass(): on a map with a grass of its own, { here: that, elsewhere: what grows on the others }
 export function createPanel(P, onChange, music, tools = {}) {
   const place = { tab: 'map', open: ['Wildflowers', 'Field', 'Colours', 'Game camera', 'Ambience and effects'], ...stored(PLACE) }
   const get = (r, from = P) => r.key.split('.').reduce((o, k) => o[k], from)
@@ -156,7 +157,7 @@ export function createPanel(P, onChange, music, tools = {}) {
     const el = make('section'), bar = make('div', 'bar'), fold = make('button', 'fold', `${icon('chevron', 14)}<span class="where"></span><b></b>`), undo = make('button', 'count'), list = make('div', 'rows')
     fold.querySelector('b').textContent = s.name
     if (s.tip) fold.title = s.tip
-    fold.querySelector('.where').textContent = s.maps?.length < 4 ? s.maps.map((m) => MAP_NAMES[m]).join(', ') : tab.name
+    fold.querySelector('.where').textContent = s.maps?.length < 4 ? named(s.maps).join(', ') : tab.name
     const it = { tab: tab.id, s, el, list, fold, undo, groups: [], rows: [] }
     let group
     for (const r of s.rows) {
@@ -168,7 +169,7 @@ export function createPanel(P, onChange, music, tools = {}) {
         if (group.name) continue
       }
       const one = row(r)
-      one.words = [tab.name, s.name, group.name, r.name, r.tip, ...(s.maps ?? []).map((m) => MAP_NAMES[m])].join(' ').toLowerCase()
+      one.words = [tab.name, s.name, group.name, r.name, r.tip, ...named(s.maps ?? [])].join(' ').toLowerCase()
       group.el.append(one.el)
       group.rows.push(one)
       it.rows.push(one)
@@ -204,10 +205,12 @@ export function createPanel(P, onChange, music, tools = {}) {
     root.classList.toggle('searching', searching)
     wipe.hidden = !find.value
     heading.firstChild.textContent = MAP_NAMES[map] ?? ''
+    const kin = tools.like ? tools.like() : map
     for (const it of sections) {
-      const here = (x) => !x.maps || !map || x.maps.includes(map)
+      const away = it.s.maps?.every((m) => SHELVED.includes(m)) // (only of maps that are out of the game)
+      const here = (x) => !x.maps || !map || x.maps.includes(kin)
       for (const x of it.rows) {
-        x.shown = searching ? w.every((q) => x.words.includes(q)) : here(x.r) && (!x.r.when || x.r.when(P, map))
+        x.shown = searching ? !away && w.every((q) => x.words.includes(q)) : here(x.r) && (!x.r.when || x.r.when(P, kin))
         x.el.hidden = !x.shown
       }
       for (const g of it.groups) g.el.hidden = !g.rows.some((x) => x.shown)

@@ -124,7 +124,7 @@ export function createEmbers(glowing, smoky, { ground, tear, popped = () => {} }
   }
   // a stroke through the ash (or a tap on it) throws up dust: out to both sides of it, a little on along its way. of(x, z): how
   // much there is to throw up there (on the Exotic Dunes, of the mineral; else what isn't magma is ash)
-  function puff(x, z, R, dx, dz, hard, k, t, of = null) {
+  function puff(x, z, R, dx, dz, hard, k, t, of = null, over = ground) {
     const tap = !dx && !dz
     for (let i = some((tap ? 14 : 2.6) * k); i > 0; i--) {
       const side = rnd() < 0.5 ? -1 : 1, a = tap ? rnd() * 6.283 : side * (0.45 + 1.2 * rnd()), c = Math.cos(a), s = Math.sin(a)
@@ -132,7 +132,7 @@ export function createEmbers(glowing, smoky, { ground, tear, popped = () => {} }
       const px = x + cx * r, pz = z + cz * r
       const own = of ? of(px, pz) : 0
       if (of ? own < 0.15 : lavaEdgeNow(px, pz) < 0.05) continue
-      add(KIND.PUFF, px, ground(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, of ? lerp(1.8, 4, rnd()) : lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), own, t + 0.03 * rnd())
+      add(KIND.PUFF, px, over(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, of ? lerp(1.8, 4, rnd()) : lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), own, t + 0.03 * rnd())
     }
   }
 

@@ -4,7 +4,7 @@
     {
       "name": "paint",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "paint"],
+      "runtimeArgs": ["run", "dev", "--prefix", "paint", "--", "--host"],
       "port": 5190
     }
   ]

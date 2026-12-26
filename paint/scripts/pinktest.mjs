@@ -80,7 +80,7 @@ test('no rock, reed or leaf on it, and what floats on the river goes with it', a
     window.fresh('breezy')
     window.run(5)
     let stone = 0
-    for (let x = -12; x <= 12; x += 0.25) for (let z = -12; z <= 12; z += 0.25) if (g.rocks.topAt(x, z, { y: -9 })) stone++
+    for (let x = -12; x <= 12; x += 0.25) for (let z = -12; z <= 12; z += 0.25) if (g.stones.topAt(x, z, { y: -9 })) stone++
     const x = 0, z = window.F.streamC(0)
     g.current.carry(x, z, o)
     return { stone, forms: g.forms.group.visible, reeds: g.reeds.visible, lilies: g.lilies.visible, floats: g.current.count, vx: o.x, vz: o.z, dc: window.F.streamDC(0) }

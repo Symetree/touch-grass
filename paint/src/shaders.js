@@ -24,7 +24,7 @@
 //   - the land's noise hashes its cell's four corners at once, as vectors;
 //   - a shader holds only its own map's code (LAND, COVER and FLOWING, set by its material).
 // A loop's length, written so the compiler can't know it and unroll the loop (tex: any texture bound there)
-const LOOPS = /* glsl */ `
+export const LOOPS = /* glsl */ `
 #define LOOP_N(tex, n) (textureSize(tex, 0).x > 0 ? (n) : 0)
 `
 
@@ -252,7 +252,7 @@ bool dugNear(vec2 xz) {
   return c > 0.0;
 }
 `
-const TNOISE = /* glsl */ `
+export const TNOISE = /* glsl */ `
 float ihash(ivec2 c) {
   uvec2 u = uvec2(c + 32768);
   uint h = u.x * 374761393u + u.y * 668265263u;
@@ -524,12 +524,34 @@ float basaltVeg(vec2 w) {
 }
 #endif
 #endif
+#ifdef LAND
+#if LAND == 9
+// The rocky maps: their land is laid out in crags.js, rocks and all, and read from there as the map's plan (keep cragPlan, cragVeg in step with cragAt, cragVeg)
+const vec2 CRAG_LAND = vec2(811.7, -402.3);
+uniform sampler2D uPlan; // r how high the land lies (m), g how well grass grows (0..1), b how rocky it is round here (0..1), a how steep
+vec4 cragPlan(vec2 w) {
+  int N = textureSize(uPlan, 0).x;
+  vec2 p = clamp((w / 80.0 + 0.5) * float(N) - 0.5, 1.0, float(N - 2)), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
+  vec2 W[3] = vec2[3](0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
+  vec4 s = vec4(0.0);
+  for (int k = 0; k < 9; k++) s += W[k % 3].x * W[k / 3].y * texelFetch(uPlan, ivec2(i) + ivec2(k % 3 - 1, k / 3 - 1), 0);
+  return s;
+}
+// where the tussocks can grow on the sand (0..1)
+float cragVeg(vec2 w, vec2 p) {
+  float dens = cragPlan(w).g, t0 = 0.73 - 0.36 * dens;
+  return smoothstep(t0, t0 + 0.07, tfbm(p * 1.25 + vec2(5.0, 11.0))) * smoothstep(0.04, 0.2, dens);
+}
+#endif
+#endif
 // the land's height: 0 the rolling hills of the Meadow and the Snowfield, 1 the Dunes, 2 the Marsh,
-// 3 the Stream, 4 the Volcano, 5 the Exotic Dunes, 6 the Exotic Stream, 7 the Beach, 8 the Exotic Beach
+// 3 the Stream, 4 the Volcano, 5 the Exotic Dunes, 6 the Exotic Stream, 7 the Beach, 8 the Exotic Beach, 9 the rocky maps
 // (LAND: set by the material, so a shader holds only its own map's land)
 #ifdef LAND
 float landHeight(vec2 p) {
-#if LAND == 8
+#if LAND == 9
+  return cragPlan(p - CRAG_LAND).r;
+#elif LAND == 8
   return headland(p).r;
 #elif LAND == 7
   return beachH(p - BEACH_LAND, p);
@@ -748,6 +770,12 @@ void main() {
   float lie = beachVeg(w, p);
 #elif LAND == 8
   float lie = basaltVeg(w);
+#elif LAND == 9 && GROWS == 2
+  float lie = cragVeg(w, p);
+#elif LAND == 9 && GROWS == 1
+  float lie = cragPlan(w).g;
+#elif LAND == 9
+  float lie = clamp((fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35) * 0.72 + 0.62 * (1.0 - cragPlan(w).g) - 0.06, 0.0, 1.0); // (deep where hardly any grass grows)
 #else
   float lie = fbm(p * 0.18 + 41.0) * 0.65 + fbm(p * 0.55 + 63.0) * 0.35;
 #endif
@@ -1004,11 +1032,20 @@ export const formFieldFrag = /* glsl */ `
 uniform sampler2D uNear, uFormS, uTerrain;
 uniform vec4 uRect, uTerrRect, uKey;
 uniform vec2 uFormL;
+uniform float uCutAt; // the water's level: the shadow lies on that where there is some (m; far down where there is none)
+uniform sampler2D uRim; // a headland's plan (RIM): by its rim the land's own height is taken from there, as it lay before it fell away
+uniform float uBrink;
 in vec2 vUv;
 out vec4 o;
 void main() {
   vec2 xz = uRect.xy + vUv * uRect.zw;
-  float h = textureLod(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw, 0.0).r;
+  float h = max(textureLod(uTerrain, (xz - uTerrRect.xy) / uTerrRect.zw, 0.0).r, uCutAt);
+  if (uBrink > -100.0) {
+    vec2 c = (xz / 80.0 + 0.5) * vec2(textureSize(uRim, 0)) - 0.5, f = fract(c);
+    ivec2 i = ivec2(floor(c));
+    vec2 a = texelFetch(uRim, i, 0).ba, b = texelFetch(uRim, i + ivec2(1, 0), 0).ba, d = texelFetch(uRim, i + ivec2(0, 1), 0).ba, e = texelFetch(uRim, i + ivec2(1), 0).ba, r = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+    if (r.y < 3.2 && min(min(a.y, b.y), min(d.y, e.y)) > -7.9) h = r.x;
+  }
   vec2 g = (xz - uFormL * h - uRect.xy) / uRect.zw;
   float high = 0.0, n = 0.0, dark = 0.0, turn = 0.0;
   for (int i = 0; i < 9; i++) {
@@ -1029,7 +1066,7 @@ void main() {
     }
     dark /= all;
   }
-  o = vec4(texture(uNear, vUv).r, dark * uKey.x, 0.0, 1.0);
+  o = vec4(texture(uNear, vUv).r, dark * uKey.x, 0.0, 0.0);
 }
 `
 // Where the mineral lies: r how far it lies over the line it shows at (less than 0: bare sand), before the weather and the rake; g
@@ -1928,7 +1965,7 @@ float rayAcross(vec3 p, int i) {
 `
 
 // ---- shared by blades and ground -----------------------------------------------------------------
-const FIELDS = LOOPS + /* glsl */ `
+export const FIELDS = LOOPS + /* glsl */ `
 uniform sampler2D uPaint;
 uniform sampler2D uDyn;
 uniform sampler2D uTerrain; // rgba: height, normal xyz
@@ -1968,10 +2005,57 @@ uniform sampler2D uSandN;   // two noises, spread evenly over 0..1 (grain.js): r
 uniform sampler2D uRip;     // the wind's ripples (grain.js)
 uniform sampler2D uPit;     // the dabs rain leaves on sand (grain.js)
 
+#ifdef RIM
+// The headland's own land, up to its rim (crags.js): r as the maps read it, g how well grass grows, b how high it would lie if it did not end, a how far in from the rim (m; less than 0: past it)
+uniform sampler2D uRim;
+vec4 rimPlan(vec2 w) {
+  int N = textureSize(uRim, 0).x;
+  vec2 p = clamp((w / 80.0 + 0.5) * float(N) - 0.5, 1.0, float(N - 2)), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
+  vec2 W[3] = vec2[3](0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
+  vec4 s = vec4(0.0);
+  for (int k = 0; k < 9; k++) s += W[k % 3].x * W[k / 3].y * texelFetch(uRim, ivec2(i) + ivec2(k % 3 - 1, k / 3 - 1), 0);
+  return s;
+}
+// how much its snow sinks toward the rim, d m in from it (as in crags.js)
+float rimSag(float d) { return 0.26 * smoothstep(1.7, -0.1, d); }
+// how high the rock stands to the snow there (m; -1: it has fallen away. cliff.js)
+uniform sampler2D uRimTop;
+uniform vec4 uRimTopR;
+float rimTop(vec2 w) { return texture(uRimTop, (w - uRimTopR.xy) / uRimTopR.zw).r; }
+#endif
+#ifdef ABYSS
+// Past a headland's rim (valley.js): the air one looks down through. What lies deep goes blue with it, and mist lies there, that rises as the weather
+// turns: thick under its top, thinning out over it, in slow banks. Walked in one step, as its thickness falls off evenly with height
+uniform vec4 uAbyss;  // how high the mist's top is, how soon it thins over that (m), how thick it is (1/m), how deep the valley lies (m)
+uniform vec4 uAbyss2; // how far the wind has carried it (m), how much of it there is (0: a clear day .. 1), -, -
+uniform vec3 uDeepA, uDeepB; // the air's colour in the shade, and in the light
+vec3 deepAir(vec3 c, vec3 p) {
+  float under = -p.y - 1.2;
+  if (under <= 0.0) return c;
+  vec3 v = p - uCamPos;
+  float L = length(v);
+  v /= L;
+  // (where the way there passes through the mist's top its banks are read; and once more further down, so they lie behind each other)
+  float t1 = clamp((uAbyss.x + 1.0 - uCamPos.y) / min(v.y, -0.02), 0.0, L), t2 = clamp((uAbyss.x - 3.0 - uCamPos.y) / min(v.y, -0.02), 0.0, L);
+  vec2 q1 = uCamPos.xz + v.xz * t1 - uWindDir * uAbyss2.x, q2 = uCamPos.xz + v.xz * t2 - uWindDir * uAbyss2.x * 0.6;
+  float n1 = textureLod(uSandN, q1 * 0.013, 0.0).g, n2 = textureLod(uSandN, q2 * 0.021 + 0.37, 0.0).g, bank = 0.6 * n1 + 0.4 * n2;
+  float top = uAbyss.x + (bank - 0.5) * (2.0 + 5.0 * uAbyss2.y), a = min((p.y - top) / uAbyss.y, 60.0), b = min((uCamPos.y - top) / uAbyss.y, 60.0);
+  // (its thickness: 1 under its top, falling off over it)
+  float A = a > 0.0 ? exp(-a) : 1.0 - a, B = b > 0.0 ? exp(-b) : 1.0 - b, way = uAbyss.y * (A - B) / max(-v.y, 0.06);
+  float mist = 1.0 - exp(-uAbyss.z * max(way, 0.0) * (0.55 + 0.9 * bank));
+  // the blue of the air itself: by how far down, and how far off
+  float blue = 1.0 - exp(-under * 0.0032 - max(L - 26.0, 0.0) * (0.0026 + 0.004 * uAbyss2.y));
+  c = mix(c, uDeepA, 0.85 * blue * smoothstep(0.0, 5.0, under));
+  float lit = smoothstep(0.25, 0.8, bank + 0.22 * dot(v.xz, uSunDir.xz) + 0.1);
+  return mix(c, mix(uDeepA, uDeepB, 0.25 + 0.75 * lit), mist * smoothstep(0.0, 2.5, under));
+}
+#endif
 vec2 rectUv(vec2 xz, vec4 r) { return (xz - r.xy) / r.zw; }
 float inside(vec2 uv, float m) { vec2 a = abs(uv - 0.5); return 1.0 - smoothstep(0.5 - m, 0.5, max(a.x, a.y)); }
 vec4 terrainAt(vec2 xz) { return texture(uTerrain, rectUv(xz, uTerrRect)); }
 float castShade(vec2 xz, float far);
+uniform float uBrink; // nothing grows lower than this (m): past the rim of the Rocky Snow's headland
+uniform float uOneShade; // 1: the Rocky Dunes' sand: a dune's own shade and what the cliffs throw on it are one (sandSees)
 uniform float uDusk; // 1: the Beach's sand: its own shade fades with the light (sandTone), and what is thrown up of it is fainter (sandVert)
 uniform vec4 uCastK; // the shadows the plants cast (below): how dark on the ground (0: nothing casts), on the plants, how far a shadow softens (m to each m up), a texel (m)
 vec4 paintAt(vec2 xz) {
@@ -2414,6 +2498,15 @@ float snowTone(vec2 xz, vec3 n, vec4 dyn, vec4 pf, bool frag) {
 uniform vec4 uSand;  // on, ripples, a raked groove's depth (m), drift (streams of sand on the move)
 uniform vec4 uSandK; // the threshold a tussock shows at (coverAt.r), how deep it stands in the sand (m), slope light, shadow depth on the ramp
 uniform vec4 uDamp;  // rain on the sand: the share of it drops have struck, how wet that still is (1 .. 0 dry), the share whose ripples it has beaten, how flat they still are (1 .. 0 the wind has drawn them again)
+// (what the rain does to sand, the ground's and what lies on the rocks alike: how dark it leaves it, for a drop on dry sand deepens its colour and soaked it greys; how much sooner than elsewhere
+// it dries at xz, in soft patches; and soaked through (0 .. 1), how it dulls and mirrors the sky, film: where it stands on it)
+vec3 wetSand() { return mix(vec3(0.73, 0.665, 0.59), vec3(0.66, 0.635, 0.61), smoothstep(0.4, 1.0, uDamp.x)); }
+float drySoon(vec2 xz) { return texture(uSandN, xz * 0.043 + 0.7).g + 0.3 * texture(uSandN, xz * 0.21).g - 0.65; }
+float filmAt(vec2 xz) { return 0.6 * smoothstep(0.25, 0.8, texture(uSandN, xz * 0.05 + 0.2).g); }
+vec3 soakSand(vec3 c, float soaked, float film, vec3 n, vec3 v, vec3 sky) {
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.2 * soaked);
+  return mix(c, sky, soaked * (0.3 + film) * 0.75 * pow(1.0 - max(dot(n, v), 0.0), 2.0));
+}
 uniform vec4 uDrop;  // the drops landing now: the share of the splashes' cells one lands in (0: no rain), how hard it rains, the splashes' clock (s), a tile of dabs across (m)
 #if defined(COVER) && COVER == 7
 uniform vec4 uMarsh;
@@ -2424,6 +2517,17 @@ uniform vec4 uSandW; // the weather's sun (1 clear .. low in dust), base tone, t
 // where it was just cleared, a share (uSnowC.w) of the snow lying there, or uSnowC.w m in the sand;
 // shallowing as it fills back in, its walls sloping over the soft edge (the ground's; a plant stands
 // on coverDip)
+#if defined(STONY) && defined(COVER) && COVER == 2
+#define OVER_ROCK
+uniform sampler2D uBury; // how far under the ground the rock at a place lies (lying.js; m)
+uniform vec4 uJoinR;
+// (d deep, but no deeper than just over what a rock runs on to under the ground: else that came bare in it, cut off along the path's near side. In sand a groove is too shallow for that)
+float overRock(vec2 xz, float d) {
+  if (d <= 0.0 || uJoinR.z <= 0.0) return d;
+  float u = max(textureLod(uBury, rectUv(xz, uJoinR), 0.0).r - 0.04, 0.0), h = max(0.04 - abs(d - u), 0.0);
+  return max(min(d, u) - h * h / 0.16, 0.0);
+}
+#endif
 float snowDip(vec2 xz) {
   float c = smoothstep(0.0, 1.0, clearedSoft(xz));
 #ifdef COVER
@@ -2435,7 +2539,11 @@ float snowDip(vec2 xz) {
   c *= smoothstep(-0.12, 0.03, textureLod(uTerrain, rectUv(xz, uTerrRect), 0.0).x - uMarsh.y); // (and under the sea, wherever the tide has it)
 #endif
 #endif
-  return uSand.x > 0.0 ? uSnowC.w * c : uSnowC.w * c * snowBlanket(xz, paintAt(xz).a, 0.5);
+  c *= uSand.x > 0.0 ? uSnowC.w : uSnowC.w * snowBlanket(xz, paintAt(xz).a, 0.5);
+#ifdef OVER_ROCK
+  c = overRock(xz, c);
+#endif
+  return c;
 }
 // where what falls at xz comes to rest: the cover's surface, or a path's floor as it is now, so what already lies there
 // goes down with it when it is cut away (m)
@@ -2488,6 +2596,37 @@ float sandUnder = 0.0;           // under a pool's water (0..1): there it lies s
 // smooth but for a few slides: slideAt); the grains' speckle; and the shade at a tussock's foot. Streams of sand on the move lighten the
 // windward slopes and the crests.
 // Gives the tone, how much of the sun reaches it, and its slope (x, z) without the ripples.
+// How light sand is that t would be on level ground: lit: how much of the sun gets there, facing: how its broad lie faces that, ns: how it faces
+// How much of the sun a place in the sand sees (0 .. 1), where great rocks throw their shadows over the dunes (uOneShade): no light is no light, whatever keeps it off, the rock (which leaves
+// lit at 0.15) or the dune itself
+float sandSees(float lit, float facing) { return clamp((lit - 0.15) / 0.85, 0.0, 1.0) * mix(1.0, smoothstep(${(-DUNE.DUSK).toFixed(4)}, 0.62 * max(uSunDir.y, 0.02), facing), uKey.x); }
+float sandLit(float t, float lit, float facing, vec3 ns) {
+  float sun = uSandW.x * uKey.x;
+  // (DUSK: on soft dunes the shade deepens little by little as they turn away, on past where the sun leaves them: with
+  // one dark tone from there on, a rounded side under a low sun looked like a pit with a ring round it)
+  float sees = lit * smoothstep(${(-DUNE.DUSK).toFixed(4)}, 0.62 * max(uSunDir.y, 0.02), facing);
+#if defined(VIOLET) || defined(SALT)  || defined(COVER) && COVER == 5
+  sees = mix(lit, sees, uKey.x); // (on the Exotic Dunes it fades with the light: none in the blue hours, when that passes from the sun to the moon)
+#else
+  sees = mix(sees, mix(lit, sees, uKey.x), uDusk); // (and so it does on the Beach)
+#endif
+  // (in the light, by how it faces the sun; in the shade that light is gone, and what is left comes back off the bright
+  // sand across from it: a steep side in its own shade is a little lighter where it looks out at that, and so keeps its form)
+  float to = dot(ns, uSunDir) - uSunDir.y;
+  if (uOneShade > 0.5) {
+    // (one tone for both, so that where they meet neither shows inside the other; and what turns from the sun goes over into that without passing through anything darker)
+    float none = to * uSandK.z * (to < 0.0 ? -0.05 : 0.15) * sun - 0.85 * uSandK.w;
+    t += mix(none, max(to * uSandK.z * sun, none), sandSees(lit, facing));
+    float most = max(t - 0.83, 0.0);
+    return t - most + most / (1.0 + 4.5 * most);
+  }
+  t += to * uSandK.z * mix(to < 0.0 ? -0.05 : 0.15, 1.0, sees) * sun;
+  // (the ramp ends at 1: what comes near it is eased in, so a slope square to a low sun keeps its ripples)
+  float over = max(t - 0.83, 0.0);
+  t -= over - over / (1.0 + 4.5 * over);
+  // (and on soft dunes a slope's own shade is lighter than a shadow cast on it)
+  return t - (1.0 - mix(lit, sees, ${DUNE.SHADE.toFixed(4)})) * uSandK.w;
+}
 vec4 sandTone(vec2 xz, vec3 n, vec4 dyn, bool frag, vec3 tr) {
   vec2 wd = uWindDir, wp = vec2(-wd.y, wd.x);
   float a = dot(xz, wd), b = dot(xz, wp);
@@ -2496,7 +2635,6 @@ vec4 sandTone(vec2 xz, vec3 n, vec4 dyn, bool frag, vec3 tr) {
   // it), its sides tipping the light as they slope
   float c = tr.z;
   vec2 lie = cv.ba - tr.xy * 0.7, g = lie;
-  float sun = uSandW.x * uKey.x;
   float lit = dyn.g * (1.0 - (0.2 + 0.7 * uSandW.x) * tuftShade(xz, dyn.b, frag));
   float t = uSandW.y + (texture(uSandN, vec2(a, b * 1.9) * 0.0115).g - 0.5) * 0.09;
   t -= 0.07 * c * c; // freshly raked sand is a touch darker, and less of the sky reaches down into the groove
@@ -2520,28 +2658,12 @@ vec4 sandTone(vec2 xz, vec3 n, vec4 dyn, bool frag, vec3 tr) {
   // brink, where the fine lie leaves it by far, by that, so it stays crisp)
   vec3 broad = n / max(n.y, 0.2), fine = vec3(-lie.x, 1.0, -lie.y);
   float facing = dot(normalize(mix(broad, fine, smoothstep(0.16, 0.36, length(fine.xz - broad.xz)))), uSunDir);
-  // (DUSK: on soft dunes the shade deepens little by little as they turn away, on past where the sun leaves them: with
-  // one dark tone from there on, a rounded side under a low sun looked like a pit with a ring round it)
-  float sees = lit * smoothstep(${(-DUNE.DUSK).toFixed(4)}, 0.62 * max(uSunDir.y, 0.02), facing);
-#if defined(VIOLET) || defined(SALT)  || defined(COVER) && COVER == 5
-  sees = mix(lit, sees, uKey.x); // (on the Exotic Dunes it fades with the light: none in the blue hours, when that passes from the sun to the moon)
-#else
-  sees = mix(sees, mix(lit, sees, uKey.x), uDusk); // (and so it does on the Beach)
-#endif
-  // (in the light, by how it faces the sun; in the shade that light is gone, and what is left comes back off the bright
-  // sand across from it: a steep side in its own shade is a little lighter where it looks out at that, and so keeps its form)
-  float to = dot(ns, uSunDir) - uSunDir.y;
-  t += to * uSandK.z * mix(to < 0.0 ? -0.05 : 0.15, 1.0, sees) * sun;
   if (uSand.w > 0.0) {
     float m = sfbm(vec2((a - uSandW.z) * 0.3, b * 1.6) + 51.0);
     float st = smoothstep(0.5, 0.78, m) * smoothstep(-0.1, 0.25, 0.1 + dot(cv.ba, wd));
     t += st * uSand.w * 0.06;
   }
-  // (the ramp ends at 1: what comes near it is eased in, so a slope square to a low sun keeps its ripples)
-  float over = max(t - 0.83, 0.0);
-  t -= over - over / (1.0 + 4.5 * over);
-  // (and on soft dunes a slope's own shade is lighter than a shadow cast on it)
-  return vec4(t - (1.0 - mix(lit, sees, ${DUNE.SHADE.toFixed(4)})) * uSandK.w, lit, lie);
+  return vec4(sandLit(t, lit, facing, ns), uOneShade > 0.5 ? 0.15 + 0.85 * sandSees(lit, facing) : lit, lie);
 }
 // the map's ground cover, snow or sand
 // how much of the wind's and the cursor's sway a plant H m tall keeps with sd m of it buried: the cover
@@ -2560,10 +2682,24 @@ uniform vec4 uOasisK; // the Dunes' puddles: how much the grass by them turns lu
 uniform vec4 uEdgeK;  // the waterline's glint (1 faint), how wet the ground at the water is (1), 1 on the Dunes, -
 uniform vec4 uRain;  // the Marsh's rain: how wet everything is, -, rain (drops on the water), mist
 uniform vec3 uBed;   // the silt under the water, at this hour
-// ---- the rocks (rocks.js) ----
+// ---- the rocks (stones.js; the Exotic Dunes': formations.js) ----
 uniform sampler2D uRock;  // r: 0.6 m less how far off the nearest rock's edge is (more inside it), g the shadow it casts, ba the Stream's white water at it
 uniform vec4 uRockRect;   // its window (z 0: no rocks on this map)
+uniform vec4 uStony;      // the rocky maps' sward: 1 where it grows as the plan has it (paintAt's a), how short it is where it grows worst, the soil's row on the ramp, how much gravel lies in it
+// how well a plant does at a place that is a good for growing (0..1), by its hash: 0 it isn't there at all
+float thrives(float a, float hash) { return uStony.x > 0.0 ? smoothstep(0.0, 0.3, a - 0.06 - 0.5 * hash) : 1.0; }
 vec4 rockField(vec2 xz) { return uRockRect.z > 0.0 ? textureLod(uRock, rectUv(xz, uRockRect), 0.0) : vec4(0.0); }
+// Where what lies loose on a rock comes down to its foot, it and what lies on the ground are one (lying.js): r how much of the rocks' feet near here it covers, g how high it
+// stands there over the ground (m), ba how that slopes. Rock and ground both go by it, so nothing shows where the one ends and the other begins
+uniform sampler2D uJoin;
+#ifndef OVER_ROCK
+uniform vec4 uJoinR; // its window (z 0: there is none)
+#endif
+vec4 joinAt(vec2 xz) { vec2 uv = rectUv(xz, uJoinR); return uJoinR.z > 0.0 ? textureLod(uJoin, uv, 0.0) * inside(uv, 0.02) : vec4(0.0); }
+// the way what lies on the ground faces there, n the land's (snow evens that out)
+vec3 snowFace(vec3 n, vec2 rise) { n = normalize(mix(normalize(n), vec3(0.0, 1.0, 0.0), 0.65 * uSnowW.z * step(0.001, uSnow.z))); return normalize(n / n.y - vec3(rise.x, 0.0, rise.y)); }
+// what its shape does to its tone beside the sun's light on it (snowTone): a little darker the steeper it is, and under a grey sky a little lighter toward where the sun stands. land: as it would face with no rock there
+float snowForm(vec3 n, vec3 land) { vec3 d = n - land; float grey = 1.0 - uSnowW.x * uKey.x; return clamp((0.45 + 0.1 * grey) * d.y + 0.2 * grey * dot(d.xz, uSunDir.xz) / max(length(uSunDir.xz), 0.05), -0.12, 0.06); }
 // A plant H m tall growing d m from a rock, leaning by lean: turned a little away from the stone, as what grows at
 // its foot reaches out for light, and never let into it (the wind, the comb or the cursor may press it that way):
 // its tip stops at the rock's edge
@@ -2688,6 +2824,7 @@ void main() {
   if (uGrassK.z > 0.0) tuft += uGrassK.z * tuftRise(cpos);
 
   vec4 ter = terrainAt(r);
+  if (ter.x < uBrink || (uBrink > -100.0 && (ter.z < 0.62 || (pl.age > 1e5 && paintAt(cpos).a > 0.36 + 0.36 * aClump.w * aClump.w)))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; } // (past the rim of a headland, nor on it where the snow lies deep)
 #ifdef EMBERLIT
   if (lavaEdgeNow(r) < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; } // (nor does any on the magma, wherever that has got to)
 #endif
@@ -2731,6 +2868,11 @@ void main() {
   // snow lies sd m deep over this clump: the blade stands in it (its surface hides what is under it),
   // and a blade wholly under it is not drawn
   vec4 pf = paintAt(r);
+  if (uStony.x > 0.0) {
+    float th = thrives(pf.a, aClump.w);
+    if (th <= 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vTone = 0.0; vFog = 0.0; return; }
+    H *= mix(uStony.y, 1.0, th * smoothstep(0.1, 0.9, pf.a));
+  }
   float sd = 0.0;
   if (uSnow.x > 0.0) {
     sd = coverDepth(cpos, r, pf.a, aClump.w);
@@ -2989,11 +3131,13 @@ void main() {
   float h2 = fract(aClump.z * 17.31 + 0.7);
 
   vec4 ter = terrainAt(r);
+  if (ter.x < uBrink || (uBrink > -100.0 && (ter.z < 0.62 || paintAt(r).a > 0.56))) { none(); return; }
   vec4 rk = rockField(r);
   if (inPool(ter.x, 0.5) || rk.r > 0.57) { none(); return; } // (none in the water, nor under a rock)
   vec4 dyn = dynAt(r);
   dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
+  if (thrives(pf.a, aClump.z) < 0.6) { none(); return; }
   float H = uBlade.x * (cut > 0.0 ? uMowP.x * (1.0 + 0.2 * h2) * cut : s0.x * s4.x * (0.88 + 0.24 * h2) * stem) * mix(0.6, 1.0, vis);
   float sd = uSnow.x > 0.0 ? coverDepth(r, r, pf.a, aClump.z) : 0.0;
   if (H < sd) { none(); return; }
@@ -3134,7 +3278,7 @@ void flowerAt(vec2 c, Plant pl, vec4 s0, vec4 s1, vec4 s2, vec4 s4, float vis, f
   float h2 = fract(aClump.w * 17.31 + 0.7);
   int part = position.z < 4.5 ? -1 : int(position.z - 4.5); // -1 stem, 0 the head, 1 its light
   vec4 ter = terrainAt(c), dyn = dynAt(c), pf = paintAt(c);
-  if (inPool(ter.x, 0.5) || rockField(c).r > 0.57) { none(); return; } // (none in the water, nor under a rock)
+  if (inPool(ter.x, 0.5) || rockField(c).r > 0.57 || thrives(pf.a, aClump.w) < 0.6) { none(); return; } // (none in the water, nor under a rock, nor on bare ground)
   float H = uBlade.x * s0.x * s4.x * (0.88 + 0.24 * h2) * stem * mix(0.6, 1.0, vis);
   float along = dot(c, uWindDir);
   float flutter = sin(uTime * 3.1 + along * 1.6 + h2 * 6.2831853);
@@ -3605,419 +3749,6 @@ void main() {
 }
 `
 
-// ---- rocks (rocks.js) ----------------------------------------------------------------------------------
-// A rock's shape: rockF in rocks.js, which see. p in its own unit frame, v which shape, k how sharp its edges
-// are. Returns the slope of how far p lies outside it (xyz) and that distance (w); edge: how near an edge
-// between two faces p is (0 in the middle of a face .. 0.5 on an edge .. more at a corner); tint: a number of
-// the face's own (0..1), blended over the edges
-const ROCKF = /* glsl */ `
-uniform sampler2D uRockP; // a row to a shape: its 16 faces' planes, the sway's phases and its top, two cracks, its beds
-#ifndef LOOP_N
-#define LOOP_N(tex, n) (textureSize(tex, 0).x > 0 ? (n) : 0)
-#endif
-float rockUneven = 1.0; // (how uneven its faces are lit: the painted look keeps them plain)
-vec4 rockF(vec3 p, int v, float k, out float edge, out float tint) {
-  vec3 ph = texelFetch(uRockP, ivec2(16, v), 0).xyz;
-  vec3 a1 = 2.9 * p.yzx + ph, a2 = 6.7 * p.zxy + 1.7 * ph.yzx;
-  vec3 q = p + 0.055 * sin(a1) + 0.022 * sin(a2);
-  float m = -1e3, s = 0.0, t = 0.0;
-  vec3 g = vec3(0.0);
-  int n = LOOP_N(uRockP, 16);
-  for (int i = 0; i < n; i++) {
-    vec4 pl = texelFetch(uRockP, ivec2(i, v), 0);
-    float x = dot(pl.xyz, q) - pl.w, e = exp(-k * abs(x - m)), h = fract(float(i) * 0.618 + float(v) * 0.37);
-    if (x > m) { s = s * e + 1.0; g = g * e + pl.xyz; t = t * e + h; m = x; }
-    else { s += e; g += pl.xyz * e; t += h * e; }
-  }
-  g /= s;
-  edge = 1.0 - 1.0 / s;
-  tint = t / s;
-  // (through the sway, so the faces are lit as gently uneven as they are)
-  g += ((g * 0.1595 * cos(a1)).zxy + (g * 0.1474 * cos(a2)).yzx) * rockUneven;
-  return vec4(g, m + log(s) / k);
-}
-`
-
-// One instance per rock (rocks.js): iA where its middle is (xyz) and its turn; iB its half-sizes and which
-// shape; iC its hash, how mossy, its kind of stone, how sharp its edges. The mesh's points come from a
-// texture, a row to a shape
-export const rockVert = FIELDS + /* glsl */ `
-in vec4 iA, iB, iC;
-uniform sampler2D uRockV;
-uniform vec4 uRockK; // the focus (xz), how clear the weather's sun is, 1 where a current breaks on them
-out vec3 vP;
-out vec3 vWP;
-out vec3 vF;      // its fog; the land's height here; the sun on the land about it
-flat out vec4 vB, vC;
-flat out vec2 vR; // its turn
-void main() {
-  vec3 p = texelFetch(uRockV, ivec2(gl_VertexID, int(iB.w + 0.5)), 0).xyz;
-  // (the farthest dwindle away before the last of them end: far out in the blur)
-  float far = 1.0 - smoothstep(16.0, 18.0, length(iA.xz - uRockK.xy));
-  if (uMarsh.x <= 0.0 || far <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  vR = vec2(cos(iA.w), sin(iA.w));
-  vec3 w = p * iB.xyz * far;
-  w.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * w.xz;
-  w += iA.xyz;
-  vP = p;
-  vWP = w;
-  vB = iB;
-  vC = iC;
-  // (its light: the land's round it on the side it faces the sun, clear of its own shadow)
-  vF = vec3(fogAt(w), terrainAt(w.xz).x, dynAt(iA.xz + normalize(uSunDir.xz + vec2(1e-4)) * iB.x).g);
-  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-}
-`
-// Painted as the references paint a boulder: a few clear planes, each nearly one tone (a light top, a
-// half-tone flank, a cool shade side lit by the sky), their edges worn pale; the stone's own colour in broad quiet
-// blotches; a crack or two; lichen on the dry upper faces and moss where it is damp and shaded, in the
-// grass's own colours. And where it meets the world it takes on what is there: the grass's green light and its shade
-// round its foot, the water's light under its lower faces, and at the water a dark, rich, wet band, ragged at the
-// top, with a thin broken highlight along the very edge
-export const rockFrag = FIELDS + ROCKF + /* glsl */ `
-uniform sampler2D uLut;
-uniform vec3 uBg;
-uniform vec4 uRockK;
-uniform vec4 uShade;
-uniform float uMossRow;
-uniform float uTime;
-uniform float uLook; // 1: the painted look (rockPaint), 0 the natural
-in vec3 vP;
-in vec3 vWP;
-in vec3 vF;
-flat in vec4 vB, vC;
-flat in vec2 vR;
-out vec4 o;
-float n3(vec3 p) {
-  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
-  vec4 lo = vec4(spHash(a), spHash(a + vec2(1, 0)), spHash(a + vec2(0, 1)), spHash(a + vec2(1, 1)));
-  vec4 hi = vec4(spHash(b), spHash(b + vec2(1, 0)), spHash(b + vec2(0, 1)), spHash(b + vec2(1, 1)));
-  vec4 v = mix(lo, hi, u.z);
-  return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y);
-}
-// The painted look (P.marsh.look): the same rock as a painter would block it in. Each face is one clean tone out of
-// three: creamy where it faces the light, a cool pale grey where it turns off, blue-lilac in the shade, met in a soft
-// edge that wavers a little, like a brush's. No grain, pits, cracks or lichen; the moss is one soft shape on top in the
-// grass's own two tones, and the water leaves one plain darker band. n: how it faces; b: a slow noise over it
-vec3 rockPaint(vec3 n, float b, float edge, float tint) {
-  float h = vC.x, lit = vF.z, over = vWP.y - uMarsh.y, up = vWP.y - vF.y;
-  float bedL = dot(uBed, vec3(0.3333)) / 0.257, dayK = smoothstep(0.45, 0.9, bedL);
-  float sun = uRockK.z * mix(0.25, 1.0, lit) * uKey.x;
-  // how much light the face gets, all told: the sun's on it, and the sky's on what faces up; each face a little its own
-  float t = 0.62 * max(dot(n, uSunDir), 0.0) * mix(0.35, 1.0, sun) + 0.3 * n.y + 0.3 * (tint - 0.5) + 0.05 * (b - 0.5);
-  float hi = smoothstep(0.52, 0.72, t), mid = smoothstep(0.16, 0.32, t);
-  // (each rock's own colour: honey, or toward a rosy sand)
-  float own = fract(h * 23.0);
-  vec3 warm = mix(vec3(0.97, 0.89, 0.7), vec3(0.96, 0.85, 0.74), own), turned = mix(vec3(0.81, 0.715, 0.61), vec3(0.8, 0.685, 0.66), own);
-  // (a low sun leaves the shade to the sky, which is blue enough by itself: skyLit; and so does the moon)
-  float cool = smoothstep(0.1, 0.5, uSunDir.y) * dayK;
-  vec3 c = mix(mix(mix(vec3(0.6, 0.55, 0.53), vec3(0.52, 0.52, 0.67), cool), turned, mid), warm, hi * mix(0.6, 1.0, sun));
-  c = mix(mix(vec3(dot(c, vec3(0.3333))), c, 0.3), c, dayK);   // (by moonlight there is little colour to see)
-  // (a touch lighter along the edges of the upper faces, and the grass's green, or the water's blue, thrown up under it)
-  c *= 1.0 + 0.07 * smoothstep(0.25, 0.5, edge) * smoothstep(0.0, 0.5, n.y);
-  float onLand = smoothstep(-0.01, 0.05, vF.y - uMarsh.y), low = 1.0 - smoothstep(0.0, 0.32, mix(over, up, onLand));
-  c = mix(c, c * mix(mix(vec3(0.85, 0.9, 0.9), vec3(0.72, 0.95, 1.02), cool), vec3(0.8, 0.94, 0.66), onLand), 0.75 * low * (1.0 - 0.5 * hi));
-  vec3 hour = uBed / max(bedL * 0.257, 1e-3);
-  c *= mix(vec3(1.0), hour, 0.3) * mix(vec3(0.62, 1.0, 1.16), vec3(1.0), dayK) * bedL * mix(0.86, 1.0, lit);
-  // wet at the water
-  float wTop = 0.045 + 0.05 * (b - 0.5), wet = smoothstep(wTop + 0.01, wTop - 0.01, over) * step(0.001, uMarsh.x);
-  c *= mix(vec3(1.0), mix(vec3(0.68), vec3(0.58, 0.68, 0.76), cool), max(wet, 0.3 * uRain.x));
-  // moss
-  // (a cap on its top, creeping a little further down the side away from the sun)
-  float mu = 0.55 * n.y + 0.55 * vP.y - 0.15 * dot(n.xz, uSunDir.xz) + 0.4 * (b - 0.5) - mix(1.14, 0.5, vC.y) - 0.6 * smoothstep(wTop + 0.08, wTop, over);
-  float moss = smoothstep(-0.05, 0.09, mu), mt = 0.5 + 0.16 * smoothstep(0.4, 0.75, t) * sun - (1.0 - lit) * uLight.y * 0.8;
-  c = mix(c, texture(uLut, vec2(clamp(mt, 0.002, 0.998), uMossRow)).rgb, 0.85 * moss);
-  // the shade it stands in
-  c = mix(c, c * vec3(0.5, 0.64, 0.6), 0.8 * onLand * (1.0 - smoothstep(0.0, 0.14, up)));
-  return c;
-}
-void main() {
-  int shape = int(vB.w + 0.5);
-  float edge, tint, h = vC.x;
-  rockUneven = uLook > 0.5 ? 0.25 : 1.0;
-  vec4 F = rockF(vP, shape, vC.w, edge, tint);
-  if (uLook > 0.5) {
-    vec3 pn = F.xyz / vB.xyz;
-    pn.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * pn.xz;
-    pn = normalize(pn);
-    vec3 pc = rockPaint(pn, n3(vP * vB.xyz * 3.4 + h * 37.0), edge, tint);
-    pc *= 1.0 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
-    o = vec4(mix(pc * skyLit(pn, vF.z), uBg, vF.x), 1.0);
-    return;
-  }
-  vec3 m = vP * vB.xyz + h * 37.0;               // (where on it, in metres: its markings are the same size on any)
-  float px = max(length(fwidth(vWP)), 1e-5);     // a pixel's width on it (m)
-  // its roughness: noise in three sizes, and the slope of the two finer
-  float big = 0.5, med = 0.5, fine = 0.5, side = 0.5, grit = 0.5;
-  int nn = LOOP_N(uRockP, 5);
-  for (int i = 0; i < nn; i++) {
-    float x = n3(i == 0 ? m * 3.1 : i == 1 ? m * 11.0 : i == 2 ? m * 34.0 : i == 3 ? m * 6.0 + 9.0 : m * 95.0);
-    if (i == 0) big = x; else if (i == 1) med = x; else if (i == 2) fine = x; else if (i == 3) side = x; else grit = x;
-  }
-  fine = mix(fine, 0.5, smoothstep(0.008, 0.02, px)); // (what would be finer than a pixel evens out)
-  grit = mix(grit, 0.5, smoothstep(0.003, 0.008, px));
-  vec3 n = F.xyz / vB.xyz;
-  n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
-  n = normalize(n);
-  // (the face a little pitted: the noise tips it, more on the flanks than on the worn top)
-  vec3 nf = n;
-  n = normalize(n + (vec3(med, fine, side) - 0.5) * vec3(0.26, 0.16, 0.26));
-
-  // ---- the stone ----
-  float kind = vC.z;
-  vec3 a = kind < 0.5 ? vec3(0.7, 0.68, 0.62) : kind < 1.5 ? vec3(0.68, 0.6, 0.49) : kind < 2.5 ? vec3(0.5, 0.53, 0.54) : vec3(0.6, 0.48, 0.4);
-  vec3 b = kind < 0.5 ? vec3(0.6, 0.56, 0.48) : kind < 1.5 ? vec3(0.59, 0.55, 0.5) : kind < 2.5 ? vec3(0.57, 0.56, 0.51) : vec3(0.53, 0.48, 0.43);
-  vec3 base = mix(a, b, smoothstep(0.38, 0.62, big * 0.7 + med * 0.3));
-  base *= (0.93 + 0.14 * fract(h * 23.0)) * (0.88 + 0.24 * tint) * (0.93 + 0.14 * fine) * (0.965 + 0.07 * grit);
-  // its beds: faint bands, nearly level, on some
-  vec4 bed = texelFetch(uRockP, ivec2(19, shape), 0);
-  float cross = 1.0 - pow(dot(F.xyz, bed.xyz) / length(F.xyz), 2.0);   // (they show on the faces that cut across them)
-  float band = smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(dot(m, bed.xyz) * 46.0 + 9.0 * big + 3.0 * med));
-  base *= 1.0 + (band - 0.5) * 0.13 * smoothstep(0.3, 0.8, cross) * smoothstep(0.35, 0.6, side) * step(0.4, fract(h * 7.7)) * (1.0 - smoothstep(0.012, 0.03, px));
-  float bedL = dot(uBed, vec3(0.3333)) / 0.257, dayK = smoothstep(0.45, 0.9, bedL);
-  vec3 hour = uBed / max(bedL * 0.257, 1e-3);
-  base *= mix(vec3(1.0), hour, 0.3) * mix(vec3(0.62, 1.0, 1.16), vec3(1.0), dayK) * bedL;             // (moonlight is blue)
-
-  // ---- what lies about it: the land, or the water ----
-  float over = vWP.y - uMarsh.y;                                      // (m over the water)
-  float onLand = smoothstep(-0.01, 0.05, vF.y - uMarsh.y);            // (it stands in the grass here, not in the water)
-  float up = vWP.y - vF.y;                                            // (m over the ground)
-  float rag = (0.6 * med + 0.4 * big - 0.5);
-  float wTop = 0.028 + 0.075 * clamp(0.5 + 1.4 * rag, 0.0, 1.0);       // how far up the water has wetted it
-  float wet = smoothstep(wTop + 0.012, wTop - 0.012, over) * step(0.001, uMarsh.x);
-
-  // ---- light ----
-  float lit = vF.z;
-  float sun = uRockK.z * mix(0.25, 1.0, lit) * uKey.x;
-  float nl = dot(n, uSunDir);
-  float lt = smoothstep(-0.03, 0.17, nl) * sun;
-  vec3 shade = base * (0.46 + 0.28 * n.y) * vec3(0.82, 0.92, 1.1);
-  vec3 light = base * (0.84 + 0.42 * max(nl, 0.0)) * mix(vec3(1.0), vec3(1.06, 1.0, 0.9), dayK);
-  // the light off the grass round it, and off the water, under its lower faces
-  float under = 0.5 - 0.5 * n.y;
-  shade += base * mix(vec3(0.02, 0.13, 0.12) * (1.0 - smoothstep(0.0, 0.3, over)), vec3(0.09, 0.15, 0.02), onLand) * under * (0.4 + 0.6 * lit) * 1.5;
-  vec3 c = mix(shade, light, lt);
-  c *= mix(0.8, 1.0, smoothstep(0.0, 0.3, min(up, over + 0.06)));
-  // worn edges are paler, and catch the light; broken up, never an outline
-  float worn = smoothstep(0.3, 0.5, edge) * smoothstep(0.35, 0.62, 0.55 * med + 0.45 * fine + 0.12);
-  c *= 1.0 + worn * mix(0.08, 0.15, lt) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, n.y));
-  // a crack or two: thin, dark, fading in and out along their length, their lower lip lit
-  for (int i = 0; i < 2; i++) {
-    vec4 cr = texelFetch(uRockP, ivec2(17 + i, shape), 0);
-    float s = dot(cr.xyz, vP) - cr.w + 0.34 * (big - 0.5) + 0.13 * (med - 0.5) + 0.03 * (fine - 0.5), sc = min(vB.x, vB.z);
-    float d = s * sc, w = max(0.0055 * smoothstep(0.44, 0.7, side * 0.75 + big * 0.25), 1e-4), aw = max(px * 0.7, 0.002);
-    float on = step(vC.w > 12.0 ? 0.15 + float(i) * 0.5 : 0.85, fract(h * 13.3 + float(i) * 0.4)) * smoothstep(0.0012, 0.003, w) * min(w / aw, 1.0);
-    c *= 1.0 - 0.5 * on * (1.0 - smoothstep(w, w + aw, abs(d)));
-    c *= 1.0 + 0.14 * on * lt * (1.0 - smoothstep(0.0, w + aw, abs(d - w - aw)));
-  }
-
-  // ---- lichen, on the dry upper faces of the bigger ones: small pale crusts, in patches ----
-  if (vC.w > 12.0) {
-    vec3 q = m * 17.0 + (vec3(med, side, big) - 0.5) * 1.6, i0 = floor(q - 0.5);
-    float li = 0.0, hue = 0.0;
-    int n8 = LOOP_N(uRockP, 8);
-    for (int i = 0; i < n8; i++) {
-      vec3 id = i0 + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
-      float r0 = spHash(id.xy + id.z * 19.7), r1 = spHash(id.yz + id.x * 7.3 + 3.1);
-      vec3 at = id + 0.5 + 0.5 * (vec3(r0, r1, fract(r0 * 17.0 + r1)) - 0.5);
-      float R = 0.46 * fract(r1 * 9.1) * step(0.3, r0), d = length(q - at) + 0.75 * (fine - 0.5) + 0.25 * (grit - 0.5);
-      float k = 1.0 - smoothstep(R - 0.04, R + 0.04 + px * 17.0, d);
-      k *= step(0.08, R) * (0.8 + 0.2 * fine);
-      if (k > li) { li = k; hue = fract(r0 * 31.0); }
-    }
-    li *= smoothstep(0.52, 0.64, side * 0.6 + big * 0.4 + 0.08 * n.y) * smoothstep(-0.1, 0.4, n.y) * smoothstep(0.05, 0.14, over) * (1.0 - smoothstep(0.02, 0.05, px));
-    vec3 lc = hue < 0.75 ? vec3(0.71, 0.74, 0.64) : vec3(0.74, 0.62, 0.32);
-    lc *= dot(c, vec3(0.3333)) / 0.5;
-    c = mix(c, lc, 0.5 * li);
-  }
-
-  // ---- wet at the water: darker and richer, green low down where it never dries ----
-  float rain = uRain.x;
-  vec3 cw = c * vec3(0.5, 0.5, 0.47);
-  cw = max(mix(vec3(dot(cw, vec3(0.3333))), cw, 1.45), 0.0);
-  cw = mix(cw, vec3(0.2, 0.25, 0.12) * dot(c, vec3(0.3333)) * 2.0, 0.45 * smoothstep(0.02, -0.03, over) * (0.5 + 0.5 * med));
-  c = mix(c, cw, max(wet, 0.4 * rain));
-  c *= 1.0 + 0.07 * smoothstep(wTop + 0.05, wTop + 0.014, over) * (1.0 - wet) * step(0.001, uMarsh.x);   // (and just over it, a pale line where it dries)
-
-  // ---- moss: on the tops and the shaded shoulders of the mossy ones, thickest low down by the ground ----
-  float mu = 0.62 * n.y - 0.22 * nl * sun + 1.0 * (0.75 * big + 0.25 * med - 0.5) + 0.42 * onLand * (1.0 - smoothstep(0.02, 0.26, up)) - (0.86 - 0.72 * vC.y);
-  mu -= 0.6 * smoothstep(wTop + 0.05, wTop - 0.01, over);
-  float moss = smoothstep(-0.02, 0.1 + px * 2.0, mu + 0.24 * (fine - 0.5) + 0.12 * (grit - 0.5));
-  c = mix(c, c * vec3(0.8, 0.9, 0.62), 0.8 * smoothstep(-0.2, 0.02, mu));                                    // (the stone about it stained green)
-  c *= 1.0 - 0.22 * smoothstep(-0.05, 0.02, mu) * (1.0 - moss);          // (its thickness: a line of shade under its edge)
-  float mt = 0.4 + 0.22 * max(nl, 0.0) * lt + 0.2 * (n.y - 0.6) + 0.2 * (fine - 0.5) + 0.12 * (grit - 0.5) + 0.1 * (med - 0.5) + 0.07 * smoothstep(0.0, 0.3, mu) - (1.0 - lit) * uLight.y * 0.8 - 0.06 * rain;
-  vec3 mc = texture(uLut, vec2(clamp(mt, 0.002, 0.998), uMossRow)).rgb * vec3(1.04, 0.97, 0.9);
-  c = mix(c, mc, 0.9 * moss);
-
-  // ---- seated: the grass's shade round its foot, the dark line where it goes into the ground ----
-  float foot = onLand * (1.0 - smoothstep(0.0, 0.2, up));
-  c = mix(c, c * vec3(0.5, 0.62, 0.52), foot * foot * 0.9);
-  c *= 1.0 - 0.45 * onLand * (1.0 - smoothstep(0.0, 0.045, up));
-
-  // ---- shine: wet stone mirrors a little of the sky, most at a slant, and the sun ----
-  vec3 v = normalize(uCamPos - vWP);
-  float fr = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 4.0), shiny = max(wet * smoothstep(-0.02, 0.0, over), 0.6 * rain) * (1.0 - 0.7 * moss);
-  c = mix(c, mix(uBg, vec3(1.0), 0.2), shiny * (0.05 + 0.4 * fr));
-  c += vec3(1.0, 0.96, 0.86) * 0.3 * shiny * sun * smoothstep(0.35, 0.8, pow(max(dot(reflect(-v, n), uSunDir), 0.0), 22.0));
-  // the edge of the water drawn up onto it catches the light: a pixel or two, in pieces that come and go as the
-  // wavelets lap at it and slide round it with the wind (as along the banks: waterFrag)
-  float py = max(fwidth(vWP.y), 1e-4);
-  float gl = (1.0 - smoothstep(0.8 * py, 2.4 * py, over)) * step(-0.5 * py, over) * (1.0 - smoothstep(0.7, 0.95, n.y));
-  float gr = uTime * (0.5 + 1.2 * min(uWind.x * 2.0, 1.5)) + h * 9.0, gi = floor(gr), gw = smoothstep(0.0, 1.0, gr - gi);
-  vec2 gq = vWP.xz * 9.0 + h * 37.0 - uWindDir * uTime * 0.1;
-  float gp = mix(spNoise(gq + mod(gi, 53.0) * 7.31), spNoise(gq + mod(gi + 1.0, 53.0) * 7.31), gw);
-  gl *= smoothstep(0.49, 0.61, gp) * mix(0.45, 1.0, lt) * uEdgeK.x * step(0.001, uMarsh.x);
-  c = mix(c, mix(c, vec3(1.0), 0.65), min(gl, 1.0) * 0.55);
-
-  // (the painter's darker foreground, as the ground has)
-  c *= 1.0 - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
-  o = vec4(mix(c * skyLit(n, lit), uBg, vF.x), 1.0);
-}
-`
-// ---- the Volcano's rocks: basalt ----
-// Black when it broke, and dusted with ash since on whatever faces up. As few and as plain tones as the other rocks have,
-// on the bare rock's ramp and the ash's. What the magma does to it: it throws its light up under it and on the side
-// it is on, no higher than a stride; where one stands in the magma its foot is red hot, and it shows in the seams above
-export const basaltFrag = '#define FIRES\n' + FIELDS + ROCKF + /* glsl */ `
-uniform sampler2D uLut;
-uniform vec3 uBg;
-uniform vec4 uRockK, uShade, uMag, uMagK;
-uniform vec2 uMagRow;
-in vec3 vP;
-in vec3 vWP;
-in vec3 vF;
-flat in vec4 vB, vC;
-flat in vec2 vR;
-out vec4 o;
-float n3(vec3 p) {
-  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
-  vec4 lo = vec4(spHash(a), spHash(a + vec2(1, 0)), spHash(a + vec2(0, 1)), spHash(a + vec2(1, 1)));
-  vec4 hi = vec4(spHash(b), spHash(b + vec2(1, 0)), spHash(b + vec2(0, 1)), spHash(b + vec2(1, 1)));
-  vec4 v = mix(lo, hi, u.z);
-  return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y);
-}
-vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), (row + 0.5) / uSpK.w), 0.0).rgb; }
-void main() {
-  int shape = int(vB.w + 0.5);
-  float edge, tint, h = vC.x;
-  rockUneven = 0.7;
-  vec4 F = rockF(vP, shape, vC.w, edge, tint);
-  vec3 m = vP * vB.xyz + h * 37.0;
-  float px = max(length(fwidth(vWP)), 1e-5), big = 0.5, med = 0.5, fine = 0.5;
-  int nn = LOOP_N(uRockP, 3);
-  for (int i = 0; i < nn; i++) {
-    float x = n3(m * (i == 0 ? 2.7 : i == 1 ? 8.5 : 25.0));
-    if (i == 0) big = x; else if (i == 1) med = x; else fine = x;
-  }
-  fine = mix(fine, 0.5, smoothstep(0.008, 0.02, px));
-  vec3 n = F.xyz / vB.xyz;
-  n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
-  vec3 nf = normalize(n);
-  n = normalize(nf + (vec3(med, fine, big) - 0.5) * vec3(0.34, 0.2, 0.34));
-  float over = vWP.y - uMagL.x, up = vWP.y - vF.y, onLand = smoothstep(0.02, 0.09, lavaEdgeNow(vWP.xz));
-  float lit = vF.z, sun = uRockK.z * mix(0.2, 1.0, lit) * uKey.x, nl = dot(n, uSunDir);
-  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
-
-  // ---- the stone ----
-  float t = 0.25 + 0.12 * nf.y + 0.22 * (tint - 0.5) + 0.16 * (big - 0.5) + 0.09 * (med - 0.5) + 0.05 * (fine - 0.5);
-  t += 0.25 * smoothstep(-0.05, 0.75, nl) * sun - 0.05 * (1.0 - lit);
-  t += 0.1 * smoothstep(0.24, 0.5, edge) * smoothstep(0.3, 0.65, 0.6 * med + 0.4 * fine + 0.1) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, nf.y)); // (worn edges)
-  // it came up in sheets, one on another: they show as ledges on its flanks
-  vec4 bed = texelFetch(uRockP, ivec2(19, shape), 0);
-  float cross = 1.0 - pow(dot(F.xyz, bed.xyz) / length(F.xyz), 2.0), s0 = dot(m, bed.xyz) * 5.5 + 1.3 * big + 0.5 * med, ledge = abs(fract(s0) - 0.5) * 2.0;
-  float ribs = smoothstep(0.35, 0.85, cross) * step(0.25, fract(h * 7.7)) * (1.0 - smoothstep(0.012, 0.03, px));
-  t -= 0.11 * ribs * smoothstep(0.72, 0.98, ledge) * smoothstep(0.3, 0.6, big * 0.5 + med * 0.5);
-  // seams: they fade in and out along their length
-  float seam = 0.0, hotSeam = 0.0;
-  for (int i = 0; i < 2; i++) {
-    vec4 cr = texelFetch(uRockP, ivec2(17 + i, shape), 0);
-    float d = (dot(cr.xyz, vP) - cr.w + 0.4 * (big - 0.5) + 0.14 * (med - 0.5)) * min(vB.x, vB.z), w = 0.011 * smoothstep(0.36, 0.62, med * 0.4 + big * 0.6);
-    float k = (1.0 - smoothstep(w, w + max(px, 0.004), abs(d))) * smoothstep(0.001, 0.004, w);
-    seam = max(seam, k);
-    hotSeam = max(hotSeam, exp(-abs(d) / 0.012) * smoothstep(0.002, 0.008, w));
-  }
-  t -= 0.16 * seam;
-  vec3 c = rampAt(t - dim, uMagRow.y);
-  // ---- the ash on it (vC.y: how much) ----
-  float lies = smoothstep(-0.06, 0.06, nf.y - 0.8 + 0.2 * (vC.y - 0.5) + 0.2 * (big - 0.5) + 0.2 * (med - 0.5) + 0.08 * (fine - 0.5) - 0.12 * seam - 0.24 * smoothstep(0.26, 0.5, edge));
-  lies = max(lies, onLand * smoothstep(0.05, 0.0, up - 0.09 * smoothstep(0.35, 0.75, big) - 0.03 * (med - 0.5))); // (and banked up round its foot)
-  float at = uSandW.y + 0.02 + (nl - uSunDir.y) * 0.8 * sun * uSandK.z - (1.0 - lit) * uSandK.w - 0.05 * (1.0 - lies) + 0.05 * (med - 0.5);
-  c = mix(c, rampAt(at - dim, uSnowC.y), lies * 0.94);
-  c *= 1.0 - 0.42 * onLand * (1.0 - smoothstep(0.0, 0.16, up)) * (1.0 - 0.6 * lies);
-  c *= skyLit(n, lit);
-  // ---- the magma's light ----
-  vec4 L = textureLod(uFlyL, rectUv(vWP.xz, uFlyR), 0.0);
-  // (strongest just over it, dull and red by the time it is up at the shoulders)
-  vec2 from = L.ba / (length(L.ba) + 0.06);
-  float low = exp(-max(over, 0.0) / 0.13), f = L.r * clamp(0.62 - 0.8 * n.y + 1.1 * dot(n.xz, from) * (1.0 - 0.5 * low), 0.0, 1.4);
-  c += (vec3(1.0, 0.4, 0.09) * low + vec3(0.8, 0.2, 0.06) * 0.62 * exp(-max(over, 0.0) / 0.5)) * f * uMagK.x;
-  // where it stands in it
-  float hot = (1.0 - onLand) * max(0.66 * exp(-max(over, 0.0) / 0.028) * (0.75 + 0.5 * med), 0.62 * hotSeam * (1.0 - lies) * exp(-max(over, 0.0) / 0.12));
-  float e = smoothstep(0.12, 0.42, hot);
-  c = mix(c, rampAt(hot, uMagRow.x), e);
-  o = vec4(mix(c, uBg, vF.x), 1.0 - 0.8 * e * (1.0 - vF.x));
-}
-`
-// ---- the Beach's boulders ----
-// Dark stone the sea has rolled smooth, blocked in with a few plain tones that meet softly: a light top, a half-tone, a shade side lit by the
-// sky. Wet as far up as the waves come it is darker and richer and mirrors a little of the sky; over that it dries paler, with the salt on it
-export const boulderFrag = FIELDS + ROCKF + /* glsl */ `
-uniform sampler2D uLut;
-uniform vec3 uBg;
-uniform vec4 uRockK, uShade, uSurf;
-uniform float uStoneRow;
-in vec3 vP;
-in vec3 vWP;
-in vec3 vF;
-flat in vec4 vB, vC;
-flat in vec2 vR;
-out vec4 o;
-float n3(vec3 p) {
-  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
-  vec4 lo = vec4(spHash(a), spHash(a + vec2(1, 0)), spHash(a + vec2(0, 1)), spHash(a + vec2(1, 1)));
-  vec4 hi = vec4(spHash(b), spHash(b + vec2(1, 0)), spHash(b + vec2(0, 1)), spHash(b + vec2(1, 1)));
-  vec4 v = mix(lo, hi, u.z);
-  return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y);
-}
-vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), (row + 0.5) / uSpK.w), 0.0).rgb; }
-void main() {
-  float edge, tint, h = vC.x;
-  rockUneven = 0.8;
-  vec4 F = rockF(vP, int(vB.w + 0.5), vC.w, edge, tint);
-  vec3 m = vP * vB.xyz + h * 37.0;
-  float big = 0.5, med = 0.5;
-  int nn = LOOP_N(uRockP, 2);
-  for (int i = 0; i < nn; i++) { float x = n3(m * (i == 0 ? 2.6 : 8.0)); if (i == 0) big = x; else med = x; }
-  vec3 n = F.xyz / vB.xyz;
-  n.xz = mat2(vR.x, -vR.y, vR.y, vR.x) * n.xz;
-  n = normalize(normalize(n) + (vec3(med, big, 1.0 - med) - 0.5) * vec3(0.2, 0.1, 0.2));
-  float over = vWP.y - uMarsh.y, up = vWP.y - vF.y, onLand = smoothstep(0.0, 0.05, vF.y - uMarsh.y);
-  float lit = vF.z, sun = uRockK.z * mix(0.25, 1.0, lit) * uKey.x;
-  float l = 0.62 * max(dot(n, uSunDir), 0.0) * mix(0.3, 1.0, sun) + 0.24 * n.y + 0.1 * (big - 0.5) + 0.06 * (med - 0.5);
-  float hi = smoothstep(0.46, 0.74, l), t = 0.14 + 0.05 * fract(h * 23.0) + 0.2 * smoothstep(0.02, 0.34, l) + 0.3 * hi;
-  // how far up the waves wet it, and splash it
-  float wTop = 0.05 + 1.1 * uSurf.z + 0.09 * (big - 0.5) + 0.05 * (med - 0.5), wet = max(smoothstep(wTop + 0.02, wTop - 0.02, over), 0.7 * uRain.x);
-  t += 0.06 * (1.0 - wet) * smoothstep(0.2, 0.8, n.y) - 0.13 * wet;
-  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos)));
-  vec3 c = rampAt(t - dim, uStoneRow);
-  // (low down, where it hardly dries, a film of green on it)
-  c = mix(c, c * vec3(0.8, 0.98, 0.86), 0.7 * smoothstep(0.6 * wTop, -0.06, over) * (0.4 + 0.6 * big));
-  // the light off the pale sand and the water under it, and the shade it stands in
-  c *= mix(vec3(1.0), vec3(1.06, 1.05, 1.03), (0.5 - 0.5 * n.y) * lit) * mix(0.74, 1.0, smoothstep(0.0, 0.16, max(mix(over + 0.1, up, onLand), 0.0)));
-  // sand lies up against its foot
-  float bank = onLand * (1.0 - smoothstep(0.0, 0.05, up - 0.07 * smoothstep(0.35, 0.8, big)));
-  c = mix(c, rampAt(uSandW.y - 0.1 - (1.0 - lit) * uSandK.w - dim, uSnowC.y), 0.9 * bank);
-  c *= skyLit(n, lit);
-  vec3 v = normalize(uCamPos - vWP);
-  float fr = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 4.0), shiny = wet * (1.0 - bank);
-  c = mix(c, mix(uBg, vec3(1.0), 0.15), shiny * (0.05 + 0.34 * fr));
-  c += (1.0 - c) * vec3(1.0, 0.97, 0.9) * 0.4 * shiny * sun * smoothstep(0.35, 0.85, pow(max(dot(reflect(-v, n), uSunDir), 0.0), 18.0));
-  o = vec4(mix(c, uBg, vF.x), 1.0);
-}
-`
 // The mineral's look, on the ground and on the rocks. Its grains are coated in films so thin that their colour goes by how the
 // light comes off them: pale cyan where it comes straight back to the eye, through blue to violet at a slant. So a drift slides
 // from the one to the other as the view turns, over every swell in it, and with each gust that stirs it
@@ -4117,7 +3848,7 @@ vec3 formAt(out vec3 p) {
 // middle of the map, wholly from SEE.near on. Lower ones than SEE.tall (m), or than SEE.up of how far out they stand (the view goes over
 // a spot r m out at 0.625 r), are never in the way
 export const SEE = { clear: 0.42, whole: 1.05, wide: 1.35, near: 0.6, far: 0.78, tall: 1.4, up: 0.28 }
-const SEEN = Object.entries({ SEE_CLEAR: SEE.clear, SEE_WHOLE: SEE.whole, SEE_WIDE: SEE.wide, SEE_NEAR: SEE.near, SEE_FAR: SEE.far, SEE_TALL: SEE.tall, SEE_UP: SEE.up }).map(([k, v]) => `#define ${k} ${v.toFixed(3)}\n`).join('')
+export const SEEN = Object.entries({ SEE_CLEAR: SEE.clear, SEE_WHOLE: SEE.whole, SEE_WIDE: SEE.wide, SEE_NEAR: SEE.near, SEE_FAR: SEE.far, SEE_TALL: SEE.tall, SEE_UP: SEE.up }).map(([k, v]) => `#define ${k} ${v.toFixed(3)}\n`).join('')
 export const formVert = SEEN + FIELDS + FORMAT + /* glsl */ `
 out vec3 vWP;
 out vec2 vE;      // where on its skin
@@ -4320,77 +4051,40 @@ void main() {
 }
 `
 
-// The field (rocks.js): each rock from above, on a quad over all it touches
-export const rockFieldVert = /* glsl */ `
-in vec4 iA, iB, iC, iD; // (iD: the current where it stands, its way and speed, and the rock's radius at the water)
-uniform vec4 uRockRect, uRockK, uMarsh;
-uniform vec3 uSunDir;
-out vec2 vXZ;
-flat out vec4 vA, vB, vC, vD;
-flat out vec4 vS; // its shadow's way, how far it falls for each metre up; how far its nearness reaches
+// ---- the Stream's white water at its rocks (rocks.js) ----
+// A quad to a rock, along the current from just above it to well below: iA where it stands (xz) and the current's way there, iB how fast that runs, how far across it finds the
+// rock, how deep the rock's top stands under the water (m; less than 0: over it), half its length. Into b and a of the rocks' field: the most of what is there
+export const wakeVert = /* glsl */ `
+in vec4 iA, iB;
+uniform vec4 uRockRect;
+out vec2 vR; // how far down the current off its middle, and across it
+flat out vec4 vB;
 void main() {
-  vA = iA; vB = iB; vC = iC; vD = iD;
-  float R = max(iB.x, iB.z), reach = clamp(R * 1.3, 0.12, 0.6);
-  vec2 lo = vec2(-R - reach), hi = -lo;
-  vec2 sx = -normalize(uSunDir.xz + vec2(1e-4)) * min(length(uSunDir.xz) / max(uSunDir.y, 0.05), 3.0);
-  vS = vec4(sx, reach, 0.0);
-  vec2 s = sx * iB.y * 1.9;
-  lo = min(lo, s - R); hi = max(hi, s + R);
-  if (iD.z * uRockK.w > 0.35 && iD.w > 0.0) {
-    vec2 w = iD.xy * (iD.w * 8.0 + 1.0);
-    lo = min(lo, w - iD.w * 4.0); hi = max(hi, w + iD.w * 4.0);
-  }
-  vXZ = iA.xz + mix(lo, hi, position.xy);
-  gl_Position = vec4((vXZ - uRockRect.xy) / uRockRect.zw * 2.0 - 1.0, 0.0, 1.0);
+  vB = iB;
+  bool out1 = iB.y > 0.05; // (it stands out of the water)
+  float far = out1 ? 12.0 * iB.y + 1.0 : 1.7 * iB.w, wide = out1 ? 1.4 * iB.y + 0.36 * far + 0.1 : 1.2 * iB.w;
+  vR = vec2(mix(-1.4 * max(iB.y, 0.5 * iB.w) - 0.1, far, position.x), mix(-wide, wide, position.y));
+  vec2 p = iA.xy + iA.zw * vR.x + vec2(-iA.w, iA.z) * vR.y;
+  gl_Position = vec4((p - uRockRect.xy) / uRockRect.zw * 2.0 - 1.0, 0.0, 1.0);
 }
 `
-export const rockFieldFrag = ROCKF + /* glsl */ `
-uniform sampler2D uTerrain;
-uniform vec4 uTerrRect, uRockRect, uRockK, uMarsh, uKey;
-in vec2 vXZ;
-flat in vec4 vA, vB, vC, vD, vS;
+export const wakeFrag = /* glsl */ `
+in vec2 vR;
+flat in vec4 vB;
 out vec4 o;
 void main() {
-  float ground = texture(uTerrain, (vXZ - uTerrRect.xy) / uTerrRect.zw).r, cut = max(ground, uMarsh.y);
-  int shape = int(vB.w + 0.5);
-  float c = cos(vA.w), s = sin(vA.w);
-  mat2 In = mat2(c, s, -s, c), Out = mat2(c, -s, s, c);
-  // how far off its edge is, where the ground or the water cuts it
-  vec3 p = vec3(vXZ.x - vA.x, cut - vA.y, vXZ.y - vA.z);
-  p.xz = In * p.xz;
-  p /= vB.xyz;
-  float e, t;
-  vec4 F = rockF(p, shape, vC.w, e, t);
-  float gh = length(F.xz / vB.xz), R = max(vB.x, vB.z);
-  float d = F.w / max(gh, 0.35 / R);
-  float top = vA.y + vB.y * texelFetch(uRockP, ivec2(16, shape), 0).w;
-  // (a small stone's nearness ends sooner: past its first few centimetres it falls away faster)
-  float dn = d + (0.6 / vS.z - 1.0) * max(d - 0.04, 0.0);
-  o.r = max(0.6 - dn, 0.0);
-  // the shadow it casts there: how near the way to the sun passes its middle (as the ellipsoid it nearly is)
-  vec3 q = vec3(vXZ.x - vA.x, cut - vA.y, vXZ.y - vA.z), l = vec3(-vS.x, 1.0, -vS.y);
-  q.xz = In * q.xz; l.xz = In * l.xz;
-  q /= vB.xyz * vec3(0.93, 0.74, 0.93); l /= vB.xyz * vec3(0.93, 0.74, 0.93);
-  float tt = -dot(q, l) / dot(l, l), b = length(q + l * tt), soft = 0.08 + 0.35 * min(length(vXZ - vA.xz) / 1.5, 1.0) + 0.02 / R;
-  o.g = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.6 * soft, b)) * step(0.0, tt) * uKey.x;
-  // on the Stream, where its current runs fast enough to break on it
-  o.b = o.a = 0.0;
-  float sp = vD.z * uRockK.w, run = smoothstep(0.4, 0.85, sp), Rm = vD.w;
-  if (run > 0.0) {
-    vec2 rel = vXZ - vA.xz, nn = vec2(-vD.y, vD.x);
-    float a = dot(rel, vD.xy), bb = dot(rel, nn);
-    if (Rm > 0.05) {
-      // the streaks torn off its shoulders, along the edges of its wake (which widens a little as it goes)
-      float L = Rm * (1.5 + 4.0 * sp) * run, eb = abs(bb) - Rm * (0.95 + 0.15 * max(a, 0.0) / Rm);
-      o.b = max(1.0 - abs(eb) / (0.05 + 0.04 * smoothstep(0.0, L, a)), 0.0) * smoothstep(-0.3 * Rm, 0.2 * Rm, a) * (1.0 - smoothstep(0.3 * L, L, a)) * run;
-      // and the waves standing behind it: a V of light lines spreading at about 20 degrees
-      o.a = max(1.0 - abs(abs(bb) - (Rm * 0.9 + a * 0.36)) / 0.06, 0.0) * step(0.0, a) * exp(-a * 0.7) * smoothstep(0.0, 0.15, a) * run;
-    } else if (top < uMarsh.y && vB.x > 0.12) {
-      // under water: it boils up over its top, less as it goes deeper
-      o.b = (1.0 - smoothstep(0.3, 1.0, length(rel - vD.xy * vB.x * 0.5) / (vB.x * 1.1))) * (1.0 - smoothstep(0.02, 0.2, uMarsh.y - top)) * run;
-    }
+  float sp = vB.x, Rm = vB.y, run = smoothstep(0.4, 0.85, sp), a = vR.x, bb = abs(vR.y);
+  o = vec4(0.0);
+  if (Rm > 0.05) {
+    // the streaks torn off its shoulders, along the edges of its wake (which widens a little as it goes)
+    float L = Rm * (1.5 + 4.0 * sp) * run, eb = bb - Rm * (0.95 + 0.15 * max(a, 0.0) / Rm);
+    o.b = max(1.0 - abs(eb) / (0.05 + 0.04 * smoothstep(0.0, L, a)), 0.0) * smoothstep(-0.3 * Rm, 0.2 * Rm, a) * (1.0 - smoothstep(0.3 * L, L, a)) * run;
+    // and the waves standing behind it: a V of light lines spreading at about 20 degrees
+    o.a = max(1.0 - abs(bb - (Rm * 0.9 + a * 0.36)) / 0.06, 0.0) * step(0.0, a) * exp(-a * 0.7) * smoothstep(0.0, 0.15, a) * run;
+  } else if (vB.z > 0.0) {
+    // under water: it boils up over its top, less as it goes deeper
+    o.b = (1.0 - smoothstep(0.3, 1.0, length(vec2(a - 0.5 * vB.w, bb)) / (vB.w * 1.1))) * (1.0 - smoothstep(0.02, 0.2, vB.z)) * run;
   }
-  if (o.r + o.g + o.b + o.a <= 0.0) discard;
 }
 `
 
@@ -4586,6 +4280,7 @@ void main() {
   vec4 dyn = dynAt(r);
   dyn.g *= 1.0 - 0.62 * rk.g;
   vec4 pf = paintAt(r);
+  if (thrives(pf.a, aFlower.w) < 0.6) { none(); return; }
   float H = uBlade.x * s0.x * (0.66 + 0.42 * aJit.y) * uFlower.z * bloom * mix(0.6, 1.0, vis);
   // head radius (m): a daisy is the biggest, a forget-me-not the smallest
   float R = (kind < 0.5 ? 0.042 : kind < 1.5 ? 0.027 : kind < 2.5 ? 0.04 : kind < 3.5 ? 0.031 : 0.03)
@@ -4955,6 +4650,7 @@ void main() {
   float rd = 0.6 - rockField(p).r;
   h *= smoothstep(0.0, 0.04, rd) * (1.0 - 0.42 * (1.0 - smoothstep(0.03, 0.42, rd)));
   if (uMarsh.x > 0.0) h *= smoothstep(uMarsh.z - 0.03, uMarsh.z + 0.06, terrainAt(p).x);
+  if (uStony.x > 0.0) { float a = paintAt(p).a, th = thrives(a, 0.5); h *= th * mix(uStony.y, 1.0, th * smoothstep(0.1, 0.9, a)); } // (thin and short where the ground is poor: bladeVert)
   o = vec4(h, 0.0, 0.0, 1.0);
 }
 `
@@ -4997,9 +4693,190 @@ void main() {
   vec4 wp = vec4(xz.x, ter.x, xz.y, 1.0);
   vXZ = xz;
   vN = ter.yzw;
+#ifdef RIM
+  // (on to its rim and past it, as if it did not end: groundFrag cuts it off where the rock under it does. cliff.js)
+  vec4 rp = rimPlan(xz);
+  if (rp.a < 3.2) { wp.y = rp.b; vN = normalize(vec3(rp.b - rimPlan(xz + vec2(0.3, 0.0)).b, 0.3, rp.b - rimPlan(xz + vec2(0.0, 0.3)).b)); }
+#endif
   vWP = wp.xyz;
   vec4 vp = viewMatrix * wp;
   gl_Position = projectionMatrix * vp;
+}
+`
+// ---- the valley a headland looks down on (valley.js): worked out into three small pictures, then drawn out of them -----------
+const VALE = /* glsl */ `
+uniform vec4 uValeD;        // how deep its floor lies (m), how far its pictures reach each way (m), -, -
+uniform highp sampler2D uValeL; // how high it lies (m), which way it faces (x, z), how high what stands there reaches (the headland, a great rock)
+uniform sampler2D uValeS;   // how much of it is rock, its tone, how much is ice, how much sky it sees
+uniform sampler2D uValeN;   // where the sun reaches
+uniform vec4 uStack[24];    // the great rocks out there: x, z, how far across (m), how high their feet lie
+vec2 valeUv(vec2 p) { return p / (2.0 * uValeD.y) + 0.5; }
+`
+export const valeLandFrag = FIELDS + TNOISE + VALE + /* glsl */ `
+in vec2 vUv;
+out vec4 o;
+// how far off the headland's own mass, that runs back into the mountains behind it (m)
+float valeOff(vec2 p) { return max(length(p - vec2(clamp(p.x, 0.0, 60.0), 0.0)) - 9.0, 0.0); }
+// how far past the river's middle, over how far the river is off (m)
+vec2 valeRiver(vec2 p) { float D = valeOff(p), m = 108.0 + 46.0 * (tfbm(p * 0.0085 + vec2(3.0, 11.0)) - 0.5) + 9.0 * (tnoise(p * 0.03 + 5.0) - 0.5); return vec2(D - m, m); }
+// its lie, before anything has run down it: the headland's foot, the valley's floor, the mountains across it
+float valeBase(vec2 p) {
+  float D = valeOff(p);
+  vec2 R = valeRiver(p);
+  float k = max(1.0 - D / 84.0, 0.0), roll = tfbm(p * 0.011 + 21.0) - 0.5;
+  // (the mountains come down to it in spurs, with side valleys between them)
+  float spur = 1.0 - abs(2.0 * tnoise(p * 0.0135 + 41.0) - 1.0), e = max(R.x - 40.0 + 34.0 * spur, 0.0), far = 1.0 - exp(-e / 84.0);
+  spur = spur * spur * (3.0 - 2.0 * spur);
+  float up = (uValeD.x - 25.0) * pow(k, 1.35) + (uValeD.x + 10.0) * far * (0.6 + 0.85 * spur) + 26.0 * roll * smoothstep(0.0, 40.0, e) + 20.0 * roll * smoothstep(8.0, 30.0, D) * smoothstep(-20.0, -50.0, R.x) + 2.4 * (tnoise(p * 0.045) - 0.5);
+  return -uValeD.x + up * smoothstep(3.0, 20.0, abs(R.x));
+}
+vec2 hash2(vec2 c) { return vec2(ihash(ivec2(c)), ihash(ivec2(c) + ivec2(37, 91))); }
+// furrows that run the way of d (their number to a unit is its length): waves laid over each other, a patch to a cell. Gives how high, and how it slopes
+vec3 furrow(vec2 p, vec2 d) {
+  vec2 i = floor(p), f = p - i;
+  vec4 s = vec4(0.0);
+  int n = LOOP_N(uSandN, 16);
+  for (int k = 0; k < n; k++) {
+    vec2 c = vec2(k & 3, k >> 2) - 1.0, at = f - c - 0.1 - 0.8 * hash2(i + c);
+    float w = exp(-2.2 * dot(at, at)), a = 6.2832 * dot(at, d);
+    s += w * vec4(cos(a), -sin(a) * d * 6.2832, 1.0);
+  }
+  return s.xyz / max(s.w, 1e-4);
+}
+float valeH(vec2 p) {
+  const float E = 3.0;
+  float h = valeBase(p);
+  vec2 g = vec2(valeBase(p + vec2(E, 0.0)) - valeBase(p - vec2(E, 0.0)), valeBase(p + vec2(0.0, E)) - valeBase(p - vec2(0.0, E))) / (2.0 * E);
+  // (what runs down cuts gullies, the lesser into the sides of the greater: each lot goes by the slope the ones before have left)
+  float size = 46.0, sum = 0.0, much = 0.125;
+  int n = LOOP_N(uSandN, 5);
+  for (int k = 0; k < n; k++) {
+    float steep = length(g), hold = smoothstep(0.08, 0.6, steep);
+    vec2 across = vec2(-g.y, g.x) / max(steep, 1e-3) * min(steep * 1.6, 1.0);
+    vec3 f = furrow(p / size + float(k) * 7.3, across);
+    // (sharp above, broad below)
+    float high = f.x * 0.5 + 0.5;
+    sum += much * size * hold * (high - 0.55) * (1.0 + 0.35 * high);
+    g += much * hold * 0.6 * f.yz;
+    size *= 0.5;
+    much *= 0.92;
+  }
+  h += sum;
+  // the heaps the great rocks stand on: what has come down off them
+  n = LOOP_N(uSandN, 24);
+  for (int k = 0; k < n; k++) {
+    vec4 S = uStack[k];
+    if (S.w < -500.0) continue;
+    float d = length(p - S.xy) - 0.8 * S.z, heap = S.w + 5.0 - 0.72 * max(d, 0.0) - 0.004 * max(d, 0.0) * d + 1.6 * (tnoise(p * 0.22) - 0.5), q = max(6.0 - abs(h - heap), 0.0) / 6.0;
+    h = max(h, heap) + 1.5 * q * q;
+  }
+  return h;
+}
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0 * uValeD.y;
+  float h = 0.0, hx = 0.0, hz = 0.0, E = 0.8;
+  int n = LOOP_N(uSandN, 5);
+  for (int k = 0; k < n; k++) {
+    float v = valeH(p + (k == 0 ? vec2(0.0) : k < 3 ? vec2(k == 1 ? E : -E, 0.0) : vec2(0.0, k == 3 ? E : -E)));
+    if (k == 0) h = v; else if (k < 3) hx += k == 1 ? v : -v; else hz += k == 3 ? v : -v;
+  }
+  vec3 nr = normalize(vec3(-hx, 2.0 * E, -hz));
+  // what stands there and throws a shadow
+  float top = h;
+  if (max(abs(p.x), abs(p.y)) < 38.0 && rimPlan(p).a > 0.0) top = max(top, rimPlan(p).b); else if (p.x > 30.0 && abs(p.y) < 20.0) top = 8.0;
+  n = LOOP_N(uSandN, 24);
+  for (int k = 0; k < n; k++) if (uStack[k].w > -500.0 && length(p - uStack[k].xy) < 0.8 * uStack[k].z) top = max(top, uStack[k].w + 22.0);
+  o = vec4(h, nr.xz, top);
+}
+`
+export const valeSkinFrag = FIELDS + TNOISE + VALE + /* glsl */ `
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0 * uValeD.y;
+  vec4 L = textureLod(uValeL, vUv, 0.0);
+  float ny = sqrt(max(1.0 - dot(L.yz, L.yz), 0.0)), broad = tfbm(p * 0.035 + 3.0), fine = tfbm(p * 0.16 + 9.0);
+  // how much of the sky it sees: what rises over it, near and far
+  float shut = 0.0, hold = 0.0, turn = 0.3;
+  int n = LOOP_N(uValeL, 48);
+  for (int i = 0; i < n; i++) {
+    float r = mix(2.0, 60.0, pow((float(i) + 0.5) / 48.0, 1.7));
+    vec4 M = textureLod(uValeL, vUv + r * vec2(cos(turn), sin(turn)) / (2.0 * uValeD.y), log2(1.0 + r * 0.12));
+    turn += 2.39996;
+    shut += max(atan(M.x - L.x, r) - 0.05, 0.0);
+    hold += clamp((M.x - L.x) / r, -1.0, 1.0) * (1.0 - smoothstep(10.0, 24.0, r)); // (over 0: it lies in a hollow, where snow gathers)
+  }
+  // (rock on all that is steep, in great faces; snow in their gullies and on their ledges)
+  float wide = 0.0;
+  n = LOOP_N(uValeL, 9);
+  for (int i = 0; i < n; i++) { vec2 g = textureLod(uValeL, vUv + 7.0 * (vec2(i % 3, i / 3) - 1.0) / (2.0 * uValeD.y), 3.0).yz; wide += (1.0 - sqrt(max(1.0 - dot(g, g), 0.0))) / 9.0; }
+  // (the ledges lie along the beds of the rock, that dip one way; each runs on for some way, and is lost again)
+  float bed = L.x * 0.17 + dot(p, vec2(0.034, 0.021)) + 1.6 * (broad - 0.5), ledge = smoothstep(0.62, 0.84, tnoise(vec2(bed, dot(p, vec2(0.011, -0.017)) + 7.0)));
+  float rock = smoothstep(0.2, 0.27, 0.45 * wide + 0.75 * (1.0 - ny) + 0.16 * (fine - 0.5) + 0.3 * (broad - 0.5) - 0.02 * hold - 0.3 * ledge * smoothstep(0.42, 0.62, tfbm(p * 0.05 + 61.0)));
+  float beds = tnoise(vec2(bed * 0.8 + 31.0, dot(p, vec2(0.006, -0.009)) + 3.0)); // (stone and slate in beds too)
+  // the river: ice, blown clear in reaches, with snow over it from its banks
+  float D = max(length(p - vec2(clamp(p.x, 0.0, 60.0), 0.0)) - 9.0, 0.0), e = abs(D - (108.0 + 46.0 * (tfbm(p * 0.0085 + vec2(3.0, 11.0)) - 0.5) + 9.0 * (tnoise(p * 0.03 + 5.0) - 0.5)));
+  float ice = 1.0 - smoothstep(6.4, 8.6, e + 7.0 * (broad - 0.5) + 3.0 * (fine - 0.5));
+  o = vec4(rock * (1.0 - ice), clamp(0.5 + 0.7 * (broad - 0.5) + 0.7 * (fine - 0.5) + 0.8 * (beds - 0.5), 0.0, 1.0), ice, clamp(1.0 - 2.2 * shut / 48.0, 0.0, 1.0));
+}
+`
+export const valeSunFrag = FIELDS + VALE + /* glsl */ `
+uniform vec3 uValeSun;
+in vec2 vUv;
+out vec4 o;
+void main() {
+  float h = textureLod(uValeL, vUv, 0.0).x + 0.6, l = max(length(uValeSun.xz), 1e-3), rise = max(uValeSun.y, 0.03) / l, lit = 1.0;
+  vec2 way = uValeSun.xz / l / (2.0 * uValeD.y);
+  int n = LOOP_N(uValeL, 56);
+  for (int i = 0; i < n; i++) {
+    float d = 1.5 + 260.0 * pow((float(i) + 0.5) / 56.0, 2.0);
+    vec2 uv = vUv + way * d;
+    if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) > 0.5) break;
+    // (softer the further off what stands in its way is)
+    lit = min(lit, smoothstep(-0.025, 0.045, rise - (textureLod(uValeL, uv, 0.0).a - h) / d));
+  }
+  o = vec4(lit, 0.0, 0.0, 1.0);
+}
+`
+export const valleyVert = FIELDS + VALE + /* glsl */ `
+out vec3 vWP;
+void main() {
+  vWP = vec3(position.x, textureLod(uValeL, valeUv(position.xz), 0.0).x, position.z);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWP, 1.0);
+}
+`
+export const valleyFrag = FIELDS + VALE + /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uValeRows; // the ramp's rows of the stone and of the slate
+in vec3 vWP;
+out vec4 o;
+vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
+void main() {
+  vec2 p = vWP.xz, uv = valeUv(p);
+  vec4 L = texture(uValeL, uv), S = texture(uValeS, uv);
+  vec3 n = vec3(L.y, sqrt(max(1.0 - dot(L.yz, L.yz), 0.0)), L.z);
+  // the sun, and the shadows of a few broad clouds that pass over it
+  float cloud = smoothstep(0.52, 0.66, textureLod(uSandN, p * 0.0021 - uWindDir * uAbyss2.x * 0.004, 0.0).g);
+  float nl = dot(n, uSunDir), sun = texture(uValeN, uv).r * smoothstep(0.0, 0.34, nl) * uKey.x * (1.0 - 0.75 * cloud);
+  float sky = mix(0.4, 1.0, S.a);
+  // snow: warm and light where the sun lies on it, blue in the shade, deeper the less sky it sees
+  // (in the shade too its slopes differ: the sky is lighter over against the sun)
+  float turned = dot(n.xz, -normalize(uSunDir.xz + 1e-4)) - 0.35 * n.x;
+  float t = mix(0.13 + 0.3 * sky + 0.05 * n.y + 0.14 * turned, 0.72 + 0.26 * nl, sun) + 0.07 * (S.g - 0.5);
+  t = mix(t, (floor(t * 9.0) + smoothstep(0.2, 0.8, fract(t * 9.0))) / 9.0, 0.4);
+  vec3 c = rampAt(t, uSnowC.y);
+  // the rock that is too steep for it
+  float r = mix(0.15 + 0.18 * sky + 0.16 * turned, 0.36 + 0.3 * nl, sun) + 0.2 * (S.g - 0.5);
+  c = mix(c, mix(rampAt(r, uValeRows.y), rampAt(r, uValeRows.x), smoothstep(0.36, 0.56, S.g)), S.r);
+  // the river's ice: green-blue, lighter where it lies in the sun, with a sheen toward it
+  vec3 v = normalize(uCamPos - vWP);
+  float shine = pow(max(dot(reflect(-v, vec3(0.0, 1.0, 0.0)), uSunDir), 0.0), 24.0);
+  vec3 ice = rampAt(0.34 + 0.3 * sun + 0.14 * (S.g - 0.5), uSnowC.y) * vec3(0.69, 0.93, 0.98);
+  c = mix(c, ice + shine * sun * 0.2, 0.92 * S.b);
+  // (with the sun low all of it lies in the shade, a whole valley of one blue: held back)
+  c = deepAir(c, vWP);
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 0.99, 1.1), 0.42 * (1.0 - smoothstep(0.08, 0.32, uSunDir.y)));
+  o = vec4(c, 1.0);
 }
 `
 // Under the near blades the ground is the dark root layer. Where blades thin out (far ring) and
@@ -5007,6 +4884,7 @@ void main() {
 // Snow covers it as it settles. COVER, set by the material, is what this map's ground carries besides
 // grass (0 nothing, 1 the Dunes' sand, 2 snow, 3 the Marsh's and the Stream's beds and wet banks, 4 the
 // Volcano's magma, rock and ash, 5 the Exotic Dunes' sand and mineral, 6 the Exotic Stream's sand and pink salt, 7 the Beach's sand), so each map compiles only its own.
+// STONY: rocks stand on it (stones.js). SOIL: it is bare earth where the grass grows badly
 export const groundFrag = `#ifdef COVER
 #if COVER == 6
 #define SALT
@@ -5038,7 +4916,7 @@ void rainedOn(vec2 xz, float y, float px) {
   if (uDamp.x + uDamp.z <= 0.0) return;
   vec2 T = xz / uDrop.w;
   float up = clamp((y - uMarsh.y) / 1.7, 0.0, 1.0);
-  float slow = texture(uSandN, xz * 0.043 + 0.7).g + 0.3 * texture(uSandN, xz * 0.21).g - 0.65;
+  float slow = drySoon(xz);
   // (two tiles, so no pattern repeats, half as many landing in each; where two dabs lie over each other the tone is
   // deeper, as with two washes)
   vec2 A = texture(uPit, T).rg, B = texture(uPit, mat2(0.74, 0.67, -0.67, 0.74) * T * 1.31 + 0.37).rg;
@@ -5661,10 +5539,24 @@ void main() {
 #ifdef SNOW_DIP
   gl_FragDepth = gl_FragCoord.z;
 #endif
+#ifdef RIM
+  // (the snow ends where the rock under it falls away: cliff.js)
+  float inland1 = rimPlan(vXZ).a, onRock = -1.0;
+  if (inland1 < 2.5) {
+    vec2 a = vec2(0.05, 0.02); // (four looks at it: the snow's edge would show the picture's points as steps)
+    onRock = length(vXZ) < 31.0 ? 0.25 * (rimTop(vXZ + a) + rimTop(vXZ - a) + rimTop(vXZ + vec2(-a.y, a.x)) + rimTop(vXZ + vec2(a.y, -a.x))) : inland1 < 0.0 ? -1.0 : -0.3;
+    if (inland1 < 1.5 && onRock < -0.34) discard;
+  }
+#endif
   vec4 dyn = dynAt(vXZ);
-#if COVER == 3
+#if COVER == 3 || defined(STONY)
   vec4 rk = rockField(vXZ);
   float rd = 0.6 - rk.r; // (m from the nearest rock)
+#if defined(STONY) && COVER != 0
+  vec4 join = joinAt(vXZ);
+  // (where what lies on a rock comes down to the ground it shades no strip of that right at its foot: only what is in its shade a stride off as well)
+  if (join.r > 0.0) rk.g = mix(rk.g, min(rk.g, rockField(vXZ - 0.3 * join.ba / max(length(join.ba), 0.02)).g), join.r);
+#endif
   dyn.g *= 1.0 - 0.85 * rk.g;
 #endif
   vec4 pf = paintAt(vXZ);
@@ -5722,6 +5614,21 @@ void main() {
 #endif
   vec2 xz = hp.xz;
   vec3 face = normalize(vN); // the way the surface drawn faces
+#ifdef SOIL
+  {
+    // Bare ground: soil and gravel, where the grass is thin and close in round the rocks, in soft ragged patches. Three plain tones of it, and the
+    // light on it as on the land
+    float ragged = 0.62 * sfbm(xz * 1.3 + 3.0) + 0.38 * sfbm(xz * 4.6 + 9.0), broad = sfbm(xz * 0.5 + 17.0);
+    float soil = smoothstep(-0.1, 0.12, 0.66 - pf.a - 1.1 * (ragged - 0.5));
+    soil = max(soil, (1.0 - smoothstep(0.02, 0.07 + 0.16 * sfbm(xz * 3.1 + 1.0), rd)) * 0.9);
+    float st = 0.53 + ((dot(face, uSunDir) - uSunDir.y) * uKey.x) * 0.5 * mix(0.3, 1.0, dyn.g) - 0.24 * (1.0 - dyn.g) + 0.2 * (broad - 0.5) + uStony.w * 0.3 * (sfbm(xz * 7.0 + 5.0) - 0.5);
+    st = mix(st, (floor(st * 8.0) + smoothstep(0.2, 0.8, fract(st * 8.0))) / 8.0, 0.5);
+    st -= uRain.x * 0.12 + 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
+    st += brushRing(xz) * 0.22 + rayLift(hp, dyn);
+    vec3 sc = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uStony.z))).rgb;
+    c = mix(c, sc, soil * mix(1.0, 0.75, k));
+  }
+#endif
 #if COVER == 1
   {
     // the Dunes: all sand, lit per pixel by the land (so a crest's brink stays crisp), and the painter's darker
@@ -5735,7 +5642,11 @@ void main() {
     float near = (1.0 - smoothstep(0.01, 0.02, px)) * smoothstep(uMarsh.y - 0.02, uMarsh.y + 0.01, hy);
     vec4 dl = dropsLanding(xz, near) * near; // (none looked for under the water, nor far off)
     sandBeaten *= smoothstep(uMarsh.y - 0.05, uMarsh.y, hy);
-    vec4 sd = sandTone(xz, normalize(vN), dyn, true, cut && nearCleared(xz) ? trenchAt(xz) : vec3(0.0));
+    vec3 dug = cut && nearCleared(xz) ? trenchAt(xz) : vec3(0.0);
+#ifdef STONY
+    dug.xy -= 0.5 * join.ba / 0.7; // (sandTone takes a groove's sides that much less steep; and half as steep as it is: a low sun would make a bright ring of it)
+#endif
+    vec4 sd = sandTone(xz, normalize(vN), dyn, true, dug);
     float st = sd.x;
     face = normalize(vec3(-sd.z, 1.0, -sd.w));
     dyn.g = sd.y; // (what the tussocks shade is lit by the sky alone)
@@ -5744,7 +5655,7 @@ void main() {
     float dry = 1.0;
     float over = smoothstep(uMarsh.y - 0.02, uMarsh.y + 0.01, hy); // (none of it under water)
     float sandSoaked = smoothstep(0.4, 1.0, uDamp.x);
-    vec3 WET = mix(vec3(0.73, 0.665, 0.59), vec3(0.66, 0.635, 0.61), sandSoaked); // (a drop on dry sand deepens its colour; soaked, it greys)
+    vec3 WET = wetSand();
     sandWet = max(sandWet, 0.85 * dl.z) * over;
     c *= 1.0 + 0.07 * dl.w;
     // wet sand is darker: where rain has struck it (rainedOn), in a band a few centimetres over the puddles' water,
@@ -5766,10 +5677,8 @@ void main() {
     // (soaked, its colour is quieter, and where the rain stands in it, in the hollows and in patches, it gleams with the sky)
     float soaked = sandWet * sandSoaked;
     if (soaked > 0.0) {
-      c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.2 * soaked);
-      vec3 wn = normalize(vec3(-sd.z, 1.0, -sd.w)), vd = normalize(uCamPos - hp);
-      float film = smoothstep(0.25, 0.8, texture(uSandN, xz * 0.05 + 0.2).g) * 0.6 * smoothstep(-0.05, 0.0, hy - uMarsh.y) + 0.6 * (1.0 - smoothstep(0.0, 0.5, hy - uMarsh.y));
-      c = mix(c, uBg, soaked * (0.3 + film) * 0.75 * pow(1.0 - max(dot(wn, vd), 0.0), 2.0));
+      float film = filmAt(xz) * smoothstep(-0.05, 0.0, hy - uMarsh.y) + 0.6 * (1.0 - smoothstep(0.0, 0.5, hy - uMarsh.y));
+      c = soakSand(c, soaked, film, normalize(vec3(-sd.z, 1.0, -sd.w)), normalize(uCamPos - hp), uBg);
     }
     c += uSparkCol * glint(xz, hp, px, dyn.g) * dry * (1.0 - sandWet);
   }
@@ -5779,7 +5688,11 @@ void main() {
     // has just cleared it, it lies thin and the cut straw shows through; a mown path's walls tip the
     // light, and its floor sits a touch into the shade
     dyn.g = sunny;
+#ifdef STONY
+    vec3 sn = snowFace(vN, join.ba);
+#else
     vec3 sn = normalize(mix(normalize(vN), vec3(0.0, 1.0, 0.0), 0.65 * uSnowW.z)); // the land, smoothed by the blanket
+#endif
     float cl = 0.0;
     if (cut) {
       vec3 tr = trenchAt(xz);
@@ -5789,6 +5702,9 @@ void main() {
     face = sn;
     float st = snowTone(xz, sn, dyn, pf, true) - 0.09 * cl * cl - 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(hp - uCamPos)));
     st += rayLift(hp, dyn) + brushRing(xz) * 0.22;
+#ifdef STONY
+    st += snowForm(snowFace(vN, join.ba), snowFace(vN, vec2(0.0)));
+#endif
     vec3 sc = texture(uLut, vec2(clamp(st, 0.002, 0.998), lutY(uSnowC.y))).rgb;
     // where it lies only a few cm deep (the tufts' hollows, in thin snow) the straw shows through
     float lies = snowBlanket(xz, paintAt(xz).a, 0.5), cov = smoothstep(0.015, 0.09, lies);
@@ -5863,12 +5779,36 @@ void main() {
     c *= 1.0 - 0.6 * exp(-max(rd, 0.0) / 0.05);
   }
 #endif
+#ifdef STONY
+  // (dark close in against the rock, where hardly any sky reaches it; sand and snow lie up against it, and leave no such gap)
+#if COVER == 0
+  c *= 1.0 - 0.55 * exp(-max(rd, 0.0) / 0.055);
+#else
+#if COVER == 1
+  float close = exp(-abs(rd) / 0.07); // (where a canyon's wall is seen through, so is the sand under it)
+#else
+  float close = exp(-max(rd, 0.0) / 0.07);
+#endif
+#ifdef RIM
+  // (toward the rim the snow doesn't lie as the land does, by which the rocks' edges are known: there they may lie deep under it, and none is drawn)
+  if (inland1 < 2.5) close = exp(-max(rd, -0.4 * rd) / 0.07) * smoothstep(0.7, 2.0, inland1);
+#endif
+  c *= 1.0 - (COVER == 1 ? 0.2 : 0.3) * close * (1.0 - join.r); // (and where it goes on up over the rock's foot there is none)
+#endif
+#ifdef RIM
+  if (inland1 < 2.5) c *= 1.0 - 0.13 * smoothstep(-0.03, 0.04, onRock) * (1.0 - join.r); // (and round the rock of the rim, where that comes up through it)
+#endif
+#endif
   c *= skyLit(face, dyn.g);
 #if COVER == 0
   c *= flySky;
 #endif
+#ifdef ABYSS
+  o = vec4(mix(deepAir(c, vWP), uBg, fogAt(vWP)), 1.0);
+#else
   float edge = smoothstep(0.9, 1.0, length(vXZ - uGroundOrigin) / uGroundR);
   o = vec4(mix(c, uBg, max(fogAt(vWP), edge)), 1.0);
+#endif
 }
 #endif
 `
@@ -7250,6 +7190,7 @@ void main() {
 export const thinBlurFrag = COC + /* glsl */ `
 uniform sampler2D uThin;
 uniform vec2 uTexel;
+uniform float uThinOn; // (2: it is there or not pixel by pixel: SIFT in stoneshaders.js)
 in vec2 vUv;
 out vec4 o;
 const float GA = 2.39996323;
@@ -7259,10 +7200,11 @@ void main() {
   for (int i = 0; i < 32; i++) {
     float fi = float(i), rr = sqrt(fi / 32.0) * m;
     vec2 at = vUv + vec2(cos(fi * GA), sin(fi * GA)) * rr * uTexel;
-    float z = textureLod(uDepth, at, 0.0).r, r = abs(cocAt((uClip.x * uClip.y) / (uClip.y - z * (uClip.y - uClip.x)), at)) * m;
+    float z = uThinOn > 1.5 ? texelFetch(uDepth, ivec2(at * vec2(textureSize(uDepth, 0))) & ~3, 0).r : textureLod(uDepth, at, 0.0).r, r = abs(cocAt((uClip.x * uClip.y) / (uClip.y - z * (uClip.y - uClip.x)), at)) * m;
     if (z < 1.0) R = max(R, r * smoothstep(rr - 1.0, rr + 0.5, r));
   }
   o = textureLod(uThin, vUv, 0.0);
+  if (uThinOn > 1.5) R = max(R, 3.0);
   if (R < 0.05) return;
   for (int i = 0; i < 63; i++) {
     float fi = float(i) + 1.0;
@@ -7440,6 +7382,11 @@ out vec4 o;
 // The rocks that stand in the way of the view, or the palms, seen through round its middle (formFrag, palmFrag: THIN; thinBlurFrag)
 uniform sampler2D uThin, uThinB, uThinD;
 uniform float uThinOn;
+// four by four of its texels together (from right between them, or some would count for more)
+vec4 sifted(sampler2D of, vec2 uv) {
+  vec2 a = 1.0 / vec2(textureSize(of, 0)), p = (floor(uv / a) + 0.5) * a;
+  return 0.25 * (texture(of, p - 0.5 * a) + texture(of, p + 1.5 * a) + texture(of, p + vec2(1.5, -0.5) * a) + texture(of, p + vec2(-0.5, 1.5) * a));
+}
 #endif
 #ifdef MIST
 uniform sampler2D uThinAir;
@@ -7571,8 +7518,16 @@ void main() {
 #ifdef THIN
   if (uThinOn > 0.5) {
     vec4 l = texture(uThin, uv);
-    float z = texture(uThinD, uv).r, e = z < 1.0 ? cocAt((uClip.x * uClip.y) / (uClip.y - z * (uClip.y - uClip.x)), uv) : 1.0;
-    if (uOn > 0.5) l = mix(l, texture(uThinB, uv), smoothstep(0.0, 0.18, abs(e)));
+    // (2: it is there or not pixel by pixel, sifted: SIFT in stoneshaders.js. Four by four of them together are as much as there is of it)
+    if (uThinOn > 1.5) l = sifted(uThin, uv);
+    float z = texture(uThinD, uv).r;
+    if (uThinOn > 1.5) { // (how far off it is, by the one of the sixteen that has some of it wherever there is any; past its edge by the nearest of them)
+      ivec2 at = ivec2(uv * vec2(textureSize(uThinD, 0))), end = textureSize(uThinD, 0) - 1;
+      z = texelFetch(uThinD, min((at + 2) & ~3, end), 0).r;
+      if (z >= 1.0) for (int i = 0; i < 16; i++) z = min(z, texelFetch(uThinD, clamp(at + ivec2(i % 4, i / 4) - 1, ivec2(0), end), 0).r);
+    }
+    float e = z < 1.0 ? cocAt((uClip.x * uClip.y) / (uClip.y - z * (uClip.y - uClip.x)), uv) : 1.0;
+    if (uOn > 0.5) l = mix(l, uThinOn > 1.5 ? sifted(uThinB, uv) : texture(uThinB, uv), uThinOn > 1.5 ? smoothstep(0.1, 0.3, abs(e)) : smoothstep(0.0, 0.18, abs(e)));
 #ifdef MIST
     if (uFilm2.z > 0.0) {
       vec4 air = thinAir(vUv);

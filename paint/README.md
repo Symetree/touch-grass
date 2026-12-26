@@ -24,14 +24,14 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Dunes → the Exotic Stream → the Beach → the Exotic Beach → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=exotic`, `?map=pink`, `?map=beach` or `?map=basalt` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Dunes: calm → shimmer → violet haze → glitter storm. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Rocky Meadow → the Rocky Highland → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=crag`, `?map=scree`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
+| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it. The four rocky maps: those of the Meadow, the Snowfield or the Dunes, whichever they are like |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
-| left-drag on the Exotic Dunes | rakes the shimmering mineral aside to the bare sand, and the wind draws it back over |
 | left-drag on the Exotic Stream | rakes the pink salt and turns paler and deeper colour up in it, till the wind has smoothed it; across the river it lets a wisp of pink into the water |
 | left-drag on the Beach | rakes the sand and cuts its grass: on dry sand a groove stays till the wind has filled it, and where the waves run the next two or three smooth it over |
 | left-drag on the Exotic Beach | cuts its grass and leaves the stone as it is; through the sea it beats up foam, and frightens the fish |
+| left-click or drag on a rock with snow, sand or ash on it (Rocky Snow, Rocky Dunes, Volcano) | clears it off: powder and lumps fly and fall down the rock; it comes back as the snow falls or the wind blows |
 | hover over a rock there | a ring of light runs out through the mineral on it and round it |
 | `C` (or **Switch camera** in the panel) | game camera ↔ low orbit camera (the reference-match views) |
 | **Mow / Sow** | the left-drag tool |
@@ -1117,10 +1117,8 @@ contact with the bank, two drifting ripple layers thresholded into tones, and sp
   down along its banks with the slow water there (see *Glints carried* under the Stream), more of them where it
   runs faster; on a pond and a puddle the wind carries them along its shores, more of them on the
   shores it blows onto and as it blows harder, livelier in rain (and on the Dunes when blown sand
-  dimples the water). (On the Dunes' pools they stood nearly still, and on a pond they only slid.) The
-  rocks have a fainter one (`rockFrag`): a pixel or two over the water on their sunlit flanks, in
-  pieces that come and go about once a second in a breeze and slide round the rock with the wind,
-  never a ring (they stood still).
+  dimples the water). (On the Dunes' pools they stood nearly still, and on a pond they only slid.) It
+  runs round the rocks too, along their own waterline.
 - *Wet ground at the water* (*wet ground at the water*; groundFrag and grassVert): darker and richer in
   colour for a band a few centimetres over the water (4-10 cm, ragged at its top, where splashes and the
   damp creeping up reach unevenly), the shore's pebbles and mud as much as the grass's ground, with a
@@ -1357,7 +1355,7 @@ in the narrows, slowing toward the banks, and a third faster again in a downpour
   water never piles up or drains away where it should not. Over that come the surface drawing in behind
   each rock (into its eddies, then down the middle of its wake: a foam line), a drift toward the outer
   bank in the bends, and slow eddying (the curl of a drifting noise, stronger in the wakes). The rocks'
-  waterlines are the drawn ones: `shapeRock` solves the same shape (`rockF`) for where the water cuts it. Only
+  waterlines are the drawn ones: `shapeRock` asks the shape itself (`rim` in stones.js) where the water cuts it. Only
   rocks at least 6 cm in radius there turn the current; smaller ones just hold the flakes off.
 - *Foam* (*Current → foam off rocks*). It is churned up only where fast water strikes a rock:
   mostly at its shoulders, some off its face and some torn into its eddies, in clumps of two to four
@@ -1472,7 +1470,7 @@ which what lies beyond it wavers. All of it is stronger in the dark (`lavaLight`
 glows of itself blooms (the scene's alpha tells which), or the pale ash does too; and nothing in front of the hot air may
 waver, or the blades there look wriggly.
 
-**Rocks.** Basalt, in the shapes of [The rocks](#the-rocks) with a stone of its own (`basaltFrag`): flat slabs out in the
+**Rocks.** Basalt, one of the kinds in [The rocks](#the-rocks) (`STREWN` in rocks.js), in the colours of this map: flat slabs out in the
 magma, piles along its banks, lone stones half sunk in the ash. Ash lies on their tops, and their feet glow where they
 stand in the magma.
 
@@ -1548,8 +1546,13 @@ more widely, and that too was so of old against old.) Not looked at: other graph
 For stills: `__paint.setMap('volcano')` and `__paint.weather(key, settle)`; `__paint.lava` (`tear`, `heal`),
 `__paint.embers`, and `__paint.fires.light(x, z, R)`, which sets a tuft alight.
 
-## The Exotic Dunes (a seventh map)
-**Map** (`M`) goes on from the Volcano to the Exotic Dunes; `?map=exotic` opens straight into it. A nearly flat plain of
+## The Exotic Dunes (a seventh map, out of the game for now)
+**This map is shelved**: it is not in the **Map** list or on `M`, `?map=exotic` opens the Meadow, and the search in the panel does not
+find its settings. All of it is still here, and its Opalgrass can still be sown on every map. To bring it back, take `'exotic'`
+off `SHELVED` in `src/params.js`, and its name back into the hints of the Map and Weather lists (`src/main.js`), the list in
+`scripts/dropdowntest.mjs` and the tables above. Until then `__paint.setMap('exotic')` opens it.
+
+A nearly flat plain of
 peach sand under a clear sky, with rust-red rocks standing in it, all leaning down the wind, and a shimmering mineral
 drifted among them that slides between violet, blue and pale cyan as the view turns. Sparse tufts of Opalgrass stand by
 the rocks, and over the far ground lies the shadow of a canyon wall that is never in view. After dark the mineral glows.
@@ -1686,7 +1689,7 @@ lies there now is the mineral; `__paint.exotic.rocks`, where each rock stands; a
 shadows and light.
 
 ## The Exotic Stream (an eighth map)
-**Map** (`M`) goes on from the Exotic Dunes to the Exotic Stream; `?map=pink` opens straight into it. A dark green river winds
+**Map** (`M`) goes on from the Volcano to the Exotic Stream; `?map=pink` opens straight into it. A dark green river winds
 between narrow banks of pale sand, and all the rest is pink salt, going over slowly
 between lighter and deeper zones. Olive Glasswort grows in patches straight out of the pink, rosy round their rims. There are no rocks, reeds or stones on it. Most of
 it is what the Stream (the water) and the Dunes (the sand, its grooves, what flies) already had.
@@ -1787,7 +1790,7 @@ that meet along it. They sway, cast their shadows and are mirrored in the sea. U
 longer than about three times its height, and is soft, so it still reads as a palm's. One that comes between the lens
 and the middle is seen through round the middle of the picture, trunk and all, as the Exotic Dunes' rocks are (`SEE`).
 
-**The boulders** (`SURFED` in rocks.js) are the Marsh's rocks with rounder shapes of their own: seven families, fifty
+**The boulders** (`SURFED` in rocks.js) are of the shapes that water has rolled round ([The rocks](#the-rocks)): seven families, fifty
 stones, sixteen of them large. They stand where the waves run, and none on the dry sand.
 
 **The grass** is Stormgrass, which is beach grass, greyer and a little yellower here. It grows in patches on about a
@@ -1983,55 +1986,166 @@ lies there, smoothly (0), how far out from its edge that is (1), and how well gr
 `__paint.swellAt(x, z, dt)`: how high the sea stands there, `dt` s from now; `__paint.fish`: its `shoals` and `list`, and
 `clear()`.
 
-## The rocks
-On the Marsh's shores and the Stream's banks, and rounder ones in the Beach's surf (`rocks.js`; `rockVert`,
-`rockFrag` in shaders.js). The first ones were smooth balls set down on the map: the grass stood through them, the
-ground ran up to them unchanged and the water only drew a line round them.
+## The rocky maps (rough, to be looked at)
+Four stretches of rocky, hilly country, last in the map list (`M`). They are laid out and can be played, but only the Rocky Dunes are polished; of the others the layout and
+the feel are to be judged first.
 
-- *Shape.* A boulder worn down from a broken block: sixteen flat faces (a tilted top, shoulders, flanks, an
-  underside) that meet at softly worn edges, each swayed a little so none is quite flat. Twelve shapes, each stretched
-  and turned its own way. A shape is one function (`rockF`): the mesh is a sphere's points moved out onto
-  it, and each pixel is shaded by its slope, so the faces stay crisp on few triangles. The current
-  (`flow.js`) and the field below cut the same function, so they all agree on where the rock's edge is.
-- *Families.* A big one up to about 1 m across, half sunk in the bank, with one to three middling ones
-  leaning in round it and small stones at its foot, all mostly of one kind of stone (pale grey, tan, slate
-  or a little rust). On the Marsh they stand where the shore meets open water. Each family comes from its cell of
-  the land, so it is always the same one there. One too short for the depth it stands in grows broader as
-  it grows taller, or it would stand up as a spike.
-- *Paint.* Each face nearly one tone: a light top, a half-tone flank, a cool shade side; edges worn pale here
-  and there, never outlined; faint beds, a crack or two, lichen on the dry upper faces, and on some moss on the
-  top and the shaded shoulders, in the grass's own colours of the hour. The grass's green light and the
-  water's fall on its lower faces. Bluer under the moon.
-- *The field* (`uRock`, 40 m round the focus, 2.6 cm a texel; `rockFieldFrag`). Everything else learns of the rocks from one
-  texture: how near the nearest rock's edge is, the shadow it casts, and the white water and waves behind it. It
-  is drawn again only when the focus, the water's level or the sun has moved. Read from it:
-  - *grass, reeds, flowers and clover*: none grows under a rock; round it they lean away and never into it,
-    shorter and darker at its very foot, and its shadow falls across them;
-  - *the ground*: a narrow ring of bare, damp, gravelly soil, dark where the rock goes in;
-  - *the water*: its flank seen going down under the surface, its shade, a dark line at the contact, faint
-    rings running off it, and the broken glint of the waterline; the cursor's rings turn back off it.
-- *At the water* the stone is dark and rich for 3 to 10 cm up, ragged at the top, green low down, with a thin
-  broken light along the very edge. Rain wets all of it.
-- *Cost* (RTX 4070 laptop, 1920×1080, game camera): none; the Stream takes 19 ms a frame (22 before), the Marsh
-  the same 19, and the first load is about as long as it was. Drawing the field again takes under 1 ms.
-- *Not done:* a rock's shadow falls on grass, ground and water, but not on another rock.
+| Map | `?map=` | What it is | Weather, light, sounds and settings of |
+|---|---|---|---|
+| Rocky Meadow | `crag` | a green dell among pale limestone: ledges with grass on their backs and moss on their tops, boulders ice has left on the turf | the Meadow |
+| Rocky Highland | `scree` | high, stony ground: grey monoliths and tipped slabs, rust run down from their joints, screes below them, thin grass on bare soil | the Meadow |
+| Rocky Dunes | `mesa` | a bowl of orange sand between towering cliffs of bedded sandstone, a low layered butte in it, a few dry tufts; at both ends the sand winds on out of it past a tower; a downpour leaves a stream along its bed | the Dunes |
+| Rocky Snow | `frost` | a headland over a valley: a cliff of one piece on three sides with the snow lying out to its broken edge, a great crag behind, rocks as large as houses in warm brown and slate, few patches of straw; past the edge a deep valley with a frozen river and mountains | the Snowfield |
+
+**The land** rises and falls some 8 m within 12 m of the middle (the Meadow 0.7, the Dunes 1.0). The camera only turns, so each map is laid across a
+slope: the middle is a shelf of it, with the land rising in steps to one side and falling away to the other. It starts as a few soft hills and
+hollows. Where it rises through certain heights it breaks (`scarps`): here into a wall of rock, there, where that has worn away, into a slope. On
+the way to the middle it keeps under what the camera sees over (`LOOK`).
+
+**The rocks** follow from it, 390 to 1080 on a map. Walls stand in the scarps, and what has come down off them lies at their feet, the largest
+furthest out. Great ones are placed by hand (`big`), others stand in families, some rock lies bare in the ground, and single stones are
+strewn between. Sand and snow bank up before them and trail off in their lee. Each map is one entry of numbers in `CRAGS` (`crags.js`); the plan is laid out
+as the map opens, the same each time, and the shaders and the code read the land from it (`cragPlan`, `cragH`).
+
+**What works:** mowing and sowing, growing back, the cursor on rocks and grass, clearing the snow or the sand off the rocks, every weather, day and night, turning and zooming.
+
+**The Rocky Dunes' cliffs** (`canyon.js`) are one skin of rock each, worked out once as the map opens: rows of pillars one before the other, broken off at different heights, all cut from the
+same beds, so the lines the weather has worn into them run on right round every one (`BED` in `stoneshaders.js`; the rocks on the sand have them too). Whichever cliff the camera stands behind
+keeps its shape and is seen through: it is drawn pixel by pixel or not (`SIFT`, a pattern of four by four), into the layer of the rocks that stand in the way, which is evened out before it is laid over the picture. It is
+densest where it comes out of the sand and gone some way up, and it is cut open level with the sand, so it stays one solid rock. The cursor goes through it. Their shadows are kept short, or hardly any sun came down between them.
+
+**Its sand.** A dune's own shade and the shadow a cliff throws over it are one tone (`uOneShade`, `sandLit`): no sun is no sun, whatever keeps it off. (The dune's own went much darker, so a
+cliff's shadow showed as a lighter patch inside it.) Rain wets the sand on the rocks as it wets the ground's (`wetSand`, `drySoon`), on every map with sand or ash on its rocks, and darkens the bare stone; the
+high ones dry first. Up on the orange stone the wet sand is a little warmer than the ground's, for beside that the same brown looks a greenish grey.
+
+**What is rough:** nothing in the panel is their own yet. In the evening the Rocky Highland's middle lies in very dark shade. They were looked at on one laptop, in Chrome, and only
+`rocktest.mjs` tests them.
+
+**Cost** (game camera, 1920×1080, 14:00, RTX 4070 laptop): 7.2 to 8.2 ms a frame, with the Meadow at 6.4 and the Marsh at 11.1. Going to one from the Meadow for the first time holds the game
+up for 2 to 3 s, once (the Marsh: 7).
+
+For stills: `node scripts/maps.mjs <folder> crag mesa:downpour@17.5/0,90*16` puts a map from several sides on one sheet.
+
+## The rocks
+One engine makes and draws the rocks of the Marsh, the Stream, the Volcano and the Beach, and all there is on the four
+[rocky maps](#the-rocky-maps-rough-to-be-looked-at); it is meant for the maps to come as well. The Exotic Dunes keep rocks of their
+own (`formations.js`, which it grew out of), and so does the Exotic Beach (`basalt.js`). The Exotic Stream has none.
+
+| | |
+|---|---|
+| `rockkinds.js` | what rocks there are, in numbers: 67 shapes, seven kinds of stone, and what comes to lie or grow on them |
+| `stones.js`, `stoneshaders.js` | the engine: makes the shapes, draws the rocks, and keeps what everything else reads of them |
+| `lying.js` | what lies loose on them (snow, sand, ash), as a layer with a depth of its own that a stroke clears |
+| `rocks.js` | where they stand on the four older maps, and which they are there (`STREWN`) |
+| `crags.js` | the rocky maps: their land, and every rock on it (`edge`: a headland's rim and how deep it falls; `stacks`: the great rocks beyond it) |
+| `canyon.js` | the Rocky Dunes' cliffs, one skin of rock each (`canyon` in `crags.js`: the line they stand on, the bed the sand lies lowest along, the dunes) |
+| `cliff.js` | the Rocky Snow's cliff: one skin of rock from under the snow over the edge and right down, worked out once as the map opens; where its rock has broken away, the land ends |
+| `valley.js` | what the Rocky Snow's headland looks down on: the valley with its frozen river, the mountains behind, and the mist that fills it as it snows. Nobody walks there and the camera's blur never has it sharp, so it is three small pictures (land, skin, sun) on one coarse mesh |
+
+**A shape is a recipe.** Rock breaks along its joints: three sets of them, about square to each other, and the same way round
+through a whole outcrop. How far apart they lie tells one kind from another, and what has worn it since does the rest. So a
+recipe says how a rock is cut (up to three bodies of flat planes), how it is jointed (how far apart, how tipped, how many never
+opened, how many blocks have dropped out), and how it is worn (rounded, rolled, chipped, hollowed, fluted, its foot eaten in):
+
+| | Shapes |
+|---|---|
+| massive, as granite: the weather takes the corners first | boulders, great boulders ice has carried, tors |
+| jointed, as limestone: walls and steps | cliffs, fallen blocks, monoliths, leaning slabs |
+| bedded, as sandstone: hard beds stand out, soft ones are hollowed | ledges, towers, buttes, domes, a pedestal, slabs |
+| leaved, as slate | plates |
+| basalt | columns, rafts of lava crust |
+| rolled by water | round boulders, cobbles |
+| what the frost has split off | shards |
+
+**Made once, on the graphics card,** as a map that uses it opens (its *kit*: 17 to 22 shapes on a rocky map, 0.4 to 0.5 s on an RTX 4070
+laptop; 7 on the Marsh, 0.1 s). A rock is kept as a picture: how far out it reaches along each of a fan of rays. That gives its mesh, which way it faces, its
+worn edges, its creases, how much sky it sees, and its markings. A shape is drawn at any size, turned, stretched, tipped and
+mirrored, so few of them go a long way.
+
+**Its colour** is a ramp of eight tones, mixed for midday as a painter would (cool in the shade, warm in the light), and two more
+piles of another hue at the same lightness, into which it goes over in broad patches (`STONES`: pale, honey, grey, red, violet, basalt).
+At other hours it is seen in the light that the map's own ground is in then (`relight`).
+
+**What lies on it** is a table too (`COATS`: moss, two lichens, rust, desert varnish, dust, snow). Each says where it wants to be: on what faces up,
+toward some side, near the ground, in the creases, off the edges, in patches; how softly it ends, and how much its rim stands out.
+Moss keeps to the tops, the shaded side and the damp foot, lichen to dry, bare faces, rust runs from the joints down, dust and snow lie on the ledges
+and in the lee. A map has up to five, one over the other, and each rock its own share of them. Snow follows the weather.
+
+**What lies loose** (snow, sand, ash: `loose` in `COATS`) is no colour of the rock's but a layer over it (`lying.js`), kept as seen from above, 46 m
+across at 2.2 cm a point. The rocks and the cliff are drawn from above once as the map opens: how high they stand, and how much the layer wants to
+lie at each place. It keeps off drops steeper than about 65°, and how deep it is goes by how far it is to where it ends: so it lies in
+caps, thick in the middle and round at the rim, up to 15 cm of snow or 3.5 cm of sand. Where it lies the rock is drawn that much higher, the light falls on
+the layer's own surface, and it throws a shadow on the stone under its rim. A stroke clears what is within its reach (not what lies on a ledge over it or
+under it), shoves some up into a ridge round that, and throws the rest off the rock. It comes back by the same clock as a path in the snow or a groove in the sand
+(*refill*): in about 40 s of steady snowfall or a breeze, hardly at all in clear winter weather. It grows: first where it settles first (in nooks, and by a
+noise), and from there outward, thin at its front. What a change of weather adds grows on from what already lies, toward how the weather will leave it; what
+it takes away melts off in a few seconds. The rocks read it evened out over its points (`lieSmooth`): down a steep side those lie far apart, and its edge there had teeth. It is worked out a few times a second and the rocks go from one such step to the next, so it moves in every frame. (It used
+to be laid out afresh every so often instead: whole patches of it stood there from one frame to the next, up to 16 cm deep.)
+
+Where it comes down to a rock's foot it and what lies on the ground are one. A small picture (`uJoin`, 9 cm a point, worked out from the layer in every frame
+that moves) says how much of the feet round a place it covers, how high it stands there and how that slopes; the ground and the rock both take their slope, tone
+and light from it there, and the dark round a rock's foot goes wherever it is covered. So the snow runs up over a low rock as over a bump, and as it comes back it
+creeps up from the ground first. It banks up steeply close to the rock and runs out over a longer way; and no strip of the ground right at such a foot lies in the rock's own
+shade. The rocks, and the headland's own, run on under the snow, so a path in it goes no deeper than 4 cm over them (`uBury`, drawn once as the map opens: how far down the
+rock lies): else that came bare in it, cut off along the path's near side. Stones less than 60 cm across do stand bare in it, down to its floor; and a groove in the sand is too shallow for any of this. On the maps whose ground it is the same as (`joins`: the rocky ones; not the Volcano).
+
+**Painted, not modelled.** Big planes in a few clean tones; detail only where planes meet. The planes, their tones and the patches of other
+hues are worked out for each point of the picture, in metres on the rock (`CUT` in `stoneshaders.js`), so they are as crisp on a crag 25 m high as on a
+stone one can lift. (They were kept in each shape's own picture and grew with the rock: 1 to 3 cm a point on a small one, 8 to 15 on the great ones, and up to
+58 where that was stretched. That is what looked smeared.) A thin worn light on the edges, broken; dark in the
+joints; the ground's colour thrown up under them, and a soft dark where they meet it. In water: a dark wet
+band and a green film, and round them the water draws its own broken light; in the Volcano's magma their feet glow.
+
+**What the others read.** `layRT`: the rocks laid down along the light, for their shadows on the ground, on each other and on
+themselves. `uRock`: how near the nearest one is, and that shadow (the grass stands clear of them and leans away, the ground is bare round them,
+the water darkens, and on the Stream there is white water in `b` and `a`). To the code: `topAt` (what the clippings land on), `meets` (the
+cursor; it goes through a rock where that is seen through) and `rim` (where the water cuts it: `flow.js` turns the current round it).
+
+**A tall rock that stands in the way** is seen through round the middle of the picture, as on the Exotic Dunes (`SEE`). What holds the land up
+never is.
+
+**For a new map:** say which stone it is of, what lies on it and where each rock stands, then `stones.open(kit, list)`, `stones.wear(look)`, and
+`stones.update(...)` each frame (all three are described in `stones.js`). For a new kind of rock, add its recipe to `SHAPES`. `rocktest.mjs`
+checks that every shape can be made.
+
+**On the four older maps** the rocks stand where they stood; only what they look like has changed. (They were boulders of sixteen planes, all
+drawn from one function, with *natural* and *painted* looks to choose from; *Bed → drawn as* is now for the bed alone.)
+
+**Cost** (game camera, 1920×1080, 14:00, RTX 4070 laptop, the two versions by turns, the best of three): the Marsh 11.1 ms a frame, as before;
+the Volcano 7.4 (7.3 before), the Beach 10.0 (9.6), the Stream 12.6 (11.8); the Meadow, for comparison, 6.4. The Meadow, the Snowfield, the Dunes,
+the Exotic Dunes and the Exotic Stream draw the same picture as before, to the pixel; on the Exotic Beach only the
+spray, which falls at random, comes at other places.
+The planes worked out for each point and the layer on top came later, and cost up to 1.6 ms (the quickest tenth of single frames, by turns): the Rocky Snow
+8.9 ms (7.3 without), the Rocky Highland 9.5 (8.7), the Rocky Meadow 9.2 (8.4), the Rocky Dunes 8.4 (7.5), the Volcano 8.0 (7.9). Their
+chance comes from a small block of numbers (`uRough`: `chances` in `stones.js`); worked out for each point it was a good deal dearer. Laying the layer down
+as a map opens or the weather turns takes about 2 ms, a stroke under 1, a step of its growth 1.4 (four a second in steady snowfall).
+
+Two things to keep: three.js never draws more of an instanced geometry than it held the first time, until that is disposed of (`give` in
+`stones.js`: without it a map opened after another lost a third of its rocks); and a shape's depth has to be smoothed before its creases are read off
+it, or ledges get a comb of dark teeth (`stoneSmoothFrag`).
 
 ### Research: rocks
-- Painters see a rock as a few planes first (top, front, side), each with its own tone, and keep the detail
-  for where planes meet. At the water they paint a dark, rich band, a thin broken light, and the
-  reflection under it; grass overlaps the rock's foot, which is what seats it.
-- Stylized game rocks do the same: big flat faces, bevelled edges, little noise, and moss or soil
-  blended in where they touch the ground.
-- Streamside stones are zoned: bare and dark where the water keeps scouring them, moss just over that where it
-  stays damp, lichen on the dry tops.
-- Sources: [Gurney: simplified planes](https://gurneyjourney.blogspot.com/2008/09/simplfied-planes.html),
-  [Gurney: rocks and shallows](https://gurneyjourney.blogspot.com/2009/08/rocks-and-shallows.html),
-  [painting a rocky creek](https://drawpaintacademy.com/rocky-creek/),
-  [painting in the Ghibli style](https://gurneyjourney.blogspot.com/2018/05/painting-in-ghibli-style.html),
-  [a simple stylized approach to environments (80.lv)](https://80.lv/articles/simple-stylized-approach-to-environments/),
-  [Unity's production-ready rock shader](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.2/manual/Shader-Graph-Sample-Production-Ready-Rock.html),
-  [Rock Forge](https://superhivemarket.com/products/rock-forge---procedural-rock-generator-for-blender),
-  [moss and lichen zones on the Salmon River](https://complete.bioone.org/journals/evansia/volume-42/issue-1/0747-9859-42.1.11/Moss-and-Lichen-Reestablishment-on-the-Salmon-River-in-Idaho/10.1639/0747-9859-42.1.11.full).
+- *How they break and wear.* Joints come in sets that cut a rock into blocks, close together or far apart
+  ([joints](https://en.wikipedia.org/wiki/Joint_(geology))). Granite weathers fastest at its corners, underground first, which leaves
+  round stones and stacks of them ([tors](https://en.wikipedia.org/wiki/Tor_(rock)),
+  [Dartmoor](https://iugs-geoheritage.org/geoheritage_sites/granite-landforms-of-dartmoor/)). Frost splits it into sharp blocks that lie at its foot at
+  about 35°, the largest rolled furthest ([scree](https://en.wikipedia.org/wiki/Scree)). Salt and wind hollow out sandstone
+  ([tafoni](https://www.nps.gov/articles/tafoni.htm), [honeycombs](https://en.wikipedia.org/wiki/Honeycomb_weathering)).
+- *What grows on them* goes by light and damp: which way a face looks, how steep it is, how rough
+  ([lichens](https://anbg.gov.au/lichen/ecology-habitats-micro.html), [mosses](https://link.springer.com/doi/10.1007/BF00044789)). By a stream it is zoned: bare
+  and dark where the water scours, moss just over that, lichen on the dry tops
+  ([the Salmon River](https://complete.bioone.org/journals/evansia/volume-42/issue-1/0747-9859-42.1.11/Moss-and-Lichen-Reestablishment-on-the-Salmon-River-in-Idaho/10.1639/0747-9859-42.1.11.full)).
+- *How they are painted.* A few planes first (top, front, side), each with its own tone; cracks and accents only where planes meet; the light side warm,
+  the shade cool ([simplified planes](https://gurneyjourney.blogspot.com/2008/09/simplfied-planes.html),
+  [rocks and shallows](https://gurneyjourney.blogspot.com/2009/08/rocks-and-shallows.html),
+  [rocks and cliffs](https://drawpaintacademy.com/paint-rocks-cliffs/), [a rocky creek](https://drawpaintacademy.com/rocky-creek/),
+  [three tips](https://streamlinepublishing.com/inside-art/rocks-are-hard-three-quick-tips-for-painting-better-ones/),
+  [the Ghibli style](https://gurneyjourney.blogspot.com/2018/05/painting-in-ghibli-style.html)). Grass over a rock's foot is what seats it.
+- *How others make them.* Big flat faces, bevelled edges, little noise, and moss or dust laid on by which way a face looks
+  ([Unity](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.2/manual/Shader-Graph-Sample-Production-Ready-Rock.html),
+  [80.lv on shaders](https://80.lv/articles/setting-up-rock-shaders-in-unreal-engine-4),
+  [80.lv on style](https://80.lv/articles/simple-stylized-approach-to-environments/)); blocks cut out of a whole by its joints
+  ([Implicit Blocks](https://hal.archives-ouvertes.fr/hal-02926218)).
 
 ## The bed under the water
 What lies under the Marsh, the Stream and the Dunes' puddles (`bed.js`; `bedAt` in shaders.js). It was a smooth
@@ -2059,21 +2173,15 @@ brown trough with evenly strewn, brightly coloured round pebbles, none touching,
 - *Cost* (RTX 4070 laptop, 1920×1080, game camera; measured while a game was using the GPU, so only the difference
   counts): 1 to 3% more a frame on the Stream and the Marsh. The first load is as long as it was.
 
-### The painted look (rocks and bed)
-A second look for both, to compare: *Rocks and bed → drawn as* in the panel, or
-`P.marsh.look` (`painted`, the default, or `natural`). It changes at once. The natural one is richer in detail than
-the grass beside it; this one is drawn in as few tones as the grass is.
-- *Rocks* (`rockPaint`): the same shapes, each face one clean tone out of three: honey cream or rosy
-  sand toward the light (each rock its own), a warm tan turned off it, blue-lilac in the shade. (The first try had a
-  neutral middle tone and paler lights, and looked grey: only the shade is cool now.) No grain, pits, cracks or lichen; moss is a soft cap on some of the tops in
-  the grass's own colours, and the water leaves one plain darker band. At dusk and at night the sky's own light
-  does the colouring, so the lilac is taken out of the shade then (with both it went electric blue).
+### The painted look (the bed)
+A second look for the bed, to compare: *Bed → drawn as* in the panel, or `P.marsh.look` (`painted`, the default, or
+`natural`). It changes at once. The natural one is richer in detail than the grass beside it; this one is drawn in as few
+tones as the grass is. (The rocks had two looks as well; now they have one: [The rocks](#the-rocks).)
 - *Bed* (`bedPaint`): smooth pale sand in two close tones, and groups of large soft stones, 10-54 cm, with a light top
   and a cool side. They have a tile of their own (5 m, 137 stones, drawn when the look is first chosen) and gather
   where the current is quick, by the same `bedLay`.
-- *Cost* (RTX 4070 laptop, 1920×1080, game camera): none to speak of in a frame, about 20 ms on the Stream and the
-  Marsh with either look, as before there were two. Both are compiled whichever is on, which adds up to half a second to
-  the first load (Stream 9.7 to 10.2 s, Marsh 8.5 to 8.6 s, one run each); each look's tile is drawn when first shown.
+- *Cost* (RTX 4070 laptop, 1920×1080, game camera): none to speak of in a frame. Both are compiled whichever is on, which
+  adds up to half a second to the first load; each look's tile is drawn when first shown.
 
 ### Research: waterbeds
 - Creeks sort what they carry: coarse stones stay where the water runs fast and shallow, fine ones settle where it
@@ -2234,7 +2342,7 @@ Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two vers
 (The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run. And the Exotic Dunes after it: 6.9,
 with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0. And the Beach: 8.3, with the Meadow at 7.0 and the Marsh at 10.7.
 And the Exotic Beach: 10.6, with the Meadow at 7.1, the Beach at 11.2 and the Marsh at 15.3, all four with another view of the game
-drawing beside them.)
+drawing beside them. And the four rocky maps: 7.2 to 8.2, with the Meadow at 6.4 and the Marsh at 11.1.)
 
 - **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
   and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
@@ -2288,7 +2396,7 @@ What keeps it short, for new shader code too:
 The water shader is what is left (about 9 s, the Stream's 10 s): it is long all through, and no one part of it is slow. What it works out several
 times over (the ripples at four points, the grooves beside it, and on the Beach the waves along the ray) is in such loops since the Beach came, which took
 an eighth off the Marsh's first load, a sixth off the Dunes' and about a fifth off the others'.
-Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s; to the Exotic Dunes, 4; to the Beach, 7; to the Exotic Beach, 4). Between the Marsh and the Dunes the one's
+Going to a water map for the first time from another holds the game up that long, once (to the Volcano, 3 s; to the Exotic Dunes, 4; to the Beach, 7; to the Exotic Beach, 4; to a rocky map, 2 to 3). Between the Marsh and the Dunes the one's
 water draws the other's till that has compiled (`waterNow`), so the game stands still for 3.3 s there, as before they were two, and not for 7.6.
 
 None of it changes the picture: 19 frames across the five maps (noon, dusk, night, rain, mown, raked) differ
@@ -2422,6 +2530,8 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/pinktest.mjs` | the Exotic Stream: its land the same to the code as on the screen, no rocks, the salt stirred and settling, pink let into the river and carried off, its light after dark, Glasswort, its weathers, and none of it on the other maps |
 | `node scripts/beachtest.mjs` | the Beach: its land the same to the code as on the screen, the tide by the hour, the waves in each weather and that none lies past the crest of the sand, what a stroke leaves on dry sand and where they run, spray at the boulders, the palms seen through, the grass, that nothing jumps between the sun's light and the moon's, and none of it on the other maps (`SHOW=1` prints what it measured) |
 | `node scripts/basalttest.mjs` | the Exotic Beach: its stone and its swell the same to the code as on the screen, the mound and the causeway with the deep on both sides, no holes in the stone, the swell in each weather, wet stone drying, where grass grows and what can be sown, what a stroke does, the spray and its sound, the fish and what frightens them, the light by day and by night, and none of it on the other maps (`SHOW=1` prints what it measured) |
+| `node scripts/rocktest.mjs` | the rocks: a map has all of its own whichever was open before it, every shape can be made, on the rocky maps they stand in the ground and leave the middle open, the cursor meets them where they are drawn, and the snow, sand or ash on them comes off under it and comes back, a faint stroke taking its share; on the Rocky Dunes: the cliff before the camera is seen through evenly, the cursor goes through it and meets the far ones, the grass is dry at every hour, a dune's shade and a rock's shadow are one, and the rain wets the sand on the rocks |
+| `node scripts/maps.mjs <folder> <map>[:weather][@hour][/yaw,..][*distance] ...` | stills of any map in the game camera, several ways round on one sheet each, to judge its layout by (`crag mesa:downpour@17.5/0,90*16`) |
 | `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |

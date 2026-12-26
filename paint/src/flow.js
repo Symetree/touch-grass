@@ -20,11 +20,11 @@
 // banks, where it catches and gathers. Leaves float down too, steered round the rocks the same way and
 // turned as the current turns, sometimes held against a rock or circling in an eddy for a while. All on
 // the CPU (where each is, how old), drawn as small quads lying on the water after its pass (floatVert,
-// floatFrag in shaders.js). The rocks, and their waterlines, are those of rocks.js.
+// floatFrag in shaders.js). The rocks are those of rocks.js, their waterlines those of their shapes (stones.js: rim).
 
 import * as THREE from 'three'
 import { streamC, streamDC, streamDDC, streamHW, courseNow } from './fields.js'
-import { rockF, shapeOf, softOf } from './rocks.js'
+import { RIMN } from './stones.js'
 
 const ROCK_STEP = 0.85 // the rocks are kept by where along the creek they lie, in stretches this long (m)
 const TAU = Math.PI * 2
@@ -49,29 +49,19 @@ export function noiseD(x, y, g) {
   g[1] = (k2 + k3 * ux) * duy
   return a + k1 * ux + k2 * uy + k3 * ux * uy
 }
-// A rock's waterline (rocks.js), cut from its shape at the water's level: the radius at NA bearings in the rock's
-// own frame, so how far outside it a point lies is a lookup. (Found by a few of Newton's steps, from where it was
-// last time)
-const NA = 32
-function shapeRock(rk, level) {
-  const sh = shapeOf(rk), k = softOf(rk), y = (level - rk.y) / rk.sy
+// A rock's waterline, cut from its shape at the water's level: the radius at NA bearings in the rock's
+// own frame, so how far outside it a point lies is a lookup. rim(rk, level, out): the shape's (stones.js)
+const NA = RIMN
+function shapeRock(rk, level, rim) {
   rk.sub = level - rk.top                // how deep the water stands over its top (< 0: it breaks the surface)
   rk.level = level
-  rk.above = rockF(sh, 0, y, 0, k) < -0.03
   rk.R = rk.Rmax = 0
-  if (!rk.above) return rk
-  const first = !rk.Re
   rk.Re ??= new Float32Array(NA + 1)
+  rk.above = rk.sub < 0 && rim(rk, level, rk.Re)
+  if (!rk.above) return rk
   let sum = 0, mx = 0
   for (let j = 0; j < NA; j++) {
-    const th = (j / NA) * TAU, dx = Math.cos(th), dz = Math.sin(th)
-    let R = first || rk.Re[j] <= 0.01 ? 0.8 : rk.Re[j]
-    for (let it = 0, n = first ? 6 : 3; it < n; it++) {
-      const f = rockF(sh, dx * R, y, dz * R, k), e = 0.01, s = (rockF(sh, dx * (R + e), y, dz * (R + e), k) - f) / e
-      R = Math.min(1.4, Math.max(0.02, R - f / Math.max(s, 0.3)))
-    }
-    rk.Re[j] = R
-    const m = R * Math.hypot(dx * rk.sx, dz * rk.sz)
+    const th = (j / NA) * TAU, m = (rk.Re[j] = Math.max(rk.Re[j], 0.02)) * Math.hypot(Math.cos(th) * rk.sx, Math.sin(th) * rk.sz)
     sum += m
     mx = Math.max(mx, m)
   }
@@ -122,7 +112,8 @@ function rng32(seed) {
 }
 
 // ---- the current and what it carries -----------------------------------------------------------
-export function createCurrent() {
+// rim: where the water cuts a rock (stones.js)
+export function createCurrent(rim) {
   // tuning (live: __paint.current.K)
   const K = {
     d0: 1.5,      // the wake's deficit just behind a rock (over 1: the water turns back, an eddy)
@@ -164,7 +155,7 @@ export function createCurrent() {
         if (Math.abs(at.ac) - 0.85 * Math.max(rk.sx, rk.sz) > at.hw + S.edge) continue
       }
       if (rk.credit === undefined) { rk.credit = 0; rk.ph0 = rk.h * TAU }
-      if (rk.level === undefined || Math.abs(rk.level - S.level) > 0.002) shapeRock(rk, S.level)
+      if (rk.level === undefined || Math.abs(rk.level - S.level) > 0.002) shapeRock(rk, S.level, rim)
       // the current it stands in (against the bank, what runs past its outer side), and its eddies' shedding
       // (Strouhal: 0.2 U / its width)
       const f = baseAt(rk.x, rk.z), q = Math.min(1, Math.max(0, (Math.abs(f.ac) - 0.6 * rk.R) / f.hw))

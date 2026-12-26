@@ -41,7 +41,7 @@ async function game(map = 'meadow') {
   const page = await blank()
   await page.goto(`${SITE}/?map=${map}`, { timeout: 60000 })
   await page.waitForFunction(() => window.__paint, { timeout: 60000 })
-  await page.evaluate(() => { __paint.P.tod.speed = 0; __paint.P.tod.hour = 12 })
+  await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map); __paint.P.tod.speed = 0; __paint.P.tod.hour = 12 }, map) // (a map out of the game has no address: SHELVED in params.js)
   return page
 }
 // the same once it may sound, with all its effects loaded

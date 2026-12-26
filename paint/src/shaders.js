@@ -1710,11 +1710,33 @@ void main() {
 `
 // mowing: rg = lean the mower left, a = time the grass is fully regrown again. Alpha is written
 // with MAX blending, so a weaker stroke never undoes a stronger, more recent cut.
+// Inside the mechanics tool (EACH; hosted.js) every spot grows back in just its own grass's time, whatever else the stroke
+// went over, and one grass (uEach.z) is passed over: it is never mown
+const OWN_END = /* glsl */ `
+#ifdef EACH
+uniform sampler2D uSpF, uSpT; // the species field (half as fine as this one, over the same ground) and the species' table
+uniform vec3 uEach; // now, the field's species, the one that isn't mown
+float ownEnd() {
+  vec4 s = texelFetch(uSpF, ivec2(gl_FragCoord.xy) / 2, 0);
+  float id = s.g > 0.5 ? s.g - 1.0 : s.r > 0.5 ? s.r - 1.0 : uEach.y;
+  if (abs(id - uEach.z) < 0.5) discard;
+  vec4 t = texelFetch(uSpT, ivec2(1, int(id + 0.5)), 0);
+  return uEach.x + t.x * (1.0 - t.y);
+}
+#endif
+`
 export const mowStampFrag = /* glsl */ `
 uniform vec4 uVal;
 in vec2 vLocal;
 out vec4 o;
-void main() { if (dot(vLocal, vLocal) > 1.0) discard; o = uVal; }
+${OWN_END}
+void main() {
+  if (dot(vLocal, vLocal) > 1.0) discard;
+  o = uVal;
+#ifdef EACH
+  o.a = ownEnd();
+#endif
+}
 `
 // The Dunes' rake: sand holds no wall steeper than about 34°, and what is dug slumps into a bowl. The field keeps only
 // when a spot was cut, and a groove shallows as that lies longer ago (snowCleared): so each stamp is dated further back
@@ -1726,6 +1748,7 @@ uniform vec4 uPack; // snow: the stamp's middle (world x, z), its radius (m), 1 
 uniform vec3 uLean; // which way is uphill (x, z), by how steep (0..1); the stamp's reach, in bowls
 in vec2 vLocal;
 out vec4 o;
+${OWN_END}
 float ph(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float pn(vec2 p) {
   vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
@@ -1751,6 +1774,10 @@ void main() {
   }
   // (r, in snow: that the brush itself was here, and when. The snow gives way further out, where the grass still stands)
   o = vec4(uPack.w > 0.5 && far < uVal.x ? uVal.z : 0.0, 0.0, uVal.z - uVal.y * unstep(1.0 - unstep(deep)), far < uVal.x ? uVal.w : 0.0);
+#ifdef EACH
+  float end = ownEnd();
+  if (far < uVal.x) o.a = end;
+#endif
 }
 `
 // Sand can't stand as a thin ridge: where two strokes' bowls meet, what is left between them slumps into both. So a
@@ -1884,6 +1911,40 @@ void main() {
   float keep = abs(cur - uVal.z) < 0.5 ? 0.0 : cur; // 0 = follows the field's species
   if (abs(cur - uVal.x) < 0.5) { o = vec4(keep, 0.0, 0.0, 0.0); return; }
   o = vec4(keep, uVal.x, uVal.y, 0.0);
+}
+`
+// The mechanics tool's cells (hosted.js) laid into the fields in one pass, however many there are: PART 0 the species field,
+// PART 1 the mower's. The cells are square, but nothing grows in squares: their borders are bent to and fro
+export const cellsFrag = /* glsl */ `
+uniform sampler2D uSrc, uCells; // uCells: r what is done to a cell (0 nothing, 1 it is sown, 2 it is set as it stands, 3 it is mown), g its species + 1 (0 the field's), b when it is grown again
+uniform vec4 uRect;
+uniform vec3 uPlot; // half the plot's side (m), a cell's side (m), cells to a side
+uniform vec2 uWhen; // now, the field's species + 1
+in vec2 vUv;
+out vec4 o;
+float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n12(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h12(i), h12(i + vec2(1, 0)), u.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), u.x), u.y);
+}
+vec2 bend(vec2 p, float f, float s) { return vec2(n12(p * f + s), n12(p * f + s + 41.7)) - 0.5; }
+void main() {
+  o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0);
+  vec2 p = uRect.xy + vUv * uRect.zw;
+  if (max(abs(p.x), abs(p.y)) >= uPlot.x) return;
+  p += (bend(p, 0.9 / uPlot.y, 3.1) * 1.1 + bend(p, 2.7 / uPlot.y, 17.3) * 0.6) * uPlot.y;
+  vec4 c = texelFetch(uCells, clamp(ivec2((p + uPlot.x) / uPlot.y), ivec2(0), ivec2(int(uPlot.z) - 1)), 0);
+  if (c.r < 0.5) return;
+#if PART == 0
+  if (c.r > 2.5) return;
+  if (c.r > 1.5) { o = c.g > 0.5 ? vec4(0.0, c.g, uWhen.x - 5000.0, 0.0) : vec4(0.0); return; } // (as sown, long ago: only what is sown stands on bare sand)
+  float cur = o.g > 0.5 ? o.g : o.r > 0.5 ? o.r : uWhen.y; // (as sowFrag)
+  float keep = abs(cur - uWhen.y) < 0.5 ? 0.0 : cur;
+  o = abs(cur - c.g) < 0.5 ? vec4(keep, 0.0, 0.0, 0.0) : vec4(keep, c.g, uWhen.x, 0.0);
+#else
+  if (c.r > 2.5) o.a = max(o.a, c.b);
+  else o.a = c.r > 1.5 ? c.b : 0.0;
+#endif
 }
 `
 export const fillFrag = /* glsl */ `

@@ -1,0 +1,252 @@
+// The page: the header, the field, and the tabs beside it. It only shows what sim.js holds and calls its actions.
+import '@fontsource-variable/inter-tight'
+import './style.css'
+import { createSim } from './sim.js'
+import { createField } from './field.js'
+import { icon } from './glyphs.js'
+import { line } from './icons.js'
+import { GRID, KEYS, SPECIES, RARITY, ELEMENTS, PLANETS, DROPS, RESEARCH, BUILD, TUNE, RULES } from './data.js'
+
+const SAVE = 'touch-grass-mechanics'
+let tab = 'Furnace'
+let sim, sowOn = false, sowHeld = false, speed = 1, paused = false
+const sowing = () => sowOn || sowHeld
+try { sim = createSim({ saved: localStorage.getItem(SAVE) }) } catch (e) { console.warn('The saved run could not be read; starting afresh.', e); sim = createSim({ seed: Date.now() }) }
+
+// ---- a small way to build the page: a function in place of a text or an attribute is read again as the run goes on -------
+const live = []
+function watch(read, write) {
+  let was
+  const f = () => { const v = read(); if (v !== was) write((was = v)) }
+  f()
+  live.push(f)
+}
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else {
+      const set = (x) => (k in el && typeof x !== 'string' ? (el[k] = x) : x === false || x == null ? el.removeAttribute(k) : el.setAttribute(k, x))
+      if (typeof v === 'function') watch(v, set)
+      else set(v)
+    }
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (typeof kid === 'function') { const t = document.createTextNode(''); watch(kid, (x) => (t.data = x)); el.append(t) }
+    else if (kid != null) el.append(kid)
+  }
+  return el
+}
+const S = () => sim.S
+const num = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : String(Math.floor(n + 1e-6)))
+const rate = (n) => `${n < 0 ? '−' : '+'}${Math.abs(n) >= 100 ? num(Math.abs(n)) : Math.abs(n).toFixed(1)}`
+const time = (t) => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(Math.floor(t) % 60).padStart(2, '0')}`
+const planet = () => S().planets[S().at]
+const button = (label, onclick, attrs) => h('button', { type: 'button', onclick: () => { onclick(); refresh() }, ...attrs }, label)
+
+// what a cost asks for; what is short is marked
+const NAMES = { el: (k) => k, drops: (k) => DROPS[k].name, seeds: (k) => `${SPECIES[k].name} seed` }
+function price(cost) {
+  const el = h('span', { class: 'price' })
+  watch(() => {
+    const c = cost(), parts = c.energy ? [[`${num(c.energy)} energy`, S().energy >= c.energy]] : []
+    for (const kind of ['el', 'drops', 'seeds']) for (const [k, n] of Object.entries(c[kind] ?? {})) parts.push([`${num(n)} ${NAMES[kind](k)}`, S()[kind][k] >= n])
+    return JSON.stringify(parts)
+  }, (text) => el.replaceChildren(...JSON.parse(text).map(([t, ok]) => h('span', { class: ok ? '' : 'short', title: ok ? null : 'Not enough yet' }, t))))
+  return el
+}
+
+// ---- the bar on top: the tools, the planet, the clock, the energy, and what the two machines are doing -----------------
+const setSow = (on) => { sowOn = on; refresh() }
+const setSpeed = (x) => { speed = x; paused = false; refresh() }
+const MACHINES = { furnace: 'Furnace', extractor: 'Extractor' }
+const queued = (m) => S()[m].reduce((t, b) => t + sim.secondsLeft(m, b), 0)
+const clock = (s) => (s < 60 ? `${Math.ceil(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${Math.ceil(s % 60)} s` : `${(s / 3600).toFixed(1)} h`)
+const share = (b) => (b ? `${((100 * b.done) / b.n).toFixed(1)}%` : '0%')
+const stalled = (m) => m === 'extractor' && S().extractor.length > 0 && S().energy < 0.05
+const header = h('header', { class: 'plate' },
+  h('div', { class: 'tools', role: 'group', 'aria-label': 'Tool' },
+    h('button', { type: 'button', title: 'Mow by dragging over the field (M)', 'aria-pressed': () => String(!sowing()), onclick: () => setSow(false) }, line('scissors', 26), 'Mow'),
+    h('button', { type: 'button', title: 'Sow by dragging over the field (hold S)', 'aria-pressed': () => String(sowing()), 'aria-expanded': () => String(sowing()), onclick: () => setSow(!sowOn) }, line('sprout', 26), 'Sow')),
+  h('div', { class: 'where' },
+    h('div', {}, h('h1', {}, () => PLANETS[S().at].name),
+      h('p', {}, () => (S().travel ? `In flight, landing in ${Math.ceil(S().travel.left)} s` : `${sim.clock(S().at).phase}, ${sim.weather(S().at).name.toLowerCase()}`))),
+    h('span', { class: 'badge', title: 'Planet number' }, () => S().at + 1)),
+  h('div', { class: 'time' },
+    h('div', { class: 'group', role: 'group', 'aria-label': 'Speed' },
+      h('button', { type: 'button', title: 'Pause (space)', 'aria-label': 'Pause', 'aria-pressed': () => String(paused), onclick: () => { paused = !paused; refresh() } }, line('pause', 15)),
+      [1, 4, 16, 60].map((x, i) => button(`${x}×`, () => setSpeed(x), { 'aria-pressed': () => String(!paused && speed === x), title: `Speed (${i + 1})` }))),
+    h('p', {}, () => `${paused ? 'Paused at' : 'Run time'} ${time(S().t)}`)),
+  h('div', { class: 'energy' }, h('b', {}, () => num(S().energy)), h('span', {}, () => (S().energy < 0.05 ? 'No energy, machines wait' : `energy, ${rate(sim.net())} a second`))),
+  h('div', { class: 'strip' }, Object.entries(ELEMENTS).map(([k, e]) => h('span', { title: `${e.name}, ${e.kind}` }, h('b', {}, k), ' ', () => num(S().el[k])))),
+  Object.entries(MACHINES).map(([m, name]) => h('button', { type: 'button', class: 'mini', title: `Open the ${name.toLowerCase()}`, style: () => `--done: ${share(S()[m][0])}`, onclick: () => { tab = name; refresh(); if (innerWidth <= 900) tabs.scrollIntoView({ block: 'start' }) } },
+    h('span', {}, name), h('span', {}, () => (m === 'extractor' && !S().built.extractor ? 'Not built' : stalled(m) ? 'No energy' : S()[m].length ? clock(queued(m)) : 'Empty')))),
+)
+
+// ---- field, and over it the grasses to sow, under the tools ------------------------------------------------------------
+let field = null
+const box = h('div', { class: 'box' }, h('p', { class: 'flight', hidden: () => !S().travel && !!field?.ready }, () => (field?.failed ? 'The field could not be drawn' : !field?.ready ? 'Growing the field' : S().travel ? `On the way to ${PLANETS[S().at].name}` : '')))
+field = createField(box, () => sim, { sowing, sow: setSow, speed: setSpeed })
+const seen = (k) => S().unlocked[k] || S().found[k] || S().grass[k] >= 1 || S().planets.some((P, p) => P && SPECIES[k].home === PLANETS[p].key)
+const ripeFor = (k) => S().unlocked[k] || (k !== 'solar' && sim.has(sim.unlockCost(k)))
+const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'Grass to sow', hidden: () => !sowing() || field.ui }, // (with the paint game's HUD open, its own list stands there)
+  KEYS.filter((k) => k !== 'wild').map((k) => {
+    const sp = SPECIES[k], home = PLANETS.find((p) => p.key === sp.home)?.name
+    return h('button', {
+      type: 'button', hidden: () => !seen(k), disabled: () => !ripeFor(k), 'aria-pressed': () => String(!!S().unlocked[k] && S().armed === k),
+      title: () => `${RARITY[sp.rarity]}${home ? `, at home on ${home}` : ''}${S().unlocked[k] ? '' : `. Unlocking takes ${sim.unlockCost(k).seeds[k]} of its seed`}`,
+      onclick: () => { if (S().unlocked[k] || sim.unlock(k)) { S().armed = k; sowOn = true } refresh() },
+    }, icon(k, 20), h('span', {}, sp.name), h('span', { class: 'n' }, () => (S().unlocked[k] ? num(S().seeds[k]) : ripeFor(k) ? 'Unlock' : `${num(S().seeds[k])} of ${sim.unlockCost(k).seeds[k]}`)))
+  }))
+const cell = () => {
+  const i = field.over(), P = planet()
+  if (i < 0 || !P || S().travel) {
+    if (!sowing()) return 'Drag over the field to mow. What you cut is kept for the furnace and the extractor.'
+    return S().unlocked[S().armed] ? `Sowing ${SPECIES[S().armed].name}, ${num(S().seeds[S().armed])} seed left` : 'Unlock a grass with its own seed, which comes from mowing it'
+  }
+  const key = KEYS[P.sp[i]], sp = SPECIES[key], g = P.g[i], left = (1 - g) / (sim.growth(key, S().at) * sim.weather(S().at).grow)
+  return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && sp.home !== PLANETS[S().at].key ? ', slow away from home' : ''}`
+}
+
+// ---- tabs ----------------------------------------------------------------------------------------------
+const section = (title, ...kids) => h('section', {}, h('h2', {}, title), kids)
+const row = (name, desc, cost, act, attrs = {}) => h('div', { class: 'row', ...attrs }, h('div', {}, h('h3', {}, name), h('p', {}, desc), cost), act)
+
+const SOURCES = ['Furnace', 'Biofuel', 'Solargrass', 'Life support', 'Bots', 'Extractor', 'Conveyor ships']
+const ship = [
+  section('Energy a second',
+    h('dl', { class: 'ledger' }, SOURCES.map((s) => h('div', { hidden: () => Math.abs(S().rates[s] ?? 0) < 0.05 }, h('dt', {}, s), h('dd', {}, () => rate(S().rates[s] ?? 0)))),
+      h('div', { class: 'sum' }, h('dt', {}, 'Net'), h('dd', {}, () => rate(sim.net()))))),
+  section('Build',
+    h('p', { class: 'note', hidden: () => S().research.bots > 0 || S().research.solar > 0 }, 'Research mowing bots or Solargrass to have something to build.'),
+    ['mower', 'sower', 'ship', 'solarseed'].map((id) => row(
+      () => { const P = planet(), n = P && { mower: P.bots.mower.length, sower: P.bots.sower.length, ship: P.ships }[id]; return n ? `${BUILD[id].name}, ${n} here` : BUILD[id].name },
+      BUILD[id].desc, price(() => sim.buildCost(id)),
+      button('Build', () => sim.build(id), { disabled: () => !!(BUILD[id].here && S().travel) || !sim.has(sim.buildCost(id)) }), { hidden: () => !sim.open(BUILD[id].needs) })),
+    h('label', { class: 'crop', hidden: () => !planet()?.bots.sower.length }, 'Sowing bots sow',
+      h('select', { onchange: (e) => { if (planet()) planet().crop = e.target.value || null }, value: () => planet()?.crop ?? '' },
+        h('option', { value: '' }, 'nothing'), KEYS.filter((k) => k !== 'wild').map((k) => h('option', { value: k, hidden: () => !S().unlocked[k], disabled: () => !S().unlocked[k] }, SPECIES[k].name))))),
+  section('Rare finds', h('ul', { class: 'finds' }, Object.entries(DROPS).map(([k, d]) => h('li', {}, h('span', {}, d.name, h('small', {}, d.hint)), h('b', {}, () => S().drops[k]))))),
+  section('Log', (() => {
+    const list = h('ol', { class: 'log' })
+    watch(() => { const l = S().log; return `${l.length} ${l[l.length - 1]?.t}` }, () => list.replaceChildren(...S().log.slice(-40).reverse().map((l) => h('li', { class: l.key ? 'key' : '' }, h('time', {}, time(l.t)), l.text))))
+    return list
+  })()),
+]
+
+// a machine: its queue in numbered slots, worked through from the first, and under it the grass there is
+const small = (n) => (n < 1 ? String(Math.round(n * 100) / 100) : n < 10 ? String(Math.round(n * 10) / 10) : num(n))
+function gives(m, k, n) {
+  if (m === 'furnace') return `${num(n * SPECIES[k].fuel * S().tune.fuel * (S().research.biofuel && S().el.C > 0 ? RULES.biofuel : 1))} energy`
+  return Object.entries(SPECIES[k].el).map(([e, x]) => `${e} ${small(n * x * S().tune.extract)}`).join(', ')
+}
+function slot(m, i) {
+  const b = () => S()[m][i], mark = h('span', { class: 'at' })
+  watch(() => b()?.key ?? '', (k) => mark.replaceChildren(k ? icon(k, 30) : String(i + 1)))
+  return h('li', { class: () => (b() ? (i ? '' : 'now') : 'empty'), style: () => `--done: ${i ? '0%' : share(b())}` }, mark,
+    h('div', {}, h('h3', {}, () => (b() ? SPECIES[b().key].name : 'Free'), h('small', {}, () => (b() ? `${num(Math.ceil(b().n - b().done))} grass` : ''))),
+      h('p', { hidden: () => !b() }, () => (b() ? `${gives(m, b().key, b().n - b().done)} to come` : ''))),
+    h('span', { class: 'left' }, () => (!b() ? '' : !i && stalled(m) ? 'No energy' : clock(sim.secondsLeft(m, b())))),
+    h('button', { type: 'button', class: 'x', hidden: () => !b(), 'aria-label': 'Take it out of the queue', title: 'Take it out; what is left goes back to the inventory', onclick: () => { sim.dequeue(m, i); refresh() } }, line('x', 15)))
+}
+const machine = (m, note) => [
+  section(['Queue', h('span', { class: 'sum' }, () => (S()[m].length ? `done in ${clock(queued(m))}` : ''))], h('ol', { class: 'queue' }, Array.from({ length: RULES.queue }, (_, i) => slot(m, i))),
+    h('p', { class: 'note' }, note)),
+  section('Inventory',
+    h('p', { class: 'note', hidden: () => KEYS.some((k) => S().grass[k] >= 1) }, 'No grass yet. Mow some and it is kept here.'),
+    h('ul', { class: 'stock' }, KEYS.filter((k) => !SPECIES[k].solar).map((k) => h('li', { hidden: () => !(S().grass[k] >= 1 || S().found[k]) },
+      icon(k, 30),
+      h('div', {}, h('h3', {}, SPECIES[k].name, h('b', {}, () => num(S().grass[k]))), h('p', {}, () => `${gives(m, k, 1)} each`)),
+      h('div', { class: 'group', role: 'group', 'aria-label': `Queue ${SPECIES[k].name}` }, [['+10', 10], ['+100', 100], ['All', Infinity]].map(([t, n]) =>
+        button(t, () => sim.enqueue(m, k, n), { disabled: () => S().grass[k] < 1 || !sim.room(m, k), title: () => (sim.room(m, k) ? null : 'The queue is full') }))))))),
+]
+const furnace = machine('furnace', () => `Burns ${sim.furnaceRate().toFixed(0)} common grass a second, rarer grass slower${S().research.biofuel ? ', as biofuel while there is carbon' : ''}.`)
+const extractor = [
+  h('div', { hidden: () => S().built.extractor > 0 }, row('Extractor', 'Takes elements out of grass, for research and building.', price(() => sim.buildCost('extractor')),
+    button('Build', () => sim.build('extractor'), { disabled: () => !sim.has(sim.buildCost('extractor')) }))),
+  h('div', { hidden: () => !S().built.extractor }, machine('extractor', () => `Works through ${RULES.extractor} common grass a second, rarer grass slower, for ${RULES.extractorUse} energy each.`)),
+]
+
+const research = ['Mechanics', 'Efficiencies'].map((group) => section(group, Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
+  const done = () => S().research[id] >= r.max
+  return row(() => (r.max > 1 ? `${r.name}, ${S().research[id]} of ${r.max}` : r.name), r.desc,
+    h('div', { hidden: done }, price(() => sim.researchCost(id))),
+    button(() => (done() ? 'Done' : sim.open(r.needs) ? 'Research' : `Needs ${RESEARCH[r.needs].name.toLowerCase()}`), () => sim.research(id), { disabled: () => done() || !sim.open(r.needs) || !sim.has(sim.researchCost(id)) }), { class: () => (done() ? 'row done' : 'row') })
+})))
+
+const total = (o) => Object.values(o).reduce((a, b) => a + b, 0)
+const planets = [
+  h('p', { class: 'note' }, 'Planets you have left go on growing, and their bots go on working.'),
+  PLANETS.map((pl, p) => {
+    const here = () => S().at === p, P = () => S().planets[p]
+    return row(() => `${p + 1}. ${pl.name}`, () => {
+      if (!P()) return S().planets[p - 1] || here() ? `Grows ${sim.natives[p].map((k) => SPECIES[k].name).join(', ')}` : `Reached from ${PLANETS[p - 1].name}`
+      const { bots, ships, depot, sp, g } = P(), solar = KEYS.indexOf('solar'), n = sp.reduce((a, k, i) => a + (k === solar && g[i] >= 1), 0)
+      const things = [[bots.mower.length, 'mowing bot'], [bots.sower.length, 'sowing bot'], [ships, 'conveyor ship']].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? 's' : ''}`)
+      return `${sim.clock(p).phase}, ${sim.weather(p).name.toLowerCase()}. ${things.join(', ') || 'No bots'}.${n ? ` ${n} Solargrass.` : ''}${here() ? '' : ` ${num(total(depot.grass))} grass waiting.`}`
+    }, h('div', { hidden: () => here() || !(P() || S().planets[p - 1]) }, price(() => sim.travelCost(p))),
+    button(() => (here() ? (S().travel ? 'In flight' : 'You are here') : P() ? 'Travel' : 'Land first time'), () => sim.travel(p), { disabled: () => !sim.reachable(p) || !sim.has(sim.travelCost(p)) }))
+  }),
+]
+
+function skip(s) { for (let i = 0; i < s * 10; i++) sim.step(0.1) }
+const give = (kind, n) => { for (const k in S()[kind]) S()[kind][k] += n }
+let sure = 0
+const tuning = [
+  section('Multipliers', h('p', { class: 'note' }, 'They act at once. Every other number is in src/data.js.'),
+    Object.entries(TUNE).map(([k, t]) => h('label', { class: 'slider' }, h('span', {}, t.name),
+      h('input', { type: 'range', min: '0.1', max: '5', step: '0.1', value: () => String(S().tune[k]), oninput: (e) => { S().tune[k] = +e.target.value; refresh() } }), h('output', {}, () => `${S().tune[k].toFixed(1)}×`))),
+    button('Back to 1×', () => { for (const [k, t] of Object.entries(TUNE)) S().tune[k] = t.v })),
+  section('Shortcuts', h('div', { class: 'wrap' },
+    button('Skip 1 minute', () => skip(60)), button('Skip 10 minutes', () => skip(600)),
+    button('+1k energy', () => (S().energy += 1e3)), button('+100k energy', () => (S().energy += 1e5)),
+    button('+100 of each element', () => give('el', 100)), button('+5 of each find', () => give('drops', 5)),
+    button('+100 of each seed', () => { give('seeds', 100); for (const k of KEYS) S().found[k] = true }))),
+  section('Run', button(() => (sure > performance.now() ? 'Press again to start over' : 'Start over'), () => {
+    if (sure < performance.now()) { sure = performance.now() + 3000; return }
+    sure = 0
+    const tune = { ...S().tune }
+    sim = createSim({ seed: Date.now() })
+    Object.assign(sim.S.tune, tune)
+    sowOn = false
+    save()
+  }), h('p', { class: 'note' }, 'The run is saved in this browser. Starting over keeps the multipliers.')),
+]
+
+const TABS = { Furnace: furnace, Extractor: extractor, Ship: ship, Research: research, Planets: planets, Tuning: tuning }
+const tabs = h('aside', {},
+  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(tab === t), onclick: () => { tab = t; refresh() } }, t))),
+  Object.entries(TABS).map(([t, kids]) => h('div', { class: 'panel', role: 'tabpanel', id: `panel-${t}`, 'aria-labelledby': `tab-${t}`, hidden: () => tab !== t }, kids)))
+
+document.getElementById('app').append(header, h('main', {}, seeds, box, h('p', { class: 'cell' }, () => cell())), tabs)
+
+// ---- keys, clock and saving -------------------------------------------------------------------------------
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select')) return
+  const key = e.key.toLowerCase()
+  if (key === 'm') setSow(false)
+  else if (key === 's') { if (!sowHeld) { sowHeld = true; refresh() } }
+  else if (key === ' ' && !e.target.closest('button')) { e.preventDefault(); paused = !paused; refresh() }
+  else if ('1234'.includes(key)) setSpeed([1, 4, 16, 60][key - 1])
+})
+// (S sows for as long as it is held, as in paint)
+const letGo = () => { if (sowHeld) { sowHeld = false; refresh() } }
+addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 's') letGo() })
+addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) letGo() })) // (not when the field in it has the keys: that passes them on)
+function refresh() { for (const f of live) f() }
+function save() { try { localStorage.setItem(SAVE, sim.pack()) } catch (e) { console.warn('The run could not be saved.', e) } }
+setInterval(save, 5000)
+addEventListener('pagehide', save)
+
+// (the run waits until there is a field to see it on)
+let last = performance.now(), owed = 0, shown = 0
+function frame(now) {
+  owed += paused || !field.ready ? 0 : (Math.min(now - last, 250) / 1000) * speed
+  last = now
+  for (; owed >= 0.1; owed -= 0.1) sim.step(0.1)
+  field.draw(now, { speed, paused })
+  if (now - shown > 120) { shown = now; refresh() }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+if (import.meta.env?.DEV) window.mech = { get sim() { return sim } }

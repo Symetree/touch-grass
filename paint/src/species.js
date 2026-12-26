@@ -27,6 +27,7 @@
 // florets turn the accent 'aged' and droop as it ripens.
 
 import { oklab, fromOklab } from './daylight.js'
+import { hosted, STAND_INS } from './standins.js'
 
 export const FORMS = ['tuft', 'cereal', 'panicle', 'runner', 'culm', 'spine']
 export const BUILT = new Set(['tuft', 'runner'])
@@ -107,6 +108,11 @@ export const SPECIES = [
     sweep: { from: 118, to: 28, chroma: 0.095, light: 0.8 },
     cut: { leaf: { len: [0.08, 0.2], curl: [0.05, 0.4], twist: 0.2, fall: 1.25, stiff: 0.7 } } }), // (juicy: short, heavy pieces)
 ]
+if (hosted) for (const [key, look] of Object.entries(STAND_INS)) {
+  const i = SPECIES.findIndex((s) => s.key === key), s = T({ ...SPECIES[i], ...look, key, form: 'tuft' })
+  if (i < 0) SPECIES.push(s)
+  else SPECIES[i] = s
+}
 export const SP = Object.fromEntries(SPECIES.map((s, i) => [s.key, i]))
 export const FESCUE = SP.fescue
 export const built = (s) => BUILT.has(s.form)

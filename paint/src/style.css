@@ -24,11 +24,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #080b08; fon
 #hud, .panel { -webkit-font-smoothing: antialiased; }
 canvas { display: block; cursor: var(--cur-mow, crosshair); }
 body.sowing canvas { cursor: var(--cur-sow, crosshair); }
+body.hosted .tools { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100vh - 84px); } /* (inside the mechanics tool: more grasses, in less room) */
+body.hosted .seeds { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #424242 transparent; }
+body.hosted .seeds button { flex: none; }
+body.beyond canvas { cursor: default; } /* (inside the mechanics tool: past its plot) */
 body.turning canvas { cursor: var(--cur-turn, grabbing); }
 svg.ico { display: block; flex: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
-#hud > * { pointer-events: auto; }
+#hud > :not(.dock) { pointer-events: auto; } /* (the dock's bars take the pointer, not the room between and under them) */
 
 /* the tools, and beside them the world's bar: 16 px in from the top and the left, and clear of the panel at the
    right. Without room for both side by side, the tools go under the bar */
@@ -166,6 +170,7 @@ body.clean #hud, body.clean #ref { display: none !important; }
 @media (max-width: 1271px) {
   .dock { flex-direction: column; }
   .tools { order: 1; }
+  body.hosted .tools { max-height: calc(100vh - 176px); }
 }
 /* narrower still, the time goes under the map and the weather */
 @media (max-width: 1051px) {
@@ -316,4 +321,4 @@ body.clean .panel:not(.open) { display: none; }
 .panel .looks .drop:hover { color: var(--fg); background: var(--hover); }
 .panel .looks h4 { padding: 4px 2px 6px; }
 .panel .looks .wide { width: 100%; margin-top: 14px; }
-.panel .looks .sure { color: #fecaca; background: #7f1d1d; }
+.panel .sure, .panel .sure:hover { color: #fecaca; background: #7f1d1d; }

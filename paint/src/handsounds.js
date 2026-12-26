@@ -23,11 +23,11 @@ export function createHandSounds(sound) {
   const own = (kind, grass) => [`${kind}/${grass}`, `${kind}/any`, `${kind}/fescue`].find(sound.has)
   const cuts = { kind: 'cut', how: SNIP, of: new Map(), wait: 0 }, seeds = { kind: 'plant', how: SOW, of: new Map(), wait: 0 }
   const touches = new Map() // name → { wait, hard, pan }: the hardest since it was last heard
-  let pressed = null
+  let pressed = null, quiet = false
   // these two go on for as long as the hand moves
   const brush = sound.layer('touch/brush', { dB: -10, low: 500, bus: 'effects', keep: true }), stir = sound.layer('touch/stir', { dB: -11, low: 250, bus: 'effects', keep: true })
 
-  const add = (g, grass, area) => g.of.set(grass, (g.of.get(grass) ?? 0) + area)
+  const add = (g, grass, area) => { if (!quiet) g.of.set(grass, (g.of.get(grass) ?? 0) + area) }
   const enough = (g) => [...g.of.values()].some((area) => area >= LEAST)
   function sing(g, dt, speed, pan) {
     g.wait -= dt
@@ -41,6 +41,8 @@ export function createHandSounds(sound) {
   }
 
   return {
+    // what is done from here on isn't the hand's (hosted.js: the bots'), and isn't heard, until this is taken back
+    hush(on) { quiet = on },
     // the button has gone down on the field, with this tool ('mow', 'sow') and grass
     press(tool, grass) { pressed = { tool, grass } },
     // grass of a species (its key, or 'reeds') has come off, or been sown, over so many m²
@@ -48,6 +50,7 @@ export function createHandSounds(sound) {
     sow(grass, area) { add(seeds, grass, area) },
     // it goes through something, hard (1: briskly); pan: where, if not where the hand is
     touch(name, hard, pan) {
+      if (quiet) return
       const it = touches.get(name) ?? { wait: 0, hard: 0 }
       if (hard > Math.max(it.hard, 0.06)) Object.assign(it, { hard, pan })
       touches.set(name, it)

@@ -36,6 +36,8 @@ import { SOUNDS } from './sounds.js'
 import { createAmbience } from './ambience.js'
 import { createHandSounds } from './handsounds.js'
 import { createUiSounds } from './uisounds.js'
+import { hosted } from './standins.js'
+import { createHosted, forTool } from './hosted.js'
 
 THREE.ColorManagement.enabled = false
 
@@ -43,7 +45,10 @@ THREE.ColorManagement.enabled = false
 // plants start from seed (shaders: plantAt)
 const SOW_CUT = 1.1
 const params = new URLSearchParams(location.search)
+if (hosted) forTool(DEFAULTS)
 const P = params.get('preset') ? merged(JSON.parse(decodeURIComponent(params.get('preset')))) : clone(DEFAULTS)
+// inside the mechanics tool (hosted.js), once all is set up: what it asks of the game, and is told by it
+let host = null
 
 // ---- renderer --------------------------------------------------------------------------------
 const canvas = document.getElementById('view')
@@ -383,8 +388,9 @@ const flowers = new THREE.Mesh(new THREE.BufferGeometry(), mat(S.flowerVert, S.f
 }))
 flowers.frustumCulled = false
 scene.add(flowers)
+const FLYING = { value: 0 } // (the clippings' own clock, inside the mechanics tool: the grass grows by the tool's there)
 // what comes off the grass as it is cut (clippings.js), and what it finds under it as it falls
-const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }, { uKinds: { value: null }, ...WAVEU }), {
+const clippings = createClippings(mat(S.clipVert, S.toneFrag, { side: THREE.DoubleSide }, { uKinds: { value: null }, ...WAVEU, ...(hosted && { uNow: FLYING }) }), {
   under: (x, z, o, slope) => underAt(x, z, o, slope),
   water: (x, z, o) => waterAt(x, z, o),
   keep: (p, i) => { if (running()) current.keep(p, i) },
@@ -1402,6 +1408,8 @@ const MAPS = {
   // a headland of basalt columns standing in deep water, grown over on top (basalt.js); the middle is where its causeway leaves it
   basalt: { name: 'Exotic Beach', land: [0, 0], kind: 8, field: 'fescue' },
 }
+// (inside the mechanics tool Wild grows on every map, and all the rest is sown into it)
+if (hosted) { for (const m of Object.values(MAPS)) delete m.field }
 const MAP_ORDER = ['meadow', 'snow', 'desert', 'marsh', 'stream', 'volcano', 'exotic', 'pink', 'beach', 'basalt']
 // oasis: the lowest ground by the middle of the Dunes (placeOasis), while on them
 const world = { map: 'meadow', field: null, oasis: null }
@@ -1962,6 +1970,7 @@ function toggleMap() { setMap(MAP_ORDER[(MAP_ORDER.indexOf(world.map) + 1) % MAP
 const wxOf = () => (world.map === 'snow' ? { list: WEATHER, at: P.snow } : world.map === 'desert' ? { list: DUST, at: P.sand } : world.map === 'volcano' ? { list: SMOKE, at: P.volcano } : world.map === 'exotic' ? { list: SHIMMER, at: P.exotic } : world.map === 'pink' ? { list: BRINE, at: P.pink } : world.map === 'beach' ? { list: SURF, at: P.beach } : world.map === 'basalt' ? { list: SURF, at: P.basalt } : rainy() ? { list: RAIN, at: P.marsh } : { list: SHOWERS, at: P.meadow })
 // a weather by its key, on the map you're on
 function setWeather(key) {
+  if (host) return host.ask('weather', key)
   wxOf().at.weather = key
   hud.map()
   panel.refresh()
@@ -1985,6 +1994,7 @@ function layRocks() {
   }, 150)
 }
 function onChange(kind) {
+  if (kind === 'all') host?.hold()
   // (a whole look, on a map with a grass of its own: the look's is for the other maps)
   if (kind === 'all' && world.field !== null) { world.field = P.species.field; P.species.field = MAPS[world.map].field }
   if (kind === 'lut' || kind === 'all') { lut.set(P.palette, null, P.steps); hud.swatches() }
@@ -2123,14 +2133,14 @@ const speedEl = hudEl.querySelector('[data-act=speed]')
 const mowEl = hudEl.querySelector('[data-act=mow]'), segEl = hudEl.querySelector('.tools .seg')
 const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]')
 // pick a map or a weather from its list; then hand the keys back to the field (W, M, space)
-mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
+mapEl.addEventListener('change', () => { if (host) host.ask('map', mapEl.value); else setMap(mapEl.value); mapEl.blur() })
 weatherEl.addEventListener('change', () => { setWeather(weatherEl.value); weatherEl.blur() })
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.seeds')
 // the species you can sow so far (forms not built yet are left out)
 swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"><i></i><span>${s.name}</span>${icon('check', 14)}</button>`).join('')
 const sow = { on: false }
 const sowing = () => sow.on || keys.has('s')
-todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; syncUniforms(); hud.clock() })
+todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; host?.ask('hour', P.tod.hour); syncUniforms(); hud.clock() })
 const hud = {
   clock() {
     todEl.value = P.tod.hour
@@ -2158,16 +2168,17 @@ const hud = {
   },
   // the world's speed, highlighted while it runs fast
   speed() {
-    speedEl.querySelector('b').textContent = `${state.speed}×`
-    speedEl.classList.toggle('on', state.speed > 1)
+    const x = host?.speed ?? state.speed
+    speedEl.querySelector('b').textContent = `${x}×`
+    speedEl.classList.toggle('on', x > 1)
   },
   // the map, and its weather, listed for that map
   map() {
     mapEl.value = world.map
-    const { list, at } = wxOf()
-    if (weatherEl.dataset.map !== world.map) {
-      weatherEl.innerHTML = list.map((c) => `<option value="${c.key}">${c.name}</option>`).join('')
-      weatherEl.dataset.map = world.map
+    const { list, at } = wxOf(), of = world.map + (host?.held ? ', held' : '')
+    if (weatherEl.dataset.map !== of) {
+      weatherEl.innerHTML = list.map((c) => `<option value="${c.key}">${c.name}</option>`).join('') + (host?.held ? '<option value="">let it change</option>' : '') // (held: only inside the mechanics tool, whose weather changes by itself)
+      weatherEl.dataset.map = of
     }
     weatherEl.value = at.weather
   },
@@ -2186,6 +2197,7 @@ function showRef() {
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
 // let the day run (a day in 12 minutes) or hold it
 function togglePlay() {
+  if (host) return host.ask('pace', P.tod.speed > 0 ? 0 : DEFAULTS.tod.speed)
   P.tod.speed = P.tod.speed > 0 ? 0 : 2
   P.tod.on = true
   syncUniforms()
@@ -2194,6 +2206,7 @@ function togglePlay() {
 // run the world 1× → 2× → 4× → 8× → 1× (frame() scales its clocks)
 const SPEEDS = [1, 2, 4, 8]
 function cycleSpeed() {
+  if (host) return host.ask('speed')
   state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length]
   hud.speed()
 }
@@ -2207,9 +2220,9 @@ hudEl.addEventListener('click', (e) => {
   if (!b) return
   if (b.dataset.act === 'play') togglePlay()
   if (b.dataset.act === 'speed') cycleSpeed()
-  if (b.dataset.act === 'sow') { sow.on = !sow.on; hud.swatches() }
-  if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.refresh() }
-  if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.refresh() }
+  if (b.dataset.act === 'sow') { sow.on = !sow.on; host?.ask('sow', sow.on); hud.swatches() }
+  if (b.dataset.act === 'mow') { sow.on = false; host?.ask('sow', false); P.interact.drag = 'mow'; hud.swatches(); panel.refresh() }
+  if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; host?.ask('seed', b.dataset.sp); hud.swatches(); panel.refresh() }
 })
 const keys = new Set()
 // a shortcut sounds as its button does (M and W as what is picked from their lists)
@@ -2218,7 +2231,7 @@ const keySounds = {
   t: () => uiSound.press(playEl), f: () => uiSound.press(speedEl), '`': () => uiSound.press(panel.el.querySelector('.head')),
 }
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return
+  if (hosted || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return // (hosted: the tool has the keys)
   if (e.key === 'c' || e.key === 'C') toggleCam()
   if (e.key === 't' || e.key === 'T') togglePlay()
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
@@ -2231,7 +2244,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 's' || e.key === 'S') hud.swatches()
   if (!e.repeat) keySounds[e.key.toLowerCase()]?.()
 })
-window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === 's' || e.key === 'S') hud.swatches() })
+window.addEventListener('keyup', (e) => { if (hosted) return; keys.delete(e.key.toLowerCase()); if (e.key === 's' || e.key === 'S') hud.swatches() })
 window.addEventListener('blur', () => keys.clear())
 
 // picking: walk the camera ray onto the terrain
@@ -2558,6 +2571,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     }
     tornAt = [x, z]
   }
+  if (hosted) fields.ownTimes(state.now, SP[P.species.field], SP.solar, spTable.tex)
   if (sowId < 0 && !molten) {
     // the stamps of a stroke are circles 15 cm apart, and their rim scallops a trench's wall; the field
     // is stamped every 4 cm between them, so the wall runs straight (what is cut is the same either way)
@@ -2578,7 +2592,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     const a = R * 2.2 + 0.3, b = slumps?.box ?? [Infinity, Infinity, -Infinity, -Infinity]
     slumps = { box: [Math.min(b[0], x - a), Math.min(b[1], z - a), Math.max(b[2], x + a), Math.max(b[3], z + a)], until: state.time + SLUMPS }
   }
-  const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), after = smooth(0, 1, 1 - k)
+  const until = state.now + (sowId < 0 ? RG * k : SOW_CUT), keep = hosted && sowId < 0 ? SP.solar : -1, after = smooth(0, 1, 1 - k)
   // what lies about there already is chopped as it is swept up again, and what is cut now comes off it
   const swift = pointer.down ? Math.min(6, Math.hypot(trail.vx, trail.vz)) : 2.2 // (m/s)
   if (dx || dz) clippings.stir(x, z, R, dx * swift, dz * swift, k * P.clip.stir, k > 0.3)
@@ -2594,11 +2608,13 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       if (cx * cx + cz * cz > R * R) continue
       // how what grows here stood: how far it had grown back since it was last cut, how far it had come from seed
       const key = cellKey(i, j), id = speciesAt(key), last = cutAt.get(key) ?? -Infinity, back = grownAt(key, id), seed = seedAt(key)
+      if (id === keep) continue // (it isn't mown)
+      const end = hosted && sowId < 0 ? state.now + regrowS(P, id) : until // (each in its own time there)
       const has = desert ? (sown.has(key) ? 1 : smooth(th - 0.12, th + 0.12, 0.8 * vegAt((i + 0.5) * CELL, (j + 0.5) * CELL))) : rainy()
         ? smooth(U.uMarsh.value.z - 0.03, U.uMarsh.value.z + 0.06, terrainHeight((i + 0.5) * CELL, (j + 0.5) * CELL)) // the pools' beds are bare
         : above
-      if (sowId >= 0 ? id === sowId : last >= until) continue
-      cutAt.set(key, Math.max(last, until))
+      if (sowId >= 0 ? id === sowId : last >= end) continue
+      cutAt.set(key, Math.max(last, end))
       if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
       // the grass cut here flies off from this very cell, as tall as it stood
       if (back - after <= 0.02 || has * seed.share < 0.02) continue
@@ -2680,9 +2696,10 @@ function strokeTo(h) {
   const R = brushR(tool)
   for (let i = 1; i <= n; i++) {
     const x = from.x + (dx * i) / n, z = from.z + (dz * i) / n
-    const k = reachAt(x, z) // the brush weakens as it moves into the blur
+    const k = host ? host.reach(x, z) : reachAt(x, z) // the brush weakens as it moves into the blur
     if (k < 0.01) continue
-    if (tool === 'mow') mowStamp(x, z, R, dir[0], dir[1], k)
+    if (host && tool === 'sow') { host.sow(x, z); continue } // (it knows what seed there is)
+    if (tool === 'mow') { mowStamp(x, z, R, dir[0], dir[1], k); host?.mow(x, z) }
     else if (tool === 'sow') sowStamp(x, z, R * Math.sqrt(k), dir[0], dir[1])
     else fields.paintAt(x, z, R, (tool === 'lighten' ? 0.012 : -0.012) * k)
   }
@@ -3264,9 +3281,10 @@ function frame(now) {
   // and the clippings. The camera, the cursor and its push (state.dt) and the frame pacing stay real-time.
   const worldDt = dt * state.speed
   if (!state.paused) state.time += worldDt
-  state.now += worldDt
+  if (hosted) FLYING.value += worldDt // (state.now is the tool's: hosted.js)
+  else state.now += worldDt
   state.dt = dt
-  if (P.tod.on && P.tod.speed > 0) {
+  if (!hosted && P.tod.on && P.tod.speed > 0) {
     P.tod.hour = (P.tod.hour + (worldDt * P.tod.speed) / 60) % 24
     if (Math.abs(P.tod.hour - day.applied) > 0.004) { syncUniforms(); hud.clock() }
   }
@@ -3278,12 +3296,13 @@ function frame(now) {
     stepMeadow(worldDt)
   }
   const wd = U.uWind.value.x * 0.9 // (as the weather has it: a sandstorm carries them off)
-  clippings.update(worldDt, state.now, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
+  clippings.update(worldDt, hosted ? FLYING.value : state.now, U.uWindDir.value.x * wd, U.uWindDir.value.y * wd)
   keyMove(dt)
   if (P.view.camera === 'low') controls.update()
   else placeGame(dt)
   followCursor(dt)
   easeCursor(dt)
+  host?.frame(dt)
   render()
   drawCurrent()
   probeTake()
@@ -3361,7 +3380,7 @@ function hear(dt) {
 
 // ---- go ----------------------------------------------------------------------------------------
 const music = createMusic(SONGS, P.music, createBanner(hudEl))
-const panel = createPanel(P, onChange, music, { clear: () => clearField(), cam: () => toggleCam(), map: () => world.map, grass: () => (world.field === null ? null : { here: MAPS[world.map].field, elsewhere: world.field }) })
+const panel = createPanel(P, onChange, music, { clear: () => (host ? host.ask('clear') : clearField()), cam: () => toggleCam(), map: () => world.map, grass: () => (world.field === null ? null : { here: MAPS[world.map].field, elsewhere: world.field }) })
 if (params.has('clean')) document.body.classList.add('clean')
 resize()
 if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
@@ -3372,6 +3391,48 @@ if (params.get('map') === 'desert' || params.get('map') === 'dunes') setMap('des
 if (MAPS[params.get('map')] && params.get('map') !== 'meadow') setMap(params.get('map'))
 if (params.get('view')) setView(params.get('view'))
 else if (params.get('cam') === 'low') { P.view.camera = 'low'; onChange('camera') }
+if (hosted) {
+  // a cell of the tool's plot, by the game's own cells: how it stands from here on. id: its species; at: when that was sown
+  // (undefined: it stands as it was, null: long ago); end: when it is grown again
+  const setCell = (x0, z0, n, id, at, end) => {
+    const i0 = Math.round(x0 / CELL), j0 = Math.round(z0 / CELL), field = SP[P.species.field]
+    for (let i = i0; i < i0 + n; i++) for (let j = j0; j < j0 + n; j++) {
+      const key = cellKey(i, j)
+      if (at === null && id === field) sown.delete(key)
+      else if (at !== undefined) { const cur = at === null ? -1 : speciesAt(key); sown.set(key, { old: cur === field ? -1 : cur, id, at: at ?? -1e6 }) }
+      if (end !== undefined) cutAt.set(key, end)
+    }
+    if (at !== undefined && SPECIES[id].form === 'runner') for (let i = i0 - 3; i < i0 + n + 3; i++) for (let j = j0 - 3; j < j0 + n + 3; j++) {
+      const key = cellKey(i, j)
+      if (!runnerCells.has(key)) { runnerCells.set(key, [i, j]); tref.dirty = true }
+    }
+  }
+  // what can stand at (x, z): 0 nothing (water, magma, a rock), 1 only what is sown there (bare sand or ash), 2 grass
+  const _o = {}
+  const groundAt = (x, z) => {
+    _o.y = terrainHeight(x, z)
+    if (magmaAt(x, z) < 0.05 || (world.map === 'exotic' ? forms : rocks).topAt(x, z, _o)) return 0
+    if (!takesRoot(x, z) || ((world.map === 'pink' || world.map === 'beach') && levelAt(x, z, terrainHeight(x, z)) > terrainHeight(x, z) + 0.004)) return 0
+    if (rainy()) return _o.y < U.uMarsh.value.z + 0.015 ? 0 : 2
+    return dusty() && 0.8 * vegAt(x, z) < 0.85 - 0.6 * dustP().grass ? 1 : 2
+  }
+  // a cut or a sowing that isn't the hand's: the hand's own stroke goes on after it as it was
+  const aside = (fn) => {
+    const was = [fieldLast, splashAt, sandAt, tornAt, spatAt]
+    handSound.hush(true)
+    fn((x, z) => { fieldLast = null; splashAt = sandAt = tornAt = spatAt = [x, z] })
+    handSound.hush(false)
+    ;[fieldLast, splashAt, sandAt, tornAt, spatAt] = was
+  }
+  host = createHosted({
+    THREE, P, U, SPECIES, SP, state, pointer, keys, scene, sow, fields, day, lut, handSound, panel, hud, sync: syncUniforms, clear: clearField, setMap,
+    shortcuts: { c: toggleCam, t: togglePlay, f: cycleSpeed, w() { uiSound.play('pick'); cycleWeather() } }, keySounds,
+    setCell, groundAt, aside, mowStamp, standsAt: groundY,
+    grown(until) { cutUntil = Math.max(cutUntil, until) },
+  })
+  setGame({ dist: P.cam.maxDist }) // (as much of the plot as can be seen)
+  window.__host = host
+}
 requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing

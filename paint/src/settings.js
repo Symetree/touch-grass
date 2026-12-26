@@ -7,6 +7,7 @@
 // the blades, 'lut' the ramp, 'size' the targets, 'music' and 'sound' set theirs, 'live' nothing. `maps` and `when` say
 // where a row has any effect.
 import { SPECIES, built } from './species.js'
+import { hosted } from './standins.js'
 
 // a number on a slider; unit: shown after it
 const num = (key, name, min, max, step, unit = '', more = {}) => ({ type: 'num', key, name, min, max, step, unit, redo: 'live', ...more })
@@ -558,5 +559,7 @@ export const TABS = [
   // (saved looks, and the look as text: panel.js)
   { id: 'looks', name: 'Looks', icon: 'looks', sections: [] },
 ]
+// (what the mechanics tool decides, when the game runs inside it: hosted.js)
+if (hosted) for (const t of TABS) for (const s of t.sections) s.rows = s.rows.filter((r) => !['species.field', 'species.speed', 'volcano.fires'].includes(r.key))
 // the one setting that stands with the player
 export const VOLUME = num('music.volume', 'Volume', 0, 1, 0.01, '', { redo: 'music' })

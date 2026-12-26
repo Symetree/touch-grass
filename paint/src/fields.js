@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, frothFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, shoreBakeFrag, columnVert, columnFrag, swashFrag, DUNE, COURSES } from './shaders.js'
+import { paintBakeFrag, coverBakeFrag, dynBakeFrag, terrainBakeFrag, bakeVert, stampVert, mowStampFrag, rakeStampFrag, slumpFrag, washFrag, seaWetFrag, frothFrag, handStampFrag, fillFrag, pushSimFrag, waveSimFrag, sowFrag, cellsFrag, shoreBakeFrag, columnVert, columnFrag, swashFrag, DUNE, COURSES } from './shaders.js'
 import { rows, LUT_ROWS, SPECIES, TAB_W, table } from './species.js'
+import { hosted } from './standins.js'
 import { exotic, exoH, exoVeg } from './exotic.js'
 import { beachH, beachVeg } from './beach.js'
 import { basalt, basaltH, basaltVeg, COL, SWELLU } from './basalt.js'
@@ -442,8 +443,11 @@ export function createFields(renderer, rock) {
   }
   const dynMats = [mat(dynBakeFrag, dynU), mat(dynBakeFrag, dynU, bakeVert, { defines: { TUFTS: 1 } })] // (1: the Dunes')
   const stamp = new THREE.Vector4()
+  // (inside the mechanics tool each spot grows back in its own grass's time: EACH)
+  const EACH = { uSpF: { value: null }, uSpT: { value: null }, uEach: { value: new THREE.Vector3() } }, each = hosted ? { defines: { EACH: 1 } } : {}
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
-  const mowStamp = mat(mowStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() } }, stampVert, {
+  const mowStamp = mat(mowStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() }, ...EACH }, stampVert, {
+    ...each,
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
     blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
@@ -452,7 +456,8 @@ export function createFields(renderer, rock) {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor,
     blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
   })
-  const rakeStamp = mat(rakeStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() }, uLean: { value: new THREE.Vector3() }, uPack: { value: new THREE.Vector4() } }, stampVert, {
+  const rakeStamp = mat(rakeStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() }, uLean: { value: new THREE.Vector3() }, uPack: { value: new THREE.Vector4() }, ...EACH }, stampVert, {
+    ...each,
     blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   })
   const slumpMat = mat(slumpFrag, { uSrc: { value: null }, uNear: { value: new THREE.Vector4() }, uSlump: { value: new THREE.Vector4() } })
@@ -490,6 +495,8 @@ export function createFields(renderer, rock) {
   }
   const waveMats = [mat(waveSimFrag, waveU), mat(waveSimFrag, waveU, bakeVert, { defines: { SALT: 1 } })] // (1: the Exotic Stream's, on its own course)
   const sowMat = mat(sowFrag, { uSrc: { value: null }, uStamp: { value: new THREE.Vector4() }, uVal: { value: new THREE.Vector4() } })
+  const cellsU = { uSrc: { value: null }, uCells: { value: null }, uRect: { value: W.edit.rect }, uPlot: { value: new THREE.Vector3() }, uWhen: { value: new THREE.Vector2() } }
+  const cellsMats = [0, 1].map((PART) => mat(cellsFrag, cellsU, bakeVert, { defines: { PART } }))
   const shift = mat(/* glsl */ `
     uniform sampler2D uSrc;
     uniform vec2 uOff;
@@ -521,7 +528,7 @@ export function createFields(renderer, rock) {
     if (loose(kind)) all.push([coverMats[kind], coverRT])
     if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]], [frothMat, frothRT])
     if (kind === 8) all.push([columnMats[1], topsRT], [swashMat, swashRT[0]], [frothMat, frothRT])
-    for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift]) all.push([m, mowRT[0]]) // (any field's target will do)
+    for (const m of [mowStamp, rakeStamp, slumpMat, sowMat, handStamp, shift, ...(hosted ? cellsMats : [])]) all.push([m, mowRT[0]]) // (any field's target will do)
     for (const [m, rt] of all) {
       quad.material = m
       renderer.setRenderTarget(rt)
@@ -840,6 +847,24 @@ export function createFields(renderer, rock) {
     cur.sp = 1 - cur.sp
     bake(sowMat, spRT[cur.sp])
   }
+  // the mechanics tool's (hosted.js). ownTimes: for the stamps, by what each spot is grown back (EACH: now, the field's species, the one
+  // that isn't mown; the species' table)
+  function ownTimes(now, fieldId, keep, tab) {
+    EACH.uEach.value.set(now, fieldId, keep)
+    EACH.uSpT.value = tab
+    EACH.uSpF.value = spRT[cur.sp].texture
+  }
+  // and what has become of its cells (cellsFrag), all of them at once. plot: { half, cell, n }
+  function setCells(tex, plot, now, fieldId) {
+    cellsU.uCells.value = tex
+    cellsU.uPlot.value.set(plot.half, plot.cell, plot.n)
+    cellsU.uWhen.value.set(now, fieldId + 1)
+    for (const [i, key, rts] of [[0, 'sp', spRT], [1, 'mow', mowRT]]) {
+      cellsU.uSrc.value = rts[cur[key]].texture
+      cur[key] = 1 - cur[key]
+      bake(cellsMats[i], rts[cur[key]])
+    }
+  }
   function paintAt(x, z, radius, amount) {
     handStamp.uniforms.uAmount.value = amount
     stampAt(handStamp, handRT[cur.hand], x, z, radius)
@@ -881,7 +906,7 @@ export function createFields(renderer, rock) {
     spTex: () => spRT[cur.sp].texture,
     spRT: () => spRT[cur.sp],
     swashRT: () => swashRT[swashAt],
-    sowAt, clearSpecies,
+    sowAt, clearSpecies, ownTimes, setCells,
     uMagL, raise, compileAhead, bakePaint, paintMean, bakeDyn, setLand, setBare, stepSwash, follow, mowAt, burnAt, rakeAt, slump, wash, soak, paintAt, clearHand, clearMow,
   }
 }

@@ -4,6 +4,7 @@ import { icon } from './ui.js'
 import { DEFAULTS, clone, merged } from './params.js'
 import { TABS, VOLUME } from './settings.js'
 import { createPlayer } from './player.js'
+import { hosted } from './standins.js'
 
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
@@ -36,7 +37,7 @@ export function createPanel(P, onChange, music, tools = {}) {
   }
 
   const root = make('aside', 'panel', `
-    <button class="head" aria-expanded="false" title="\` opens and shuts it">${icon('notes')}<b>Field notes</b>${icon('chevron', 16)}</button>
+    <button class="head" aria-expanded="false" title="${hosted ? 'opens and shuts it' : '` opens and shuts it'}">${icon('notes')}<b>Field notes</b>${icon('chevron', 16)}</button>
     <div class="inside">
       <div class="devtools">
         <button data-do="clear" title="clear the mowing, sowing and painting">${icon('clear', 16)}Clear field</button>
@@ -252,6 +253,19 @@ export function createPanel(P, onChange, music, tools = {}) {
     if (!panes.music.hidden) { volume.show(); player.draw() }
   }
 
+  // asks once more before it does what cannot be undone
+  function sure(b, act) {
+    const says = b.innerHTML
+    let back
+    b.onclick = () => {
+      clearTimeout(back)
+      const again = b.classList.toggle('sure')
+      b.innerHTML = again ? '<span>Sure?</span>' : says
+      if (again) back = setTimeout(() => { b.classList.remove('sure'); b.innerHTML = says }, 3000)
+      else act()
+    }
+  }
+
   // ---- looks: all the settings, kept under a name, or as text ----
   function looks() {
     const el = make('div', 'looks', `
@@ -261,18 +275,6 @@ export function createPanel(P, onChange, music, tools = {}) {
       <div class="pair"><button data-do="copy">${icon('copy', 15)}<span>Copy</span></button><button data-do="paste">${icon('paste', 15)}<span>Paste</span></button></div>
       <button class="wide" data-do="reset">${icon('reset', 15)}<span>Reset everything</span></button>`)
     const list = el.querySelector('ul'), name = el.querySelector('input')
-    // asks once more before it does what cannot be undone
-    const sure = (b, act) => {
-      const says = b.innerHTML
-      let back
-      b.onclick = () => {
-        clearTimeout(back)
-        const again = b.classList.toggle('sure')
-        b.innerHTML = again ? '<span>Sure?</span>' : says
-        if (again) back = setTimeout(() => { b.classList.remove('sure'); b.innerHTML = says }, 3000)
-        else act()
-      }
-    }
     const say = (b, text) => { const s = b.querySelector('span'), was = s.dataset.was ??= s.textContent; s.textContent = text; setTimeout(() => { s.textContent = was }, 1500) }
     // the look as it is now. (A map's own grass stays with the map)
     const now = () => { const look = clone(P), g = tools.grass?.(); if (g) look.species.field = g.elsewhere; return look }
@@ -355,6 +357,7 @@ export function createPanel(P, onChange, music, tools = {}) {
   find.onkeydown = (e) => { if (e.key !== 'Escape') return; if (find.value) { find.value = ''; find.oninput() } else find.blur() }
   wipe.onclick = () => { find.value = ''; find.oninput() }
   for (const b of root.querySelectorAll('.devtools button')) b.onclick = () => tools[b.dataset.do]?.()
+  if (hosted) sure(root.querySelector('[data-do=clear]'), tools.clear) // (there it is a run that is cleared)
 
   // a click leaves the keyboard to the game, and so does a slider let go; keys pressed in here stay here
   root.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault() })

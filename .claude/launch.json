@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--prefix", "paint"],
       "port": 5190
+    },
+    {
+      "name": "mechanics",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--prefix", "mechanics"],
+      "port": 5191
     }
   ]
 }

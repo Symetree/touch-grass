@@ -1,6 +1,7 @@
 // The game's own list for every <select>, the HUD's and the panel's alike, in place of the browser's. The
 // select stays what it was (it holds the value, sends 'change' and takes the keyboard's focus); style.css
 // lets the pointer through it to its box, and a press there, or a key on the select, opens the list here.
+// The select tells of it: 'listopen', 'listclose'.
 import { icon } from './ui.js'
 
 const HOST = '.pick' // the box around a select
@@ -55,6 +56,7 @@ function show(select, byKey) {
     list.remove()
     if (!sheet.dataset.down) sheet.remove()
     if (toSelect) select.focus({ preventScroll: true })
+    select.dispatchEvent(new Event('listclose', { bubbles: true }))
   }
   const choose = (i) => {
     const changed = i !== select.selectedIndex
@@ -106,6 +108,7 @@ function show(select, byKey) {
   open = { select, close }
   list.focus({ preventScroll: true })
   go(Math.max(0, select.selectedIndex))
+  select.dispatchEvent(new Event('listopen', { bubbles: true }))
 }
 
 const pressed = (e) => e.target.closest?.(HOST)?.querySelector('select')

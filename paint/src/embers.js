@@ -11,18 +11,19 @@
 // glows is drawn apart from what doesn't, out of the same list: it lowers the scene's alpha as the magma does (so it lies in
 // the glow), and smoke in front of either covers that again.
 import * as THREE from 'three'
-import { lavaC, lavaDC, lavaHW, lavaEdge } from './fields.js'
+import { lavaC, lavaDC, lavaHW, lavaReach, lavaEdgeNow } from './fields.js'
 
 export const KIND = { SPARK: 0, MELT: 1, FLAME: 2, SMOKE: 3, PUFF: 4 } // (emberVert's)
-const FAR = 9.5 // how far off the focus they start (m): past that the blur has them
+const FAR = 15 // how far off the focus they start (m): past that the blur has them
 const lerp = (a, b, t) => a + (b - a) * t
 // how each lies over the scene (premultiplied); the scene's alpha is 1 less what glows there
 const over = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }
 export const GLOWING = { ...over, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }
 export const SMOKY = { ...over, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, defines: { SMOKY: 1 } }
 
-// ground(x, z): the land's height; tear(x, z, R, k): opens the magma's crust there (lava.js)
-export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
+// ground(x, z): the land's height; tear(x, z, R, k): opens the magma's crust there (lava.js); popped(x, z, k): gas has broken
+// through it there, k strong
+export function createEmbers(glowing, smoky, { ground, tear, popped = () => {} }, max = 1536) {
   const geo = new THREE.InstancedBufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3))
   geo.setIndex([0, 1, 2, 2, 1, 3])
@@ -76,26 +77,29 @@ export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
   let pops = 0.5, strays = 0.3
   function step(dt, t, w) { // w: x, z the focus; sparks: how many (1 a middling day's)
     if (w.sparks > 0) {
-      for (pops -= dt * 0.55 * w.sparks; pops < 0; pops += 0.4 + 1.3 * rnd()) {
+      for (pops -= dt * 0.85 * w.sparks; pops < 0; pops += 0.4 + 1.3 * rnd()) {
         const [x, z] = spot(w, 0.35)
         pop(x, z, t, lerp(0.6, 1.25, rnd()))
       }
-      for (strays -= dt * 3 * w.sparks; strays < 0; strays += 0.35 + 1.3 * rnd()) {
+      for (strays -= dt * 4.7 * w.sparks; strays < 0; strays += 0.35 + 1.3 * rnd()) {
         const [x, z] = spot(w, 0.86)
-        spark(x, 0.02, z, t + 0.2 * rnd(), 0.5, 0.7)
+        spark(x, ground(x, z) + 0.02, z, t + 0.2 * rnd(), 0.5, 0.7)
       }
     }
   }
   // somewhere on the magma near the focus; side: how much of it lies by the banks (0..1)
   function spot(w, side) {
     const x = w.x + (rnd() + rnd() - 1) * FAR, dc = lavaDC(x), il = 1 / Math.sqrt(1 + dc * dc)
-    const ac = lavaHW(x) * (rnd() < 0.5 ? -1 : 1) * (rnd() < side ? 0.78 + 0.16 * rnd() : 0.8 * rnd())
+    const s = rnd() < 0.5 ? -1 : 1, hw = lavaHW(x), wide = hw + lavaReach(x - dc * il * s * hw, lavaC(x) + il * s * hw) // (wider when it has risen)
+    const ac = wide * s * (rnd() < side ? 0.78 + 0.16 * rnd() : 0.8 * rnd())
     return [x - dc * il * ac, lavaC(x) + il * ac]
   }
   function pop(x, z, t, k) {
+    const y = ground(x, z)
     tear(x, z, 0.16 + 0.14 * k, 0.17 + 0.07 * k)
-    for (let i = some(4 * k); i > 0; i--) spark(x + (rnd() - 0.5) * 0.1, 0.02, z + (rnd() - 0.5) * 0.1, t + 0.35 * rnd() * rnd(), 0.9 + 0.9 * k)
-    for (let i = some(1.7 * k); i > 0; i--) blob(x + (rnd() - 0.5) * 0.06, 0.01, z + (rnd() - 0.5) * 0.06, t + 0.06 * rnd(), 1 + 0.9 * k)
+    popped(x, z, k)
+    for (let i = some(4 * k); i > 0; i--) spark(x + (rnd() - 0.5) * 0.1, y + 0.02, z + (rnd() - 0.5) * 0.1, t + 0.35 * rnd() * rnd(), 0.9 + 0.9 * k)
+    for (let i = some(1.7 * k); i > 0; i--) blob(x + (rnd() - 0.5) * 0.06, y + 0.01, z + (rnd() - 0.5) * 0.06, t + 0.06 * rnd(), 1 + 0.9 * k)
   }
   // ---- by hand ----------------------------------------------------------------------------------------------
   // a stroke tears the crust at (x, z), R across, going (dx, dz) (0, 0: a tap); hard: 1 a brisk one
@@ -103,11 +107,11 @@ export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
     const tap = !dx && !dz
     for (let i = some((tap ? 13 : 2.6) * hard); i > 0; i--) {
       const a = rnd() * 6.283, r = R * (0.2 + 0.7 * rnd()), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r
-      if (lavaEdge(px, pz) < -0.04) blob(px, 0.01, pz, t + 0.05 * rnd(), lerp(1.1, 2.3, rnd()) * Math.sqrt(hard), dx, dz)
+      if (lavaEdgeNow(px, pz) < -0.04) blob(px, ground(px, pz) + 0.01, pz, t + 0.05 * rnd(), lerp(1.1, 2.3, rnd()) * Math.sqrt(hard), dx, dz)
     }
     for (let i = some((tap ? 12 : 2.2) * hard); i > 0; i--) {
       const a = rnd() * 6.283, r = R * rnd(), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r
-      if (lavaEdge(px, pz) < -0.02) spark(px, 0.02, pz, t + 0.25 * rnd(), 1.1 + 0.8 * hard)
+      if (lavaEdgeNow(px, pz) < -0.02) spark(px, ground(px, pz) + 0.02, pz, t + 0.25 * rnd(), 1.1 + 0.8 * hard)
     }
   }
   // a cutting has come down on the magma at (x, y, z). (Many come together: only some of them show it)
@@ -118,15 +122,17 @@ export function createEmbers(glowing, smoky, { ground, tear }, max = 1536) {
     if (rnd() * busy < 4) spark(x, y + 0.02, z, t + 0.25 + 0.4 * rnd(), 0.55, 0.72)
     if (rnd() * busy < 0.7) add(KIND.SMOKE, x, y + 0.03, z, 0, 0.1, 0, lerp(1.1, 2, rnd()), lerp(0.035, 0.07, rnd()), 0, t + 0.3)
   }
-  // a stroke through the ash (or a tap on it) throws up dust: out to both sides of it, a little on along its way
-  function puff(x, z, R, dx, dz, hard, k, t) {
+  // a stroke through the ash (or a tap on it) throws up dust: out to both sides of it, a little on along its way. of(x, z): how
+  // much there is to throw up there (on the Exotic Dunes, of the mineral; else what isn't magma is ash)
+  function puff(x, z, R, dx, dz, hard, k, t, of = null) {
     const tap = !dx && !dz
     for (let i = some((tap ? 14 : 2.6) * k); i > 0; i--) {
       const side = rnd() < 0.5 ? -1 : 1, a = tap ? rnd() * 6.283 : side * (0.45 + 1.2 * rnd()), c = Math.cos(a), s = Math.sin(a)
       const cx = tap ? c : dx * c - dz * s, cz = tap ? s : dz * c + dx * s, r = R * (0.35 + 0.6 * rnd()), v = (0.5 + 1.5 * rnd()) * Math.sqrt(hard)
       const px = x + cx * r, pz = z + cz * r
-      if (lavaEdge(px, pz) < 0.05) continue
-      add(KIND.PUFF, px, ground(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), 0, t + 0.03 * rnd())
+      const own = of ? of(px, pz) : 0
+      if (of ? own < 0.15 : lavaEdgeNow(px, pz) < 0.05) continue
+      add(KIND.PUFF, px, ground(px, pz), pz, cx * v + dx * 0.4 * hard, v * (0.3 + 0.4 * rnd()), cz * v + dz * 0.4 * hard, of ? lerp(1.8, 4, rnd()) : lerp(1.3, 3, rnd()), R * lerp(0.4, 0.85, rnd()), own, t + 0.03 * rnd())
     }
   }
 

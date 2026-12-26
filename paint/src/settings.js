@@ -4,7 +4,8 @@
 //   sections: section(name, rows, { maps }) - maps: only on these maps
 //   rows:     a string starts a group with that caption; the rest are num, pick, flip, colour and ramp, below
 // A row's `redo` is what a change asks for (onChange in main.js): 'paint' rebakes the colour field, 'blades' rebuilds
-// the blades, 'lut' the ramp, 'size' the targets, 'live' nothing. `maps` and `when` say where a row has any effect.
+// the blades, 'lut' the ramp, 'size' the targets, 'music' and 'sound' set theirs, 'live' nothing. `maps` and `when` say
+// where a row has any effect.
 import { SPECIES, built } from './species.js'
 
 // a number on a slider; unit: shown after it
@@ -18,7 +19,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const DUSTY = ['desert', 'volcano'], WATER = ['marsh', 'stream'], RAINS = ['meadow', 'desert', ...WATER]
+const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach', 'basalt'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach', 'basalt'], RAINS = ['meadow', 'desert', ...WATER, 'beach', 'basalt']
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -105,6 +106,7 @@ export const TABS = [
     // the Volcano
     section('Magma', [
       num('volcano.flow', 'Speed', 0, 3, 0.01, '×'),
+      num('volcano.rise', 'Rises in an eruption', 0, 0.3, 0.01, 'm', { tip: 'over its banks, and into the grass' }),
       num('volcano.crust', 'Crust on it', 0, 2, 0.01, '', { tip: 'how much of it has skinned over with dark plates' }),
       num('volcano.heat', 'Hotter', 0, 1, 0.01, '', { tip: 'brighter, and its crust gives way' }),
       num('volcano.cracks', 'Cracks', 0, 1, 0.01, '', { tip: 'that run off it into the ash, glowing' }),
@@ -115,7 +117,7 @@ export const TABS = [
     ], { maps: ['volcano'] }),
     section('Embers and fires', [
       num('volcano.embers', 'Sparks', 0, 3, 0.01, '×', { tip: 'most in an eruption' }),
-      num('volcano.fires', 'Tufts catch fire', 0, 5, 0.05, '×', { tip: 'how often one beside the magma does; 0 never' }),
+      num('volcano.fires', 'Tufts catch fire', 0, 5, 0.05, '×', { tip: 'how often: those close by the magma again and again, a stride off seldom; 0 never' }),
     ], { maps: ['volcano'] }),
     section('Ash and rocks', [
       num('volcano.rocks', 'Rocks', 0, 1, 0.01),
@@ -135,7 +137,104 @@ export const TABS = [
       num('volcano.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'seconds of drifting ash' }),
       num('volcano.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
     ], { maps: ['volcano'] }),
-    // the Stream, and the water it shares with the Marsh
+    // the Exotic Dunes
+    section('Shimmering mineral', [
+      num('exotic.spread', 'Covers more', -0.4, 0.4, 0.01, '', { tip: 'how far it lies over the sand: 0 as the map is laid out' }),
+      num('exotic.slide', 'Colour slides', 0, 1.5, 0.01, '', { tip: 'between violet and pale blue, as the view turns and the wind passes' }),
+      num('exotic.sparkle', 'Sparkle', 0, 3, 0.01, '×'),
+      num('exotic.deep', 'Dark in shade', 0, 0.8, 0.01),
+      num('exotic.glow', 'Night glow', 0, 2.5, 0.01, '×'),
+      'In the air',
+      num('exotic.mist', 'Violet haze', 0, 3, 0.01, '×', { tip: 'low over it; hardly any when it is calm' }),
+      num('exotic.glitter', 'Flying grains', 0, 2, 0.01, '×', { tip: 'most in a glitter storm' }),
+    ], { maps: ['exotic'] }),
+    section('Rocks and sand', [
+      num('exotic.rocks', 'Rocks', 0, 1, 0.01),
+      num('exotic.tall', 'How tall', 0, 1.5, 0.01, '', { tip: 'How far some of the tall rocks are grown. 0: not at all' }),
+      num('exotic.wall', 'Canyon wall', 0, 1, 0.01, '', { tip: 'the shadow of a canyon wall out of view' }),
+      num('exotic.grass', 'Tufts by them', 0, 1, 0.01, '', { tip: 'how much of the ground there they cover' }),
+      num('exotic.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the sand holds the grass standing in it' }),
+      'Its light',
+      num('exotic.base', 'Tone', 0.3, 1, 0.01),
+      num('exotic.slope', 'Slope light', 0, 2, 0.01),
+      num('exotic.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('exotic.shade', 'Shadow depth', 0, 0.8, 0.01),
+      num('exotic.sunAz', 'Noon direction', 0, 360, 1, '°', { tip: 'where its sun stands at midday' }),
+    ], { maps: ['exotic'] }),
+    section('Raked mineral', [
+      num('exotic.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('exotic.spray', 'Dust thrown up', 0, 3, 0.01),
+      num('exotic.refill', 'Drifts back in', 5, 200, 1, 's', { tip: 'in the weather “shimmer”; much slower when it is calm' }),
+      num('exotic.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['exotic'] }),
+    // the Exotic Stream
+    section('Pink salt', [
+      num('pink.deep', 'Deeper pink', -0.3, 0.3, 0.01),
+      num('pink.crust', 'White crust', 0, 1, 0.01, '', { tip: 'along the water, and along the edge of the pink' }),
+      num('pink.glow', 'Night glow', 0, 2.5, 0.01, '×'),
+      'In the air',
+      num('pink.mist', 'Pink haze', 0, 3, 0.01, '×', { tip: 'none when it is calm' }),
+      num('pink.grains', 'Flying salt', 0, 2, 0.01, '×', { tip: 'most in a salt storm' }),
+    ], { maps: ['pink'] }),
+    section('Raked salt', [
+      num('pink.stir', 'Colour turned up', 0, 1.2, 0.01, '', { tip: 'how much paler and deeper salt a stroke brings up' }),
+      num('pink.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('pink.spray', 'Salt thrown up', 0, 3, 0.01),
+      num('pink.refill', 'Settles after', 5, 200, 1, 's', { tip: 'in a breeze; much slower when it is calm' }),
+      num('pink.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['pink'] }),
+    section('River and banks', [
+      num('pink.flow', 'Speed', 0, 2.5, 0.01, '×'),
+      num('pink.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it' }),
+      num('pink.bleed', 'Pink let in', 0, 3, 0.01, '×', { tip: 'how much salt a stroke by the water sets running down it' }),
+      num('pink.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how much of its patches the grass covers' }),
+      num('pink.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the ground holds the grass standing in it' }),
+      'Its light',
+      num('pink.base', 'Tone', 0.3, 1, 0.01),
+      num('pink.slope', 'Slope light', 0, 2, 0.01),
+      num('pink.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('pink.shade', 'Shadow depth', 0, 0.8, 0.01),
+    ], { maps: ['pink'] }),
+    // the Beach
+    section('Sea and tide', [
+      num('beach.surf', 'Waves', 0, 1.6, 0.01, '×', { tip: 'how high they stand and how far up the sand they run, beside what the weather makes of them' }),
+      num('beach.foam', 'Foam', 0, 1.6, 0.01, '×'),
+      num('beach.tide', 'Tide', 0, 2, 0.01, '×', { tip: 'high a little after noon and midnight, low about six; 0: none' }),
+      num('beach.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it' }),
+    ], { maps: ['beach'] }),
+    section('Boulders and sand', [
+      num('beach.boulders', 'Boulders', 0, 1, 0.01),
+      num('beach.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how much of its patches the grass covers' }),
+      num('beach.hold', 'Holds the grass', 0, 1, 0.01, '', { tip: 'how firmly the sand holds the grass standing in it' }),
+      num('beach.drains', 'Dries after a wave', 3, 120, 1, 's', { tip: 'in clear sun; the longer, the wider the strip that is always wet' }),
+      num('beach.dries', 'Dries after rain', 5, 200, 1, 's', { tip: 'in clear sun' }),
+      'Its light',
+      num('beach.base', 'Tone', 0.3, 1, 0.01),
+      num('beach.slope', 'Slope light', 0, 2, 0.01),
+      num('beach.ripples', 'Wind ripples', 0, 3, 0.01),
+      num('beach.shade', 'Shadow depth', 0, 0.8, 0.01),
+    ], { maps: ['beach'] }),
+    section('Raked sand', [
+      num('beach.groove', 'Groove depth', 0, 0.3, 0.005, 'm'),
+      num('beach.spray', 'Sand thrown up', 0, 3, 0.01),
+      num('beach.refill', 'Fills in after', 5, 200, 1, 's', { tip: 'in a breeze; where a wave runs over it, at once' }),
+      num('beach.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['beach'] }),
+    // the Exotic Beach
+    section('Deep sea', [
+      num('basalt.surf', 'Waves', 0, 1.6, 0.01, '×', { tip: 'how high the swell stands and how far up the steps it washes, beside what the weather makes of it' }),
+      num('basalt.foam', 'Foam', 0, 1.6, 0.01, '×'),
+      num('basalt.absorb', 'Murkiness', 0.2, 3, 0.01, '×', { tip: 'how soon the columns are lost in the deep' }),
+      num('basalt.shafts', 'Light shafts', 0, 1.6, 0.01, '×', { tip: 'the sun standing in the deep in beams' }),
+      num('basalt.fish', 'Fish', 0, 3, 0.05, '×', { tip: 'how often a few come by; 0 keeps them away' }),
+      num('basalt.glow', 'Glow by night', 0, 2, 0.01, '×', { tip: 'the light the sea gives off after dark where it is stirred' }),
+    ], { maps: ['basalt'] }),
+    section('Basalt', [
+      num('basalt.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how far it closes over the columns' }),
+      num('basalt.dries', 'Dries after a wave', 5, 200, 1, 's', { tip: 'in clear sun' }),
+      num('basalt.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+    ], { maps: ['basalt'] }),
+    // the Stream, and the water it shares with the Marsh (and, some of it, with the Exotic Stream)
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
       num('stream.riffles', 'White water', 0, 2, 0.01),
@@ -145,8 +244,8 @@ export const TABS = [
       pick('stream.debug', 'Show current', { off: false, 'over the view': true, 'as a plan': 'map' }, { tip: 'a dev tool' }),
     ], { maps: ['stream'] }),
     section('Water', [
-      num('marsh.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it' }),
-      num('marsh.change', 'Rise and fall', 0.25, 8, 0.05, '×', { tip: 'how fast the level follows the weather' }),
+      num('marsh.absorb', 'Murkiness', 0.2, 8, 0.05, '/m', { tip: 'how fast the water closes over what lies under it', maps: WATER }),
+      num('marsh.change', 'Rise and fall', 0.25, 8, 0.05, '×', { tip: 'how fast the level follows the weather', maps: WATER }),
       'Mirror',
       num('marsh.near', 'Seen face-on', 0, 1, 0.01),
       num('marsh.far', 'Seen at a graze', 0, 1, 0.01),
@@ -154,19 +253,19 @@ export const TABS = [
       'Surface',
       num('marsh.ripples', 'Wind ripples', 0, 4, 0.01),
       num('marsh.patches', 'Light blotches', 0, 2, 0.01),
-      num('marsh.sparkle', 'Sun glints', 0, 2, 0.01),
-      num('marsh.mist', 'Mist', 0, 2, 0.01),
-    ], { maps: WATER }),
+      num('marsh.sparkle', 'Sun glints', 0, 2, 0.01, '', { maps: WATERS }),
+      num('marsh.mist', 'Mist', 0, 2, 0.01, '', { maps: WATER }),
+    ], { maps: SEAS }),
     section("Water's edge", [
-      num('marsh.stones', 'Boulders', 0, 1, 0.01),
-      num('marsh.foam', 'Foam', 0, 2, 0.01),
+      num('marsh.stones', 'Boulders', 0, 1, 0.01, '', { maps: WATER }),
+      num('marsh.foam', 'Foam', 0, 2, 0.01, '', { maps: WATER }),
       num('marsh.edge', 'Waterline glint', 0, 3, 0.01),
       num('marsh.wetBank', 'Wet ground', 0, 2, 0.01),
       num('marsh.lap', 'Lapping', 0, 3, 0.01, '', { tip: 'how far the waterline runs up the bank and back' }),
-      num('marsh.margin', 'Grass steps down', 0, 1, 0.01, '', { tip: 'how much shorter the grass stands toward the water' }),
-      num('marsh.under', 'Shade under it', 0, 1, 0.01, '', { tip: "along the grass's edge, on the bank and the water" }),
-      num('marsh.moss', 'Moss on the bank', 0, 1, 0.01),
-    ], { maps: WATER }),
+      num('marsh.margin', 'Grass steps down', 0, 1, 0.01, '', { tip: 'how much shorter the grass stands toward the water', maps: WATER }),
+      num('marsh.under', 'Shade under it', 0, 1, 0.01, '', { tip: "along the grass's edge, on the bank and the water", maps: WATER }),
+      num('marsh.moss', 'Moss on the bank', 0, 1, 0.01, '', { maps: WATER }),
+    ], { maps: WATERS }),
     section('Rocks and bed', [
       pick('marsh.look', 'Drawn as', LOOKS),
       num('marsh.pebbles', 'Stones', 0, 1, 0.01),
@@ -185,13 +284,13 @@ export const TABS = [
       num('marsh.stir', 'Push', 0, 3, 0.01, '', { tip: 'how hard the cursor pushes the water' }),
       num('marsh.wake', 'Rings and wake', 0, 3, 0.01),
       num('marsh.spray', 'Splash', 0, 3, 0.01),
-    ], { maps: WATER }),
+    ], { maps: SEAS }),
     // the rain is one for all the maps it falls on
     section('Rain', [
-      num('marsh.drops', 'Streaks', 0, 4800, 50, '', { tip: 'in a downpour; fewer in lighter rain' }),
-      num('marsh.splashes', 'Splashes', 0, 2400, 25),
+      num('marsh.drops', 'Streaks', 0, 8000, 50, '', { tip: 'in a downpour; fewer in lighter rain' }),
+      num('marsh.splashes', 'Splashes', 0, 5200, 25),
       num('marsh.veils', 'Veils far off', 0, 2, 0.01),
-      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER] }),
+      num('marsh.rings', 'Rings on water', 0, 2, 0.01, '', { maps: ['desert', ...WATER, 'beach', 'basalt'] }),
       num('marsh.wet', 'Wet grass', 0, 2, 0.01, '', { tip: 'how much the rain deepens it' }),
       num('meadow.dries', 'Dries after', 1, 120, 1, 's', { maps: ['meadow'] }),
     ], { maps: RAINS, tip: 'shared by every map it rains on' }),
@@ -267,13 +366,6 @@ export const TABS = [
       num('species.radius', 'Brush radius', 0.2, 3, 0.05, 'm'),
       num('species.jitter', 'Sprout spread', 0, 3, 0.05, 's', { tip: 'how far apart the plants start' }),
     ]),
-    section('Haymaking', [
-      num('hay.yield', 'Grass gathered', 1, 50, 1, '/m²', { tip: 'off a square metre of full-grown Fescue; taller species give more' }),
-      num('hay.sunDry', 'Dries in the sun', 5, 300, 1, 's', { tip: 'in full sun; slower under cloud or a low sun, not by night or in the rain' }),
-      num('hay.fireDry', 'Dries over a fire', 0.5, 30, 0.5, 's'),
-      num('hay.heat', 'Heat to dry it', 0.05, 0.9, 0.05, '', { tip: 'the energy, in hay burnt, to dry one grass fresh off the mower' }),
-      num('hay.burn', 'Hay burns for', 0.5, 20, 0.5, 's'),
-    ]),
   ] },
 
   { id: 'light', name: 'Light', icon: 'light', sections: [
@@ -285,7 +377,7 @@ export const TABS = [
     section('Sun and moon', [
       flip('tod.on', 'Time of day', { redo: 'lut', tip: 'off: always midday, in the colours above' }),
       num('tod.speed', 'Hours a minute', 0, 12, 0.1, '', { tip: 'how fast the day runs; 0 holds the hour' }),
-      num('light.sunAz', 'Noon direction', 0, 360, 1, '°'),
+      num('light.sunAz', 'Noon direction', 0, 360, 1, '°', { when: (P, map) => map !== 'exotic' }), // (the Exotic Dunes have one of their own)
       num('light.sunEl', 'Noon height', 5, 85, 1, '°'),
       num('light.moonEl', 'Moon height', 10, 60, 1, '°', { tip: 'at midnight' }),
     ]),
@@ -294,7 +386,7 @@ export const TABS = [
       num('sky.glow', 'Glow to the sun', 0, 2, 0.01),
       num('sky.wisps', 'Thin clouds', 0, 2, 0.01),
       num('sky.back', 'Backlit grass', 0, 2, 0.01, '', { tip: 'a low sun behind the grass lights its tips' }),
-      num('sky.glade', 'Path on water', 0, 2, 0.01, '', { tip: "the sun's and the moon's light on the water", maps: ['desert', ...WATER] }),
+      num('sky.glade', 'Path on water', 0, 2, 0.01, '', { tip: "the sun's and the moon's light on the water", maps: ['desert', ...SEAS] }),
       'Haze',
       num('light.fog', 'Thickness', 0, 0.1, 0.001),
       num('light.fogStart', 'Starts at', 0, 30, 0.5, 'm'),
@@ -392,13 +484,14 @@ export const TABS = [
       num('cam.fov', 'Field of view', 20, 60, 0.5, '°'),
       num('cam.pitch', 'Tilt', 15, 75, 0.5, '°'),
       num('cam.minDist', 'Closest zoom', 2, 10, 0.1, 'm'),
-      num('cam.maxDist', 'Farthest zoom', 6, 20, 0.1, 'm'),
+      num('cam.maxDist', 'Farthest zoom', 6, 26, 0.1, 'm'),
     ]),
     section('Focus blur', [
       flip('dof.on', 'On'),
       num('dof.band', 'Sharp band', 0, 0.4, 0.005),
       num('dof.aperture', 'Blur ramp', 0.5, 8, 0.05),
       num('dof.maxBlur', 'Most blur', 4, 48, 0.5, 'px', { tip: 'at a height of 1080' }),
+      num('dof.wide', 'Zoomed out', 0, 1, 0.01, '×', { tip: 'how much of it is left from 16 m; up to 9 m it is whole' }),
       flip('dof.lowCam', 'In orbit camera'),
       flip('dof.debug', 'Show as a map'),
       'To the sides',
@@ -429,13 +522,13 @@ export const TABS = [
       'Near blades',
       num('lod.blurReach', 'Until blur of', 0.1, 1, 0.01),
       num('lod.fade', 'Edge fade', 0.05, 0.6, 0.01),
-      num('lod.nearTile', 'Tile', 10, 28, 1, 'm', BLADES),
+      num('lod.nearTile', 'Tile', 10, 36, 1, 'm', BLADES),
       num('lod.thinFrom', 'Thin from', 0.6, 3, 0.01, '×', { tip: '× the distance to the focus' }),
       num('lod.thinMin', 'Fewest kept', 0.05, 1, 0.01),
       'Far blades',
       num('lod.farDensity', 'Blades', 20, 400, 5, '/m²', BLADES),
-      num('lod.farRadius', 'Ring radius', 6, 30, 0.5, 'm'),
-      num('lod.farTile', 'Tile', 16, 64, 1, 'm', BLADES),
+      num('lod.farRadius', 'Ring radius', 6, 36, 0.5, 'm'),
+      num('lod.farTile', 'Tile', 16, 72, 1, 'm', BLADES),
       num('lod.farWidth', 'Width', 1, 5, 0.05, '×'),
       num('lod.farHeight', 'Height', 0.5, 2, 0.01, '×'),
     ]),
@@ -445,8 +538,16 @@ export const TABS = [
   ] },
 
   // (the player is over these: player.js)
-  { id: 'music', name: 'Music', icon: 'note', sections: [
-    section('Fades and pauses', [
+  { id: 'music', name: 'Sound', icon: 'note', sections: [
+    section('Ambience and effects', [
+      flip('sound.on', 'On', { redo: 'sound', tip: 'all the sounds but the music' }),
+      num('sound.volume', 'Volume', 0, 1, 0.01, '', { redo: 'sound' }),
+      num('sound.ambience', 'Ambience', 0, 2, 0.01, '×', { redo: 'sound', tip: "the place's own sounds: wind, birds, rain, water" }),
+      num('sound.effects', 'Effects', 0, 2, 0.01, '×', { redo: 'sound', tip: 'cutting, sowing, what the cursor goes through' }),
+      num('sound.buttons', 'Buttons', 0, 2, 0.01, '×', { redo: 'sound' }),
+      num('sound.underMusic', 'Under music', 0, 1, 0.01, '', { redo: 'sound', tip: 'how much of the ambience is left while a song plays' }),
+    ]),
+    section('Music fades and pauses', [
       num('music.fadeIn', 'Ease in', 0, 10, 0.1, 's', { redo: 'music' }),
       num('music.fadeOut', 'Ease out', 0, 10, 0.1, 's', { redo: 'music' }),
       num('music.gapMin', 'Shortest pause', 0, 300, 1, 's', { redo: 'music' }),

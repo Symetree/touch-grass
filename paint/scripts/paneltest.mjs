@@ -41,9 +41,11 @@ test('every setting is in the panel once, but for those the HUD has', async () =
     }
   })
   assert.deepEqual([twice, unknown, off], [[], [], []])
-  // (and what the cut blades of the Snowfield, the Dunes and the Volcano have of their own, but for their height)
-  const own = ['volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
-  assert.deepEqual(missing.sort(), ['cam.dist', 'marsh.weather', 'meadow.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
+  // (and what the cut blades of the Snowfield, the Dunes, the Volcano, the Exotic Dunes, the Exotic Stream and the Beach have of their own, but for their height)
+  const own = ['beach.stubble.foot', 'beach.stubble.tuft', 'pink.stubble.foot', 'pink.stubble.tuft', 'exotic.stubble.foot', 'exotic.stubble.tuft', 'volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
+  // (nor what the Exotic Beach's stone has no use for: it takes no rake, no wind and no ripples)
+  own.push('basalt.stubble.foot', 'basalt.stubble.tuft', ...['base', 'groove', 'hold', 'refill', 'ripples', 'shade', 'slope', 'spray'].map((k) => `basalt.${k}`))
+  assert.deepEqual(missing.sort(), ['basalt.weather', 'beach.weather', 'cam.dist', 'exotic.weather', 'marsh.weather', 'meadow.weather', 'pink.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
 })
 
 test('it is shut at first; its chip and ` open and shut it', async () => {
@@ -58,7 +60,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)
@@ -161,12 +163,12 @@ test('switches and colours', async () => {
 
 test('the search finds a setting in any tab and on any map, and lets go of it', async () => {
   await search('foam')
-  assert.deepEqual(await seen('.row'), ['stream.foam', 'marsh.foam'])
-  assert.deepEqual(await seen('.where'), ['Stream', 'Marsh, Stream'])
+  assert.deepEqual(await seen('.row'), ['beach.foam', 'basalt.foam', 'stream.foam', 'marsh.foam'])
+  assert.deepEqual(await seen('.where'), ['Beach', 'Exotic Beach', 'Stream', 'Marsh, Stream, Exotic Stream'])
   await search('wind strength')
   assert.deepEqual(await seen('.row'), ['wind.strength'])
   await search('volume')
-  assert.deepEqual(await seen('.row'), ['music.volume'])
+  assert.deepEqual(await seen('.row'), ['music.volume', 'sound.volume'])
   await search('zzz')
   assert.deepEqual([await seen('.row'), await seen('p.none')], [[], ['No setting called “zzz”']])
   await page.keyboard.press('Escape')
@@ -204,5 +206,45 @@ test('a look is kept under its name, taken up again and deleted; everything can 
   assert.equal((await seen('.load')).length, 1)
   await page.click('.panel .drop')
   assert.deepEqual([await seen('.load'), await seen('li.none')], [[], ['No saved looks yet']])
+  assert.deepEqual(problems, [])
+})
+
+test('a map with a grass of its own keeps it when a look is taken up or all is put back, and no look carries it off', async () => {
+  const go = (m) => page.evaluate((m) => __paint.setMap(m), m), field = () => P('species.field')
+  const twice = async (what) => { await page.click(what); await page.click(what) } // (it asks once more)
+  await tab('looks')
+  for (const [map, own] of [['desert', 'stormgrass'], ['volcano', 'ashgrass'], ['exotic', 'opalgrass'], ['pink', 'glasswort'], ['beach', 'stormgrass']]) {
+    await go('meadow')
+    await page.evaluate(() => { __paint.P.species.field = 'rye' })
+    await go(map)
+    assert.equal(await field(), own)
+    // kept there and taken up again there, then on the Meadow
+    await page.click('.panel .looks form input', { count: 3 })
+    await page.keyboard.type('mine')
+    await page.keyboard.press('Enter')
+    await page.click('.panel .load')
+    assert.equal(await field(), own, map)
+    await go('meadow')
+    assert.equal(await field(), 'rye', map)
+    await page.click('.panel .load')
+    assert.equal(await field(), 'rye', map)
+    await twice('.panel .drop')
+    // all put back there: its own there, the first one elsewhere
+    await go(map)
+    await twice('.panel .looks .wide')
+    assert.equal(await field(), own, map)
+    // another grass picked there is put back to the map's own
+    await search('Grows here')
+    assert.equal(await page.$eval(row('species.field'), (e) => e.classList.contains('changed')), false, map)
+    await page.select(`${row('species.field')} select`, await page.$eval(`${row('species.field')} select`, (s) => [...s.options].find((o) => /rye/i.test(o.text)).value))
+    assert.equal(await field(), 'rye', map)
+    await page.click(`${row('species.field')} .undo`)
+    assert.equal(await field(), own, map)
+    await search(' ')
+    await page.keyboard.press('Backspace')
+    await tab('looks')
+    await go('meadow')
+    assert.equal(await field(), 'fescue', map)
+  }
   assert.deepEqual(problems, [])
 })

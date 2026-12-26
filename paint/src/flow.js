@@ -23,7 +23,7 @@
 // floatFrag in shaders.js). The rocks, and their waterlines, are those of rocks.js.
 
 import * as THREE from 'three'
-import { streamC, streamDC, streamHW } from './fields.js'
+import { streamC, streamDC, streamDDC, streamHW, courseNow } from './fields.js'
 import { rockF, shapeOf, softOf } from './rocks.js'
 
 const ROCK_STEP = 0.85 // the rocks are kept by where along the creek they lie, in stretches this long (m)
@@ -31,7 +31,6 @@ const TAU = Math.PI * 2
 const fract = (x) => x - Math.floor(x)
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 const dsstep = (a, b, x) => { if (x <= a || x >= b) return 0; const t = (x - a) / (b - a); return (6 * t * (1 - t)) / (b - a) }
-const streamDDC = (x) => -0.06656 * Math.sin(x * 0.16 + 0.7) - 0.19166 * Math.sin(x * 0.37 + 2.1) - 0.30246 * Math.sin(x * 0.71)
 
 // NOISE's hash12
 function hash12(x, y) {
@@ -139,9 +138,9 @@ export function createCurrent() {
     life: 9,      // how long a flake lasts (s): its bubbles pop one after another all the while (floatFrag)
     crowd: 0.3,   // where flakes crowd together they run into each other and pop sooner (for each one touching)
     leaves: 0.12, // leaves per m² of water
-    back: 20, ahead: 20, // the stretch kept (m upstream and downstream of the focus)
+    back: 34, ahead: 34, // the stretch kept (m upstream and downstream of the focus)
   }
-  const MAXF = 2400, MAXL = 96
+  const MAXF = 4000, MAXL = 160
   // flakes and leaves: where (x, z), their drift (vx, vz), age, how long they last, size, seed, turn
   const mk = (n) => ({ n: 0, crowd: new Uint8Array(n), x: new Float32Array(n), z: new Float32Array(n), vx: new Float32Array(n), vz: new Float32Array(n), age: new Float32Array(n),
     life: new Float32Array(n), size: new Float32Array(n), seed: new Float32Array(n), ang: new Float32Array(n), max: n })
@@ -183,10 +182,11 @@ export function createCurrent() {
   // The creek's course (centre line, its slope, half-width, its slope's slope) tabled every 2 cm over the
   // stretch kept, so a flake reads it without working out its sines every time (into Q)
   const TS = 0.02, Q = { c: 0, dc: 0, hw: 1, ddc: 0, il: 1 }
-  let tx0 = 0, tN = 0, tab = new Float32Array(0)
+  let tx0 = 0, tN = 0, tab = new Float32Array(0), tOf = null
   function tableFor(x0, x1) {
     const a = Math.floor((x0 - 8) / 4) * 4, n = Math.ceil((x1 + 8 - a) / TS) + 2
-    if (a === tx0 && n === tN) return
+    if (a === tx0 && n === tN && tOf === courseNow()) return
+    tOf = courseNow()
     if (tab.length < n * 4) tab = new Float32Array(n * 4)
     for (let i = 0; i < n; i++) {
       const x = a + i * TS

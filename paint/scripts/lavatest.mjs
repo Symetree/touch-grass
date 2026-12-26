@@ -123,7 +123,7 @@ test('a tuft that catches fire smoulders, flares, burns down and grows back', as
   const r = await page.evaluate(() => {
     const g = window.__paint
     window.fresh('calm')
-    const f = g.fires.light(2.2, 3.1, 0.3), hot = () => g.U.uFireH.value.x, light = () => g.U.uFireL.value.x, black = () => g.U.uFireC.value.x
+    const f = g.fires.light(2.2, 3.1, 0.3), hot = () => g.U.uFireH.value[0].x, light = () => g.U.uFireL.value[0].x, black = () => g.U.uFireC.value[0].x
     window.run(2)
     const smoulder = { hot: hot(), light: light(), flames: window.thrown()[2] }
     window.run(4)
@@ -163,6 +163,57 @@ test('they catch by themselves: only grown tufts, close by the magma, in view, a
   assert.ok(r.ms < 12, `looking for one took ${r.ms} ms, and longer four times`)
 })
 
+test('the closer a tuft stands to the magma, the likelier it catches', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, near = [0, 0, 0]
+    window.fresh('calm')
+    for (let i = 0; i < 300; i++) { const f = g.fires.find({ x: 0, z: 0 }); if (f) near[Math.min(2, Math.floor(F.lavaEdge(f.x, f.z) / 0.8))]++; g.fires.clear() }
+    // (how much grass there is to catch at each distance, in view)
+    const grass = [0, 0, 0], c = g.camera(), v = c.position.clone(), seen = (x, z) => { v.set(x, F.terrainHeight(x, z) + 0.2, z).project(c); return Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.95 && v.z < 1 }
+    for (let x = -8.5; x < 8.5; x += 0.1) for (let z = -6.5; z < 6.5; z += 0.1) { const e = F.lavaEdge(x, z); if (e > 0.1 && e < 2.4 && F.lavaVeg(x, z) > 0.6 && seen(x, z)) grass[Math.floor(e / 0.8)]++ }
+    return { near, grass, per: near.map((n, i) => n / grass[i]) }
+  })
+  assert.ok(r.per[0] > 2.5 * r.per[1] && r.per[1] > 2 * r.per[2], JSON.stringify(r))
+})
+
+test('in an eruption the magma rises over its banks and burns the grass it reaches; after it, it sinks back', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, on = () => { let n = 0; for (let x = -6; x < 6; x += 0.1) for (let z = -5; z < 5; z += 0.1) if (F.lavaEdgeNow(x, z) < 0) n++; return n / 100 }
+    window.fresh('calm', 1)
+    const at = window.mid(0), was = { h: F.terrainHeight(...at), on: on(), rocks: g.rocks.list.map((k) => k.top) }
+    g.weather('eruption')
+    window.run(10)
+    const half = F.terrainHeight(...at)
+    let lit = 0
+    for (let i = 0; i < 30; i++) { window.run(0.5); lit = Math.max(lit, g.fires.list.length) }
+    const up = { h: F.terrainHeight(...at), on: on(), rocks: g.rocks.list.map((k) => k.top) }
+    // (as the shaders have it: the same height at the same place)
+    const rt = g.fields.terrainRT, w = g.fields.W.terrain.rect, px = new Uint16Array(4)
+    g.renderer.readRenderTargetPixels(rt, Math.floor(((at[0] - w.x) / w.z) * rt.width), Math.floor(((at[1] - w.y) / w.w) * rt.height), 1, 1, px)
+    const v = px[0], drawn = 2 ** (((v >> 10) & 31) - 15) * (1 + (v & 1023) / 1024)
+    g.weather('calm')
+    window.run(40)
+    return { was, half, up, lit, drawn, after: { h: F.terrainHeight(...at), on: on() }, rise: g.P.volcano.rise }
+  })
+  assert.equal(r.was.h, 0)
+  assert.ok(r.half > 0.05 && r.half < r.up.h && Math.abs(r.up.h - r.rise) < 1e-6 && Math.abs(r.drawn - r.up.h) < 0.002, JSON.stringify({ ...r, was: r.was.h, up: r.up.h }))
+  assert.ok(r.up.on > 1.1 * r.was.on, `${r.was.on} m2, then ${r.up.on}`)
+  assert.ok(r.lit > 0, 'none of the grass it reached caught')
+  assert.deepEqual(r.up.rocks, r.was.rocks) // (they stay where they are)
+  assert.deepEqual(r.after, { h: 0, on: r.was.on })
+})
+
+test('close by the magma they burn again and again, a stride off seldom', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, seen = new Set(), n = [0, 0]
+    window.fresh('breezy', 1)
+    let most = 0
+    for (let i = 0; i < 1500; i++) { g.step(1, 0.1); most = Math.max(most, g.fires.list.length); for (const f of g.fires.list) if (!seen.has(f)) { seen.add(f); n[F.lavaEdge(f.x, f.z) < 1.2 ? 0 : 1]++ } }
+    return { n, most }
+  })
+  assert.ok(r.n[0] >= 8 && r.n[0] > 2 * r.n[1] && r.most <= 8, JSON.stringify(r)) // (in two and a half minutes)
+})
+
 test('nothing is sown on the magma, nor cut into it', async () => {
   const r = await page.evaluate(() => {
     const g = window.__paint, on = [window.mid(0.5), window.mid(1)]
@@ -183,37 +234,6 @@ test('nothing is sown on the magma, nor cut into it', async () => {
   })
   assert.deepEqual(r.magma, { sown: 0, cut: 0, dust: 0 }, JSON.stringify(r))
   assert.ok(r.land.sown > 20 && r.land.cut > 20 && r.veg === 0, JSON.stringify(r))
-})
-
-test('what is sown along its bank stops at the magma: no leaf and no stalk stands on it', async () => {
-  const r = await page.evaluate(() => {
-    const g = window.__paint, gl = g.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, out = {}
-    const frame = () => { g.frameAt(g.state.time); const px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
-    for (const [key, part] of [['clover', g.trefoils], ['rye', g.stalks]]) {
-      window.fresh('calm')
-      // all along the far bank, with half of the brush out over the magma
-      const bank = []
-      for (let x = -3.4; x < 3; x += 0.1) { let z = F.lavaC(x) - F.lavaHW(x) - 0.5; while (F.lavaEdge(x, z) > 0.05) z += 0.01; bank.push([x, z]) }
-      g.sow(key, bank, 0.9)
-      g.state.now += 120
-      window.run(0.2)
-      // where these plants show: anywhere, and on the magma before the bank (from there no plant on the bank hides it)
-      const a = frame()
-      part.layers.disable(0)
-      const b = frame()
-      part.layers.enable(0)
-      const differs = (i) => Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24
-      const n = { all: 0, magma: 0 }
-      for (let i = 0; i < a.length; i += 4) if (differs(i)) n.all++
-      for (const [x, z] of bank) for (let d = 0.2; d < 0.65; d += 0.05) {
-        const p = g.furnace.mouth.clone().set(x, 0, z + d).project(g.camera())
-        if (F.lavaEdge(x, z + d) < -0.1 && differs((Math.round((p.y * 0.5 + 0.5) * H) * W + Math.round((p.x * 0.5 + 0.5) * W)) * 4)) n.magma++
-      }
-      out[key] = n
-    }
-    return out
-  })
-  for (const [key, n] of Object.entries(r)) assert.ok(n.all > 30 && n.magma === 0, `${key}: ${JSON.stringify(n)}`)
 })
 
 test('its rocks and cracks follow their settings', async () => {

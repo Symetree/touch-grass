@@ -106,7 +106,7 @@ export const TABS = [
     // the Volcano
     section('Magma', [
       num('volcano.flow', 'Speed', 0, 3, 0.01, '×'),
-      num('volcano.rise', 'Rises in an eruption', 0, 0.3, 0.01, 'm', { tip: 'over its banks, and into the grass' }),
+      num('volcano.rise', 'Rise in eruption', 0, 0.3, 0.01, 'm', { tip: 'over its banks, and into the grass' }),
       num('volcano.crust', 'Crust on it', 0, 2, 0.01, '', { tip: 'how much of it has skinned over with dark plates' }),
       num('volcano.heat', 'Hotter', 0, 1, 0.01, '', { tip: 'brighter, and its crust gives way' }),
       num('volcano.cracks', 'Cracks', 0, 1, 0.01, '', { tip: 'that run off it into the ash, glowing' }),

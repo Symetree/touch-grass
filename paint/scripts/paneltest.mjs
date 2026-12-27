@@ -45,6 +45,8 @@ test('every setting is in the panel once, but for those the HUD has', async () =
   const own = ['beach.stubble.foot', 'beach.stubble.tuft', 'pink.stubble.foot', 'pink.stubble.tuft', 'exotic.stubble.foot', 'exotic.stubble.tuft', 'volcano.stubble.foot', 'volcano.stubble.tuft', 'sand.stubble.foot', 'sand.stubble.tuft', 'snow.stubble.foot', 'snow.stubble.tuft', 'snow.stubble.width']
   // (nor what the Exotic Beach's stone has no use for: it takes no rake, no wind and no ripples)
   own.push('basalt.stubble.foot', 'basalt.stubble.tuft', ...['base', 'groove', 'hold', 'refill', 'ripples', 'shade', 'slope', 'spray'].map((k) => `basalt.${k}`))
+  // (nor the Beach's palms, which were taken out: none stand)
+  own.push('beach.palms')
   assert.deepEqual(missing.sort(), ['basalt.weather', 'beach.weather', 'cam.dist', 'exotic.weather', 'marsh.weather', 'meadow.weather', 'pink.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())
 })
 
@@ -60,6 +62,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
+  const wrong = [] // (told at the end, with the Meadow back, so that the tests after this one start where they should)
   for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']], ['crag', ['map', 'light']], ['scree', ['map']], ['falls', ['map', 'light']], ['mesa', ['map']], ['frost', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
@@ -70,13 +73,14 @@ test('no name or number is cut off, in any tab, on any map', async () => {
           const l = [...document.querySelectorAll('.panel .name, .panel .value, .panel .fold b, .panel h4')].filter((e) => e.checkVisibility())
           return { n: l.length, cut: l.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth).map((e) => e.value ?? e.textContent) }
         })
-        assert.deepEqual(cut, [], `${map}, ${id}`)
-        assert.ok(n > 5)
+        wrong.push(...cut.map((text) => `${map}, ${id}: ${text}`))
+        if (n <= 5) wrong.push(`${map}, ${id}: only ${n} to be seen`)
       }
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/panel-${map}-${id}.png` })
     }
   }
   await page.evaluate(() => { __paint.P.clouds.mode = 'clouds'; __paint.setMap('meadow'); for (const f of document.querySelectorAll('.panel .fold[aria-expanded=true]')) f.click() })
+  assert.deepEqual(wrong, [])
 })
 
 test('the Map tab has what is on the map you are on', async () => {
@@ -96,10 +100,10 @@ test('a slider sets the game as it moves, and the keys are the game\'s again aft
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
   await page.mouse.down()
   await page.mouse.move(bar.x + bar.width * 0.9, bar.y + bar.height / 2)
-  const now = await P('wind.strength')
-  assert.ok(now > 1.2 && now > was, `${now}`)
-  assert.equal(await page.evaluate(() => __paint.U.uWind.value.x === __paint.P.wind.strength), true, 'at once')
+  const now = await P('wind.strength'), blows = await page.evaluate(() => __paint.U.uWind.value.x)
   await page.mouse.up()
+  assert.ok(now > 1.2 && now > was, `${now}`)
+  assert.equal(blows, now, 'at once')
   assert.equal(await page.$eval(`${row('wind.strength')} .value`, (e) => e.value), now.toFixed(2))
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true)
 })
@@ -136,7 +140,7 @@ test('what is changed is marked, and goes back one by one or all in a section', 
   assert.equal(await page.$eval(row('wind.dirDeg'), (e) => e.classList.contains('changed')), true)
   await page.click(`${row('wind.dirDeg')} .undo`)
   assert.deepEqual([await P('wind.dirDeg'), await count()], [25, '1'])
-  await page.click('.panel .count:not([hidden])')
+  await page.click('.panel section:not([hidden]) .count:not([hidden])')
   assert.deepEqual([await P('wind.strength'), await count()], [0.5, undefined])
 })
 

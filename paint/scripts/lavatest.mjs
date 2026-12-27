@@ -20,7 +20,8 @@ before(async () => {
     const g = window.__paint
     window.requestAnimationFrame = () => 0 // (only step() moves anything)
     g.P.tod.speed = 0
-    window.F = await import('/src/fields.js')
+    // (the very copy the game has: once a file has been edited, the dev server serves it to the game under another address)
+    window.F = await import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/src\/fields\.js(\?|$)/.test(n)))
     // on this map, in this weather, afresh, with nothing catching fire by itself
     window.fresh = (weather = 'calm', fires = 0) => { g.P.volcano.fires = fires; g.setMap('volcano'); g.weather(weather, true); g.clear(); g.step(2, 1 / 30) }
     window.run = (s, dt = 1 / 30) => g.step(Math.round(s / dt), dt)

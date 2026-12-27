@@ -1502,7 +1502,7 @@ Anything else can be sown there too, but nothing grows on the magma.
 | Ashfall | grey, flat light, flakes of ash coming down, and grooves filling in fast |
 | Eruption | dark and windy; the magma runs hotter and nearly twice as fast, its crust torn open, and throws sparks; and it rises (below) |
 
-**It rises in an eruption** (`riseLava` in main.js): by 20 cm (*Magma → Rises in an eruption*) in 20 s, and sinks back in 34 once
+**It rises in an eruption** (`riseLava` in main.js): by 20 cm (*Magma → Rise in eruption*) in 20 s, and sinks back in 34 once
 the weather turns. It climbs its banks, spills over them in lobes where they are lower than that, and drowns the low slabs.
 How far out it reaches at each height is worked out from the bank's own shape (`lavaReach`, in fields.js and shaders.js: keep the two
 in step), and all else goes by that: its edge, its light, the rocks' hot feet, where one can sow. `lavaEdge` stays its edge

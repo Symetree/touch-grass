@@ -15,7 +15,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t *
 const lerp = (a, b, t) => a + (b - a) * t
 
 // dB: how loud at its full, against what every file is brought to (sound.js: LEVEL); low, high: what is let through of it
-// (Hz); sway: how far it comes and goes by itself
+// (Hz); sway: how far it comes and goes by itself; of: the file it is, where that has another name (heard through other ears: a fall far below is a downpour with its highs gone)
 export const LAYERS = {
   meadow: { dB: -8.5, low: 560, high: 11000, sway: 0.1 },
   wind: { dB: -9, low: 130, high: 5000, sway: 0.35 },
@@ -29,6 +29,7 @@ export const LAYERS = {
   'marsh-birds': { dB: -11, low: 1500 },
   frogs: { dB: -15, low: 900, high: 7000, sway: 0.3 },
   stream: { dB: -7, low: 160, high: 9000 },
+  fall: { of: 'downpour', dB: -5, low: 80, high: 2400, sway: 0.08 },
   rain: { dB: -7, low: 800 },
   downpour: { dB: -3, low: 190, high: 10000, sway: 0.1 },
   volcano: { dB: -7, low: 180, high: 3500, sway: 0.1 },
@@ -44,7 +45,7 @@ const MOST = -2.5 // dB, all of them together
 // How things stand, by ear. a: what the game says (main.js: listen): map, hour; wind (1 a fresh breeze .. 2.4 a storm), rain
 // (0.15 a drizzle .. 1.2 a downpour), snow falling, sand drifting (drift) and flying (grains), ash falling; on the two Streams and the
 // Volcano how fast it runs (flow), and there the sparks (embers), the heat and the tufts on fire (fire); on the Beach and the Exotic Beach
-// how rough the sea is (surf: 0 calm .. 1 a storm)
+// how rough the sea is (surf: 0 calm .. 1 a storm); at the Rocky Falls how far one is turned to the gorge (gorge: 0 .. 1)
 export function byEar(a) {
   const h = a.hour, wet = smooth(0.04, 0.45, a.rain)
   return {
@@ -85,6 +86,11 @@ export const PLACES = {
     air: (s) => ({ volcano: clamp(0.65 + 0.35 * s.flow, 0, 1.2) * (1 - 0.75 * s.heat), rumble: clamp(0.4 + 0.85 * s.heat), eruption: smooth(1.2, 4, s.embers), wind: 0.5 * s.breeze * (1 - 0.6 * s.heat), sand: clamp(0.12 * s.drift + 0.3 * s.ash), fire: s.fire }),
     calls: (s) => ({ raven: 0.4 * (1 - s.night) * (1 - s.heat) * (1 - 0.6 * s.ash) }),
   },
+}
+// (the Rocky Falls: the Stream's river, and under it the fall, which is let out as one turns to look over the edge)
+PLACES.falls = {
+  air: (s) => ({ ...PLACES.stream.air(s), stream: PLACES.stream.air(s).stream * (1 - 0.4 * s.gorge), fall: (0.36 + 0.64 * s.gorge) * clamp(0.75 + 0.25 * s.flow, 0, 1.2) }),
+  calls: PLACES.stream.calls,
 }
 // (the Exotic Stream: a river with nothing round it but salt, so no birds on it; the salt blows as the Dunes' sand does)
 PLACES.pink = {
@@ -141,7 +147,7 @@ const APART = 1.6 // s at least from one call to another's
 const HOLD = 5 // s at most that a place is still heard after it is left, while the next one's air is loaded
 
 export function createAmbience(sound, random = Math.random) {
-  const layers = Object.fromEntries(Object.entries(LAYERS).map(([name, how]) => [name, sound.layer(`ambience/${name}`, how)]))
+  const layers = Object.fromEntries(Object.entries(LAYERS).map(([name, how]) => [name, sound.layer(`ambience/${how.of ?? name}`, how)]))
   const due = Object.fromEntries(Object.entries(CALLS).map(([name, c]) => [name, lerp(0.2, 0.8, random()) * (c.gap?.[0] ?? 0)])) // s to the next of each
   const rnd = ([a, b]) => lerp(a, b, random())
   let t = 0, since = 0, again = null, voices = [], held = HOLD, struck = 0

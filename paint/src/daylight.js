@@ -130,6 +130,9 @@ export const DESERT = [
   { h: 24, name: 'night', same: 0 },
 ]
 for (const k of DESERT) if (k.same !== undefined) Object.assign(k, { ...DESERT[k.same], h: k.h, name: k.name })
+// The Rocky Dunes': the same hours over orange sand, ground from the red rock round it: apricot in the sun, going over rose to violet in the shade. Each hour's light does to it what it does
+// to the Dunes' (their ramp then over their ramp at midday); the air takes on a little of it
+export const RED_SAND = ['#432338', '#653447', '#8d484c', '#b46451', '#d38358', '#e59c67', '#efb480', '#f8cf9e']
 
 // The Volcano (P.volcano): the same hours seen through smoke. The day is dim and grey-violet, the low sun comes through
 // amber, and by night the magma is most of the light there is. As the Dunes' keys: cover is the ash's ramp (cool, lavender in its
@@ -586,23 +589,23 @@ const step = (a, b, x) => smooth(Math.min(1, Math.max(0, (x - a) / (b - a))))
 //  smoothly from the one to the other, for how high the light lies on the ramp; night: 1 the moon's
 // low (0..1): the winter sun's height as a share of the summer one's
 // az: where it stands at noon (a map's own: the Exotic Dunes')
-export function skyAt(P, hour, out, low = 1, az = P.light.sunAz) {
+export function skyAt(P, hour, out, low = 1, az = P.light.sunAz, way = 1) {
   const L = P.light, at12 = L.sunEl * low
   // (its height at its highest, half an hour after 12:00, from its height at 12:00)
   let top = at12, dec = 0
   for (let i = 0; i < 3; i++) { dec = declination(top); top += at12 - onCircle(90 - top + dec, dec, 12 - NOON)[0] }
   dec = declination(top)
-  const lat = 90 - top + dec, az0 = az - onCircle(lat, dec, 12 - NOON)[1]
+  const lat = 90 - top + dec, az0 = az - way * onCircle(lat, dec, 12 - NOON)[1] // (way: -1 where they go round the other way, as they do south of the equator)
   const since = (h) => ((((h + 12) % 24) + 24) % 24) - 12
   const [sEl, sAz] = onCircle(lat, dec, since(hour - NOON))
   const [mEl, mAz] = onCircle(lat, L.moonEl - (90 - lat), since(hour - NOON - 12))
-  dirTo(sEl, az0 + sAz, out.sun)
-  dirTo(mEl, az0 + mAz, out.moon)
+  dirTo(sEl, az0 + way * sAz, out.sun)
+  dirTo(mEl, az0 + way * mAz, out.moon)
   const kSun = step(-1.5, 4.5, sEl), kMoon = step(2, 8, mEl) * step(-4.5, -9, sEl)
   const moon = sEl < -2.5
   // (the moon's light falls from a little higher than a low moon stands: at 4 degrees it lay so flat that early and late
   // in the night all the land but its crests was in one even shade)
-  dirTo(Math.max(4, moon ? L.moonEl + 0.45 * (mEl - L.moonEl) : sEl), az0 + (moon ? mAz : sAz), out.light)
+  dirTo(Math.max(4, moon ? L.moonEl + 0.45 * (mEl - L.moonEl) : sEl), az0 + way * (moon ? mAz : sAz), out.light)
   const w = step(-0.5, -9, sEl), y = (el) => Math.sin(Math.max(4, el) * D2R)
   out.sunEl = sEl
   out.moonEl = mEl

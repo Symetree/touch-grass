@@ -192,7 +192,7 @@ test('boulders in the surf, nearly all under a high tide\'s waves or by them, an
     const out = { n: l.length, big: l.filter((k) => k.r > 0.3).length, dry: l.filter((k) => k.e < -0.6 && k.l > 0.6).length, near: Math.min(...l.map((k) => k.d - k.r)), reeds: g.reeds.visible, lilies: g.lilies.visible, forms: g.forms.group.visible }
     g.P.beach.boulders = 0
     g.step(2, 1 / 30)
-    out.none = g.rocks.group.visible
+    out.none = g.stones.group.visible
     g.P.beach.boulders = 1
     g.step(2, 1 / 30)
     out.again = g.rocks.list.length

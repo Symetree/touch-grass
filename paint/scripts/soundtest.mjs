@@ -41,7 +41,7 @@ async function game(map = 'meadow') {
   const page = await blank()
   await page.goto(`${SITE}/?map=${map}`, { timeout: 60000 })
   await page.waitForFunction(() => window.__paint, { timeout: 60000 })
-  await page.evaluate(() => { __paint.P.tod.speed = 0; __paint.P.tod.hour = 12 })
+  await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map); __paint.P.tod.speed = 0; __paint.P.tod.hour = 12 }, map) // (a map out of the game has no address: SHELVED in params.js)
   return page
 }
 // the same once it may sound, with all its effects loaded
@@ -53,6 +53,8 @@ async function awake(map) {
     const { SOUNDS } = await import('/src/sounds.js')
     await Promise.all(Object.keys(SOUNDS).filter((n) => !/^(ambience|calls)/.test(n)).map(__paint.sound.load))
   })
+  // (what that click did is heard once the speakers are open, which may take a while: sound.js)
+  await page.waitForFunction(() => __paint.sound.heard.length, { timeout: 3000 }).catch(() => {})
   await wait(0.3)
   await heard(page)
   return page
@@ -79,7 +81,7 @@ describe('the sounds', { concurrency: 3 }, () => {
         for (const { value, textContent: sky } of list('weather')) {
           g.weather(value, true)
           g.sync()
-          for (let hour = 0; hour < 24; hour += 1.5) { g.P.tod.hour = hour; all.push({ ...g.listen(), sky }) }
+          for (let hour = 0; hour < 24; hour += 1.5) { g.P.tod.hour = hour; for (const at of map === 'falls' ? [{ gorge: 0 }, { gorge: 1 }] : [{}]) all.push({ ...g.listen(), ...at, sky }) }
         }
       }
       return all
@@ -92,7 +94,7 @@ describe('the sounds', { concurrency: 3 }, () => {
       const [{ survey, seam, power, amp }, { LAYERS }, { SOUNDS }] = await Promise.all(['sound', 'ambience', 'sounds'].map((m) => import(`/src/${m}.js`)))
       const S = 6, OCTAVES = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
       return Object.fromEntries(await Promise.all(Object.entries(LAYERS).map(async ([name, L]) => {
-        const c = new OfflineAudioContext(2 + OCTAVES.length, 48000 * S, 48000), b = await c.decodeAudioData(await (await fetch(SOUNDS[`ambience/${name}`][0].url)).arrayBuffer())
+        const c = new OfflineAudioContext(2 + OCTAVES.length, 48000 * S, 48000), b = await c.decodeAudioData(await (await fetch(SOUNDS[`ambience/${L.of ?? name}`][0].url)).arrayBuffer())
         const { from, to, gain } = survey(b, true), end = seam(b, from, to), out = new ChannelMergerNode(c, { numberOfInputs: 2 + OCTAVES.length }), sides = new ChannelSplitterNode(c, { numberOfOutputs: 2 })
         const pass = (n, type, frequency) => (frequency ? n.connect(new BiquadFilterNode(c, { type, frequency })) : n)
         const src = new AudioBufferSourceNode(c, { buffer: b, loop: true, loopStart: from / 48000, loopEnd: end / 48000 })
@@ -132,7 +134,7 @@ describe('the sounds', { concurrency: 3 }, () => {
         assert.equal(calling(a).thunder > 0, a.rain > 0.8, `thunder: ${at(a)}`)
         for (const b of states) if (b.map === a.map && b.hour === a.hour && b.rain > a.rain) assert.ok(rain(b) > rain(a), `${at(b)} against ${a.sky}`)
       }
-      assert.deepEqual([...new Set(states.filter((a) => a.rain).map((a) => a.map))], ['meadow', 'desert', 'marsh', 'stream', 'beach', 'basalt'])
+      assert.deepEqual([...new Set(states.filter((a) => a.rain).map((a) => a.map))], ['meadow', 'desert', 'marsh', 'stream', 'beach', 'basalt', 'falls'])
     })
     await t.test('has birds by day and crickets after dusk, which make way for the rain', () => {
       for (const a of states) {
@@ -177,7 +179,7 @@ describe('the sounds', { concurrency: 3 }, () => {
     })
     await t.test('go round without a seam, those that do', () => {
       const long = files.filter((f) => f.round)
-      assert.ok(long.length >= Object.keys(LAYERS).length)
+      assert.ok(long.length >= Object.values(LAYERS).filter((l) => !l.of).length)
       for (const f of long) {
         assert.ok(f.jump <= 1.5, `${f.file}: a step ${f.jump.toFixed(1)} times the largest before it`)
         assert.ok(Math.abs(f.turn) < f.sway + 3, `${f.file}: ${f.turn.toFixed(1)} dB from its end to its start, where ${f.sway.toFixed(1)} dB is usual`)
@@ -186,7 +188,7 @@ describe('the sounds', { concurrency: 3 }, () => {
     await t.test('are there for all the game asks for', async () => {
       const { SPECIES, built } = await import('../src/species.js')
       const grass = SPECIES.filter(built).map((s) => s.key).filter((n) => !BORROW.includes(n)), want = [
-        ...Object.keys(LAYERS).map((n) => `ambience/${n}`), ...Object.keys(CALLS).map((n) => `calls/${n}`), ...Object.keys(TOUCHES).map((n) => `touch/${n}`), 'touch/brush', 'touch/stir',
+        ...Object.entries(LAYERS).map(([n, l]) => `ambience/${l.of ?? n}`), ...Object.keys(CALLS).map((n) => `calls/${n}`), ...Object.keys(TOUCHES).map((n) => `touch/${n}`), 'touch/brush', 'touch/stir',
         ...grass.map((n) => `cut/${n}`), 'cut/reeds', ...grass.map((n) => `plant/${n}`),
         ...['click', 'pick', 'open', 'close', 'on', 'off', 'tick', 'mow', 'sow'].map((n) => `ui/${n}`),
       ]
@@ -232,6 +234,7 @@ describe('the sounds', { concurrency: 3 }, () => {
       await stroke(page, 0.42)
       assert.ok((await heard(page)).includes(`plant/${voice(other)}`), other)
       await page.click('[data-act=mow]')
+      await wait(0.5) // (what was still to be heard of this one is not taken for the next one's)
       await heard(page)
     }
     assert.deepEqual(page.problems, [])

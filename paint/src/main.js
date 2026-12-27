@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { DEFAULTS, clone, merged } from './params.js'
+import { DEFAULTS, SHELVED, clone, merged } from './params.js'
 import { lavaEdgeNow, lavaReach, lavaC, lavaDC, lavaHW, createLut, createFields, createSpeciesTable, terrainHeight, tfbm, vegAt, landShares, land, STREAM_LAND, SALT_LAND, saltAt, streamC, streamDC, streamHW, LAVA_LAND } from './fields.js'
 import { exotic, EXO_LAND } from './exotic.js'
 import { buildBlades, buildMirrorBlades, buildCastBlades, clumpTops, buildStalks, buildTrefoils, buildFlowers, buildReeds, buildLilies } from './grass.js'
@@ -8,7 +8,7 @@ import { SPECIES, SP, ROW, LUT_ROWS, built, regrowS, quickS, turn } from './spec
 import { createClippings, ON } from './clippings.js'
 import { shedOf, petalOff, heartOff, reedOff, cattailOff } from './cut.js'
 import { createCurrent, noiseD } from './flow.js'
-import { createRocks } from './rocks.js'
+import { createRocks, rockLook, rockRamps, STREWN } from './rocks.js'
 import { createPalms } from './palms.js'
 import { createPlumes, createSplash } from './splash.js'
 import { createSandSplash } from './sandsplash.js'
@@ -16,6 +16,17 @@ import { createFireflies, FLY_R } from './fireflies.js'
 import { createBed } from './bed.js'
 import { createLava } from './lava.js'
 import { createFormations } from './formations.js'
+import { createStones } from './stones.js'
+import { CRAG_LAND, CRAGS, crags, openCrag, cragLook, cragRamps, redSand } from './crags.js'
+import { createValley } from './valley.js'
+import { createCliff } from './cliff.js'
+import { createFalls } from './falls.js'
+import { createPools } from './pools.js'
+import { createDrift } from './drift.js'
+import { foamTile } from './whitewater.js'
+import { createBushes } from './bushes.js'
+import { createCanyon } from './canyon.js'
+import { createMassif } from './massif.js'
 import { createEmbers, GLOWING, SMOKY } from './embers.js'
 import { createFires, FIREU } from './fires.js'
 import { createFish } from './fish.js'
@@ -65,7 +76,7 @@ const D2R = Math.PI / 180
 // ---- fields ----------------------------------------------------------------------------------
 const lut = createLut()
 const spTable = createSpeciesTable()
-// the rock field (rocks.js): how far off the nearest rock is, its shadow and its white water
+// the rock field (stones.js): how far off the nearest rock is, its shadow and its white water
 const ROCKU = { uRock: { value: null }, uRockRect: { value: new THREE.Vector4() } }
 const fields = createFields(renderer, ROCKU)
 // the Volcano's magma (lava.js): the tile of its surface, the chart of what lies where, how far it has run, its light on the land
@@ -131,6 +142,7 @@ const U = {
   uBg: { value: new THREE.Vector3() },
   uGroundOrigin: { value: new THREE.Vector2() },
   uGroundR: { value: GROUND_R },
+  uJoin: { value: null }, uBury: { value: null }, uJoinR: { value: new THREE.Vector4() }, // (lying.js)
   // godrays (see updateRays)
   uRayA: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
   uRayS: { value: new Array(6).fill(0) },
@@ -153,7 +165,8 @@ const U = {
   uSparkle: { value: new THREE.Vector2() },
   uSparkCol: { value: new THREE.Vector3(1, 1, 1) },
   // the Marsh's water (see stepMarsh): on, level, the pools' lowest level; the silt under it
-  uMarsh: { value: new THREE.Vector4() }, uRoots: { value: -100 }, // (and the lowest land anything takes root on: ROOTS)
+  uAbyss: { value: new THREE.Vector4(-1e3, 1, 0, 0) }, uAbyss2: { value: new THREE.Vector4() }, uDeepA: { value: new THREE.Vector3() }, uDeepB: { value: new THREE.Vector3() }, uBrink: { value: -1e3 }, uUnder: { value: -1e3 }, uRim: { value: null }, uRimTop: { value: null }, uRimTopR: { value: new THREE.Vector4(-1, -1, 2, 2) }, // (what a headland looks down on: valley.js)
+  uMarsh: { value: new THREE.Vector4() }, uRoots: { value: -100 }, uSod: { value: null }, uSodK: { value: 0 }, // (and the lowest land anything takes root on: ROOTS)
   uOasisK: { value: new THREE.Vector4() },
   uDug: { value: new THREE.Vector4() }, // sand dug out by the Dunes' pools, as their water sees it (DUG in shaders.js)
   uDamp: { value: new THREE.Vector4() }, uDrop: { value: new THREE.Vector4(0, 0, 0, PIT_TILE) },
@@ -165,7 +178,7 @@ const U = {
   uBed: { value: new THREE.Vector3() },
   // the bed under the water: its tile of stones (bed.js), and what it is (1 the Stream's, 0 the Marsh's; algae)
   uBedN: { value: null }, uBedC: { value: null }, uBedK: { value: new THREE.Vector4() },
-  uBedP: { value: null }, uLook: { value: 0 }, // (the painted look of the bed and the rocks: P.marsh.look)
+  uBedP: { value: null }, uLook: { value: 0 }, // (the painted look of the bed: P.marsh.look)
   // the shadows the grass throws (drawGrassShade)
   uGrassSh: { value: null }, uGrassShRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uGrassK: { value: new THREE.Vector4(0, 0.14, 0, 0) },
   // and those each plant casts (drawCast)
@@ -180,7 +193,8 @@ const U = {
   uMinK: { value: new THREE.Vector4(0, 0.5, 0.42, 0) }, uMinG: { value: new THREE.Vector3(1, 1, 1) }, uMinL: { value: new THREE.Vector3(0, 1, 0) }, uTouch: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, -99)) }, uTouchN: { value: 0 }, uSpark: { value: new THREE.Vector3(1, 0.35, 22) },
   // the Beach's shore, and its waves (SURF in shaders.js; stepSea)
   uStoneRow: { value: ROW.magma }, // (the Beach's boulders')
-  uShore: { value: fields.shoreTex }, uShoreRect: { value: fields.shoreRect }, uSeaWet: { value: null }, uSurf: { value: new THREE.Vector4(0, 5, 0, 0) }, uDusk: { value: 0 }, uSurf2: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uStony: { value: new THREE.Vector4(0, 1, ROW.soil, 0) }, // (the rocky maps' sward and the bare ground in it: thrives in shaders.js)
+  uShore: { value: fields.shoreTex }, uShoreRect: { value: fields.shoreRect }, uSeaWet: { value: null }, uSurf: { value: new THREE.Vector4(0, 5, 0, 0) }, uDusk: { value: 0 }, uOneShade: { value: 0 }, uSurf2: { value: new THREE.Vector4(0, 0, 0, 0) },
   // the Exotic Beach's columns, its swell and what that leaves (SWELLS and TOPPED in shaders.js; stepDeep); the light it gives off by night, and how
   // clear its deep water is (deepLight)
   ...fields.COLU, uGlow: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Vector4(1, 1, 0, 0) }, uSkyUp: { value: new THREE.Vector3() },
@@ -200,8 +214,10 @@ const groundClip = { value: new THREE.Vector2(0.1, 300) }
 const groundWith = (defines) => mat(S.groundVert, S.groundFrag, { defines }, { uClip: groundClip })
 const wetGround = groundWith({ COVER: 3 })
 const groundMats = { meadow: groundWith({ COVER: 0 }), desert: groundWith({ COVER: 1 }), snow: groundWith({ COVER: 2 }), marsh: wetGround, stream: wetGround, volcano: groundWith({ COVER: 4 }), exotic: groundWith({ COVER: 5 }), pink: groundWith({ COVER: 6 }), beach: groundWith({ COVER: 7 }) }
+Object.assign(groundMats, { crag: groundWith({ COVER: 0, STONY: 1, SOIL: 1 }), falls: groundWith({ COVER: 3, STONY: 1, SOIL: 1, ABYSS: 1, RIM: 1, FALLS: 1 }), mesa: groundWith({ COVER: 1, STONY: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1 }) })
+groundMats.scree = groundMats.crag
 groundMats.basalt = mat(S.stoneVert, S.stoneFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }) // (the Exotic Beach's columns: a mesh of its own, basalt.js)
-const cutMats = { desert: groundWith({ COVER: 1, SNOW_DIP: 1 }), snow: groundWith({ COVER: 2, SNOW_DIP: 1 }), volcano: groundWith({ COVER: 4, SNOW_DIP: 1 }), exotic: groundWith({ COVER: 5, SNOW_DIP: 1 }), pink: groundWith({ COVER: 6, SNOW_DIP: 1 }), beach: groundWith({ COVER: 7, SNOW_DIP: 1 }) }
+const cutMats = { desert: groundWith({ COVER: 1, SNOW_DIP: 1 }), snow: groundWith({ COVER: 2, SNOW_DIP: 1 }), volcano: groundWith({ COVER: 4, SNOW_DIP: 1 }), exotic: groundWith({ COVER: 5, SNOW_DIP: 1 }), pink: groundWith({ COVER: 6, SNOW_DIP: 1 }), beach: groundWith({ COVER: 7, SNOW_DIP: 1 }), mesa: groundWith({ COVER: 1, STONY: 1, SNOW_DIP: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1, SNOW_DIP: 1 }) }
 const cutReady = new Set() // the maps whose trench shader has compiled
 // this map's ground; cut: a path is open on it
 const groundMat = (cut) => (cut && cutReady.has(world.map) ? cutMats : groundMats)[world.map]
@@ -222,7 +238,7 @@ function readyCut(map) {
 // as all of them one after another. And what the map only draws later (a sowing's clover, the Dunes' rain) is
 // ready by then, instead of holding up the frame it first shows in
 function compileAhead(map) {
-  const wet = rainy(map), sandy = map === 'desert', hot = map === 'volcano', exo = map === 'exotic', salt = map === 'pink', coast = map === 'beach', deep = map === 'basalt', rt = renderer.getRenderTarget(), was = ground.material
+  const wet = rainy(map), sandy = like(map) === 'desert', hot = map === 'volcano', exo = map === 'exotic', salt = map === 'pink', coast = map === 'beach', deep = map === 'basalt', rt = renderer.getRenderTarget(), was = ground.material
   for (const m of fields.compileAhead(MAPS[map].kind ?? 0)) asked.add(m)
   const ask = (o, target, cam = camera(), sc = scene) => { renderer.setRenderTarget(target); renderer.compile(o, cam, sc).forEach((m) => asked.add(m)) }
   const askPass = (m, target) => { postQuad.material = m; ask(postQuad, target, postCam, postScene) }
@@ -232,13 +248,9 @@ function compileAhead(map) {
   dressBlades(map)
   dressLoose(map)
   const drawn = [ground, near, far, stalks, trefoils, flowers]
-  if (wet) drawn.push(reeds)
-  if (wet || hot || coast) {
-    rocks.wear(map)
-    drawn.push(rocks.parts.big) // (and the small ones: the same shader)
-    ask(rocks.fieldScene, rocks.rt, rocks.fieldCam, rocks.fieldScene)
-  }
-  if (map === 'snow' || sandy || exo || salt || coast || deep) drawn.push(flakes)
+  if (reedy(map)) drawn.push(reeds)
+  if (like(map) === 'stream') ask(rocks.wake[0], stones.nearRT, rocks.wake[1], rocks.wake[2])
+  if (like(map) === 'snow' || sandy || exo || salt || coast || deep) drawn.push(flakes)
   if (exo || salt) drawn.push(embers.smoke)
   if (hot) drawn.push(embers.glow, embers.smoke, ashes)
   if (coast) {
@@ -251,13 +263,18 @@ function compileAhead(map) {
   }
   if (coast || deep) askPass(behindMat, behindRT)
   if (deep) drawn.push(fish.mesh)
-  if (map === 'snow' || (dusty(map) && !deep)) drawn.push(sandSplash.mesh)
-  if (exo) for (const [o, target, cam, sc] of forms.ahead()) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
+  if (like(map) === 'snow' || (dusty(map) && !deep)) drawn.push(sandSplash.mesh)
+  if (exo || rocky(map) || STREWN[map]) for (const [o, target, cam, sc] of exo ? forms.ahead() : stones.ahead(rocky(map) ? cragLook(map, ROW) : STREWN[map].look)) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
+  if (rocky(map)) { askPass(compThinMat, null); askPass(thinBlurMat, thinBlurRT) }
+  if (CRAGS[map]?.edge) for (const [o, target, cam, sc] of [...cliff.ahead(map), ...valley.ahead(map, CRAGS[map].edge.pool?.at)]) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
+  if (map === 'falls') { for (const o of [lowGround, pools.mesh, bushes.mesh, ...falls.firm]) ask(o, sceneRT); for (const o of [drift, falls.vapour]) ask(o.mesh, stones.layRT, o.cam, o.scene); ask(bushes.laid, stones.layRT); for (const [o, target, cam, sc] of massif.ahead()) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene) }
+  if (map === 'falls') for (const o of falls.ahead) ask(o, waterRT, camera(), falls.scene)
+  if (map === 'mesa') for (const [o, target, cam, sc] of canyon.ahead()) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
   if (hot) for (const [m, target] of lava.mats()) { lava.quad.material = m; ask(lava.scene, target, lava.cam, lava.scene) }
-  if (map === 'meadow') { drawn.push(fireflies.mesh); ask(fireflies.scene, flyRT, postCam, fireflies.scene); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
+  if (like(map) === 'meadow') { drawn.push(fireflies.mesh); ask(fireflies.scene, flyRT, postCam, fireflies.scene); askPass(showerMat, waterRT); ask(rain, waterRT, camera(), rainScene) } // (its rain)
   for (const o of drawn) ask(o, sceneRT)
   if (shadesGrass(map)) { askPass(topMat, topRT); askPass(shadeMat, shadeRT) }
-  for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || wet)) ask(m, castRT, castCam, castScene)
+  for (const { of, m } of casters) if (of !== clippings.mesh && (of !== reeds || reedy(map))) ask(m, castRT, castCam, castScene)
   ground.material = was
   if (wet || sandy || salt || coast || deep) for (const o of salt ? [splash.mesh, sandOver] : coast ? [rain, splash.mesh, plumes.mesh, sandOver] : deep ? [rain, splash.mesh, plumes.mesh] : sandy ? [rain, splash.mesh, sandOver] : [rain, splash.mesh]) ask(o, waterRT, camera(), rainScene)
   if (dusty(map)) for (const [i, m] of [exo || salt ? airMistMat : hot ? airHotMat : airMat, exo ? airBlurMistMat : airBlurMat].entries()) askPass(m, airRT[i])
@@ -304,6 +321,16 @@ const grids = { coarse: groundGrid(300), fine: null } // (fine: the Volcano's an
 const ground = new THREE.Mesh(grids.coarse, groundMats.meadow)
 ground.frustumCulled = false
 scene.add(ground)
+// (and the Rocky Falls' land under their rim: a sheet of its own, that goes on in under the cliff)
+const lowGrid = (t) => { // (the turf on its ridges: cascade.js)
+  const g = new THREE.BufferGeometry(), put = (k, a, n) => g.setAttribute(k, new THREE.BufferAttribute(a, n))
+  put('position', t.vert, 3); put('normal', t.face, 3); put('aRim', t.rim, 4)
+  return g.setIndex(new THREE.BufferAttribute(t.ind, 1))
+}
+const lowR = { value: 22 }, lowO = { value: new THREE.Vector2() }, lowGround = new THREE.Mesh(grids.coarse, mat(S.groundVert, S.groundFrag, { defines: { COVER: 3, STONY: 1, SOIL: 1, ABYSS: 1, RIM: 1, FALLS: 1, LOWER: 1 } }, { uClip: groundClip, uGroundR: lowR, uGroundOrigin: lowO }))
+lowGround.frustumCulled = lowGround.visible = false
+lowGround.renderOrder = 1 // (after the rock and the water, that hide most of it: it is the dearest of them to paint)
+scene.add(lowGround)
 
 const bladeMat = (mode) => mat(S.bladeVert, S.toneFrag, { side: THREE.DoubleSide }, {
   uTile: { value: new THREE.Vector4(0, 0, 1, mode) },
@@ -345,11 +372,9 @@ const CASTS = {
   side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
 }
 const PALMD = { value: null } // (the picture's depth: below)
-// the rocks along the Marsh's shores and the Stream's banks, and the field the grass, the ground and the water
-// read them from (rocks.js)
-const rocks = createRocks(renderer, mat, U)
+// where the rocks along the Marsh's shores and the Stream's banks lie, by the Volcano's magma and in the Beach's surf (rocks.js)
+const rocks = createRocks(U)
 const bed = createBed(renderer, mat, U) // (and the stones of the bed under the water: bed.js)
-scene.add(rocks.group)
 // (and the Beach's palms: palms.js)
 const PALMU = { uPalmK: { value: new THREE.Vector4(ROW.lush, ROW.wither, ROW.snow, 1) } }
 const palms = createPalms(renderer, {
@@ -360,6 +385,13 @@ const palms = createPalms(renderer, {
 scene.add(palms.group)
 const forms = createFormations(renderer, mat, U) // (and the Exotic Dunes': formations.js)
 scene.add(forms.group)
+const stones = createStones(renderer, mat, U) // (all the others, and those of the rocky maps, and the field the grass, the ground and the water read them from: stones.js)
+scene.add(stones.group)
+const cliff = createCliff(renderer, mat, U, stones) // (the Rocky Snow's headland's drop: cliff.js)
+const massif = createMassif(renderer, mat, U, stones) // (the rock of the Rocky Falls' ridges: massif.js)
+scene.add(massif.mesh)
+const canyon = createCanyon(renderer, mat, U, stones) // (the Rocky Dunes' cliffs: canyon.js)
+const valley = createValley(renderer, mat, U, stones); Object.assign(lowGround.material.uniforms, { uValeN: valley.own.uValeN, uValeD: valley.own.uValeD, uStoneR: stones.rows }) // (and what it looks down on: valley.js. The Rocky Falls have both too)
 const lilies = new THREE.Mesh(buildLilies(60), mat(S.lilyVert, S.lilyFrag, { side: THREE.DoubleSide }, {
   uLilyTile: { value: new THREE.Vector4(0, 0, 60, 0.88) }, uLily: { value: new THREE.Vector4() },
   uLilyRows: { value: new THREE.Vector4(ROW.base, ROW.cloverWhite, ROW.petalPink, ROW.petalGold) },
@@ -457,7 +489,7 @@ const night = { out: 0 } // how many of them the hour and the weather have out (
 function stepFireflies() {
   if (world.map === 'volcano' || world.map === 'exotic' || world.map === 'pink') return // (there the magma's light is in its place, or the mineral's: lavaLight, mineralLight)
   U.uFlyK.value.x = 0
-  if (world.map !== 'meadow') return
+  if (like() !== 'meadow') return
   const W = U.uWind.value.x, blow = smooth(0.6, 1.5, W), d = U.uWindDir.value
   const h = (P.tod.hour + 12) % 24 // (12 at midnight)
   fireflies.update(state.time, {
@@ -507,7 +539,7 @@ const topMat = mat(S.bakeVert, S.grassTopFrag, flat, { ...noShade, uTops: tops, 
 const shadeMat = mat(S.bakeVert, S.grassShadeFrag, flat, { ...noShade, uTop: { value: topRT.texture } })
 U.uGrassSh.value = shadeRT.texture
 // (the snow and the sand have shadows of their own: the straw and the tussocks stand apart there)
-const shadesGrass = (map = world.map) => map === 'meadow' || rainy(map)
+const shadesGrass = (map = world.map) => like(map) === 'meadow' || rainy(map)
 function drawGrassShade() {
   if (U.uGrassK.value.x <= 0) return
   const c = U.uNearC.value, SHADE_WIN = nearIs() ? P.lod.nearTile + 3 : 24, s = SHADE_WIN / 32, d = U.uSunDir.value
@@ -606,7 +638,7 @@ const hotOf = (m, defines, u) => Object.assign(post(m.fragmentShader, { ...m.uni
 const airHotMat = hotOf(airMat, { HOT: 1 }, { uFlyL: U.uFlyL, uFlyR: U.uFlyR, uMagK: U.uMagK })
 const airMistMat = hotOf(airMat, { MIST: 1 }, { uFlyL: U.uFlyL, uFlyR: U.uFlyR }), airBlurMistMat = hotOf(airBlurMat, { MIST: 1 }, {}) // (and the Exotic Dunes', with the mineral's haze)
 const brightHotMat = hotOf(brightMat, { GLOW: 1 }, { uGlowTex: { value: sceneRT.texture } })
-const compNow = () => (world.map === 'volcano' ? compHotMat : world.map === 'exotic' ? compMistMat : world.map === 'beach' && compMistMat.uniforms.uThinOn.value ? compThinMat : compMat)
+const compNow = () => (world.map === 'volcano' ? compHotMat : world.map === 'exotic' ? compMistMat : (world.map === 'beach' || rocky()) && compMistMat.uniforms.uThinOn.value ? compThinMat : compMat)
 const airNow = () => (world.map === 'volcano' ? airHotMat : world.map === 'exotic' || world.map === 'pink' ? airMistMat : airMat), brightNow = () => (world.map === 'exotic' ? brightMistMat : world.map === 'volcano' || world.map === 'pink' ? brightHotMat : brightMat)
 const GRADEU = {
   // (the Dunes' film finish: shaders, film)
@@ -664,7 +696,7 @@ function renderReflection(cam, level) {
   e[2] = _mc.x; e[6] = _mc.y; e[10] = _mc.z + 1; e[14] = _mc.w
   mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
   // what floats on the water lies in the surface (the lily pads, the clippings): left out of it
-  const hide = [lilies, clippings.mesh, flakes, dome], was = hide.map((m) => m.visible)
+  const hide = [lilies, clippings.mesh, flakes, dome, cliff.mesh, valley.mesh].filter(Boolean), was = hide.map((m) => m.visible)
   hide.forEach((m) => (m.visible = false))
   palms.mirrored(true)
   renderer.getClearColor(_mClear)
@@ -676,7 +708,7 @@ function renderReflection(cam, level) {
   field.forEach((m) => { m.geometry = mirrorOf(m.geometry); m.material.uniforms.uBladeK.value.x *= broad })
   renderer.setRenderTarget(reflRT)
   renderer.clear()
-  renderer.render(scene, mirror)
+  if (world.map !== 'falls') renderer.render(scene, mirror) // (nearly all of the Rocky Falls lies under their river: that mirrors the sky alone)
   field.forEach((m, i) => { m.geometry = full[i]; m.material.uniforms.uBladeK.value.x /= broad })
   renderer.setClearColor(_mClear, alpha)
   hide.forEach((m, i) => (m.visible = was[i]))
@@ -697,6 +729,8 @@ const WATERU = {
 const waterMat = post(S.waterFrag, { uScene: { value: sceneRT.texture }, ...WATERU })
 const streamMat = post(S.waterFrag, waterMat.uniforms)
 streamMat.defines = { FLOWING: 1 }
+const fallsMat = post(S.waterFrag, waterMat.uniforms) // (and the Rocky Falls': the same water on another course, that ends at an edge)
+fallsMat.defines = { FLOWING: 1, FALLS: 1 }
 const showerMat = post(S.showerFrag, waterMat.uniforms) // (rain with no water under it: the Meadow's)
 const puddleMat = post(S.waterFrag, waterMat.uniforms)
 puddleMat.defines = { SANDY: 1 }
@@ -707,7 +741,7 @@ seaMat.defines = { SANDY: 1, SEA: 1 }
 const bankMat = post(S.bankFrag, waterMat.uniforms) // (the white water of its waves, laid over it)
 Object.assign(bankMat, { defines: { SEA: 1 }, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })
 const deepMat = post(S.deepFrag, waterMat.uniforms) // (and the Exotic Beach's, which is deep)
-const waterOf = (map) => (map === 'basalt' ? deepMat : map === 'stream' ? streamMat : map === 'desert' ? puddleMat : map === 'pink' ? brineMat : map === 'beach' ? seaMat : waterMat)
+const waterOf = (map) => (map === 'basalt' ? deepMat : map === 'stream' ? streamMat : map === 'falls' ? fallsMat : like(map) === 'desert' ? puddleMat : map === 'pink' ? brineMat : map === 'beach' ? seaMat : waterMat)
 // The Marsh's and the Dunes' are the same but for the grooves: coming from one to the other for the first time, the
 // other's draws the water till its own has compiled, so the game doesn't wait for it
 const compiled = (m) => !!renderer.properties.get(m).currentProgram?.isReady()
@@ -765,18 +799,25 @@ const fires = createFires(U, embers, {
 })
 // what floats down the Stream, its foam and leaves (flow.js): carried round its rocks by its current,
 // drawn over the water after its pass and before the rain, hidden by hand where the scene stands in front
-const current = createCurrent()
+const current = createCurrent(stones.rim)
 const floatScene = new THREE.Scene()
 const floats = new THREE.Mesh(current.geo, mat(S.floatVert, S.floatFrag, { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }, { ...DOF, ...RAYU, ...WATERU }))
 floats.frustumCulled = false
 floats.visible = false
 floatScene.add(floats)
+// and what falls over the Rocky Falls' edge, with its spray (falls.js): drawn after them
+const drift = createDrift(renderer, foamTile)
+const pools = createPools(mat, { ...WATERU, uValeN: valley.own.uValeN, uValeD: valley.own.uValeD }, drift)
+const falls = createFalls(mat, { ...DOF, ...WATERU, uValeN: valley.own.uValeN, uValeD: valley.own.uValeD, uPlunge: valley.own.uPlunge }, pools.PU, renderer)
+scene.add(pools.mesh, falls.solid)
+const bushes = createBushes(mat, {})
+scene.add(bushes.mesh)
 // a dev tool: the current drawn over the view, or as a plan (P.stream.debug, flow.js drawDebug, drawMap)
 const dbg = { canvas: document.createElement('canvas'), drawn: false }
 dbg.canvas.style.cssText = 'position:fixed;pointer-events:none;z-index:5'
 document.body.appendChild(dbg.canvas)
 function drawCurrent() {
-  const on = P.stream.debug && world.map === 'stream'
+  const on = P.stream.debug && like() === 'stream'
   if (!on) {
     if (dbg.drawn) { dbg.canvas.getContext('2d').clearRect(0, 0, dbg.canvas.width, dbg.canvas.height); dbg.drawn = false }
     return
@@ -793,14 +834,15 @@ const compMat = post(S.compositeFrag, { uScene: { value: sceneRT.texture }, uBlu
 const compHotMat = hotOf(compMat, { HOT: 1 }, { uFlyL: U.uFlyL, uFlyR: U.uFlyR }), gatherMistMat = hotOf(gatherMat, { MIST: 1 }, {})
 // the Exotic Dunes' rocks that stand in the way of the view (formations.js: front), a layer of their own over the picture, and it blurred
 const thinRT = new THREE.WebGLRenderTarget(1, 1, { count: 2, samples: 4, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) }), thinBlurRT = new THREE.WebGLRenderTarget(1, 1, halfOpts)
-const thinBlurMat = post(S.thinBlurFrag, { uThin: { value: thinRT.texture }, uDepth: { value: thinRT.depthTexture }, uTexel: gatherMat.uniforms.uTexel })
-const compMistMat = hotOf(compMat, { MIST: 1 }, { uThin: { value: thinRT.texture }, uThinB: { value: thinBlurRT.texture }, uThinD: { value: thinRT.depthTexture }, uThinOn: { value: 0 }, uThinAir: { value: null } })
+const thinBlurMat = post(S.thinBlurFrag, { uThin: { value: thinRT.texture }, uDepth: { value: thinRT.depthTexture }, uTexel: gatherMat.uniforms.uTexel, uThinOn: { value: 0 } })
+const compMistMat = hotOf(compMat, { MIST: 1 }, { uThin: { value: thinRT.texture }, uThinB: { value: thinBlurRT.texture }, uThinD: { value: thinRT.depthTexture }, uThinOn: thinBlurMat.uniforms.uThinOn, uThinAir: { value: null } })
 // (and the light in the air before it)
 const thinAirRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, halfOpts))
 const thinAirMat = hotOf(airMistMat, { MIST: 1 }, { uDepth: thinBlurMat.uniforms.uDepth }), thinAirBlurMat = hotOf(airBlurMat, { MIST: 1 }, { uDepth: thinBlurMat.uniforms.uDepth, uSrc: { value: thinAirRT[0].texture } })
 compMistMat.uniforms.uThinAir.value = thinAirRT[1].texture
 const brightMistMat = hotOf(brightHotMat, { GLOW: 1, MIST: 1 }, { uThin: { value: thinRT.texture }, uThinG: { value: thinRT.textures[1] }, uThinOn: compMistMat.uniforms.uThinOn })
 forms.thinM.uniforms.uDepth = DOF.uDepth
+stones.behind(DOF.uDepth)
 PALMD.value = sceneRT.depthTexture
 // (and the Beach's palms that do: without the Exotic Dunes' mist)
 const compThinMat = hotOf(compMat, { THIN: 1 }, { uThin: compMistMat.uniforms.uThin, uThinB: compMistMat.uniforms.uThinB, uThinD: compMistMat.uniforms.uThinD, uThinOn: compMistMat.uniforms.uThinOn })
@@ -835,31 +877,36 @@ const G = {
   y: 0,
   lift: 0,
 }
+// (the Rocky Falls are looked at from further back than the other maps, so that all of the falls are in the picture, and what grows over them)
+const farther = (map = world.map) => (map === 'falls' ? 2.15 : 1)
 function clampGoal() {
   const g = G.goal, C = P.cam
-  g.dist = Math.min(C.maxDist, Math.max(C.minDist, g.dist))
+  g.dist = Math.min(C.maxDist * farther() * (world.map === 'falls' ? 0.86 : 1), Math.max(C.minDist, g.dist))
   g.pitch = C.pitch // the tilt is fixed: only zoom and turn are the player's
 }
 // what the camera rides over: the land, or on the Marsh the water standing over it
 // (over the Exotic Beach's columns by how the headland lies, not by each step of them)
 const groundY = (x, z) => (hasWater() ? Math.max(world.map === 'basalt' ? planAt(x, z, 0) : terrainHeight(x, z), marsh.level) : terrainHeight(x, z))
+// how high the camera looks: at the ground in the middle, or at the Rocky Falls halfway down their fall
+const focusY = (x, z) => (world.map === 'falls' ? crags.spec.focus : groundY(x, z))
 // what stands under (x, z), or the deep water over that
 const topY = (x, z) => (world.map === 'basalt' ? Math.max(terrainHeight(x, z), marsh.level) : terrainHeight(x, z))
 function placeGame(dt) {
   const k = dt < 0 ? 1 : 1 - Math.exp(-dt * 9)
   for (const key of ['x', 'z', 'yaw', 'pitch', 'dist']) G.cur[key] += (G.goal[key] - G.cur[key]) * k
   const c = G.cur
-  G.y += (groundY(c.x, c.z) - G.y) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)) // ride the ground softly
-  const pitch = c.pitch * D2R, yaw = c.yaw * D2R
+  G.y += (focusY(c.x, c.z) - G.y) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)) // ride the ground softly
+  const yaw = c.yaw * D2R, pitch = c.pitch * D2R
   const fh = Math.cos(pitch) * c.dist
   game.position.set(c.x - Math.sin(yaw) * fh, G.y + Math.sin(pitch) * c.dist, c.z + Math.cos(yaw) * fh)
   // keep clear of the land under the camera (a dune's crest can stand higher than the focus): lifted,
   // softly, to 1.2 m over it
-  const clear = Math.max(0, groundY(game.position.x, game.position.z) + 1.2 - game.position.y)
+  const clear = Math.max(0, (world.map === 'falls' ? terrainHeight : groundY)(game.position.x, game.position.z) + 1.2 - game.position.y)
   G.lift += (clear - G.lift) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 6))
   game.position.y += G.lift
   game.lookAt(c.x, G.y, c.z)
   if (game.fov !== P.cam.fov) { game.fov = P.cam.fov; game.updateProjectionMatrix() }
+  if (world.map === 'falls' && crags.map === 'falls') lookAhead(dt)
 }
 const camera = () => (P.view.camera === 'game' ? game : low)
 // The focus stays at the origin and the tilt is fixed, so the map only needs to reach as far as the
@@ -897,10 +944,62 @@ function seenPoints(d) {
 }
 function mapRadius() {
   // + room for dips in the terrain (a 0.5 m dip carries a grazing ray ~3 m further) and the edge fade
+  if (world.map === 'falls') return 32 // (past that there is none of its land)
   return Math.min(GROUND_R, (seenRadius(P.cam.maxDist) + 2) * 1.25)
 }
 const bounded = () => P.view.camera === 'game'
 const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.z) : v.copy(controls.target))
+// What the lens is focused on, the dense grass stands round and the tools work at. On the other maps that is the ground in the middle, which is what the camera looks at. By the Rocky Falls it looks at
+// a place halfway down their fall, where there is no ground: it stands before that, or far below. So there it goes by the land in the picture, the nearer part of it: rays are sent down
+// through the lower half of the picture, and it is focused as far off as the nearest third of them come. grass: the middle of what is seen of that land (x, z), and how far that reaches ahead and to the sides (m). at: where the middle of the picture meets the level of that land; F: how far off it is sharp (m)
+const seen = { at: new THREE.Vector3(), grass: new THREE.Vector4(0, 0, 8, 8), F: 0, y: 0, soft: 1, to: { F: 20, y: 0, soft: 1, grass: new THREE.Vector4(0, 0, 8, 8) }, was: '' }, _way = new THREE.Vector3(), _mid = new THREE.Vector3()
+const bySight = () => world.map === 'falls' && P.view.camera === 'game'
+const LOOKS = [-0.62, -0.4, -0.2, 0].flatMap((y) => [-0.5, -0.25, 0, 0.25, 0.5].map((x) => [x, y])), ALL = [-1, -0.7, -0.4, -0.1, 0.2, 0.5].flatMap((y) => [-1, -0.7, -0.35, 0, 0.35, 0.7, 1].map((x) => [x, y]))
+// how far along a ray it first goes under the land (m; no further than most)
+function toLand(from, way, most = 90) {
+  // (and where it is water that lies there, down among the pools of the Rocky Falls, on that)
+  const pools = world.map === 'falls' ? crags.cascade : null
+  const over = (t) => { const x = from.x + way.x * t, z = from.z + way.z * t, h = terrainHeight(x, z); return from.y + way.y * t - (pools && h < -1.2 ? Math.max(h, pools.level(x, z)) : h) }
+  let a = 0, b = 0
+  for (let i = 0; i < 400 && b < most; i++) {
+    const h = over(b)
+    if (h <= 0) break
+    a = b
+    b += Math.max(0.1, 0.45 * h)
+  }
+  if (b >= most) return most
+  for (let i = 0; i < 10; i++) { const t = (a + b) / 2; if (over(t) > 0) a = t; else b = t }
+  return b
+}
+function lookAhead(dt) {
+  const now = [G.cur.yaw, G.cur.dist, game.position.y, game.aspect].map((v) => v.toFixed(2)).join()
+  if (now !== seen.was) {
+    seen.was = now
+    game.updateMatrixWorld()
+    const from = game.position, look = ([x, y]) => { _way.set(x, y, 0.5).unproject(game).sub(from).normalize(); const t = toLand(from, _way); return [t, from.y + _way.y * t, from.x + _way.x * t, from.z + _way.z * t] }, all = LOOKS.map(look).sort((a, b) => a[0] - b[0]), [F, y] = all[Math.floor(all.length / 3)]
+    seen.to.F = Math.min(F, 60)
+    seen.to.y = y
+    // (and what lies nearest of all, where that is far nearer than most, is blurred a little at most: the lens is stopped down for that)
+    { const d = all[2][0], over = ((seen.to.F - d) / d - P.dof.band) * P.dof.aperture * (1 + (P.dof.wide - 1) * smooth(9, 16, seen.to.F)); seen.to.soft = over > 0.1 ? 0.1 / over : 1 }
+    const top = y > U.uUnder.value // (up on the top, or down among the pools)
+    game.getWorldDirection(_mid)
+    const l = Math.hypot(_mid.x, _mid.z), fx = _mid.x / l, fz = _mid.z / l, on = ALL.map(look).filter(([t, h, x, z]) => t < 1.8 * F && h > U.uUnder.value === top && Math.hypot(x, z) < 24).map(([, , x, z]) => [x * fx + z * fz, x * fz - z * fx])
+    if (on.length > 3) {
+      const [a0, a1, b0, b1] = [0, 1].flatMap((i) => [Math.min(...on.map((p) => p[i])), Math.max(...on.map((p) => p[i]))]), a = (a0 + a1) / 2, b = (b0 + b1) / 2
+      seen.to.grass.set(a * fx + b * fz, a * fz - b * fx, (b1 - b0) / 2 + 1, (a1 - a0) / 2 + 1)
+    }
+  }
+  // (it goes over from the one to the other softly, as a lens is turned)
+  const k = dt < 0 || !seen.F ? 1 : 1 - Math.exp(-dt * 5)
+  seen.F = 1 / (1 / (seen.F || seen.to.F) + (1 / seen.to.F - 1 / (seen.F || seen.to.F)) * k)
+  seen.y += (seen.to.y - seen.y) * k
+  seen.soft += (seen.to.soft - seen.soft) * k
+  seen.grass.lerp(seen.to.grass, k)
+  game.getWorldDirection(_mid)
+  seen.at.copy(game.position).addScaledVector(_mid, Math.max(0.6, game.position.y - seen.y) / Math.max(-_mid.y, 0.05))
+}
+const sharpPoint = (v) => (bySight() ? v.copy(seen.at) : focusPoint(v))
+const sharpAt = (cam) => (bySight() ? seen.F : cam.position.distanceTo(focusPoint(_f)))
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight
@@ -962,13 +1061,13 @@ function syncUniforms() {
   const L = P.light, B = P.blades, W = P.wind, M = P.mow
   setSun(12) // (applyDay moves it to the hour)
   U.uLight.value.set(L.slopeK, L.cloudShadow, L.tipLift, L.rootDark)
-  U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart)
+  U.uLight2.value.set(L.gustLift, L.jitter, L.fog, L.fogStart + (world.map === 'falls' ? 12 : 0)) // (one looks at the falls from further off than at any other land)
   // the ground regrows on the field species' clock (each plant on its own species')
-  const St = { height: 1, ...P.stubble, ...(world.map === 'snow' ? P.snow.stubble : dusty() ? dustP().stubble : {}) }
+  const St = { height: 1, ...P.stubble, ...(like() === 'snow' ? P.snow.stubble : dusty() ? dustP().stubble : {}) }
   U.uMowP.value.set(M.height * St.height, regrowS(P, SP[P.species.field] ?? SP.fescue), M.lift, M.stripe)
   U.uStub.value.set(St.width, St.slant, St.uneven, St.sway)
   U.uStub2.value.set(St.foot, St.ground, St.splay, St.lay)
-  U.uStub3.value.set(St.tuft, world.map === 'snow' ? P.snow.floor : 0, quickS(P), 0)
+  U.uStub3.value.set(St.tuft, like() === 'snow' ? P.snow.floor : 0, quickS(P), 0)
   U.uSpK.value.set(SP[P.species.field] ?? SP.fescue, P.species.jitter, SOW_CUT, LUT_ROWS)
   const gs = P.grassShade, shades = shadesGrass()
   U.uCastK.value.set(gs.cast, shades ? 0 : gs.over, gs.blur, U.uCastK.value.w || 22 / CAST)
@@ -987,7 +1086,7 @@ function syncUniforms() {
   far.material.uniforms.uBladeK.value.set(P.lod.farWidth, P.lod.farHeight)
   fields.paintMean(P, U.uPaintMean.value)
   hexVec(P.bg, U.uBg.value)
-  U.uPushK.value.set(P.push.strength, P.push.variety, world.map === 'snow' ? P.snow.hold : dusty() ? dustP().hold : 0, 0)
+  U.uPushK.value.set(P.push.strength, P.push.variety, like() === 'snow' ? P.snow.hold : dusty() ? dustP().hold : 0, 0)
   // past a full blanket (deep) the snow lies deeper, fewer tufts stand through and those stand
   // lower in it. The tufts' share of the field is a threshold on the noise that places them (mean 0.5,
   // spread ~0.13). Under cloud the shadows on it fade with the light.
@@ -1014,8 +1113,8 @@ function syncUniforms() {
   fields.setDynRes(Number(P.view.shadowRes) || 1024)
   U.uRayP.value.set(P.rays.air, P.rays.ground, P.rays.height, P.rays.streaks)
   const Fl = P.flowers
-  flowers.material.uniforms.uFlower.value.set(Fl.share, Fl.size, Fl.height, Fl.patchy)
-  flowers.visible = Fl.share > 0 && world.map === 'meadow' // wildflowers are the summer Meadow's
+  flowers.material.uniforms.uFlower.value.set(Fl.share * (world.map === 'scree' ? 0.4 : 1), Fl.size, Fl.height, Fl.patchy)
+  flowers.visible = Fl.share > 0 && like() === 'meadow' // wildflowers are the summer Meadow's
   hexVec(P.rays.color, U.uRayCol.value)
   compMat.uniforms.uOn.value = P.dof.on ? 1 : 0
   compMat.uniforms.uDebug.value = P.dof.debug ? 1 : 0
@@ -1035,11 +1134,12 @@ function syncUniforms() {
   lightBase.tip = U.uLight.value.z
   lightBase.root = U.uLight.value.w
 }
+const gorgeAir = { haze: 0, blue: new THREE.Vector3(0.36, 0.52, 0.72) }
 // the sun and the moon at `hour`, and the light of the one that lights the land (low: the winter sun's)
 function setSun(hour, low = 1) {
-  skyAt(P, hour, sky, low, world.map === 'exotic' ? P.exotic.sunAz : P.light.sunAz)
+  skyAt(P, hour, sky, low, world.map === 'exotic' ? P.exotic.sunAz : CRAGS[world.map]?.sunAz ?? P.light.sunAz, CRAGS[world.map]?.sunWay)
   U.uSunDir.value.copy(sky.light)
-  U.uKey.value.set(sky.k, sky.lvl, 0, 0)
+  U.uKey.value.set(sky.k, sky.lvl + (world.map === 'falls' ? 0.3 * smooth(0.5, 0.1, sky.lvl) : 0), 0, 0) // (the turf of the Rocky Falls stands up on its rocks, free in a low sun)
   SKYU.uSkySun.value.copy(sky.sun)
   uNight.value = sky.night
 }
@@ -1105,10 +1205,10 @@ const _white = new THREE.Vector3(1, 1, 1), _clear = new THREE.Color(), R2D = 180
 function applyDay() {
   U.uRain.value.set(0, 0, 0, 0) // (where it rains it is set below)
   // the Snowfield and the Dunes bring in their own keys (with the time of day off, at noon's)
-  const desert = world.map === 'desert', hot = world.map === 'volcano', exo = world.map === 'exotic', salt = world.map === 'pink', coast = world.map === 'beach', deep = world.map === 'basalt', dry = dusty(), wet = rainy()
+  const desert = like() === 'desert', hot = world.map === 'volcano', exo = world.map === 'exotic', salt = world.map === 'pink', coast = world.map === 'beach', deep = world.map === 'basalt', dry = dusty(), wet = rainy(), craggy = rocky()
   const w = dry || wet ? 1 : snow.w, straw = dry || wet ? 1 : smooth(0.05, 0.6, snow.s)
-  const shower = world.map === 'meadow' && !fair() ? meadow.wx : null
-  if (!P.tod.on && w <= 0 && straw <= 0 && !shower) {
+  const shower = like() === 'meadow' && !fair() ? meadow.wx : null
+  if (!P.tod.on && w <= 0 && straw <= 0 && !shower && !craggy) {
     if (snow.applied.w > 0 || snow.applied.s > 0 || day.rained) { lut.set(P.palette, null, P.steps); hud.swatches() } // back on the meadow, or its rain over
     day.rained = false
     snow.applied.w = w
@@ -1117,7 +1217,7 @@ function applyDay() {
     return
   }
   const hour = P.tod.on ? P.tod.hour : 12
-  const stream = world.map === 'stream'
+  const stream = like() === 'stream'
   const keys = desert ? DESERT : hot ? VOLCANO : exo ? EXOTIC : salt ? PINK : coast ? COAST : deep ? BASALT : stream ? STREAM : wet ? MARSH : WINTER
   const k = keyAt(P, hour, w, straw, keys, desert ? 'dunes' : hot ? 'volcano' : exo ? 'exotic dunes' : salt ? 'exotic stream' : coast ? 'beach' : deep ? 'exotic beach' : stream ? 'stream' : wet ? 'marsh' : 'snow')
   // the water's ramp: the map's own cover on the Marsh and the Stream; the Marsh's at this hour for the
@@ -1125,6 +1225,8 @@ function applyDay() {
   const wk = desert && world.oasis ? keyAt(P, hour, 1, 1, MARSH, 'marsh') : null
   // the Meadow's rain: the light on the drops, and the mist far off, are the Marsh's at this hour
   const rk = shower ? keyAt(P, hour, 1, 1, MARSH, 'marsh') : null
+  if (world.map === 'mesa') redSand(P, k, hour)
+  if (world.map === 'scree') k.palette = turn(k.palette, THIN_TURF)
   if (shower) k.palette = overcast(k.palette, 1 - shower.sun)
   day.rained = !!shower
   if (coast) {
@@ -1138,7 +1240,10 @@ function applyDay() {
   }
   // (and so is all of the Exotic Beach's)
   if (deep && sand.wx.sun < 1) for (const [row, by] of [['palette', 0.85], ['cover', 0.6], ['water', 0.8], ['rose', 0.85], ['hot', 0.6]]) k[row] = overcast(k[row], by * (1 - sand.wx.sun))
-  lut.set(k.palette, rk ? dropLight(rk.cover) : k.cover, P.steps, wk ? wk.cover : wet ? k.cover : k.water ?? k.rock, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : k.rose ?? k.cyan, desert || coast ? DUNE_STRAW : null, hot ? MAGMA : k.hot ?? k.violet, salt ? { glasswort: k.tuft, samphire: k.red } : coast ? { stormgrass: turn(k.palette, MARRAM) } : exo ? { opalgrass: k.tuft, opal: turn(k.violet, [6, 1.1, 0.92]) } : k.tuft ? { ashgrass: k.tuft, ashPlume: turn(k.tuft, [-14, 0.8, 1.06]) } : null)
+  // (and the rows of its own: its grass's, its rocks')
+  const own = salt ? { glasswort: k.tuft, samphire: k.red } : coast ? { stormgrass: turn(k.palette, MARRAM) } : exo ? { opalgrass: k.tuft, opal: turn(k.violet, [6, 1.1, 0.92]) } : craggy ? cragRamps(P, world.map, hour, clearNow(), k.palette) : k.tuft ? { ashgrass: k.tuft, ashPlume: turn(k.tuft, [-14, 0.8, 1.06]) } : {}
+  if (STREWN[world.map]) Object.assign(own, rockRamps(P, world.map, hour, k, clearNow()))
+  lut.set(k.palette, rk ? dropLight(rk.cover) : k.cover, P.steps, wk ? wk.cover : wet ? k.cover : k.water ?? k.rock, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : k.rose ?? k.cyan, desert || coast ? DUNE_STRAW : null, hot ? MAGMA : k.hot ?? k.violet, own)
   setSun(hour, dry || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade
@@ -1197,6 +1302,8 @@ function applyDay() {
     // the distance with the hour's mist, and the wind roughens the water; the water itself takes the hour's
     // silt, sky and ramp (its row of the LUT) and greys toward steel as the sun goes
     const x = marsh.wx, M = P.marsh
+    // (the air in the Rocky Falls' gorge: the sky's, dim in the shade, and pale where the light has the spray)
+    if (world.map === 'falls') { hexVec(k.sky, U.uDeepA.value).lerp(U.uBg.value, 0.3).multiplyScalar(0.62); hexVec(k.mist, U.uDeepB.value).lerp(U.uBg.value, 0.3) }
     U.uGrassK.value.x *= x.sun
     U.uCastK.value.x *= x.sun
     U.uLight.value.x *= 0.35 + 0.65 * x.sun
@@ -1207,6 +1314,8 @@ function applyDay() {
     U.uLight2.value.z *= 1 + 3 * x.haze
     U.uLight2.value.w *= 1 - 0.55 * x.haze
     U.uBg.value.lerp(hexVec(k.mist, _bg), Math.min(1, 0.3 * (1 - x.sun) + 0.5 * x.haze))
+    // (the Rocky Falls: the air between them is blue by day, and the ring of falls behind the lake stands back in it. And no beams: they are made to fall on a meadow, and here came down over the gorge, on dark water)
+    if (world.map === 'falls') { gorgeAir.haze = x.haze; U.uRayP.value.x = U.uRayP.value.y = 0; U.uLight2.value.z = 0.045 + 0.02 * x.haze; U.uBg.value.lerp(gorgeAir.blue, 0.75 * smooth(0.2, 0.55, U.uSunDir.value.y) * U.uKey.value.x * x.sun) }
     U.uWind.value.x *= x.wind
     hexVec(k.bed, U.uBed.value)
     hexVec(k.sky, WATERU.uSky.value).lerp(U.uBg.value, Math.min(1, 1.2 * (1 - x.sun)))
@@ -1229,6 +1338,9 @@ function applyDay() {
     // toward the snow's mid lavender-grey, so the white flakes still read against it
     U.uBg.value.lerp(hexVec(k.cover[3], _bg), Math.min(1, 0.4 * (1 - x.sun) + 0.3 * x.haze))
     U.uWind.value.x *= x.wind
+    // (the air over the Rocky Snow's valley: blue in the shade, and as light as its snow where the light has it)
+    hexVec(k.cover[2], U.uDeepA.value).lerp(U.uBg.value, 0.45)
+    hexVec(k.cover[6], U.uDeepB.value).lerp(U.uBg.value, 0.25)
     // its crystals glint, as the Dunes' sand does
     U.uSparkle.value.set(P.snow.sparkle * snowSparkle(hour) * (0.25 + 0.75 * x.sun) * sky.k * 3, 0.5) // (more and stronger than the sand's: it is nearly white already)
     hexVec(k.rayCol, U.uSparkCol.value).lerp(_white, 0.5)
@@ -1253,7 +1365,7 @@ function applyDay() {
     U.uRain.value.set(x.wet * P.marsh.wet, 0, x.rain, 0)
     WATERU.uDrops.value.set(0, P.marsh.veils, 0, 0)
   }
-  if (world.map === 'meadow') {
+  if (like() === 'meadow') {
     // (they sit the rain out, and come up again as the grass dries)
     night.out = P.tod.on ? P.fireflies * firefliesAt(hour) * (1 - smooth(0.02, 0.3, meadow.wx.rain)) * (1 - 0.75 * smooth(0.1, 0.5, meadow.wx.wet)) : 0
   }
@@ -1267,6 +1379,7 @@ function applyDay() {
   hud.swatches()
 }
 const PALM_GREEN = [9, 0.82, 0.93]
+const THIN_TURF = [-10, 0.76, 0.91] // the Rocky Highland's grass: thin and dry, more straw than green
 const MARRAM = [-4, 0.62, 0.96] // the Beach's grass: greyer and a little yellower than the field's, as leaves bleached by the salt and the sun are
 const DUNE_STRAW = [-8, 0.55, 1.05] // its grass's seed heads: pale straw (turned as far as the Meadow's they would be pink)
 // how strongly the magma lights what is round it: more in the dark, when nothing else does, and as the eye opens to it
@@ -1379,8 +1492,8 @@ const day = { applied: -1, name: '', lastHour: P.tod.hour, cloud: 2150, rained: 
 const _bg = new THREE.Vector3()
 
 // ---- maps, and the Snowfield's, the Dunes', the Volcano's and the two exotic maps' weather ------------
-// Ten maps, each its own stretch of country (land: where in the terrain and paint noise it lies;
-// kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 exotic dunes, 6 exotic stream, 7 beach, 8 exotic beach). Switching starts the field
+// Fifteen maps (one of them out of the game for now: SHELVED in params.js), each its own stretch of country (land: where in the terrain and paint noise it lies;
+// kind: 0 rolling hills, 1 dunes, 2 marsh, 3 stream, 4 volcano, 5 exotic dunes, 6 exotic stream, 7 beach, 8 exotic beach, 9 .. 12 the rocky maps). Switching starts the field
 // afresh (no mowing or sowing carried over). The Dunes grow marram (Stormgrass) in their hollows, the Volcano
 // Ashgrass in its ash, the Exotic Dunes Opalgrass by their rocks, the Exotic Stream Glasswort on its banks and the Beach marram on its dune; the field's own species comes back on leaving them.
 const MAPS = {
@@ -1401,21 +1514,35 @@ const MAPS = {
   beach: { name: 'Beach', land: S.BEACH.LAND, kind: 7, field: 'stormgrass' },
   // a headland of basalt columns standing in deep water, grown over on top (basalt.js); the middle is where its causeway leaves it
   basalt: { name: 'Exotic Beach', land: [0, 0], kind: 8, field: 'fescue' },
+  // five stretches of rocky, hilly country, each laid out rock by rock (crags.js), with the weather, the light and the settings of the map it is like
+  crag: { name: 'Rocky Meadow', land: CRAG_LAND, kind: 10, like: 'meadow' },
+  scree: { name: 'Rocky Highland', land: CRAG_LAND, kind: 13, like: 'meadow' },
+  // (a green plateau with a river over its edge: falls.js)
+  falls: { name: 'Rocky Falls', land: CRAG_LAND, kind: 9, like: 'stream' },
+  mesa: { name: 'Rocky Dunes', land: CRAG_LAND, kind: 11, like: 'desert', field: 'stormgrass' },
+  frost: { name: 'Rocky Snow', land: CRAG_LAND, kind: 12, like: 'snow' },
 }
-const MAP_ORDER = ['meadow', 'snow', 'desert', 'marsh', 'stream', 'volcano', 'exotic', 'pink', 'beach', 'basalt']
+const MAP_ORDER = ['meadow', 'snow', 'desert', 'marsh', 'stream', 'volcano', 'exotic', 'pink', 'beach', 'basalt', 'crag', 'scree', 'falls', 'mesa', 'frost'].filter((k) => !SHELVED.includes(k))
+// the map whose weather, light and settings a map has: a rocky one another's, any other its own. And whether it is a rocky one
+const like = (m = world.map) => MAPS[m]?.like ?? m
+const rocky = (m = world.map) => MAPS[m]?.kind >= 9
+// how clear the sky is over the map you're on (1 .. 0)
+const clearNow = () => (dusty() ? sand.wx.sun : rainy() ? marsh.wx.sun : like() === 'snow' ? snow.wx.sun : meadow.wx.sun)
 // oasis: the lowest ground by the middle of the Dunes (placeOasis), while on them
 const world = { map: 'meadow', field: null, oasis: null }
 // the maps with rain and the Marsh's water (the Stream's runs); and every map with water (the Dunes' puddles too)
-const rainy = (m = world.map) => m === 'marsh' || m === 'stream'
+const rainy = (m = world.map) => m === 'marsh' || like(m) === 'stream'
+const reedy = (m = world.map) => m === 'marsh' || m === 'stream' // (and those of them that reeds grow at)
 // the maps under loose sand or ash: one ground and one weather for both (sand below), each with settings of its own
-const dusty = (m = world.map) => m === 'desert' || m === 'volcano' || m === 'exotic' || m === 'pink' || m === 'beach' || m === 'basalt'
+const dusty = (m = world.map) => like(m) === 'desert' || m === 'volcano' || m === 'exotic' || m === 'pink' || m === 'beach' || m === 'basalt'
 const dustP = () => (world.map === 'volcano' ? P.volcano : world.map === 'exotic' ? P.exotic : world.map === 'pink' ? P.pink : world.map === 'beach' ? P.beach : world.map === 'basalt' ? P.basalt : P.sand)
 // the maps whose water runs
-const running = (m = world.map) => m === 'stream' || m === 'pink'
+const running = (m = world.map) => like(m) === 'stream' || m === 'pink'
 // how fast the Stream runs now: it quickens as rain swells it (a third again in a downpour)
 const flowClock = { t: 0, at: 0 }
-const streamFlow = () => (world.map === 'pink' ? P.pink.flow : P.stream.flow * (1 + 1.1 * Math.max(0, marsh.share - RAIN[0].level)))
-const hasWater = () => rainy() || world.map === 'pink' || world.map === 'beach' || world.map === 'basalt' || (world.map === 'desert' && !!world.oasis && sand.share > 0.0005)
+// (the river of the Rocky Falls is as broad again, and runs fast toward its edge)
+const streamFlow = () => (world.map === 'pink' ? P.pink.flow : P.stream.flow * (world.map === 'falls' ? 2.6 : 1) * (1 + 1.1 * Math.max(0, marsh.share - RAIN[0].level)))
+const hasWater = () => rainy() || world.map === 'pink' || world.map === 'beach' || world.map === 'basalt' || (like() === 'desert' && !!world.oasis && sand.share > 0.0005)
 // w: the winter light and the woods' shadows (1 on the Snowfield); cover: the snow lying (0.58 patchy
 // .. 1 a blanket with tufts .. 1.35 deep), easing toward what the weather leaves; s, deep: the
 // cover as the shaders take it (how far it has settled 0..1, past the blanket 0..1); wx: the
@@ -1469,7 +1596,7 @@ const meadow = { wx: { ...DRY }, applied: wxKey(DRY) }
 const showerOf = (key) => SHOWERS.find((c) => c.key === key) ?? SHOWERS[0]
 const fair = () => Object.keys(DRY).every((k) => meadow.wx[k] === DRY[k]) // (nothing of any rain is left)
 function stepMeadow(dt) {
-  if (world.map !== 'meadow') return
+  if (like() !== 'meadow') return
   const c = showerOf(P.meadow.weather), x = meadow.wx
   let there = true
   for (const k in DRY) {
@@ -1490,7 +1617,7 @@ const LEVEL_TAU = 5 // s: 95% of the way in 15 s
 // the level that leaves `share` of the land under water (between the measured shares, linearly)
 function levelFor(share) {
   // the Stream: its banks stand 28 cm over the water's line, and it rises up them by 12 cm in a downpour
-  if (world.map === 'stream') return (share - RAIN[0].level) * 0.4
+  if (like() === 'stream') return (share - RAIN[0].level) * 0.4
   const H = marsh.heights
   if (!H) return 0
   const f = Math.min(1, Math.max(0, share)) * (H.length - 1), i = Math.min(H.length - 2, Math.floor(f))
@@ -1535,13 +1662,15 @@ function slumpRidges(dt, refill, clock, rate = 14, broad = 1) {
   if (slumps && dt > 0) fields.slump(slumps.box, 1 - Math.exp(-rate * dt), refill, clock, broad)
 }
 function stepSnow(dt) {
-  if (world.map !== 'snow') return
+  if (like() !== 'snow') return
   slumpRidges(dt, P.snow.refill, snow.clock, 30, 0.8)
   const c = weatherOf(P.snow.weather)
   for (const k in NEUTRAL) snow.wx[k] += (c[k] - snow.wx[k]) * wxEase(k, c[k] < snow.wx[k], dt)
   // the cover deepens or thins toward what the weather leaves, within about 10 s
   setCover(snow.cover + (c.cover - snow.cover) * (1 - Math.exp(-dt * P.snow.change / DEPTH_TAU)))
-  snow.clock += dt * (0.03 + snow.wx.fall / 0.5) // in steady snowfall (fall 0.5) a path fills in over P.snow.refill s
+  const fell = dt * (0.03 + snow.wx.fall / 0.5)
+  snow.clock += fell // in steady snowfall (fall 0.5) a path fills in over P.snow.refill s
+  stones.lying.settle(fell / P.snow.refill, dt) // (and what was brushed off a rock)
   const key = [snow.cover, ...Object.values(snow.wx)].map((v) => v.toFixed(3)).join()
   if (key !== snow.applied.key) {
     const was = snow.applied.key.split(',').map(Number), now = key.split(',').map(Number)
@@ -1635,9 +1764,11 @@ function stepSand(dt) {
   const c = dustNow(), D = dustP()
   for (const k in dustKeys()) sand.wx[k] += (c[k] - sand.wx[k]) * wxEase(k, c[k] < sand.wx[k], dt)
   slumpRidges(dt, D.refill, sand.clock)
-  sand.clock += dt * (0.02 + sand.wx.fill) // in a breeze (fill 1) a raked trail fills in over P.sand.refill s
+  const blown = dt * (0.02 + sand.wx.fill)
+  sand.clock += blown // in a breeze (fill 1) a raked trail fills in over P.sand.refill s
+  stones.lying.settle(blown / D.refill, dt)
   sand.stream += dt * (0.8 + 1.4 * sand.wx.wind) // the streams run downwind faster in a stronger wind (m/s)
-  if (world.map === 'desert') {
+  if (like() === 'desert') {
     stepOasis(dt)
     stepDamp(dt)
   } else if (world.map === 'beach') {
@@ -1700,7 +1831,7 @@ function stepSea() {
 }
 // Where a wave comes up against a boulder it throws up its spray (splash.js), as it reaches that side of it
 function breakOnRocks() {
-  if (!rocks.group.visible || P.marsh.spray <= 0) return
+  if (P.marsh.spray <= 0) return
   for (const rk of rocks.list) {
     if (rk.r < 0.19 || rk.top < surf.level + 0.08) continue
     if (rk.shore === undefined) { const at = beachAt(rk.x, rk.z), b = beachAt(rk.x, rk.z - 0.2), c = beachAt(rk.x + 0.2, rk.z), l = Math.hypot(b[0] - at[0], c[0] - at[0]) || 1; rk.shore = { e: at[0], sea: seaward(at), ox: (c[0] - at[0]) / l, oz: (at[0] - b[0]) / l } }
@@ -1807,7 +1938,7 @@ function stepLava(grow = 0) { // (grow: s the world has gone on by)
 const cellOf = (x, z) => cellKey(Math.floor(x / CELL), Math.floor(z / CELL))
 function tuftAt(x, z) {
   const key = cellOf(x, z), id = speciesAt(key), th = 0.85 - 0.6 * dustP().grass, seed = seedAt(key), o = {}
-  if (magmaAt(x, z) < 0.04 || rocks.topAt(x, z, o)) return 0
+  if (magmaAt(x, z) < 0.04 || stones.topAt(x, z, o)) return 0
   return (sown.has(key) ? 1 : smooth(th, th + 0.1, 0.8 * vegAt(x, z))) * smooth(0.7, 0.98, grownAt(key, id)) * seed.share * Math.min(1, seed.age)
 }
 // a fire has taken so much of what stands within r of (x, z): it is as cut there, and grows back as that does
@@ -1850,12 +1981,13 @@ function snowUniforms() {
   U.uSnow.value.set(s, (0.15 + 0.45 * Math.min(1, snow.wx.fall)) * smooth(0, 0.3, s), smooth(0, 0.25, s), snow.w)
   U.uSnowC.value.z = snow.clock
   // a mown path's trench: a share of the snow lying there (none while no path is open: the shaders skip it all)
-  U.uSnowC.value.w = world.map === 'snow' && snow.clock - snow.cutAt < P.snow.refill ? P.snow.groove : 0
+  U.uSnowC.value.w = like() === 'snow' && snow.clock - snow.cutAt < P.snow.refill ? P.snow.groove : 0
 }
 function clearField() {
   fields.clearHand(); fields.clearMow(); fields.clearSpecies(); fields.clearWave(); fields.bakePaint(P)
   clippings.clear(); splash.clear(); plumes.clear(); sandSplash.clear(); slumps = null; splashAt = sandAt = tornAt = spatAt = stirKick = dye = null; onBrush = 0; washes = -Infinity; cutAt.clear(); dugAt.clear(); raked.clear(); reedCut.clear(); sown.clear(); runnerCells.clear(); tref.dirty = true
   snow.cutAt = sand.cutAt = -Infinity
+  stones.lying.clear()
   if (world.map === 'volcano') lava.heal()
   embers.clear(); fires.clear()
   ground.material = groundMat(false)
@@ -1873,40 +2005,83 @@ function placeOasis() {
 }
 // go to a map: its land, a fresh field, and on the Snowfield its snow already lying as the weather leaves
 // it (on the Dunes, the weather already blowing)
+// where the Rocky Falls' water leaves the rock: the river, over its notch in the edge; to each side of it an arm of it, that parted from it further up, and a river of its own; then from pool to pool (cascade.js); and where the last of them ends
+function overEdge(crag) {
+  const { x, z } = crag.notch, R = crag.river, s = R.slope(x), l = Math.hypot(1, s), C = crag.cascade, top = -Math.max(...C.levels), out = crag.spec.edge.low.cascade.out[0], r = Math.hypot(...out.at)
+  let t = r - 6
+  while (t < r + 6 && C.end((out.at[0] / r) * t, (out.at[1] / r) * t) < 0) t += 0.05
+  // (over the rim the river ends in a shallow bow, its arms and the streams beside it straight)
+  const lip = (x, z, dx, dz, half, bow, back) => { const n = Math.max(4, Math.round((2 * half) / 0.13)); return Array.from({ length: n + 1 }, (_, i) => { const q = ((2 * i) / n - 1) * half, o = bow * q * q - back; return [x + dx * o - dz * q, z + dz * o + dx * q, dx, dz] }) }
+  return [
+    { x, y: -0.02, z, dx: 1 / l, dz: s / l, lip: lip(x, z, 1 / l, s / l, R.half(x) * 1.03, 0.016, 0.3), v: 2.6, drop: top, wide: 0.4, run: 0.5, mist: 0.2 },
+    ...crag.spec.edge.seeps.map((q) => ({ x: q.at[0], y: q.y, z: q.at[1], dx: q.way[0], dz: q.way[1], lip: lip(...q.at, ...q.way, q.half * 1.03, 0, 0.22), v: 1.9, drop: top + q.y, wide: 0.3, run: 0.5 })),
+    ...C.edges.map((f) => ({ ...f, run: 0.5 })),
+    { x: (out.at[0] / r) * t, y: -crag.spec.edge.vale, z: (out.at[1] / r) * t, dx: out.at[0] / r, dz: out.at[1] / r, lip: lip((out.at[0] / r) * t, (out.at[1] / r) * t, out.at[0] / r, out.at[1] / r, out.half, 0, 0), v: 1.8, drop: 15, wide: 0, run: 0.6, mist: 0.4, ends: true },
+  ]
+}
 function setMap(name) {
   if (!MAPS[name]) return
   ambience.leave()
   compileAhead(name)
+  { const k = farther(name) / farther(); G.goal.dist *= k; G.cur.dist *= k }
   world.map = name
   const m = MAPS[name]
   // a map with a field of its own: keep the one it replaces, to put back on leaving
   if (m.field) { world.field ??= P.species.field; P.species.field = m.field }
   else if (world.field !== null) { P.species.field = world.field; world.field = null }
   if (dusty(name)) sandTiles()
-  ground.geometry = name === 'basalt' ? basalt.open().geometry : name === 'volcano' || name === 'exotic' || name === 'pink' || name === 'beach' ? (grids.fine ??= groundGrid(420)) : grids.coarse
+  ground.geometry = name === 'basalt' ? basalt.open().geometry : name === 'volcano' || name === 'exotic' || name === 'pink' || name === 'beach' || rocky(name) ? (grids.fine ??= groundGrid(420)) : grids.coarse
   if (name === 'exotic') forms.open(P.exotic.rocks, P.exotic.tall) // (its land goes by where its rocks stand)
   else forms.leave()
+  crags.tops = stones.tops
+  crags.massif = massif.make
+  const crag = rocky(name) ? openCrag(name) : null, high = Boolean(crag?.spec.edge) // (and so does theirs)
+  if (high) { U.uSandN.value ??= createGrain(); U.uRim.value = crag.tex; scene.add(cliff.open(crag), valley.open(name === 'falls' ? [ROW.stone, ROW.stone3, ROW.crust2, ROW.soil, ROW.moss, ROW.base, ROW.water] : [ROW.stone, ROW.stone2])) } // (it ends where the rock under it does)
+  lowGround.visible = Boolean(high && crag.low)
+  massif.mesh.visible = lowGround.visible
+  if (lowGround.visible && grids.lowOf !== crag.cascade) { grids.low?.dispose(); grids.lowOf = crag.cascade; lowGround.geometry = grids.low = lowGrid(crag.cascade.turf); U.uSod.value = crag.lowSod }
+  pools.open(lowGround.visible ? crag.cascade : null)
+  if (cliff.mesh) cliff.mesh.visible = high
+  falls.open(name === 'falls' ? overEdge(crag) : null, crag?.cascade?.tex)
+  if (name === 'falls') { const g = G.goal, was = g.yaw; g.yaw = Math.round((was + 54) / 360) * 360 - 54; G.cur.yaw = g.yaw } // (it opens on the fall)
+  const walled = Boolean(crag?.spec.canyon)
+  if (walled) scene.add(canyon.open(crag))
+  if (canyon.mesh) canyon.mesh.visible = walled
   fields.setLand(m.land[0], m.land[1], P, m.kind)
+  rocks.lay('', 0, 0) // (those of the other maps are laid down in the first frame, once their water stands where it will: render)
+  if (crag) { stones.open(crag.kit, crag.rocks, { wet: cragLook(name, ROW).wets, wide: crag.spec.wide, floor: high && crag.low ? -30 : -9, pools: crag.cascade?.seen, shy: crag.cascade ? 0.24 : 0 }); stones.wear(cragLook(name, ROW)) }
+  else stones.leave()
+  if (walled) stones.also(canyon.laid, canyon.above, canyon.near, canyon.thin)
+  else {
+    // (and what grows under the rim of the Rocky Falls, and hangs there)
+    bushes.open(name === 'falls' ? crag.cascade : null, crag?.cascade?.plants, [ROW.lush, ROW.moss, ROW.stone])
+    stones.also(name === 'falls' ? new THREE.Group().add(cliff.laid, massif.laid, bushes.laid) : high ? cliff.laid : null, high ? cliff.above : null)
+  }
+  U.uBrink.value = high && crag.spec.snow ? -1.2 : -1e3
+  U.uStony.value.set(crag?.spec.sward ? 1 : 0, crag?.spec.sward?.[0] ?? 1, ROW.soil, crag?.spec.sward?.[1] ?? 0)
   if (name === 'beach') palms.plant()
   U.uSurf2.value.w = name === 'beach' ? 1 : 0
   U.uDusk.value = U.uSurf2.value.w
+  U.uOneShade.value = walled ? 1 : 0
   const hot = name === 'volcano'
   if (hot) { settleLava(); bakeLava() }
   U.uFlyL.value = hot ? lava.light.texture : name === 'exotic' ? forms.glow.texture : name === 'pink' ? saltGlow : flyRT.texture
   if (hot) U.uFlyR.value.copy(lava.rect)
   if (name === 'exotic') U.uFlyR.value.copy(forms.glowRect)
   U.uFlyK.value.x = 0
-  world.oasis = name === 'desert' ? placeOasis() : null
+  world.oasis = like(name) === 'desert' ? placeOasis() : null
   if (world.oasis) {
     // the level that leaves each share of the land under water, up to a downpour's: measured over a wide stretch of it
     // (every 2 m, 48 m each way), so there are about as many wherever one walks, long pools in the hollows between the ridges
     const wide = []
-    for (let i = -24; i <= 24; i++) for (let j = -24; j <= 24; j++) wide.push(i * 2, j * 2)
+    // (on the Rocky Dunes in the bowl round the middle alone: its hills would have all of that fill)
+    const by = rocky(name) ? 0.42 : 2
+    for (let i = -24; i <= 24; i++) for (let j = -24; j <= 24; j++) if (by === 2 || i * i + j * j < 576) wide.push(i * by, j * by)
     sand.heights = landShares(Array.from({ length: 33 }, (_, i) => (i / 32) * POOL_MAX), wide)
     fields.setBare(poolLevel(0.44 * POOL_MAX), poolLevel(0.73 * POOL_MAX) + 0.02) // (its lowest ground is bare; the grass at the pools' rims stands in a few cm of a downpour's water)
   }
   clearField()
-  const winter = name === 'snow'
+  const winter = like(name) === 'snow'
   uSnowy.value = winter ? 1 : 0
   const c = weatherOf(P.snow.weather)
   snow.w = winter ? 1 : 0
@@ -1916,7 +2091,7 @@ function setMap(name) {
   const d = dusty(name) ? dustNow() : STILL, all = { ...STILL, ...FAIR, ...SWELL }
   for (const k in all) sand.wx[k] = d[k] ?? all[k]
   sand.applied = ''
-  const shower = name === 'meadow' ? showerOf(P.meadow.weather) : DRY
+  const shower = like(name) === 'meadow' ? showerOf(P.meadow.weather) : DRY
   for (const k in DRY) meadow.wx[k] = shower[k]
   meadow.applied = wxKey(meadow.wx)
   // the Marsh: its water already standing where the weather leaves it
@@ -1938,19 +2113,21 @@ function setMap(name) {
   else if (name === 'beach') marsh.lowest = -P.beach.tide * S.BEACH.TIDE // (low water; how high it stands now: stepSea)
   else if (name === 'basalt') marsh.level = marsh.lowest = 0
   else if (hot) marsh.level = marsh.lowest = 0 // (the magma's own level: what the rocks standing in it, and the grass, go by)
-  if (name === 'desert' || name === 'beach' || name === 'basalt') settleDamp()
+  if (like(name) === 'desert' || name === 'beach' || name === 'basalt') settleDamp()
   else { U.uDamp.value.set(0, 0, 0, 0); U.uDrop.value.x = 0 }
   const stands = wet || hot || world.oasis || name === 'pink' || name === 'beach' || name === 'basalt'
   U.uMarsh.value.set(stands ? 1 : 0, stands ? marsh.level : -100, // (no water: far under the land)
     marsh.lowest, 0)
   U.uRoots.value = name === 'basalt' ? ROOTS : -100
+  U.uSodK.value = name === 'falls' ? 1 : 0
+  U.uUnder.value = name === 'falls' ? -1.05 : -1e3
   if (name === 'pink') U.uOasisK.value.set(0, ROW.samphire, -100, ROW.glasswort) // (what its grass turns to by the salt, and which that is: saltedAt in shaders.js)
   else if (!world.oasis) U.uOasisK.value.set(0, ROW.lush, -100, 0)
   if (name === 'beach') stepSea()
   fish.clear()
   U.uGlow.value.w = 0
   if (name === 'basalt') { washed = false; stepDeep() }
-  G.y = groundY(G.cur.x, G.cur.z)
+  G.y = focusY(G.cur.x, G.cur.z)
   snowUniforms()
   syncUniforms()
   readyCut(name)
@@ -1959,7 +2136,7 @@ function setMap(name) {
 }
 function toggleMap() { setMap(MAP_ORDER[(MAP_ORDER.indexOf(world.map) + 1) % MAP_ORDER.length]) }
 // the weathers of the map you're on, and the settings that hold which it has
-const wxOf = () => (world.map === 'snow' ? { list: WEATHER, at: P.snow } : world.map === 'desert' ? { list: DUST, at: P.sand } : world.map === 'volcano' ? { list: SMOKE, at: P.volcano } : world.map === 'exotic' ? { list: SHIMMER, at: P.exotic } : world.map === 'pink' ? { list: BRINE, at: P.pink } : world.map === 'beach' ? { list: SURF, at: P.beach } : world.map === 'basalt' ? { list: SURF, at: P.basalt } : rainy() ? { list: RAIN, at: P.marsh } : { list: SHOWERS, at: P.meadow })
+const wxOf = () => (like() === 'snow' ? { list: WEATHER, at: P.snow } : like() === 'desert' ? { list: DUST, at: P.sand } : world.map === 'volcano' ? { list: SMOKE, at: P.volcano } : world.map === 'exotic' ? { list: SHIMMER, at: P.exotic } : world.map === 'pink' ? { list: BRINE, at: P.pink } : world.map === 'beach' ? { list: SURF, at: P.beach } : world.map === 'basalt' ? { list: SURF, at: P.basalt } : rainy() ? { list: RAIN, at: P.marsh } : { list: SHOWERS, at: P.meadow })
 // a weather by its key, on the map you're on
 function setWeather(key) {
   wxOf().at.weather = key
@@ -1981,7 +2158,7 @@ function layRocks() {
     if (world.map !== 'exotic') return // (it is done on the way there: setMap)
     forms.open(P.exotic.rocks, P.exotic.tall)
     fields.setLand(EXO_LAND[0], EXO_LAND[1], P, MAPS.exotic.kind)
-    G.y = groundY(G.cur.x, G.cur.z)
+    G.y = focusY(G.cur.x, G.cur.z)
   }, 150)
 }
 function onChange(kind) {
@@ -2007,7 +2184,7 @@ const _f = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
 // sideways blur at screen x, y (-1 .. 1; y = -1 is the bottom), as cocAt() in the shader
 // (F: how far off the focus is. The further the view is zoomed out, the weaker all of it: dof.wide)
-const lens = (F) => 1 + (P.dof.wide - 1) * smooth(9, 16, F)
+const lens = (F) => (1 + (P.dof.wide - 1) * smooth(9, 16, F)) * (bySight() ? seen.soft : 1)
 const sideBlur = (F, x, y = 0) => (blurOn() ? smooth(P.dof.sideFrom, 1, Math.abs(x)) * P.dof.sideAmt * lens(F) * (P.dof.sideBottom + (1 - P.dof.sideBottom) * smooth(0, 0.55, (y + 1) / 2)) : 0)
 const blurOn = () => P.dof.on && (P.view.camera === 'game' || P.dof.lowCam)
 function blurAt(d, F, x = 0, y = 0) {
@@ -2016,9 +2193,9 @@ function blurAt(d, F, x = 0, y = 0) {
   return Math.max(a, sideBlur(F, x, y))
 }
 // how strongly the tools act at a ground point: full where sharp, easing out through the blur
-function reachAt(x, z) {
-  const cam = camera(), F = cam.position.distanceTo(focusPoint(_f))
-  const d = cam.position.distanceTo(_p.set(x, topY(x, z), z))
+function reachAt(x, z, y = topY(x, z)) {
+  const cam = camera(), F = sharpAt(cam)
+  const d = cam.position.distanceTo(_p.set(x, y, z))
   _p.project(cam)
   const I = P.interact
   const t = Math.min(1, Math.max(0, (blurAt(d, F, _p.x, _p.y) - I.blurLo) / (I.blurHi - I.blurLo)))
@@ -2029,8 +2206,8 @@ function reachAt(x, z) {
 const NEAR_R = 8.57 // (m: how far it reaches from close to)
 function updateZones() {
   const cam = camera(), L = P.lod
-  focusPoint(_f)
-  const F = cam.position.distanceTo(_f)
+  const F = sharpAt(cam)
+  sharpPoint(_f)
   cam.getWorldDirection(_d)
   const fwd = U.uCamFwd.value.set(_d.x, _d.z)
   if (fwd.lengthSq() < 1e-6) fwd.set(0, -1)
@@ -2061,6 +2238,7 @@ function updateZones() {
   const wide = Math.min(maxR, (dReach * Math.tan(half) * cam.aspect * xReach + 1) / solid)
   const c = along * solid - back
   U.uNearC.value.set(_f.x + fwd.x * c, _f.z + fwd.y * c, wide, along)
+  if (bySight()) U.uNearC.value.set(seen.grass.x, seen.grass.y, Math.min(maxR, seen.grass.z / solid), Math.min(maxR, seen.grass.w / solid))
   near.material.uniforms.uTile.value.x = U.uNearC.value.x
   near.material.uniforms.uTile.value.y = U.uNearC.value.y
   // far ring: from just behind the near zone out into the blur
@@ -2071,6 +2249,7 @@ function updateZones() {
     if (fc + fr > R) { fr = Math.max(4, (R + back + 2) / 2); fc = fr - back - 2 }
   }
   U.uFarC.value.set(_f.x + fwd.x * fc, _f.z + fwd.y * fc, fr, fr * 0.3)
+  if (bySight()) U.uFarC.value.set(0, 0, Math.min(L.farRadius, L.farTile / 2 - 0.3), 4) // (all of its land)
   far.material.uniforms.uTile.value.x = U.uFarC.value.x
   far.material.uniforms.uTile.value.y = U.uFarC.value.y
   // thin the near blades past the focus (lod.thinFrom x the focus distance)
@@ -2098,8 +2277,8 @@ hudEl.innerHTML = `
   </section>
   <section class="world day" aria-label="map, weather and time">
     <div class="picks">
-      <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh, the Stream, the Volcano, the Exotic Dunes, the Exotic Stream, the Beach or the Exotic Beach">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Meadow: clear, drizzle, light rain, steady rain, downpour (the grass dries after); Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it); Volcano: calm, drifting ash, ashfall, eruption (the magma runs hotter and faster); Exotic Dunes: calm, shimmer, violet haze, glitter storm (the mineral is blown further over the sand); Exotic Stream: calm, breezy, pink haze, salt storm; Beach: calm, breezy, passing shower, storm (the waves rise with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
+      <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh, the Stream, the Volcano, the Exotic Stream, the Beach, the Exotic Beach, the Rocky Meadow, the Rocky Highland, the Rocky Falls, the Rocky Dunes or the Rocky Snow">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
+      <label class="pick wx" title="W: the weather. Meadow: clear, drizzle, light rain, steady rain, downpour (the grass dries after); Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it); Volcano: calm, drifting ash, ashfall, eruption (the magma runs hotter and faster); Exotic Stream: calm, breezy, pink haze, salt storm; Beach: calm, breezy, passing shower, storm (the waves rise with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
     </div>
     <div class="time">
       <div class="join" role="group" aria-label="play controls">
@@ -2246,14 +2425,24 @@ function pick(cx, cy) {
     const t = meetsShore(ray.ray.origin, ray.ray.direction, 120)
     return t < 0 ? null : { x: ray.ray.at(t, hitV).x, z: hitV.z }
   }
+  if (rocky()) {
+    // (its land is steep: the ray is walked down to where it first goes under it; and one of the rocks may stand before that)
+    const from = ray.ray.origin, way = ray.ray.direction, b = toLand(from, way)
+    const m1 = stones.meets(from, way, b), m2 = canyon.mesh?.visible ? canyon.meets(from, way, m1 ? m1.t : b) : massif.mesh.visible ? massif.meets(from, way, m1 ? m1.t - 0.25 : b) : null, m = m2 ?? m1
+    const past = (x, y, z) => (crags.low && (Math.hypot(x, z) > 25 || y < -crags.spec.edge.vale - 2)) || (crags.spec.edge && !crags.low && (y < -1.6 || crags.inland(x, z) < -0.4)) || (!m && crags.spec.canyon && crags.inland(x, z) < -0.6) // (what lies past a headland's rim, or behind a canyon's walls, is out of reach)
+    if (m) return past(m.x, m.y, m.z) ? null : { x: m.x, y: m.y, z: m.z, rock: m.rock }
+    if (b >= 90) return null
+    ray.ray.at(b, hitV)
+    return past(hitV.x, hitV.y, hitV.z) ? null : { x: hitV.x, z: hitV.z }
+  }
   if (!ray.ray.intersectPlane(plane, hitV)) return null
   for (let i = 0; i < 12; i++) {
     plane.constant = -terrainHeight(hitV.x, hitV.z)
     if (!ray.ray.intersectPlane(plane, hitV)) return null
   }
   const far = hitV.distanceTo(ray.ray.origin)
-  // (on the Exotic Dunes one of the rocks may stand before it)
-  const m = world.map === 'exotic' ? forms.meets(ray.ray.origin, ray.ray.direction, far) : null
+  // (on the Exotic Dunes one of the rocks may stand before it; elsewhere it only matters where something lies on them)
+  const m = world.map === 'exotic' ? forms.meets(ray.ray.origin, ray.ray.direction, far) : stones.loose ? stones.meets(ray.ray.origin, ray.ray.direction, far) : null
   return m ? { x: m.x, y: m.y, z: m.z, rock: m.rock } : far < 120 ? { x: hitV.x, z: hitV.z } : null
 }
 // The cursor brushing over a rock wakes its crust: light runs out through it from there (touched, in shaders.js), again for
@@ -2278,7 +2467,7 @@ const dugAt = new Map() // and in the snow when, by the snowfall's clock: what w
 const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768)
 // how far a plant of species id has grown back on a cell since it was last cut (0 the stubble .. 1), as mowHeld has it
 function grownAt(key, id) {
-  const a = cutAt.get(key), dug = world.map === 'snow' ? dugAt.get(key) : undefined
+  const a = cutAt.get(key), dug = like() === 'snow' ? dugAt.get(key) : undefined
   const back = a === undefined ? 1 : smooth(0, 1, 1 - (a - state.now) / Math.max(regrowS(P, id), 1e-3))
   return dug === undefined ? back : back * smooth(0, P.snow.refill, snow.clock - dug)
 }
@@ -2382,7 +2571,7 @@ function sowStamp(x, z, R, dx = 0, dz = 0) {
 }
 // ---- the cuttings: what they come off, and what they come down on (clippings.js; what each plant sheds: cut.js) ----
 // how high the water stands at (x, z), where the land is g high (the Beach's waves run up the sand and back, the Exotic Beach's over its steps; under g: there is none there)
-const levelAt = (x, z, g = terrainHeight(x, z)) => (world.map === 'beach' ? waterOver(x, z, g) : world.map === 'basalt' ? seaOver(x, z, g) : marsh.level)
+const levelAt = (x, z, g = terrainHeight(x, z)) => (g < U.uUnder.value ? (crags.cascade && world.map === 'falls' ? crags.cascade.level(x, z) : -100) : world.map === 'beach' ? waterOver(x, z, g) : world.map === 'basalt' ? seaOver(x, z, g) : marsh.level)
 // What lies under (x, z), into o: y how high, on what (on), how tall the grass stands there (h, m), floor the land's
 // own height; slope: and how what is there rises (gx, gz)
 function underAt(x, z, o, slope) {
@@ -2391,14 +2580,14 @@ function underAt(x, z, o, slope) {
   o.y = g
   if (hasWater() && level > g + 0.004) { o.y = level; o.on = ON.WATER }
   else if (magmaAt(x, z) < 0) o.on = ON.MAGMA
-  else if ((dusty() && !sown.has(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)))) || (world.map === 'snow' && snow.s > 0.05)) o.on = ON.COVER
+  else if ((dusty() && !sown.has(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)))) || (like() === 'snow' && snow.s > 0.05)) o.on = ON.COVER
   else {
     const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)), id = speciesAt(key), s = SPECIES[id], low = Math.min(1, U.uMowP.value.x / s.h)
     const seed = seedAt(key), grown = grownAt(key, id) * seed.share * Math.min(1, seed.age)
     o.h = rainy() && g < U.uMarsh.value.z ? 0 : P.blades.height * s.h * (low + (1 - low) * grown) // (the pools' beds are bare)
     o.on = grown > 0.3 && o.h > 0.13 ? ON.GRASS : ON.TURF
   }
-  if ((world.map === 'exotic' ? forms : rocks).topAt(x, z, o)) { o.on = ON.ROCK; o.h = 0 }
+  if ((world.map === 'exotic' ? forms : stones).topAt(x, z, o)) { o.on = ON.ROCK; o.h = 0 }
   else if (slope && o.on !== ON.WATER && world.map !== 'basalt') [o.gx, o.gz] = landRise(x, z, 0.1) // (the columns' tops are level)
 }
 // how the water at (x, z) carries what floats on it, into o: x, z (m/s), turn (rad/s), level
@@ -2414,7 +2603,7 @@ function waterAt(x, z, o) {
 // a stroke at (x, z), R to either side, along (dx, dz) at v m/s, as clippings.js wants it
 function cutBy(x, z, R, dx, dz, v) {
   const C = P.clip, cam = camera().position, r = U.uRain.value
-  const wet = rainy() || world.map === 'meadow' ? Math.min(1, 0.6 * r.x + 0.4 * Math.min(1, r.z)) : dusty() ? dampNow() : 0
+  const wet = rainy() || like() === 'meadow' ? Math.min(1, 0.6 * r.x + 0.4 * Math.min(1, r.z)) : dusty() ? dampNow() : 0
   return { x, z, R, dx, dz, v, fling: C.fling, size: C.size, settle: C.settle, wet, camX: cam.x, camZ: cam.z, dry: ROW.wither }
 }
 // and a plant of species id under it (how it stood, back .. age, is each cell's own: mowStamp)
@@ -2447,7 +2636,7 @@ function shedOwn(i, j, id, o) {
   const e = Math.min(o.age, (s.regrow ?? 0.1) + (1 - (s.regrow ?? 0.1)) * o.back)
   const head = s.form === 'runner' // (clover's, on its stem; none in winter, nor in the desert)
   const up = smooth(0.75, 0.86, e), full = smooth(0.84, head ? 0.97 : 0.93, e) // (its stalk rises first, then its head fills out)
-  if (share > 0 && up > 0.3 && built(s) && !(head && (world.map === 'snow' || dusty()))) {
+  if (share > 0 && up > 0.3 && built(s) && !(head && (like() === 'snow' || dusty()))) {
     const a = stalks.geometry.attributes.aClump
     for (const c of standing(a, i, j)) {
       const h = a.array[c + 2]
@@ -2530,7 +2719,7 @@ function mineralLies(x, z) {
 }
 function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   const M = P.mow
-  if (world.map === 'meadow') fireflies.startle(x, z, R)
+  if (like() === 'meadow') fireflies.startle(x, z, R)
   // The slowest plant under the stroke sets when it will all have grown back. Each comes back over the last of that, on its own
   // clock: a quicker one stays cut a while first (a slower one's clock would have started part grown, and it was never cut down)
   const regrowAt = (px, pz) => regrowS(P, speciesAt(cellKey(Math.floor(px / CELL), Math.floor(pz / CELL))))
@@ -2542,7 +2731,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   // (and in the Volcano's ash as in sand)
   const desert = dusty(), D = dustP(), stone = world.map === 'basalt'
   const clk = stone ? 0 : desert ? sand.clock - (1 - k) * (1 - k) * D.refill : snow.clock - (1 - k) * (1 - k) * P.snow.refill
-  const loose = (desert && !stone) || world.map === 'snow' // what it cuts through gives way: a hollow, not only a cut (the Exotic Beach's stone doesn't)
+  const loose = (desert && !stone) || like() === 'snow' // what it cuts through gives way: a hollow, not only a cut (the Exotic Beach's stone doesn't)
   const bank = magmaAt(x, z), molten = bank < 0
   if (sowId < 0 && bank < R) {
     const near = tornAt && Math.hypot(x - tornAt[0], z - tornAt[1]) < R * 2 ? tornAt : [x, z]
@@ -2599,7 +2788,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
         : above
       if (sowId >= 0 ? id === sowId : last >= until) continue
       cutAt.set(key, Math.max(last, until))
-      if (sowId < 0 && world.map === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
+      if (sowId < 0 && like() === 'snow') dugAt.set(key, Math.max(dugAt.get(key) ?? -Infinity, clk))
       // the grass cut here flies off from this very cell, as tall as it stood
       if (back - after <= 0.02 || has * seed.share < 0.02) continue
       handSound.cut(SPECIES[id].key, has * seed.share * Math.min(1, seed.age) * (back - after) * CELL * CELL, sowId >= 0)
@@ -2610,7 +2799,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
       o.after = after
       o.age = seed.age
       o.tone = (1 - back) * M.lift // (what was cut a while ago is still a little lighter)
-      o.sunk = desert ? (sown.has(key) ? 0.03 : U.uSandK.value.y) : world.map === 'snow' ? 0.45 * o.H * smooth(0.2, 0.8, snow.s) : 0
+      o.sunk = desert ? (sown.has(key) ? 0.03 : U.uSandK.value.y) : like() === 'snow' ? 0.45 * o.H * smooth(0.2, 0.8, snow.s) : 0
       clippings.shed(o.sheds.plant, (i + 0.5) * CELL, (j + 0.5) * CELL, CELL, has * seed.share * P.clip.amount, o)
       if (k > 0.5 && has > 0.5) shedOwn(i, j, id, o)
     }
@@ -2668,14 +2857,41 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
 const brushR = (tool) => (tool === 'sow' ? P.species.radius : tool === 'mow' ? P.mow.radius : P.mow.radius * 1.6)
 // (a stroke ends, or begins afresh)
 function liftStroke() { pointer.last = null; fieldLast = splashAt = sandAt = tornAt = spatAt = null }
+// A stroke over a rock, from a to b: what lies loose on it (stones.js: lying) comes off, and flies as the ground's does (mowStamp), down over the rock
+const onRocks = (x, z) => { const o = { y: terrainHeight(x, z) }; stones.topAt(x, z, o); return o.y }
+function brushStone(a, b, R) {
+  const k = reachAt(b.x, b.z, b.y), dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz)
+  if (k < 0.01) return
+  const far = sandAt ? Math.hypot(b.x - sandAt[0], b.z - sandAt[1]) : Infinity, tap = far === Infinity
+  if (far > R * 0.28) {
+    const hard = tap ? 1 : Math.min(1.2, 0.35 + 0.22 * Math.hypot(trail.vx, trail.vz)), ash = world.map === 'volcano', dust = dusty()
+    const n = (dust ? dustP().spray : P.snow.spray) * k * smooth(0.12, 0.7, stones.lying.depthAt(b.x, b.z) / stones.loose.deep) * (tap ? 0.7 : Math.min(1, 0.4 + 0.6 * hard)) * (dust ? 0.5 : 1)
+    const to = tap || len < 1e-4 ? [0, 0] : [dx / len, dz / len]
+    if (n > 0.02) {
+      if (ash) embers.puff(b.x, b.z, R, ...to, hard, n, state.time, null, onRocks)
+      else if (dust) sandSplash.emit(b.x, b.z, R, ...to, 0.6 * hard, n, dampNow(), state.time, null, onRocks)
+      else sandSplash.emitSnow(b.x, b.z, R, ...to, 0.8 * hard, n, 0, state.time, onRocks)
+      handSound.touch(ash ? 'ash' : dust ? 'sand' : 'snow', hard * Math.min(1, 1.3 * n))
+    }
+    sandAt = [b.x, b.z]
+  }
+  stones.lying.brush(a, b, R, k)
+}
 // a stroke of the left-drag tool from the last point to h
 function strokeTo(h) {
-  if (h.rock) { liftStroke(); return } // (it stops at a rock: what lies behind that is out of its reach)
-  const from = pointer.last || h
+  const last = pointer.last || h
+  // (the ground's stops at a rock: what lies behind that is out of its reach)
+  if (h.rock) {
+    fieldLast = splashAt = tornAt = spatAt = null
+    if (stones.loose) brushStone(last.rock ? last : { x: last.x, y: terrainHeight(last.x, last.z), z: last.z }, h, P.mow.radius)
+    pointer.last = h
+    return
+  }
+  const from = last.rock ? h : last
   const dx = h.x - from.x, dz = h.z - from.z
-  const len = Math.hypot(dx, dz)
+  const len = Math.hypot(dx, dz), came = Math.hypot(h.x - last.x, h.z - last.z)
   const n = Math.max(1, Math.ceil(len / (P.mow.radius * 0.3)))
-  const dir = len > 1e-4 ? [dx / len, dz / len] : [0, 0]
+  const dir = came > 1e-4 ? [(h.x - last.x) / came, (h.z - last.z) / came] : [0, 0]
   const tool = sowing() ? 'sow' : P.interact.drag
   const R = brushR(tool)
   for (let i = 1; i <= n; i++) {
@@ -2686,6 +2902,8 @@ function strokeTo(h) {
     else if (tool === 'sow') sowStamp(x, z, R * Math.sqrt(k), dir[0], dir[1])
     else fields.paintAt(x, z, R, (tool === 'lighten' ? 0.012 : -0.012) * k)
   }
+  // (and what lies on a rock's foot where it passes that)
+  if (tool === 'mow' && stones.loose) stones.lying.brush({ x: last.x, y: last.rock ? last.y : terrainHeight(last.x, last.z), z: last.z }, { x: h.x, y: terrainHeight(h.x, h.z), z: h.z }, R, reachAt(h.x, h.z))
   if (tool !== 'mow' && tool !== 'sow') fields.bakePaint(P, [Math.min(from.x, h.x) - R, Math.min(from.z, h.z) - R, Math.max(from.x, h.x) + R, Math.max(from.z, h.z) + R])
   pointer.last = h
 }
@@ -2885,6 +3103,7 @@ function pickSpot(i, k) {
   for (let c = 0; c < PROBE * PROBE; c++) {
     const x = x0 + ((c % PROBE) + 0.5) * cell, z = z0 + (Math.floor(c / PROBE) + 0.5) * cell
     if (Math.hypot(x - _f.x, z - _f.z) > R.spread) continue
+    if (rocky() && crags.spec.edge && crags.inland(x, z) < 1) continue // (nor over a drop)
     if (others.some((o) => Math.hypot(o.x - x, o.z - z) < 2.5)) continue
     const tone = probeBuf[c * 4 + 2], lit = probeBuf[c * 4 + 1]
     if (lit < 0.9) continue // not under cloud shade
@@ -2991,14 +3210,15 @@ function frameUniforms() {
   woods.trees = snow.w * P.snow.trees * snow.wx.woods
   woods.mountains = snow.w * P.snow.mountains * snow.wx.woods
   // the Dunes: a clear sky; the dunes' shadows on each other, the mesa's and the tall dunes' beyond
-  const desert = world.map === 'desert', exo = world.map === 'exotic', salt = world.map === 'pink', coast = world.map === 'beach', deep = world.map === 'basalt', dry = dusty()
-  woods.dunes = desert ? P.sand.dunes : 0
-  woods.mesa = desert ? P.sand.mesa : 0
-  woods.range = desert ? P.sand.range : 0
+  const desert = like() === 'desert', exo = world.map === 'exotic', salt = world.map === 'pink', coast = world.map === 'beach', deep = world.map === 'basalt', dry = dusty(), craggy = rocky()
+  // (none of them on the Rocky Dunes: its own rocks and dunes stand there)
+  woods.dunes = desert && !craggy ? P.sand.dunes : 0
+  woods.mesa = desert && !craggy ? P.sand.mesa : 0
+  woods.range = desert && !craggy ? P.sand.range : 0
   woods.clouds = !desert && !exo && !salt
   woods.wall = exo ? P.exotic.wall : 0
   // leaf shade overhead on the Meadow; the other maps keep their open sky (clouds, or none on the Dunes)
-  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert || exo || salt ? woods : null, U.uSunDir.value, world.map === 'meadow', U.uKey.value.x, dry ? tussocks() : null)
+  fields.bakeDyn(P, state.time, U.uWindDir.value, state.time + day.cloud, woods.trees + woods.mountains > 0 || desert || exo || salt ? woods : null, U.uSunDir.value, like() === 'meadow', U.uKey.value.x, dry ? tussocks() : null)
   // snowflakes in a box around the focus
   const fu = flakes.material.uniforms
   // they move by the distance the wind has carried them and they have fallen, summed at this frame's
@@ -3027,7 +3247,7 @@ function frameUniforms() {
     fu.uStreak.value = 2.5
     if (exo || salt) { fu.uFlake.value.w = 0.0036; fu.uStreak.value = 1.6 }
     fu.uPale.value = salt ? 0.3 : 0 // (as dark as the ground's own pink they were specks on the pale banks)
-  } else if (world.map === 'snow') {
+  } else if (like() === 'snow') {
     // snow carried as the sand is: small flakes borne along by the wind (faster, and falling faster, in a
     // blizzard), drifting down as they go, and snow lifted off the surface skimming low; each a short dash
     // along its flight
@@ -3062,10 +3282,10 @@ function frameUniforms() {
     au.uFallen.value.y += fdt * 0.36
   }
   flakes.visible = fu.uFlake2.value.w + fu.uGrain.value.w > 0.001
-  rain.visible = flakes.visible && (rainy() || world.map === 'meadow' || onSand)
+  rain.visible = flakes.visible && (rainy() || like() === 'meadow' || onSand)
   // the water's plants: reeds in beds along its edge (fewer along the Stream's banks), lily pads on the
   // Marsh's pools; the lilies' flowers close in the rain and at night. (Rocks: below)
-  reeds.visible = rainy() // (nothing but the dune grass grows at the Dunes' puddles, nor by the Exotic Stream but its own)
+  reeds.visible = reedy() // (nothing but the dune grass grows at the Dunes' puddles, nor by the Exotic Stream but its own)
   lilies.visible = world.map === 'marsh' && P.marsh.pads > 0 // (off for now: P.marsh.pads is 0)
   if (hasWater() || desert) {
     const M = P.marsh, ru = reeds.material.uniforms, lu = lilies.material.uniforms
@@ -3073,7 +3293,7 @@ function frameUniforms() {
     ru.uReedTile.value.y = lu.uLilyTile.value.y = _f.z
     ru.uReed.value.set(M.reedHeight, 0.034, M.reeds * (world.map === 'stream' ? 0.45 : 1), M.cattails)
     U.uMarsh.value.w = M.pebbles
-    U.uBedK.value.set(world.map === 'stream' ? 1 : 0, M.algae, 0, 0)
+    U.uBedK.value.set(like() === 'stream' ? 1 : 0, M.algae, 0, 0)
     U.uLook.value = M.look === 'painted' ? 1 : 0
     if (rainy()) bed.build(U.uLook.value > 0.5) // (once each: the other look's when it is first chosen)
     // (the Dunes' puddles are too shallow and still for much of the light patterns: a soft trace of them)
@@ -3094,16 +3314,28 @@ function frameUniforms() {
     lu.uLily.value.set(M.padSize, M.pads, M.lilies, open)
   }
   if (rain.visible) flakes.visible = false
-  // the rocks round the pools, along the Stream and about the Volcano's magma (none in the dunes)
-  const stony = rainy() || world.map === 'volcano' || coast
-  const redraw = rocks.update({
-    map: stony ? world.map : '', amount: world.map === 'stream' ? P.stream.rocks : world.map === 'volcano' ? P.volcano.rocks : coast ? P.beach.boulders : P.marsh.stones,
-    lowest: marsh.lowest, x: _f.x, z: _f.z, level: world.map === 'volcano' ? land.lava : marsh.level, sun: dry ? sand.wx.sun : marsh.wx.sun, flow: world.map === 'stream' ? P.stream.riffles && streamFlow() : 0,
-    mossRow: (ROW.base + 0.5) / LUT_ROWS,
+  // the rocks round the pools, along the Stream, about the Volcano's magma and in the Beach's surf (none in the dunes)
+  const strewn = STREWN[world.map] ? world.map : '', flow = like() === 'stream' && P.stream.riffles ? streamFlow() : 0
+  if (rocks.lay(strewn, { stream: P.stream.rocks, volcano: P.volcano.rocks, beach: P.beach.boulders }[strewn] ?? P.marsh.stones, marsh.lowest) && strewn) {
+    if (rocks.list.length) { stones.open(rocks.kit, rocks.list, { wet: true }); stones.wear(rockLook(strewn, ROW)) }
+    else stones.leave()
+  }
+  let redraw = strewn && rocks.list.length > 0 && stones.update({
+    sun: U.uSunDir.value, strength: U.uKey.value.x, clear: 0.2 + 0.8 * clearNow(), level: world.map === 'volcano' ? land.lava : marsh.level, wetTop: coast ? 0.05 + 1.1 * surf.H : null, by: flow.toFixed(2),
   })
   palms.update(coast ? P.beach.palms : 0, camera())
   PALMU.uPalmK.value.w = coast ? sand.wx.sun : 1
   if (exo) forms.update(U.uSunDir.value, U.uKey.value.x, P.view.camera === 'game' ? camera() : null)
+  if (craggy) {
+    const lies = (cover) => 0.62 + 0.38 * Math.min(1.3, cover)
+    stones.coat('snow', lies(snow.cover), lies(weatherOf(P.snow.weather).cover))
+    redraw = stones.update({ sun: U.uSunDir.value, strength: U.uKey.value.x, clear: 0.2 + 0.8 * clearNow(), cam: P.view.camera === 'game' ? camera() : null, level: hasWater() ? marsh.level : null, by: flow.toFixed(2) })
+  }
+  {
+    const deep = craggy ? crags.spec.edge?.vale ?? 0 : 0, x = rainy() ? marsh.wx : snow.wx
+    if (deep) valley.update(deep, { fair: Math.exp(-(2.2 * x.haze + 1.5 * (x.fall ?? 0))), drift: state.time * (0.25 + 0.35 * U.uWind.value.x), sun: U.uSunDir.value })
+    else valley.update(0)
+  }
   U.uTouchN.value = exo && state.time < touch.until ? U.uTouch.value.length : 0
   // what floats down the Stream, carried on round its rocks (flow.js; afresh on arriving)
   const floating = running()
@@ -3112,14 +3344,18 @@ function frameUniforms() {
   plumes.update(state.time)
   embers.update(state.time)
   {
-    const flying = (dry || world.map === 'snow') && sandSplash.active(state.time), over = hasWater() || rain.visible
+    const flying = (dry || like() === 'snow') && sandSplash.active(state.time), over = hasWater() || rain.visible
     sandSplash.mesh.visible = flying && !over
     sandOver.visible = flying && over
   }
-  if (floating) current.update(state.time, _f.x, marsh.level, streamFlow(), salt ? BARE : P.stream, rocks.along)
+  if (floating) current.update(state.time, _f.x, marsh.level, streamFlow(), salt ? BARE : P.stream, craggy ? (x0, x1) => crags.breaks.filter((o) => o.x > x0 && o.x < x1) : rocks.along)
   else if (current.state.on) current.off()
   floats.visible = floating && current.count > 0
-  if (redraw) rocks.draw() // (once the current has said how it runs past them)
+  if (redraw && flow > 0) rocks.wakes(stones, marsh.level, craggy ? crags.breaks : undefined) // (once the current has said how it runs past them)
+  if (bushes.mesh.visible) bushes.update(0.2 + 0.8 * clearNow())
+  if (world.map === 'falls') U.uLight2.value.w = G.cur.dist * (1 - 0.4 * gorgeAir.haze) + 3 - 1.4 * gorgeAir.haze // (from the middle of the view on, however far off one stands)
+  if (falls.on) drift.update(state.time, Math.min(1, marsh.wx.rain))
+  if (falls.on) falls.update(state.time, { rain: Math.min(1, marsh.wx.rain), sun: U.uSunDir.value, bow: (sky.night ? 0 : 1) * U.uKey.value.x * smooth(0.6, 1, marsh.wx.sun), eye: cam.position, wind: U.uWind.value.x / DEFAULTS.wind.strength })
   // heat haze over the far sand, in calm air with the sun high
   // (and in the hot air over the Volcano's magma, at every hour)
   compMat.uniforms.uShimmer.value.set(desert ? P.sand.shimmer * sand.wx.shimmer * smooth(0.45, 0.7, sky.sun.y) : world.map === 'volcano' ? 1.5 * P.volcano.shimmer * sand.wx.shimmer : 0, state.time, 0, 0)
@@ -3129,7 +3365,7 @@ function frameUniforms() {
     const e = cam.matrixWorld.elements, tan = Math.tan((cam.fov * D2R) / 2)
     DOF.uSeaP.value.set(-e[1] * tan * cam.aspect, -e[5] * tan, e[9], cam.position.y - sea.level)
   } else DOF.uSeaP.value.w = 0
-  compMat.uniforms.uStars.value.set(hasWater() && world.map !== 'desert' && world.map !== 'beach' && world.map !== 'basalt' ? P.marsh.sparkle : 0, state.time, 0, 0) // (none at the Dunes' puddles, nor on the Beach's sea: the foam is its white)
+  compMat.uniforms.uStars.value.set(hasWater() && like() !== 'desert' && world.map !== 'beach' && world.map !== 'basalt' ? P.marsh.sparkle : 0, state.time, 0, 0) // (none at the Dunes' puddles, nor on the Beach's sea: the foam is its white)
   drawGrassShade()
   drawCast()
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
@@ -3155,7 +3391,7 @@ function render() {
     const cam = camera()
     WATERU.uViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     if (hasWater()) renderReflection(cam, U.uMarsh.value.y)
-    pass(world.map === 'meadow' ? showerMat : waterNow(world.map), waterRT)
+    pass(like() === 'meadow' ? showerMat : waterNow(world.map), waterRT)
     if (world.map === 'beach' && U.uSurf2.value.y > 0) {
       renderer.autoClear = false
       pass(bankMat, waterRT)
@@ -3165,6 +3401,12 @@ function render() {
       renderer.setRenderTarget(waterRT)
       renderer.autoClear = false
       renderer.render(floatScene, cam)
+      renderer.autoClear = true
+    }
+    if (falls.on) {
+      renderer.setRenderTarget(waterRT)
+      renderer.autoClear = false
+      renderer.render(falls.scene, cam)
       renderer.autoClear = true
     }
     if (rain.visible || splash.mesh.visible || plumes.mesh.visible || sandOver.visible) {
@@ -3187,15 +3429,15 @@ function render() {
   if (AIRU.uAir.value.x > 0) { pass(airNow(), airRT[0]); pass(world.map === 'exotic' ? airBlurMistMat : airBlurMat, airRT[1]) }
   if (blur || P.dof.debug || glow) pass(cocMat, halfRT)
   if (blur || P.dof.debug) pass(world.map === 'exotic' ? gatherMistMat : gatherMat, blurRT)
-  if (world.map === 'exotic' || world.map === 'beach') {
+  if (world.map === 'exotic' || world.map === 'beach' || rocky()) {
     const exo = world.map === 'exotic'
     thinRT.setSize(sceneRT.width, sceneRT.height)
     thinBlurRT.setSize(halfRT.width, halfRT.height)
     if (exo) for (const rt of thinAirRT) rt.setSize(airRT[0].width, airRT[0].height)
-    const some = exo ? forms.front(thinRT) : palms.front(thinRT, camera())
+    const some = exo ? forms.front(thinRT) : rocky() ? stones.front(thinRT) : palms.front(thinRT, camera())
+    compMistMat.uniforms.uThinOn.value = some ? (world.map === 'mesa' ? 2 : 1) : 0
     if (some && blur) pass(thinBlurMat, thinBlurRT)
     if (some && exo && AIRU.uAir.value.x > 0) { pass(thinAirMat, thinAirRT[0]); pass(thinAirBlurMat, thinAirRT[1]) }
-    compMistMat.uniforms.uThinOn.value = some ? 1 : 0
   } else if (thinRT.width > 1) for (const rt of [thinRT, thinBlurRT, ...thinAirRT]) rt.setSize(1, 1)
   if (glow) bloom()
   pass(compNow(), null)
@@ -3335,11 +3577,11 @@ const SIDE = 0.6, _side = new THREE.Vector3()
 const panAt = (x, z) => SIDE * _side.set(x, 0, z).project(camera()).x
 // how things stand, for the place's own sounds (ambience.js): the weather as it is just now, easing over
 function listen() {
-  const dust = dusty(), x = dust ? sand.wx : rainy() ? marsh.wx : world.map === 'snow' ? snow.wx : meadow.wx, hot = world.map === 'volcano', lit = LAVAU.uFireL.value.reduce((s, f) => s + f.x + f.y + f.z + f.w, 0)
+  const dust = dusty(), x = dust ? sand.wx : rainy() ? marsh.wx : like() === 'snow' ? snow.wx : meadow.wx, hot = world.map === 'volcano', lit = LAVAU.uFireL.value.reduce((s, f) => s + f.x + f.y + f.z + f.w, 0)
   return {
-    map: world.map, hour: P.tod.on ? P.tod.hour : 12, wind: U.uWind.value.x / DEFAULTS.wind.strength, rain: x.rain ?? 0, snow: x.fall ?? 0,
+    map: world.map === 'falls' ? 'falls' : like(), gorge: world.map === 'falls' ? 0.9 : 0, hour: P.tod.on ? P.tod.hour : 12, wind: U.uWind.value.x / DEFAULTS.wind.strength, rain: x.rain ?? 0, snow: x.fall ?? 0,
     drift: dust ? x.drift : 0, grains: dust ? x.grains : 0, ash: hot ? x.ash : 0, embers: hot ? P.volcano.embers * x.embers : 0, heat: hot ? x.heat : 0,
-    flow: hot ? P.volcano.flow * x.flow : world.map === 'stream' || world.map === 'pink' ? streamFlow() : 0, fire: hot ? Math.min(1, lit) : 0,
+    flow: hot ? P.volcano.flow * x.flow : running() ? streamFlow() : 0, fire: hot ? Math.min(1, lit) : 0,
     surf: world.map === 'beach' || world.map === 'basalt' ? Math.min(1, sand.wx.surf * dustP().surf) : 0,
   }
 }
@@ -3361,26 +3603,27 @@ function hear(dt) {
 
 // ---- go ----------------------------------------------------------------------------------------
 const music = createMusic(SONGS, P.music, createBanner(hudEl))
-const panel = createPanel(P, onChange, music, { clear: () => clearField(), cam: () => toggleCam(), map: () => world.map, grass: () => (world.field === null ? null : { here: MAPS[world.map].field, elsewhere: world.field }) })
+const panel = createPanel(P, onChange, music, { clear: () => clearField(), cam: () => toggleCam(), map: () => world.map, like: () => like(), grass: () => (world.field === null ? null : { here: MAPS[world.map].field, elsewhere: world.field }) })
 if (params.has('clean')) document.body.classList.add('clean')
 resize()
-if (!MAPS[params.get('map')] || params.get('map') === 'meadow') compileAhead('meadow') // (another map's setMap does it)
+const first = MAP_ORDER.includes(params.get('map')) ? params.get('map') : 'meadow'
+if (first === 'meadow') compileAhead('meadow') // (another map's setMap does it)
 onChange('all')
 setGame()
-if (params.get('map') === 'snow') setMap('snow')
-if (params.get('map') === 'desert' || params.get('map') === 'dunes') setMap('desert')
-if (MAPS[params.get('map')] && params.get('map') !== 'meadow') setMap(params.get('map'))
+if (params.get('map') === 'dunes') setMap('desert')
+if (first !== 'meadow') setMap(first)
 if (params.get('view')) setView(params.get('view'))
 else if (params.get('cam') === 'low') { P.view.camera = 'low'; onChange('camera') }
 requestAnimationFrame(frame)
 
 // for the scripts in scripts/: deterministic frames, views, strokes, timing
 window.__paint = {
-  P, U, G, state, renderer, fields, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, plumes, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, palms, forms, exotic, mineralAt: mineralLies, saltAt, surf, washAt, waterOver, beachAt, basalt, sea, setSea, swellAt, planAt, fish, lie: { streamC, streamDC, streamHW, terrainHeight, vegAt }, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
+  P, U, G, state, renderer, fields, cliff, massif, canyon, crags, falls, drift, pools, lowGround, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, plumes, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, palms, forms, stones, exotic, mineralAt: mineralLies, saltAt, surf, washAt, waterOver, beachAt, basalt, sea, setSea, swellAt, planAt, fish, lie: { streamC, streamDC, streamHW, terrainHeight, vegAt }, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
   setMap,
   clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {
+    if (settle) stones.lying.now()
     if (rainy()) {
       const c = rainOf(key)
       P.marsh.weather = c.key
@@ -3429,14 +3672,14 @@ window.__paint = {
       hud.map()
       return
     }
-    if (world.map === 'desert') {
+    if (like() === 'desert') {
       const c = dustOf(key)
       P.sand.weather = c.key
       if (settle) { for (const k in CALM) sand.wx[k] = c[k]; sand.applied = ''; settlePools(); settleDamp(); syncUniforms() }
       hud.map()
       return
     }
-    if (world.map === 'meadow') {
+    if (like() === 'meadow') {
       const c = showerOf(key)
       P.meadow.weather = c.key
       if (settle) { for (const k in DRY) meadow.wx[k] = c[k]; meadow.applied = wxKey(meadow.wx); syncUniforms() }
@@ -3444,7 +3687,7 @@ window.__paint = {
       return
     }
     P.snow.weather = weatherOf(key).key
-    if (settle && world.map === 'snow') {
+    if (settle && like() === 'snow') {
       const c = weatherOf(key)
       setCover(c.cover)
       for (const k in NEUTRAL) snow.wx[k] = c[k]
@@ -3454,7 +3697,7 @@ window.__paint = {
     hud.map()
   },
   // set the Snowfield's cover directly (0.58 patchy .. 1 blanket .. 1.35 deep)
-  coverTo(c) { setCover(c); snow.applied.key = ''; snowUniforms(); syncUniforms() },
+  coverTo(c) { stones.lying.now(); setCover(c); snow.applied.key = ''; snowUniforms(); syncUniforms() },
   // sow species `key` along a path of [x, z] points (as a sowing drag does)
   sow(key, points, radius = P.species.radius) {
     P.species.sow = key
@@ -3561,7 +3804,7 @@ window.__paint = {
   shadowCover(times = [0, 20, 40, 60, 80, 100, 120, 140]) {
     const rt = fields.dynRT, n = rt.width, buf = new Uint16Array(n * n * 4), out = []
     for (const t of times) {
-      fields.bakeDyn(P, t, U.uWindDir.value, t, null, U.uSunDir.value, world.map === 'meadow')
+      fields.bakeDyn(P, t, U.uWindDir.value, t, null, U.uSunDir.value, like() === 'meadow')
       renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf)
       let sh = 0
       for (let i = 0; i < n * n; i += 3) sh += 1 - THREE.DataUtils.fromHalfFloat(buf[i * 4 + 1])

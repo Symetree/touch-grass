@@ -660,6 +660,7 @@ flat out vec2 vR; // its turn
 // A tall one that comes between the lens and the middle is seen through where it stands before the middle of the picture (as formVert).
 // vP: where in the picture (over z; in halves of its height), vK: how far it stands in front (0 .. 1)
 uniform float uSee;   // 1: seen by the game's camera
+uniform vec3 uAim;    // what the camera looks at: the middle of the view
 #ifdef LIES
 out float vUnder;     // how high the stone itself is here
 #endif
@@ -694,9 +695,9 @@ void main() {
   vWP = w;
   vF = vec3(fogAt(w), ground, p.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-  float off = max(length(uCamPos.xz), 1e-3);
-  vK = uSee * (1.0 - smoothstep(SEE_NEAR, SEE_FAR, dot(uCamPos.xz - iA.xz, uCamPos.xz) / (off * off)));
-  if (iA.y + iB.y < max(SEE_TALL, STONE_UP * length(iA.xz)) || iE.w > 0.5) vK = 0.0; // (too low to be in the way: the middle is seen over it)
+  vec2 back = uCamPos.xz - uAim.xz;
+  vK = uSee * (1.0 - smoothstep(SEE_NEAR, SEE_FAR, dot(uCamPos.xz - iA.xz, back) / max(dot(back, back), 1e-6)));
+  if (iA.y + iB.y - uAim.y < max(SEE_TALL * clamp(length(uCamPos - uAim) / 11.0, 0.7, 1.0), STONE_UP * length(iA.xz - uAim.xz)) || iE.w > 0.5) vK = 0.0; // (too low to be in the way: the middle is seen over it)
   vP = vec3(gl_Position.x * projectionMatrix[1][1] / projectionMatrix[0][0], gl_Position.yw);
   // (each is drawn once: into the picture, or into the layer that is laid over it: THIN)
 #ifdef THIN

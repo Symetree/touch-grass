@@ -281,7 +281,7 @@ describe('the sounds', { concurrency: 3 }, () => {
     await after('a slider', 'ui/tick')
     await page.keyboard.press('`')
     await after('`', 'ui/close')
-    for (const [key, ...want] of [['t', 'ui/on'], ['t', 'ui/off'], ['f', 'ui/click'], ['c', 'ui/click'], ['c', 'ui/click'], [' ', 'ui/off'], [' ', 'ui/on'], ['w', 'ui/pick'], ['m', 'ui/pick']]) {
+    for (const [key, ...want] of [['t', 'ui/on'], ['t', 'ui/off'], ['f', 'ui/click'], ['c', 'ui/click'], ['c', 'ui/click'], [' ', 'ui/off'], [' ', 'ui/on'], ['m', 'ui/pick']]) {
       await page.keyboard.press(key)
       if (key === 'm') await wait(1)
       await after(`key ${key}`, ...want)
@@ -361,7 +361,8 @@ describe('the sounds', { concurrency: 3 }, () => {
     await page.evaluate(() => { Object.assign(__paint.P.sound, { volume: 0.8, ambience: 1, effects: 1, buttons: 1 }); __paint.sound.sync() })
     await page.mouse.click(480, 330)
     await wait(2.5)
-    for (const key of ['w', 'w', 'm', 'm']) { await page.keyboard.press(key); await wait(2.2) }
+    for (const weather of ['drizzle', 'light']) { await page.select('[data-act=weather]', weather); await wait(2.2) }
+    for (const key of ['m', 'm']) { await page.keyboard.press(key); await wait(2.2) }
     for (const y of [0.4, 0.5, 0.6]) await stroke(page, y)
     const { levels, peak } = await page.evaluate(async () => {
       const b = await window.tape(), x = [0, 1].map((c) => b.getChannelData(Math.min(c, b.numberOfChannels - 1))), levels = []

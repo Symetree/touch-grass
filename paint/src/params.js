@@ -120,12 +120,12 @@ export const DEFAULTS = {
   // (0 even .. 1 dense drifts with bare grass between). Off by default (share 0): the default grass
   // has no flowers; 0.42 gives ref5's meadow
   flowers: { share: 0, size: 1, height: 1, patchy: 0.8 },
-  // the Meadow's weather (Weather list, W): clear / drizzle / light rain / steady rain / downpour (SHOWERS in
+  // the Meadow's weather (Weather list): clear / drizzle / light rain / steady rain / downpour (SHOWERS in
   // daylight.js). dries: how long the grass takes to dry once the rain is over (s). How the rain itself is drawn
   // (its drops, splashes, veils far off and how much it deepens the grass) is the Marsh's (below)
   meadow: { weather: 'clear', dries: 25 },
   // the Snowfield map (Map list, M): winter light (keys in daylight.js, from the snow references), a
-  // lower sun, and the shadows of a forest and mountains out of view. weather (Weather list, W):
+  // lower sun, and the shadows of a forest and mountains out of view. weather (Weather list):
   // clear / flurries / snowfall / blizzard (WEATHER in daylight.js); the snow cover eases toward what
   // each leaves, from patchy to deep, `change` times as fast. depth: the drifts (m) in steady snowfall (less in lighter weather, more in a blizzard);
   // in the drifts' hollows tufts (about `tufts` of the field) stand through it. A mower stroke clears
@@ -141,7 +141,7 @@ export const DEFAULTS = {
   // share of summer's.
   snow: { weather: 'flurries', change: 1, depth: 0.6, tufts: 0.15, relief: 1.6, shade: 0.42, refill: 40, groove: 0.4, floor: 0.22, stubble: { height: 1.1, width: 0.018, foot: 0, tuft: 0.55 }, spray: 1, sparkle: 1, hold: 0.6, flakes: 3000, trees: 0.85, mountains: 0.8, sunLow: 0.62 },
   // the Dunes map (Map list, M): low rolling dunes under desert light (DESERT keys in daylight.js),
-  // no clouds. weather (Weather list, W): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
+  // no clouds. weather (Weather list): calm / breezy / dust haze / sandstorm (DUST in daylight.js).
   // soak: how long a downpour sinks into the sand before puddles start (s; twice as long in rain); fills, dries: how
   // long they take to fill, and to dry in the sun (s).
   // grass: how much of the low ground dune grass covers (0 bare .. 1 thick). base: the sand's tone on its
@@ -154,7 +154,7 @@ export const DEFAULTS = {
   // view and the tall dunes' beyond fall (0 = none). shimmer: heat haze over the far sand at midday (px).
   sand: { soak: 20, fills: 45, dries: 60, weather: 'breezy', grass: 0.5, base: 0.74, slope: 1.1, shade: 0.42, ripples: 0.35, groove: 0.17, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.6, refill: 40, grains: 4000, dunes: 0.75, mesa: 0.7, range: 0.7, shimmer: 1.6 },
   // the Volcano map (Map list, M): a river of magma through a plain of ash, under smoke (VOLCANO keys in daylight.js).
-  // weather (Weather list, W): calm / drifting ash / ashfall / eruption (SMOKE in daylight.js). Its ash is the Dunes'
+  // weather (Weather list): calm / drifting ash / ashfall / eruption (SMOKE in daylight.js). Its ash is the Dunes'
   // sand by another name, and what they share is as there: grass .. refill. The magma: flow, how fast it runs (× about
   // 0.3 m/s); heat, how much of its crust is torn open (0 as it is .. 1 all but gone; less than 0, more crust); crust,
   // how much of it there is; cracks, how many run off it into the banks; rise, how high it comes up over its calm level in an eruption (m). glow: how much of its light falls on the
@@ -162,7 +162,7 @@ export const DEFAULTS = {
   volcano: { weather: 'breezy', grass: 0.5, base: 0.6, slope: 0.65, shade: 0.34, ripples: 0.14, groove: 0.13, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
     flow: 1, rise: 0.2, heat: 0, crust: 1, cracks: 0.9, glow: 1, bloom: 1, rocks: 1, embers: 1, dust: 1, ashfall: 1, fires: 1, shimmer: 1 },
   // the Exotic Dunes map (Map list, M): peach sand with rust-red rocks standing in it, and a shimmering mineral drifted among
-  // them (EXOTIC keys in daylight.js; exotic.js, formations.js). weather (Weather list, W): calm / shimmer / violet haze /
+  // them (EXOTIC keys in daylight.js; exotic.js, formations.js). weather (Weather list): calm / shimmer / violet haze /
   // glitter storm (SHIMMER in daylight.js). What it shares with the Dunes' sand is as there: grass .. refill. sunAz: where its sun
   // stands at noon, so that the shadows fall as the map was laid out for. rocks: how many. The mineral: spread, how far it covers
   // the sand (0 as laid out .. more, or less); slide, how far its colour slides as the view turns and the wind
@@ -172,7 +172,7 @@ export const DEFAULTS = {
   exotic: { weather: 'breezy', grass: 0.5, base: 0.85, slope: 0.9, shade: 0.5, ripples: 0, groove: 0.07, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 1, hold: 0.5, refill: 45,
     sunAz: 318, rocks: 1, tall: 1, spread: 0, slide: 0.5, sparkle: 1, deep: 0.42, glow: 1, mist: 1, glitter: 1, wall: 1 },
   // the Exotic Stream map (Map list, M): a teal river between sandy banks, through dry pink salt (PINK keys in daylight.js; saltAt in
-  // shaders.js). weather (Weather list, W): calm / breezy / pink haze / salt storm (BRINE in daylight.js). What it shares with the
+  // shaders.js). weather (Weather list): calm / breezy / pink haze / salt storm (BRINE in daylight.js). What it shares with the
   // Dunes' sand is as there: grass .. refill. flow, how fast the river runs; absorb, how fast it closes over its bed. The salt: deep, how
   // much deeper its pink; stir, how far a stroke turns up paler and deeper salt; crust, the white salt along the shores; glow, how
   // strongly it glows by night; mist, how much of it hangs in the air, and grains, how much flies (both by the weather); bleed, how
@@ -180,20 +180,20 @@ export const DEFAULTS = {
   pink: { weather: 'breezy', grass: 0.6, base: 0.85, slope: 0.9, shade: 0.45, ripples: 0, groove: 0.055, stubble: { height: 1.3, foot: 0.1, tuft: 0.6 }, spray: 0.8, hold: 0.3, refill: 45,
     flow: 1, absorb: 5, deep: 0, stir: 1, crust: 1, glow: 1, mist: 1, grains: 1, bleed: 1 },
   // the Beach map (Map list, M): a bay of pale sand between the sea and a shallow lagoon, with beach grass on its dune (COAST keys in
-  // daylight.js; BEACH in shaders.js; beach.js). weather (Weather list, W): calm / breezy / passing shower / storm (SURF in daylight.js), which the
+  // daylight.js; BEACH in shaders.js; beach.js). weather (Weather list): calm / breezy / passing shower / storm (SURF in daylight.js), which the
   // waves go by too. What it shares with the Dunes' sand is as there: grass .. dries. drains, how long what a wave has wet takes to dry (s). tide, how far the sea rises and falls with the hour (x
   // BEACH.TIDE m); surf, how high the waves stand and how far they run up the sand; foam, how much of it they leave; absorb, how fast the water's
   // colour closes over the sand; palms, how many of its four stand (PALMS in palms.js); boulders, how many of its families of them (SURFED in rocks.js)
   beach: { weather: 'breezy', grass: 0.5, base: 0.84, slope: 0.72, shade: 0.42, ripples: 0.42, groove: 0.1, stubble: { height: 1.65, foot: 0.1, tuft: 0.6 }, spray: 0.9, hold: 0.5, refill: 45, dries: 40, drains: 12,
     tide: 1, surf: 1, foam: 1, absorb: 2.4, palms: 0, boulders: 1 },
   // the Exotic Beach map (Map list, M): a headland of basalt columns standing in deep water, grown over on top (BASALT keys in daylight.js; basalt.js). weather
-  // (Weather list, W) as the Beach's, and its swell goes by it. grass, how far it closes over the tops; dries, how long the stone stays wet (s); surf, how high
+  // (Weather list) as the Beach's, and its swell goes by it. grass, how far it closes over the tops; dries, how long the stone stays wet (s); surf, how high
   // the swell runs; foam, how much of it is beaten white; absorb, how soon the deep water hides what stands in it; shafts, how strongly the sun's beams show in it;
   // fish, how often a few of them come by (fish.js; 0 never); glow, how strongly the sea lights up at night
   basalt: { weather: 'breezy', grass: 0.8, base: 0.3, slope: 0, shade: 0, ripples: 0, groove: 0, stubble: { height: 1.4, foot: 0.1, tuft: 0.6 }, spray: 0, hold: 0.4, refill: 45, dries: 14,
     surf: 1, foam: 1, absorb: 1, shafts: 1, fish: 1, glow: 1 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
-  // list, W): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
+  // list): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):
   // absorb, how fast it closes over what lies under it (per metre of water the eye looks through);
   // ripples, how much the wind ruffles it; near / far, how much it mirrors seen face-on and at a grazing
@@ -263,8 +263,8 @@ export const DEFAULTS = {
   // and how strongly their flashes light the grass round them (x)
   fireflyLight: 1,
   // the game camera: perspective, low and close, orbiting a focus point on the ground
-  // the focus stays put and the tilt is fixed: the player only zooms (wheel) and turns (right-drag, A / D),
-  // and the map ends where the widest view does
+  // the tilt is fixed: the player zooms (wheel), turns (right-drag, Q / E) and moves about (W A S D), the further from the middle the
+  // closer the camera is (roam in main.js), and the map ends where the widest view does
   cam: { pitch: 32, dist: 16, fov: 35, minDist: 5, maxDist: 20 },
   // tilt-shift depth of field around the focus point. Blur grows with (d - F) / d, the way a lens
   // does: the foreground blurs fast, the distance approaches a maximum. All of it is so from close to (up to 9 m);

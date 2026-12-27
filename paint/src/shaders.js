@@ -563,9 +563,14 @@ float basaltVeg(vec2 w) {
 // The rocky maps: their land is laid out in crags.js, rocks and all, and read from there as the map's plan (keep cragPlan, cragVeg in step with cragAt, cragVeg)
 const vec2 CRAG_LAND = vec2(811.7, -402.3);
 uniform sampler2D uPlan; // r how high the land lies (m), g how well grass grows (0..1), b how rocky it is round here (0..1), a how steep
+// where in the plan (its points) a place w lies. Past its end it is read back again, as in a mirror: from the hilltops one sees further than that
+vec2 landFold(vec2 w, int N) {
+  vec2 p = abs((w / 80.0 + 0.5) * float(N) - 1.5) + 1.0;
+  return clamp(float(N - 2) - abs(float(N - 2) - p), 1.0, float(N - 2));
+}
 vec4 cragPlan(vec2 w) {
   int N = textureSize(uPlan, 0).x;
-  vec2 p = clamp((w / 80.0 + 0.5) * float(N) - 0.5, 1.0, float(N - 2)), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
+  vec2 p = landFold(w, N), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
   vec2 W[3] = vec2[3](0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
   vec4 s = vec4(0.0);
   for (int k = 0; k < 9; k++) s += W[k % 3].x * W[k / 3].y * texelFetch(uPlan, ivec2(i) + ivec2(k % 3 - 1, k / 3 - 1), 0);
@@ -2056,9 +2061,16 @@ uniform sampler2D uPit;     // the dabs rain leaves on sand (grain.js)
 #ifdef RIM
 // The headland's own land, up to its rim (crags.js): r as the maps read it, g how well grass grows, b how high it would lie if it did not end, a how far in from the rim (m; less than 0: past it)
 uniform sampler2D uRim;
+#if !defined(LAND) || LAND != 9
+// where in the plan (its points) a place w lies. Past its end it is read back again, as in a mirror: from the hilltops one sees further than that
+vec2 landFold(vec2 w, int N) {
+  vec2 p = abs((w / 80.0 + 0.5) * float(N) - 1.5) + 1.0;
+  return clamp(float(N - 2) - abs(float(N - 2) - p), 1.0, float(N - 2));
+}
+#endif
 vec4 rimPlan(vec2 w) {
   int N = textureSize(uRim, 0).x;
-  vec2 p = clamp((w / 80.0 + 0.5) * float(N) - 0.5, 1.0, float(N - 2)), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
+  vec2 p = landFold(w, N), i = min(floor(p + 0.5), float(N - 2)), f = p - i;
   vec2 W[3] = vec2[3](0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
   vec4 s = vec4(0.0);
   for (int k = 0; k < 9; k++) s += W[k % 3].x * W[k / 3].y * texelFetch(uRim, ivec2(i) + ivec2(k % 3 - 1, k / 3 - 1), 0);
@@ -2760,7 +2772,11 @@ uniform vec4 uRockRect;   // its window (z 0: no rocks on this map)
 uniform vec4 uStony;      // the rocky maps' sward: 1 where it grows as the plan has it (paintAt's a), how short it is where it grows worst, the soil's row on the ramp, how much gravel lies in it
 // how well a plant does at a place that is a good for growing (0..1), by its hash: 0 it isn't there at all
 float thrives(float a, float hash) { return uStony.x > 0.0 ? smoothstep(0.0, 0.3, a - 0.06 - 0.5 * hash) : 1.0; }
-vec4 rockField(vec2 xz) { return uRockRect.z > 0.0 ? textureLod(uRock, rectUv(xz, uRockRect), 0.0) : vec4(0.0); }
+vec4 rockField(vec2 xz) {
+  if (uRockRect.z <= 0.0) return vec4(0.0);
+  vec2 u = rectUv(xz, uRockRect), off = abs(u - 0.5);
+  return textureLod(uRock, u, 0.0) * smoothstep(0.5, 0.49, max(off.x, off.y)); // (no rock past its edge: one that stands across that would smear out over all the land beyond)
+}
 // Where what lies loose on a rock comes down to its foot, it and what lies on the ground are one (lying.js): r how much of the rocks' feet near here it covers, g how high it
 // stands there over the ground (m), ba how that slopes. Rock and ground both go by it, so nothing shows where the one ends and the other begins
 uniform sampler2D uJoin;
@@ -3944,6 +3960,7 @@ flat out vec2 vR, vO; // its turn, and where it stands
 // A tall one that comes between the lens and the middle is seen through where it stands before the middle of the picture (formFrag; as
 // clearAt in formations.js). vP: where in the picture (over z; in halves of its height), vK: how far it stands in front (0 .. 1)
 uniform float uSee;   // 1: seen by the game's camera
+uniform vec3 uAim;    // what the camera looks at: the middle of the view
 out vec3 vP;
 flat out float vK;
 #endif
@@ -3958,9 +3975,9 @@ void main() {
   vO = iA.xz;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 #ifndef SMALL
-  float off = max(length(uCamPos.xz), 1e-3);
-  vK = uSee * (1.0 - smoothstep(SEE_NEAR, SEE_FAR, dot(uCamPos.xz - iA.xz, uCamPos.xz) / (off * off)));
-  if (iB.y < max(SEE_TALL, SEE_UP * length(iA.xz))) vK = 0.0; // (too low to be in the way)
+  vec2 back = uCamPos.xz - uAim.xz;
+  vK = uSee * (1.0 - smoothstep(SEE_NEAR, SEE_FAR, dot(uCamPos.xz - iA.xz, back) / max(dot(back, back), 1e-6)));
+  if (iB.y < max(SEE_TALL, SEE_UP * length(iA.xz - uAim.xz))) vK = 0.0; // (too low to be in the way)
   vP = vec3(gl_Position.x * projectionMatrix[1][1] / projectionMatrix[0][0], gl_Position.yw);
   // (each is drawn once: into the picture, or into the layer that is laid over it: THIN)
 #ifdef THIN

@@ -30,12 +30,56 @@ small { font-size: 12px; font-weight: 500; color: var(--soft); margin-left: 6px;
 
 /* the field stands at the foot of its space, which leaves room for the grasses to sow under the tools */
 main { min-height: 0; position: relative; display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto; }
+.stage { min-height: 0; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .box { min-height: 0; display: grid; place-items: end center; overflow: hidden; }
 .field { grid-area: 1 / 1; outline: 1px solid var(--ink); outline-offset: -1px; touch-action: none; cursor: crosshair; }
 .flight { grid-area: 1 / 1; place-self: center; z-index: 1; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; pointer-events: none; }
-.seeds { position: absolute; z-index: 2; left: 0; top: -16px; background: var(--ink); padding: var(--rule); display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; grid-auto-columns: 208px; gap: 1px var(--rule); }
+.seeds { position: absolute; z-index: 3; left: 0; top: -16px; background: var(--ink); padding: var(--rule); display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; grid-auto-columns: 208px; gap: 1px var(--rule); }
 .seeds button { border: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 3px 8px; text-align: left; }
 .seeds .n { margin-left: auto; font-weight: 500; }
+
+/* the ship drops down from the tools over the field, while its tab is open; under it the bots and the conveyor ships */
+.hangar { position: absolute; z-index: 2; inset: -16px 0 auto; background: var(--ink); padding: var(--rule); display: grid; grid-template-columns: 1fr 1fr; gap: var(--rule); animation: drop 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes drop { from { transform: translateY(-100%); clip-path: inset(calc(100% + var(--rule)) 0 0); } to { transform: none; clip-path: inset(var(--rule) 0 0); } }
+.pane { background: var(--ground); position: relative; min-width: 0; padding: 28px 2px 4px; }
+.pane.ship { grid-column: 1 / -1; height: clamp(130px, 26vh, 300px); padding: 4px; }
+.pane svg { display: block; width: 100%; height: 94px; overflow: visible; }
+.pane.ship svg { height: 100%; }
+.pane text { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+/* one line: what does not fit in it after the name is left out */
+.about { position: absolute; left: 12px; right: 12px; top: 6px; height: 20px; line-height: 20px; overflow: hidden; display: flex; flex-wrap: wrap; column-gap: 8px; pointer-events: none; color: var(--soft); }
+.ship .about, .none .about { display: block; height: auto; }
+.ship .about b, .none .about b { display: block; }
+.about b, .tip b { font-size: 15px; letter-spacing: -0.02em; }
+.about b { color: var(--ink); }
+.tip { position: absolute; z-index: 1; left: 0; top: 0; width: max-content; max-width: min(290px, calc(100% - 8px)); padding: 5px 10px 7px; background: var(--ink); color: var(--ground); outline: var(--rule) solid var(--ground); pointer-events: none; }
+.tip b { display: block; }
+.part { cursor: pointer; }
+.part:hover, .part:focus-visible { color: #ffb08a; }
+.part:focus-visible { outline: 1px solid #ffb08a; outline-offset: 2px; }
+.hit { fill: transparent; }
+.craft { transition: transform 0.13s linear; }
+/* its quiet movement */
+[data-group='tiles'] { opacity: var(--glow); transition: opacity 1s; }
+.hangar .new { animation: pop 0.35s cubic-bezier(0.3, 1.7, 0.6, 1); transform-box: fill-box; transform-origin: center; }
+@keyframes pop { from { transform: scale(0); } }
+[data-group='fire'], [data-group='flame'] { animation: flicker 0.5s steps(4) infinite alternate; transform-box: fill-box; transform-origin: bottom; }
+[data-group='flame'] { animation-name: thrust; transform-origin: right; }
+@keyframes flicker { from { transform: scale(1, 1.05); } 45% { transform: scale(0.85, 0.75); } to { transform: scale(1.05, 0.95); } }
+@keyframes thrust { from { transform: scaleX(1); } 45% { transform: scaleX(0.72); } to { transform: scaleX(0.9); } }
+.burn { animation: thrust 0.36s steps(4) infinite alternate; animation-delay: calc(var(--i) * -0.13s); transform-box: fill-box; transform-origin: right; }
+[data-group='blades'] { animation: turn 4s linear infinite paused; transform-origin: 288px 130px; }
+.turning [data-group='blades'] { animation-play-state: running; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.dripping [data-group='drips'] > g { animation: blink 1.2s infinite; }
+.dripping [data-group='drips'] > g:nth-child(2) { animation-delay: -0.8s; }
+.dripping [data-group='drips'] > g:nth-child(3) { animation-delay: -0.4s; }
+.charge { animation: blink 2.4s infinite; animation-delay: calc(var(--i) * -0.7s); }
+@keyframes blink { 50% { opacity: 0.15; } }
+.dark .charge { animation: none; opacity: 0.25; }
+.hangar.paused :not(.new) { animation-play-state: paused; }
+@media (max-height: 660px) { .pane svg { height: 75px; } } /* leaves more of the field to be seen */
+@media (prefers-reduced-motion: reduce) { .hangar, .hangar * { animation: none !important; transition: none !important; } }
 
 button, select { font: inherit; font-weight: 600; letter-spacing: inherit; color: var(--ink); background: var(--ground); border: 1.5px solid var(--ink); border-radius: 0; padding: 5px 10px; min-height: 32px; cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { background: #3a2a22; }
@@ -73,8 +117,11 @@ h3 { font-size: 15px; line-height: 1.25; }
 .crop small { display: block; color: var(--soft); }
 .crop input { width: 20px; height: 20px; accent-color: var(--ink); cursor: pointer; }
 
-.queue li, .stock li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #5a3a2c; position: relative; min-height: 47px; }
-.queue p, .stock p { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-top: 12px; }
+.steer label { display: flex; align-items: center; gap: 8px; }
+.queue li, .stock li, .fleet li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #5a3a2c; position: relative; min-height: 47px; }
+.fleet li { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.queue p, .stock p, .fleet p { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue li { min-height: 43px; padding: 2px 0 4px; } /* (a free one as high as a used one, or the inventory would shift as batches end) */
 .queue p, .queue h3 { line-height: 1.15; }
 .queue .empty { color: #b8714f; }
@@ -106,11 +153,15 @@ section > button { margin-top: 10px; }
   .seeds { position: static; grid-template: none / repeat(auto-fill, minmax(190px, 1fr)); grid-auto-flow: row; gap: var(--rule); margin-top: -16px; }
   main { grid-template-rows: auto; }
   .box { aspect-ratio: 16 / 9; }
+  .pane.ship { height: clamp(120px, min(26vh, 21vw), 300px); } /* (the field is as high as the page is wide) */
   .panel { overflow: visible; }
 }
 @media (max-width: 600px) {
   .plate { grid-template: 'tools tools' 52px 'where where' auto 'time energy' auto 'strip strip' auto 'fire extract' auto / 1fr 1fr; }
   .tools button { flex-direction: row; }
   .plate .energy b { font-size: 32px; }
+  .hangar { position: relative; inset: auto; margin-top: -16px; grid-template-columns: minmax(0, 1fr); } /* too narrow to lie over the field: it goes above it */
+  .pane.ship { height: auto; padding: 48px 4px 4px; }
+  .pane.ship svg { height: auto; }
   .plate .energy span { white-space: normal; }
 }

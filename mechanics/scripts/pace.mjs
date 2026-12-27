@@ -17,6 +17,7 @@ const PACE = 14 // cells a second, the hand's stroke
 const time = (t) => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(Math.floor(t) % 60).padStart(2, '0')}`
 
 let trips = 0, zones = [], since = -1e9, at = -1
+const docks = new Set() // the planets where it has built a conveyor ship: one on each it comes to
 let printed = 0, dark = 0
 // each tool goes up and down the field on its own; the sowing follows the mowing
 const path = () => ({ x: 0, y: 2, dir: 1 }), paths = { mow: path(), sow: path(), feed: path() }
@@ -40,13 +41,17 @@ function sowZones(ax, ay, bx) {
 const spread = (...stroke) => { S.armed = 'fertilizer'; sim.sow(...stroke) }
 // what it could still buy, the cheapest first
 function wants() {
-  const P = S.planets[S.at], list = []
-  for (const id in RESEARCH) if (!S.lab && S.research[id] < RESEARCH[id].max && sim.open(RESEARCH[id].needs)) list.push([sim.researchCost(id), () => sim.research(id)])
+  const P = S.planets[S.at], list = [], next = PLANETS.find((_, p) => !S.planets[p])?.open.drops ?? {} // (it keeps the finds that the next planet asks for)
+  for (const id in RESEARCH) {
+    if (S.lab || S.research[id] >= RESEARCH[id].max || !sim.open(RESEARCH[id].needs)) continue
+    const cost = sim.researchCost(id)
+    if (!Object.entries(cost.drops).some(([k, n]) => S.drops[k] - n < next[k])) list.push([cost, () => sim.research(id)])
+  }
   for (const [id, b] of Object.entries(BUILD)) {
-    if (S.travel || !sim.open(b.needs) || (b.once && S.built[id])) continue
-    const have = { mower: P?.bots.mower.length, sower: P?.bots.sower.length, ship: P?.ships, panel: P?.panels }[id]
-    if (have >= ({ mower: 2, panel: 8 }[id] ?? 1)) continue
-    list.push([sim.buildCost(id), () => sim.build(id)])
+    if (S.travel || !sim.open(b.needs) || sim.full(id)) continue
+    const have = { mower: P?.bots.mower.length, sower: P?.bots.sower.length, ship: docks.has(S.at) ? 1 : 0 }[id]
+    if (have >= ({ mower: 2 }[id] ?? 1)) continue
+    list.push([sim.buildCost(id), () => sim.build(id) && (id !== 'ship' || docks.add(S.at))])
   }
   PLANETS.forEach((_, p) => { if (!S.planets[p] && sim.reachable(p)) list.push([sim.travelCost(p), () => sim.travel(p)]) })
   return list.sort((a, b) => a[0].energy - b[0].energy)

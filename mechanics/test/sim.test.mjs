@@ -182,6 +182,32 @@ test('a run saved before there were queues still opens', () => {
   assert.deepEqual([sim.S.furnace, sim.S.extractor], [[], []])
 })
 
+test('life support takes more with every planet you reach, and each takes more than the one before', () => {
+  const sim = createSim(), takes = [sim.lifeUse()]
+  rich(sim)
+  for (let p = 1; p < PLANETS.length; p++) { assert.ok(sim.travel(p)); run(sim, RULES.trip + 1); takes.push(sim.lifeUse()) }
+  assert.deepEqual(takes.slice(0, 3), [RULES.life, RULES.life + RULES.lifeUp, RULES.life + 3 * RULES.lifeUp])
+  const more = takes.slice(1).map((n, i) => n - takes[i])
+  assert.ok(more.every((n, i) => n > (more[i - 1] ?? 0)), takes.join(' '))
+})
+
+test('life support, bots and conveyor ships each have a slider for the energy they take', () => {
+  const spent = (tune) => { // over half a minute, by source: what the page shows is the same, eased
+    const sim = createSim(), { S } = sim
+    rich(sim)
+    learn(sim, 'bots', 'conveyor')
+    for (const id of ['mower', 'mower', 'ship']) assert.ok(sim.build(id))
+    sim.travel(1); run(sim, RULES.trip + 1)
+    Object.assign(S.tune, tune)
+    S.planets[0].depot.grass.rye = 1e5
+    run(sim, 30)
+    return S.rates
+  }
+  const plain = spent({}), less = spent({ life: 0.5, bots: 0.1, ship: 2 })
+  assert.ok(Math.abs(plain.Bots + 2 * RULES.botUse) < 0.1, `${plain.Bots}`)
+  for (const [source, x] of [['Life support', 0.5], ['Bots', 0.1], ['Conveyor ships', 2]]) assert.ok(plain[source] < -0.5 && Math.abs(less[source] / plain[source] - x) < 0.02, `${source}: ${less[source]} for ${plain[source]}`)
+})
+
 test('at zero energy things stop, nothing is lost, and mowing brings it back', () => {
   const sim = createSim(), { S } = sim
   rich(sim)
@@ -204,22 +230,24 @@ test('at zero energy things stop, nothing is lost, and mowing brings it back', (
 })
 
 test('planets left behind work on; only a conveyor ship brings the harvest home', () => {
-  const sim = createSim(), { S } = sim
-  rich(sim)
-  learn(sim, 'bots', 'conveyor')
-  sim.build('mower'); sim.build('mower')
-  assert.equal(sim.travel(2), false) // one after another
-  assert.ok(sim.travel(1))
-  assert.equal(sim.build('mower'), false) // not in flight
-  run(sim, RULES.trip + 1)
-  assert.ok(S.planets[1])
-  const had = sum(S.grass)
-  run(sim, 120)
-  assert.equal(sum(S.grass), had)
-  assert.ok(sum(S.planets[0].depot.grass) > 100)
-  S.planets[0].ships = 1
-  run(sim, 60)
-  assert.ok(sum(S.grass) > had + 100)
+  const brought = (ships) => {
+    const sim = createSim(), { S } = sim
+    rich(sim)
+    learn(sim, 'biofuel', 'bots', 'conveyor')
+    sim.build('mower'); sim.build('mower')
+    for (let i = 0; i < ships; i++) assert.ok(sim.build('ship'))
+    assert.equal(sim.travel(2), false) // one after another
+    assert.ok(sim.travel(1))
+    assert.equal(sim.build('mower'), false) // not in flight
+    run(sim, RULES.trip + 1)
+    assert.ok(S.planets[1])
+    const had = sum(S.grass)
+    run(sim, 180)
+    assert.ok(sum(S.planets[0].depot.grass) > 100)
+    return sum(S.grass) - had
+  }
+  assert.equal(brought(0), 0)
+  assert.ok(brought(1) > 100)
 })
 
 test('research takes its time, one thing at a time, and goes on in flight and without energy', () => {
@@ -253,7 +281,7 @@ test('each level of an upgrade takes longer, and the slider shortens one already
   assert.equal(S.research.furnace, 2)
 })
 
-test('solar panels feed the ship from the sunlight on their own planet, from any other', () => {
+test('solar panels stand on the ship, and feed it from the sunlight wherever it is', () => {
   const sim = createSim(), { S } = sim
   rich(sim)
   assert.equal(sim.build('panel'), false)
@@ -261,20 +289,93 @@ test('solar panels feed the ship from the sunlight on their own planet, from any
   const cost = sim.buildCost('panel').energy
   for (let i = 0; i < 10; i++) assert.ok(sim.build('panel'))
   assert.ok(sim.buildCost('panel').energy > cost)
-  assert.equal(S.planets[0].panels, 10)
-  const at = (phase) => { while (sim.clock(0).phase !== phase) sim.step(0.1); S.planets[0].weather = 0; S.planets[0].spell = 1e3; run(sim, 20) }
+  assert.equal(S.built.panel, 10)
+  const at = (p, phase, weather = 0) => {
+    while (sim.clock(p).phase !== phase) sim.step(0.1)
+    Object.assign(S.planets[p], { weather, spell: 1e3 })
+    run(sim, 20)
+    return S.rates['Solar panels'] / (10 * RULES.solar)
+  }
+  assert.ok(Math.abs(at(0, 'Day') - 1) < 0.02)
+  assert.ok(at(0, 'Night') < 0.02)
+  sim.travel(1) // they come along, and take the light and the weather there
+  run(sim, RULES.trip + 1)
+  assert.equal(S.at, 1)
+  Object.assign(S.planets[0], { weather: 0, spell: 1e3 })
+  assert.ok(Math.abs(at(1, 'Day', 2) - PLANETS[1].weather[2][3]) < 0.02)
+  assert.ok(at(1, 'Night') < 0.02)
+})
+
+test('in flight nothing stands between the solar panels and the sun, on a first landing too', () => {
+  const sim = createSim(), { S } = sim
+  rich(sim)
+  learn(sim, 'solar')
+  assert.ok(sim.build('panel'))
+  while (sim.clock(0).phase !== 'Night' || sim.clock(1).phase !== 'Night') sim.step(0.1)
+  run(sim, 20)
   sim.travel(1)
-  at('Day')
-  assert.ok(Math.abs(S.rates['Solar panels'] - 10 * RULES.solar) < 0.1)
-  at('Night')
-  assert.ok(S.rates['Solar panels'] < 0.1)
+  assert.ok(sim.build('panel')) // (on the ship, so in flight as well)
+  run(sim, RULES.trip - 1)
+  assert.ok(S.travel && !S.planets[1])
+  assert.ok(S.rates['Solar panels'] > 0.9 * 2 * RULES.solar)
+})
+
+test('the ship has room for 100 solar panels, and the last one can be paid for', () => {
+  const sim = createSim(), { S } = sim
+  rich(sim)
+  learn(sim, 'solar')
+  assert.ok(sim.buildCost('panel').energy < 1000)
+  for (let i = 0; i < 99; i++) assert.ok(sim.build('panel'), i)
+  assert.ok(sim.buildCost('panel').energy < 10000)
+  assert.ok(!sim.full('panel'))
+  assert.ok(sim.build('panel'))
+  assert.ok(sim.full('panel'))
+  const { energy } = S
+  assert.equal(sim.build('panel'), false)
+  assert.equal(S.built.panel, 100)
+  assert.equal(S.energy, energy)
+})
+
+test('a run saved with panels on its planets has them all on the ship', () => {
+  const sim = createSim(), old = JSON.parse(sim.pack())
+  const save = (panels) => { old.planets[0].panels = panels; old.built.panel = panels; return createSim({ saved: JSON.stringify(old) }) }
+  assert.equal(save(7).S.built.panel, 7)
+  assert.ok(!('panels' in save(7).S.planets[0]))
+  assert.equal(save(130).S.built.panel, 100)
+})
+
+test('with moonlight panels researched, they give half as much at night as by day, in any weather', () => {
+  const sim = createSim(), { S } = sim
+  rich(sim)
+  assert.equal(sim.research('moonlight'), false) // (solar panels come first)
+  learn(sim, 'solar', 'moonlight')
+  for (let i = 0; i < 10; i++) assert.ok(sim.build('panel'))
+  const at = (phase, weather) => {
+    while (sim.clock(0).phase !== phase) sim.step(0.1)
+    Object.assign(S.planets[0], { weather, spell: 1e3 })
+    run(sim, 20)
+    return S.rates['Solar panels'] / (10 * RULES.solar * PLANETS[0].weather[weather][3])
+  }
+  for (const weather of [0, 2]) { // clear, and a downpour
+    for (const [phase, share] of [['Day', 1], ['Night', 0.5], ['Dawn', 0.5]]) assert.ok(Math.abs(at(phase, weather) - share) < 0.02, `${phase}, ${weather}`)
+  }
+})
+
+test('a run saved before there were moonlight panels can research them', () => {
+  const sim = createSim()
+  rich(sim)
+  learn(sim, 'solar')
+  const old = JSON.parse(sim.pack())
+  delete old.research.moonlight
+  const opened = createSim({ saved: JSON.stringify(old) })
+  assert.equal(opened.S.research.moonlight, 0)
+  learn(opened, 'moonlight')
 })
 
 test('a run saved with Solargrass opens with panels in its place', () => {
   const old = JSON.parse(createSim().pack()), P = old.planets[0]
   P.sp.fill(18, 0, 100)
   P.crop = old.armed = 'solar'
-  delete P.panels
   delete old.lab
   Object.assign(old.seeds, { solar: 20 })
   Object.assign(old.grass, { solar: 0 })
@@ -282,15 +383,14 @@ test('a run saved with Solargrass opens with panels in its place', () => {
   old.unlocked.solar = old.found.solar = true
   old.research.solar = 1
   const sim = createSim({ saved: JSON.stringify(old) }), { S } = sim
-  assert.equal(S.planets[0].panels, 4) // 100 cells and 20 seeds
-  assert.equal(S.built.panel, 4)
+  assert.equal(S.built.panel, 4) // 100 cells and 20 seeds
   assert.equal(S.armed, 'wild')
   assert.equal(S.planets[0].crop, null)
   assert.ok(S.planets[0].sp.every((k) => k < KEYS.length))
   assert.ok(!JSON.stringify([S.seeds, S.grass, S.unlocked, S.found, S.built.solarseed ?? 0]).includes('solar'))
   run(sim, 10)
   assert.ok(S.planets[0].g.every((g) => g >= 0 && g <= 1))
-  assert.equal(createSim({ saved: sim.pack() }).S.planets[0].panels, 4) // only once
+  assert.equal(createSim({ saved: sim.pack() }).S.built.panel, 4) // only once
 })
 
 test('the composter makes fertilizer of any grass at the same speed, once it is built', () => {

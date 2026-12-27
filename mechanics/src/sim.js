@@ -11,12 +11,15 @@
 // At zero energy nothing is lost: life support is served first, so bots, extractor and conveyor ships only run on
 // what is left over. Mowing, sowing and the furnace never need energy, so there is always a way back.
 import { GRID, RULES as R, TUNE, SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, RESEARCH, BUILD, UNLOCK_SEEDS, STARTER } from './data.js'
+import { WANTS, specs, ahead, low, away, best, enough, ranked } from './routes.js'
 
 const N = GRID.w * GRID.h, LANES = Math.ceil(GRID.h / 3), PATH = LANES * GRID.w
 const WILD = 0
 const BARE = -1 // the growth (P.g) of a cell with nothing in it; P.sp is then what last stood there
 const zeros = (keys) => Object.fromEntries(keys.map((k) => [k, 0]))
 const natives = PLANETS.map((p) => KEYS.filter((k) => SPECIES[k].home === p.key))
+const docked = (p) => ({ home: p, x: p, up: false, hold: null, wait: 0, stop: 0, range: 0, owed: 0, paid: 0 }) // a conveyor ship on planet p, and serving it (see fly)
+const total = (o) => Object.values(o).reduce((a, b) => a + b, 0)
 const STRAY = [8, 3, 1, 0.4] // how likely each rarity is among the strays
 
 export function createSim({ seed = 1, saved = null } = {}) {
@@ -34,6 +37,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
       built: zeros(Object.keys(BUILD)), research: zeros(Object.keys(RESEARCH)),
       lab: null, // what is being researched: { id, left: seconds, before the research time slider }
       planets: PLANETS.map(() => null), rates: {}, cutTotal: 0, log: [],
+      ships: [], auto: true, want: 'grass', // the conveyor ships, whether they route themselves, and what they then fetch first (routes.js)
       tune: Object.fromEntries(Object.entries(TUNE).map(([k, t]) => [k, t.v])),
     }
   }
@@ -64,7 +68,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
       const n = KEYS.indexOf(k), rare = SPECIES[k].rarity, enough = UNLOCK_SEEDS[rare] * R.patches
       for (let has = sp.reduce((t, s) => t + (s === n), 0); has < enough;) disc(random() * GRID.w, random() * GRID.h, 3.2 - 0.5 * rare, (i) => { if (sp[i] === WILD) { sp[i] = n; has++ } })
     }
-    S.planets[p] = { sp, g, fed: new Uint8Array(N), weather: 0, spell: 60, crop: null, feeding: false, bots: { mower: [], sower: [] }, ships: 0, panels: 0, depot: { grass: {}, seeds: {}, drops: {} } }
+    S.planets[p] = { sp, g, fed: new Uint8Array(N), weather: 0, spell: 60, crop: null, feeding: false, bots: { mower: [], sower: [] }, mown: {}, depot: { grass: {}, seeds: {}, drops: {} } }
     log(`Landed on ${PLANETS[p].name}`, true)
   }
   function disc(cx, cy, r, visit) {
@@ -84,6 +88,8 @@ export function createSim({ seed = 1, saved = null } = {}) {
     const [name, , grow, sun, tag] = PLANETS[p].weather[S.planets[p].weather]
     return { name, grow, sun, tag }
   }
+  // how much sun the ship's panels get, 0 to 1 and over: that of the planet it is on, and in flight all of it
+  const sunlight = () => (S.travel ? 1 : Math.max(clock(S.at).light, S.research.moonlight ? R.moonlight : 0) * weather(S.at).sun)
   const growth = (k, p) => (SPECIES[k].home && SPECIES[k].home !== PLANETS[p].key ? R.away : 1) * S.tune.growth / SPECIES[k].grow
 
   // ---- mowing and sowing ---------------------------------------------------------------------------------
@@ -154,7 +160,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
   const composterRate = () => R.composter * (1 + R.composterUp * S.research.compostspeed) // fertilizer/s
   const compostUse = () => R.compost - R.compostUp * S.research.compostyield // grass for each
   const feeds = () => R.feeds + R.feedsUp * S.research.compostlast // growths it lasts
-  const lifeUse = () => (R.life + R.lifePerPlanet * (S.planets.filter(Boolean).length - 1)) * S.tune.life
+  const lifeUse = (n = S.planets.filter(Boolean).length) => (R.life + (R.lifeUp * n * (n - 1)) / 2) * S.tune.life // with n planets reached
   // ---- the queues of the furnace, the extractor and the composter -------------------------------------------
   const speedOf = (machine, key) => machine === 'composter' ? composterRate() * compostUse() : (machine === 'furnace' ? furnaceRate() : R.extractor) / R.slow[SPECIES[key].rarity] // grass/s
   // whether another batch of this grass fits (it joins the last one, if that is the same grass)
@@ -188,7 +194,6 @@ export function createSim({ seed = 1, saved = null } = {}) {
     S.t += dt
     if (S.travel && (S.travel.left -= dt) <= 0) arrive()
     if (S.lab && (S.lab.left -= dt / S.tune.study) <= 0) learn()
-    let suns = 0
     S.planets.forEach((P, p) => {
       if (!P) return
       if ((P.spell -= dt) <= 0) {
@@ -196,15 +201,14 @@ export function createSim({ seed = 1, saved = null } = {}) {
         P.weather = all.indexOf(pick(all, (w) => w[1]))
         P.spell = R.spell[0] + (R.spell[1] - R.spell[0]) * random()
       }
-      const w = weather(p), light = clock(p).light * w.sun, rate = KEYS.map((k) => growth(k, p) * w.grow * dt), { sp, g, fed } = P
+      const { grow } = weather(p), rate = KEYS.map((k) => growth(k, p) * grow * dt), { sp, g, fed } = P
       for (let i = 0; i < N; i++) {
         if (g[i] >= 1 || g[i] < 0) continue
         g[i] = Math.min(1, g[i] + rate[sp[i]] * (fed[i] ? R.feed : 1))
         if (fed[i] && g[i] >= 1) fed[i]--
       }
-      suns += P.panels * light
     })
-    if (suns) make('Solar panels', suns * R.solar * S.tune.solar * dt)
+    if (S.built.panel) make('Solar panels', S.built.panel * sunlight() * R.solar * S.tune.solar * dt)
     run('furnace', dt, (k, n) => {
       const e = SPECIES[k].fuel * S.tune.fuel, bio = S.research.biofuel ? Math.min(n, S.el.C / R.biofuelC) : 0
       S.el.C = Math.max(0, S.el.C - bio * R.biofuelC)
@@ -214,6 +218,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
     })
     spend('Life support', lifeUse() * dt)
     S.planets.forEach((P, p) => { if (P) work(P, p, dt) })
+    fly(dt)
     run('extractor', dt, (k, want) => {
       const n = Math.min(want, S.energy / R.extractorUse)
       if (n > 0) spend('Extractor', n * R.extractorUse)
@@ -226,43 +231,142 @@ export function createSim({ seed = 1, saved = null } = {}) {
     for (const s of new Set([...Object.keys(S.rates), ...Object.keys(flow)])) S.rates[s] = (S.rates[s] ?? 0) + ((flow[s] ?? 0) / dt - (S.rates[s] ?? 0)) * ease
     flow = {}
   }
-  // bots drive up and down lanes three cells wide; conveyor ships empty the depot
+  // bots drive up and down lanes three cells wide
   function work(P, p, dt) {
     const { mower, sower } = P.bots, n = mower.length + sower.length
-    if (n) {
-      const go = spend('Bots', n * R.botUse * dt) * botSpeed() * dt, ctx = around(p)
-      const drive = (bots, visit) => bots.forEach((from, b) => {
-        const to = from + go
-        for (let s = Math.floor(from) + 1; s <= to; s++) {
-          const { x, y } = lane(s)
-          for (let dy = 0; dy < 3 && y + dy < GRID.h; dy++) visit((y + dy) * GRID.w + x)
-        }
-        bots[b] = to % PATH
-      })
-      drive(mower, (i) => { if (P.g[i] >= R.ripe) cut(p, i, ctx) })
-      if (P.crop) drive(sower, (i) => {
-        const sown = plant(p, i, P.crop) || plant(p, i, 'wild') // (Wild where there was no seed of the crop)
-        if (sown && P.feeding && S.research.botfeed) feed(p, i) // (out of the ship's fertilizer, wherever they are)
-      })
-    }
-    if (P.ships && !here(p)) {
-      let room = spend('Conveyor ships', P.ships * R.shipUse * dt) * P.ships * R.ship * dt
-      if (room > 0) unload(P, room)
-    }
+    if (!n) return
+    const go = spend('Bots', n * R.botUse * S.tune.bots * dt) * botSpeed() * dt, ctx = around(p)
+    const drive = (bots, visit) => bots.forEach((from, b) => {
+      const to = from + go
+      for (let s = Math.floor(from) + 1; s <= to; s++) {
+        const { x, y } = lane(s)
+        for (let dy = 0; dy < 3 && y + dy < GRID.h; dy++) visit((y + dy) * GRID.w + x)
+      }
+      bots[b] = to % PATH
+    })
+    const cuts = {}
+    drive(mower, (i) => { if (P.g[i] >= R.ripe) { const k = KEYS[P.sp[i]]; cuts[k] = (cuts[k] ?? 0) + 1; cut(p, i, ctx) } })
+    // P.mown: how much of each grass its bots mow a second, eased over a minute. Auto mode reckons with it
+    const ease = 1 - Math.exp(-dt / 60)
+    for (const k of new Set([...Object.keys(P.mown), ...Object.keys(cuts)])) P.mown[k] = (P.mown[k] ?? 0) + ((cuts[k] ?? 0) / dt - (P.mown[k] ?? 0)) * ease
+    if (P.crop) drive(sower, (i) => {
+      const sown = plant(p, i, P.crop) || plant(p, i, 'wild') // (Wild where there was no seed of the crop)
+      if (sown && P.feeding && S.research.botfeed) feed(p, i) // (out of the ship's fertilizer, wherever they are)
+    })
   }
   const lane = (s) => {
     const l = Math.floor((s % PATH) / GRID.w), a = Math.floor(s % GRID.w)
     return { x: l % 2 ? GRID.w - 1 - a : a, y: l * 3 }
   }
-  // grass takes the room there is; seeds and finds are light and come along
-  function unload(P, room = Infinity) {
-    const { grass, seeds, drops } = P.depot
-    for (const k in grass) {
-      const n = Math.min(room, grass[k])
-      grass[k] -= n; S.grass[k] += n; room -= n
+  // Conveyor ships fly what waits in the depots of planets to the ship, wherever it is by then, and go back for more.
+  // home: the planet one serves; x: where it is along the row of planets; up: whether it is in the air, and range: how many planets
+  // further its tank then takes it; stop: seconds it still has to stand where it is, to load, unload or refuel; owed: the energy
+  // it has burnt and not paid for yet, and paid: what it has paid where it stands; hold: what it carries, from which planet (from),
+  // and null on the way to one; wait: how long it has waited for a full hold
+  const bound = (s) => (s.hold ? S.at : s.home) // where it is going
+  function fly(dt) {
+    // once a second, auto looks for something better for those that wait, or fly to where you are by now
+    if (S.auto && Math.floor(S.t) > Math.floor(S.t - dt)) reroute((s) => (!s.up && s.x === s.home) || s.home === S.at)
+    const { hold, hop, fuel, tank, stop } = specs(S), taken = new Set() // the first one on a planet takes what there is, the next what is left of it
+    for (const s of S.ships) for (let t = dt; t > 1e-9;) { // t: what is left of this step for it
+      const to = bound(s)
+      if (s.up) {
+        const next = ahead(s.x, to), way = Math.abs(next - s.x), d = Math.min(way, t / hop)
+        t -= d * hop
+        s.range -= d
+        s.owed += d * fuel
+        if (!burns(s)) flow['Conveyor ships'] = (flow['Conveyor ships'] ?? 0) - d * fuel // (shown as it burns, but paid where it lands)
+        s.x = way - d < 1e-9 ? next : s.x + Math.sign(next - s.x) * d
+        if (s.x === to || (s.x === next && low(s.range))) { Object.assign(s, { up: false, stop }); refuel(s) }
+        continue
+      }
+      refuel(s)
+      if (!s.hold && s.x === to && to !== S.at) { // it fills up with what waits here
+        const { depot } = S.planets[to], n = total(depot.grass), some = !taken.has(to) && enough(S, to)
+        if (!some || (n < hold && s.wait < R.shipWait)) {
+          s.wait = some ? s.wait + t : 0
+          s.stop = Math.max(0, s.stop - t)
+          taken.add(to)
+          break
+        }
+        Object.assign(s, { hold: load(depot, hold), from: to, stop, wait: 0 })
+      }
+      const n = Math.min(t, s.stop)
+      t -= n
+      s.stop = s.stop - n < 1e-9 ? 0 : s.stop - n
+      if (s.stop) break
+      if (s.hold && s.x === S.at) {
+        if (S.travel) break // (it waits for you to land)
+        unload(s.hold)
+        s.hold = null
+        serve(s, S.auto ? best(S, s) ?? S.at : s.home)
+      } else if (s.x === bound(s) || s.owed) break
+      else Object.assign(s, { up: true, range: tank, paid: 0 })
     }
-    for (const k in seeds) { if (seeds[k]) S.found[k] = true; S.seeds[k] += seeds[k]; seeds[k] = 0 }
-    for (const k in drops) { S.drops[k] += drops[k]; drops[k] = 0 }
+  }
+  // with grass burners a ship runs on what is in its hold, if there is something in it
+  const burns = (s) => S.research.shipburn > 0 && !!s.hold
+  // what it has burnt is paid for all at once. While there is not enough energy for that, it stays where it is
+  function refuel(s) {
+    if (s.owed && burns(s)) {
+      const { grass } = s.hold
+      for (const k of Object.keys(grass).filter((k) => SPECIES[k]).sort((a, b) => SPECIES[a].fuel - SPECIES[b].fuel)) {
+        const each = SPECIES[k].fuel * S.tune.fuel * R.biofuel, n = Math.min(grass[k], s.owed / each) // (as good as biofuel)
+        grass[k] -= n
+        s.owed -= n * each
+      }
+      if (s.owed > 1e-9) flow['Conveyor ships'] = (flow['Conveyor ships'] ?? 0) - Math.min(s.owed, S.energy) // (the rest is energy after all)
+    }
+    const n = Math.min(s.owed, S.energy)
+    S.energy -= n
+    s.paid += n
+    s.owed = s.owed - n < 1e-9 ? 0 : s.owed - n
+  }
+  // from now on a ship serves planet p. With a load it brings that to you first
+  function serve(s, p) {
+    if (!s.hold) s.wait = 0
+    s.home = p
+  }
+  function reroute(which) {
+    for (const s of S.ships) {
+      const p = !s.hold && which(s) ? best(S, s) : null
+      if (p !== null && p !== s.home) serve(s, p)
+    }
+  }
+  function send(i, p) {
+    const s = S.ships[i]
+    if (S.auto || !s || !S.planets[p]) return false
+    if (s.home !== p) serve(s, p)
+    return true
+  }
+  function steer(auto, want = S.want) {
+    Object.assign(S, { auto, want })
+    if (auto) reroute(() => true)
+  }
+  // grass takes the room there is, in auto mode the best first; seeds and finds are light and come along
+  function load(depot, room) {
+    const hold = { grass: {}, seeds: {}, drops: {} }
+    for (const kind in hold) for (const k of kind === 'grass' && S.auto ? ranked(S).map(([k]) => k) : Object.keys(depot[kind])) {
+      const n = kind === 'grass' ? Math.min(room, depot[kind][k]) : depot[kind][k]
+      if (!(n > 0)) continue
+      hold[kind][k] = n
+      depot[kind][k] -= n
+      if (kind === 'grass') room -= n
+    }
+    return hold
+  }
+  function unload(from) {
+    for (const kind of ['grass', 'seeds', 'drops']) for (const k in from[kind]) {
+      if (kind === 'seeds' && from.seeds[k]) S.found[k] = true
+      S[kind][k] += from[kind][k]
+      from[kind][k] = 0
+    }
+  }
+  // every conveyor ship: which one it is, where it is going, the seconds until it is there (and, with a load, you are too), the
+  // energy a second it burns, and all of the above
+  function flights() {
+    const { hop, fuel } = specs(S)
+    return S.ships.map((s, i) => ({ ...s, i, to: bound(s), left: Math.max(away(S, s, bound(s)), (s.hold && S.travel?.left) || 0), use: s.up && !burns(s) ? fuel / hop : 0 }))
   }
 
   // ---- spending --------------------------------------------------------------------------------------------
@@ -305,12 +409,12 @@ export function createSim({ seed = 1, saved = null } = {}) {
     S.research[id]++
     log(`Researched ${r.name}${r.max > 1 ? ` ${S.research[id]}` : ''}`, true)
   }
+  const full = (id) => S.built[id] >= (BUILD[id].max ?? Infinity) // there is no room for another
   function build(id) {
     const b = BUILD[id], P = S.planets[S.at]
-    if ((b.once && S.built[id]) || !open(b.needs) || (b.here && S.travel) || !pay(buildCost(id))) return false
+    if (full(id) || !open(b.needs) || (b.here && S.travel) || !pay(buildCost(id))) return false
     S.built[id]++
-    if (id === 'ship') P.ships++
-    else if (id === 'panel') P.panels++
+    if (id === 'ship') S.ships.push(docked(S.at))
     else if (b.here) P.bots[id].push(Math.floor(random() * PATH))
     log(`Built ${b.name}${b.here ? ` on ${PLANETS[S.at].name}` : ''}`, true)
     return true
@@ -328,13 +432,14 @@ export function createSim({ seed = 1, saved = null } = {}) {
   function travel(p) {
     if (!reachable(p) || !pay(travelCost(p))) return false
     S.at = p
-    S.travel = { left: R.trip }
+    S.travel = { left: R.trip } // (loads under way follow)
     return true
   }
   function arrive() {
     S.travel = null
     if (!S.planets[S.at]) land(S.at)
-    unload(S.planets[S.at])
+    unload(S.planets[S.at].depot)
+    for (const s of S.ships) if (s.hold && !s.up && s.x === S.at) s.stop = specs(S).stop // (those that waited here with a load begin to unload)
   }
 
   // ---- saving ----------------------------------------------------------------------------------------------
@@ -343,38 +448,43 @@ export function createSim({ seed = 1, saved = null } = {}) {
   }
   // a run saved while there was Solargrass, the last grass of 19: every 40 cells or seeds of it, as they were sold, are now a panel
   function panelled(d) {
-    const all = d.planets.filter(Boolean)
-    for (const P of all) {
-      P.panels = Math.ceil(P.sp.filter((k) => k === 18).length / 40)
+    d.built.panel = Math.ceil(d.seeds.solar / 40)
+    for (const P of d.planets.filter(Boolean)) {
+      d.built.panel += Math.ceil(P.sp.filter((k) => k === 18).length / 40)
       P.sp = P.sp.map((k) => (k === 18 ? WILD : k))
       if (P.crop === 'solar') P.crop = null
     }
-    const P = d.planets[d.at] ?? all[0]
-    P.panels += Math.ceil(d.seeds.solar / 40)
     for (const o of [d.grass, d.seeds, d.found, d.unlocked]) delete o.solar
     delete d.built.solarseed
     delete d.rates.Solargrass
-    d.built.panel = all.reduce((n, P) => n + P.panels, 0)
     if (d.armed === 'solar') d.armed = 'wild'
   }
   function unpack(text) {
     const d = JSON.parse(text), base = fresh(1)
     if ('solar' in d.seeds) panelled(d)
     for (const k of ['grass', 'seeds', 'el', 'drops', 'built', 'research', 'tune']) d[k] = { ...base[k], ...d[k] } // (what data.js has since gained)
+    d.built.panel = Math.min(d.built.panel, BUILD.panel.max)
     for (const m of ['furnace', 'extractor', 'composter']) if (!Array.isArray(d[m])) d[m] = [] // (runs saved before there were queues)
     delete d.use
+    // conveyor ships belonged to a planet once, and before they flew only their number was known
+    d.ships = (d.ships ?? d.planets.flatMap((P, p) => (Array.isArray(P?.ships) ? P.ships.map((s) => ({ ...s, home: p })) : Array.from({ length: P?.ships ?? 0 }, () => docked(p)))))
+      .map(({ left, ...s }) => ({ ...docked(s.home), up: left > 0, range: R.shipTank, ...s })) // (then they flew to any planet in the same time, without fuel or stops)
     d.planets = d.planets.map((P) => {
       if (!P) return null
       if (P.sp.length !== N) throw new Error('saved with another grid size')
-      return { panels: 0, feeding: false, ...P, sp: Uint8Array.from(P.sp), fed: Uint8Array.from(P.fed ?? { length: N }), g: Float32Array.from(P.g, (v) => v / 1000) }
+      delete P.panels // (they stood on the planets once; d.built has them all)
+      delete P.ships
+      return { feeding: false, mown: {}, ...P, sp: Uint8Array.from(P.sp), fed: Uint8Array.from(P.fed ?? { length: N }), g: Float32Array.from(P.g, (v) => v / 1000) }
     })
+    d.auto ??= !d.ships.length // (there was no auto mode: ships that fly already keep their planets)
+    if (!WANTS.includes(d.want)) d.want = base.want
     return { ...base, ...d }
   }
 
   if (!S.planets[0]) land(0)
   return {
-    get S() { return S }, fx, step, mow, sow, pack, clock, weather, growth, lane, log,
-    has, lacks, open, reachable, research, build, unlock, travel, researchCost, researchTime, researched, buildCost, unlockCost, travelCost,
+    get S() { return S }, fx, step, mow, sow, pack, clock, weather, sunlight, growth, lane, flights, send, steer, log,
+    has, lacks, open, reachable, research, build, full, unlock, travel, researchCost, researchTime, researched, buildCost, unlockCost, travelCost,
     enqueue, dequeue, room, secondsLeft, speedOf, furnaceRate, composterRate, compostUse, feeds, botSpeed, lifeUse, natives,
     net: () => Object.values(S.rates).reduce((a, b) => a + b, 0),
   }

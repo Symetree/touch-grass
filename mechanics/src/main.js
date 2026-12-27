@@ -3,6 +3,9 @@ import '@fontsource-variable/inter-tight'
 import './style.css'
 import { createSim } from './sim.js'
 import { createField } from './field.js'
+import { createShipView } from './shipview.js'
+import { task, able } from './ship.js'
+import { num, small, rate, clock } from './format.js'
 import { icon, feedIcon } from './glyphs.js'
 import { line } from './icons.js'
 import { GRID, KEYS, SPECIES, RARITY, ELEMENTS, PLANETS, DROPS, RESEARCH, BUILD, TUNE, RULES } from './data.js'
@@ -23,23 +26,21 @@ function watch(read, write) {
 }
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag)
-  for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
-    else {
-      const set = (x) => (k in el && typeof x !== 'string' ? (el[k] = x) : x === false || x == null ? el.removeAttribute(k) : el.setAttribute(k, x))
-      if (typeof v === 'function') watch(v, set)
-      else set(v)
-    }
-  }
   for (const kid of kids.flat(Infinity)) {
     if (typeof kid === 'function') { const t = document.createTextNode(''); watch(kid, (x) => (t.data = x)); el.append(t) }
     else if (kid != null) el.append(kid)
   }
+  for (const [k, v] of Object.entries(attrs ?? {})) { // (after what is in it: a menu can only show a choice that it has)
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else {
+      const set = (x) => (k in el && (typeof x !== 'string' || k === 'value') ? (el[k] = x) : x === false || x == null ? el.removeAttribute(k) : el.setAttribute(k, x))
+      if (typeof v === 'function') watch(v, set)
+      else set(v)
+    }
+  }
   return el
 }
 const S = () => sim.S
-const num = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : String(Math.floor(n + 1e-6)))
-const rate = (n) => `${n < 0 ? '−' : '+'}${Math.abs(n) >= 100 ? num(Math.abs(n)) : Math.abs(n).toFixed(1)}`
 const time = (t) => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(Math.floor(t) % 60).padStart(2, '0')}`
 const planet = () => S().planets[S().at]
 const button = (label, onclick, attrs) => h('button', { type: 'button', onclick: () => { onclick(); refresh() }, ...attrs }, label)
@@ -61,7 +62,6 @@ const setSow = (on) => { sowOn = on; refresh() }
 const setSpeed = (x) => { speed = x; paused = false; refresh() }
 const MACHINES = { furnace: 'Furnace', extractor: 'Extractor' }
 const queued = (m) => S()[m].reduce((t, b) => t + sim.secondsLeft(m, b), 0)
-const clock = (t, s = Math.ceil(t)) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${(s / 3600).toFixed(1)} h`)
 const share = (b) => (b ? `${((100 * b.done) / b.n).toFixed(1)}%` : '0%')
 const stalled = (m) => m === 'extractor' && S().extractor.length > 0 && S().energy < 0.05
 const header = h('header', { class: 'plate' },
@@ -120,6 +120,31 @@ const cell = () => {
 const section = (title, ...kids) => h('section', {}, h('h2', {}, title), kids)
 const row = (name, desc, cost, act, attrs = {}) => h('div', { class: 'row', ...attrs }, h('div', {}, h('h3', {}, name), h('p', {}, desc), cost), act)
 
+// a conveyor ship: what it is doing, its fuel, and the planet it serves, which you choose unless they route themselves
+function craftRow(i) {
+  const s = () => S().ships[i], now = () => (s() ? task(sim, sim.flights()[i]) : {})
+  return h('li', { hidden: () => !s(), 'data-row': `ship-${i}`, tabindex: '-1' }, h('b', {}, i + 1),
+    h('div', {}, h('h3', {}, () => now().doing ?? ''), h('p', {}, () => now().more ?? ''), h('p', {}, () => now().fuel ?? '')),
+    h('span', { hidden: () => !S().auto }, () => PLANETS[s()?.home ?? 0].name),
+    h('select', { hidden: () => S().auto, 'aria-label': `Planet that ship ${i + 1} serves`, onchange: (e) => { sim.send(i, +e.target.value); refresh() }, value: () => String(s()?.home ?? 0) },
+      PLANETS.map((pl, p) => h('option', { value: String(p), hidden: () => !S().planets[p], disabled: () => !S().planets[p] }, pl.name))))
+}
+
+const crafts = h('ol', { class: 'fleet' })
+watch(() => S().ships.length, (n) => { while (crafts.children.length < n) crafts.append(craftRow(crafts.children.length)) })
+const fleet = section('Conveyor ships',
+  h('div', { class: 'steer' },
+    h('div', { class: 'group', role: 'group', 'aria-label': 'Who routes them' }, [['Auto', true], ['Manual', false]].map(([t, on]) => button(t, () => sim.steer(on), { 'aria-pressed': () => String(S().auto === on) }))),
+    h('label', { hidden: () => !S().auto }, 'Fetch first', h('select', { onchange: (e) => { sim.steer(true, e.target.value); refresh() }, value: () => S().want },
+      h('option', { value: 'grass' }, 'Any grass'), h('option', { value: 'energy' }, 'Most energy'),
+      h('optgroup', { label: 'A grass' }, KEYS.map((k) => h('option', { value: k, hidden: () => !seen(k), disabled: () => !seen(k) }, SPECIES[k].name))),
+      h('optgroup', { label: 'An element' }, Object.entries(ELEMENTS).map(([k, e]) => h('option', { value: k }, `${e.name}, ${k}`)))))),
+  h('p', { class: 'note' }, () => (S().auto ? 'Each ship flies to where its next load counts most.' : 'Choose the planet that each ship brings grass from.')),
+  crafts)
+watch(() => !S().ships.length, (none) => (fleet.hidden = none))
+
+// what one more of these takes to run
+const runs = (id) => (id === 'ship' ? ` ${able(S())}` : id in S().planets[0].bots ? ` Takes ${small(RULES.botUse * S().tune.bots)} energy a second.` : '')
 const SOURCES = ['Furnace', 'Biofuel', 'Solar panels', 'Life support', 'Bots', 'Extractor', 'Conveyor ships']
 const ship = [
   section('Energy a second',
@@ -128,15 +153,19 @@ const ship = [
   section('Build',
     h('p', { class: 'note', hidden: () => S().research.bots > 0 || S().research.solar > 0 }, 'Research mowing bots or solar panels to have something to build.'),
     ['mower', 'sower', 'ship', 'panel'].map((id) => row(
-      () => { const P = planet(), n = P && { mower: P.bots.mower.length, sower: P.bots.sower.length, ship: P.ships, panel: P.panels }[id]; return n ? `${BUILD[id].name}, ${n} here` : BUILD[id].name },
-      BUILD[id].desc, price(() => sim.buildCost(id)),
-      button('Build', () => sim.build(id), { disabled: () => !!(BUILD[id].here && S().travel) || !sim.has(sim.buildCost(id)) }), { hidden: () => !sim.open(BUILD[id].needs) })),
+      () => {
+        const { name, max } = BUILD[id], n = id in S().planets[0].bots ? planet()?.bots[id].length : S().built[id] // (bots stay where they are built)
+        return max ? `${name}, ${n} of ${max}` : !n ? name : `${name}, ${n}${id === 'ship' ? '' : ' here'}`
+      },
+      () => BUILD[id].desc + runs(id), h('div', { hidden: () => sim.full(id) }, price(() => sim.buildCost(id))),
+      button(() => (sim.full(id) ? 'Full' : 'Build'), () => sim.build(id), { disabled: () => sim.full(id) || !!(BUILD[id].here && S().travel) || !sim.has(sim.buildCost(id)) }), { hidden: () => !sim.open(BUILD[id].needs), 'data-row': id })),
     h('label', { class: 'crop', hidden: () => !planet()?.bots.sower.length }, 'Sowing bots sow',
       h('select', { onchange: (e) => { if (planet()) planet().crop = e.target.value || null }, value: () => planet()?.crop ?? '' },
         h('option', { value: '' }, 'nothing'), KEYS.map((k) => h('option', { value: k, hidden: () => !S().unlocked[k], disabled: () => !S().unlocked[k] }, SPECIES[k].name)))),
     h('label', { class: 'crop', hidden: () => !planet()?.bots.sower.length || !S().research.botfeed, title: 'One for each cell they sow, while there is some. Cells that still have some are skipped.' },
       h('span', {}, 'Sowing bots spread fertilizer', h('small', {}, () => `${num(S().fertilizer)} left`)),
       h('input', { type: 'checkbox', onchange: (e) => { if (planet()) planet().feeding = e.target.checked; refresh() }, checked: () => !!planet()?.feeding }))),
+  fleet,
   section('Rare finds', h('ul', { class: 'finds' }, Object.entries(DROPS).map(([k, d]) => h('li', {}, h('span', {}, d.name, h('small', {}, d.hint)), h('b', {}, () => S().drops[k]))))),
   section('Log', (() => {
     const list = h('ol', { class: 'log' })
@@ -146,7 +175,6 @@ const ship = [
 ]
 
 // a machine: its queue in numbered slots, worked through from the first, and under it the grass there is
-const small = (n) => (n < 1 ? String(Math.round(n * 100) / 100) : n < 10 ? String(Math.round(n * 10) / 10) : num(n))
 function gives(m, k, n) {
   if (m === 'composter') return `${small(n / sim.compostUse())} fertilizer`
   if (m === 'furnace') return `${num(n * SPECIES[k].fuel * S().tune.fuel * (S().research.biofuel && S().el.C > 0 ? RULES.biofuel : 1))} energy`
@@ -186,11 +214,11 @@ const composter = [
 ]
 
 const studied = () => `--done: ${(100 * sim.researched()).toFixed(1)}%`
-const research = [h('p', { class: 'note' }, 'One thing at a time, paid for at the start. It goes on while you mow and travel.'), ['Mechanics', 'Efficiencies'].map((group) => section(group, Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
+const research = [h('p', { class: 'note' }, 'One thing at a time, paid for at the start. It goes on while you mow and travel.'), ['Mechanics', 'Efficiencies', 'Conveyor ships'].map((group) => section(group, group === 'Conveyor ships' ? h('p', { class: 'note' }, () => able(S())) : [], Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
   const done = () => S().research[id] >= r.max, now = () => S().lab?.id === id
   return row(() => (r.max > 1 ? `${r.name}, ${S().research[id]} of ${r.max}` : r.name), r.desc,
     h('div', { hidden: done }, h('div', { hidden: now }, price(() => sim.researchCost(id))), h('p', { class: 'takes' }, () => (now() ? `${clock(sim.researchTime(id))} left` : done() ? '' : `Takes ${clock(sim.researchTime(id))}`))),
-    button(() => (done() ? 'Done' : now() ? 'Researching' : sim.open(r.needs) ? 'Research' : `Needs ${(RESEARCH[sim.lacks(r.needs)] ?? BUILD[sim.lacks(r.needs)]).name.toLowerCase()}`), () => sim.research(id), { disabled: () => done() || !!S().lab || !sim.open(r.needs) || !sim.has(sim.researchCost(id)) }), { class: () => (done() ? 'row done' : now() ? 'row now' : 'row'), style: () => (now() ? studied() : '') })
+    button(() => (done() ? 'Done' : now() ? 'Researching' : sim.open(r.needs) ? 'Research' : `Needs ${(RESEARCH[sim.lacks(r.needs)] ?? BUILD[sim.lacks(r.needs)]).name.toLowerCase()}`), () => sim.research(id), { disabled: () => done() || !!S().lab || !sim.open(r.needs) || !sim.has(sim.researchCost(id)) }), { class: () => (done() ? 'row done' : now() ? 'row now' : 'row'), style: () => (now() ? studied() : ''), 'data-row': id })
 })))]
 
 const total = (o) => Object.values(o).reduce((a, b) => a + b, 0)
@@ -199,12 +227,13 @@ const planets = [
   PLANETS.map((pl, p) => {
     const here = () => S().at === p, P = () => S().planets[p]
     return row(() => `${p + 1}. ${pl.name}`, () => {
-      if (!P()) return S().planets[p - 1] || here() ? `Grows ${sim.natives[p].map((k) => SPECIES[k].name).join(', ')}` : `Reached from ${PLANETS[p - 1].name}`
-      const { bots, ships, panels, depot } = P()
-      const things = [[bots.mower.length, 'mowing bot'], [bots.sower.length, 'sowing bot'], [ships, 'conveyor ship'], [panels, 'solar panel']].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? 's' : ''}`)
+      const life = (more) => small(sim.lifeUse(S().planets.filter(Boolean).length + more))
+      if (!P()) return S().planets[p - 1] || here() ? `Grows ${sim.natives[p].map((k) => SPECIES[k].name).join(', ')}. Life support then takes ${life(1)} energy a second, up from ${life(0)}.` : `Reached from ${PLANETS[p - 1].name}`
+      const { bots, depot } = P()
+      const things = [[bots.mower.length, 'mowing bot'], [bots.sower.length, 'sowing bot'], [S().ships.filter((s) => s.home === p).length, 'conveyor ship']].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? 's' : ''}`)
       return `${sim.clock(p).phase}, ${sim.weather(p).name.toLowerCase()}. ${things.join(', ') || 'No bots'}.${here() ? '' : ` ${num(total(depot.grass))} grass waiting.`}`
     }, h('div', { hidden: () => here() || !(P() || S().planets[p - 1]) }, price(() => sim.travelCost(p))),
-    button(() => (here() ? (S().travel ? 'In flight' : 'You are here') : P() ? 'Travel' : 'Land first time'), () => sim.travel(p), { disabled: () => !sim.reachable(p) || !sim.has(sim.travelCost(p)) }))
+    button(() => (here() ? (S().travel ? 'In flight' : 'You are here') : P() ? 'Travel' : 'Land first time'), () => sim.travel(p), { disabled: () => !sim.reachable(p) || !sim.has(sim.travelCost(p)) }), { 'data-row': p })
   }),
 ]
 
@@ -235,10 +264,24 @@ const tuning = [
 const left = (t, s = Math.ceil(t)) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` // (short, for the tab)
 const TABS = { Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Research: research, Planets: planets, Tuning: tuning }
 const tabs = h('aside', {},
-  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => { tab = t; refresh() } }, t, () => (t === 'Research' && S().lab ? `, ${left(sim.researchTime(S().lab.id))}` : '')))),
+  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => { tab = t; refresh(); if (t === 'Ship') reveal(hangar.el) } }, t, () => (t === 'Research' && S().lab ? `, ${left(sim.researchTime(S().lab.id))}` : '')))),
   Object.entries(TABS).map(([t, kids]) => h('div', { class: 'panel', role: 'tabpanel', id: `panel-${t}`, 'aria-labelledby': `tab-${t}`, hidden: () => tab !== t }, kids)))
 
-document.getElementById('app').append(header, h('main', {}, seeds, box, h('p', { class: 'cell' }, () => cell())), tabs)
+// the ship drops down over the field while its tab is open. Its parts lead to the row where each is built or upgraded
+const reveal = (el) => { if (innerWidth <= 900) el.scrollIntoView({ block: 'nearest' }) } // (in a narrow window it can be out of sight)
+function go(to, id) {
+  tab = to
+  refresh()
+  const row = id === undefined ? null : document.querySelector(`#panel-${to} [data-row="${id}"]`)
+  if (!row) return innerWidth <= 900 && tabs.scrollIntoView({ block: 'start' })
+  row.scrollIntoView({ block: 'center' })
+  row.animate([{ background: '#7a4126' }, { background: 'transparent' }], 1400)
+  ;[...row.querySelectorAll('button, select')].concat(row).find((el) => el.checkVisibility()).focus({ preventScroll: true })
+}
+const hangar = createShipView({ sim: () => sim, open: () => tab === 'Ship', paused: () => paused, go })
+live.push(hangar.refresh)
+
+document.getElementById('app').append(header, h('main', {}, seeds, h('div', { class: 'stage' }, hangar.el, box), h('p', { class: 'cell' }, () => cell())), tabs)
 
 // ---- keys, clock and saving -------------------------------------------------------------------------------
 addEventListener('keydown', (e) => {

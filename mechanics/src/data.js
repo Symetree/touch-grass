@@ -9,11 +9,12 @@ export const TUNE = {
   growth: { name: 'Growth speed', v: 1 },
   fuel: { name: 'Energy from grass', v: 1 },
   life: { name: 'Life support drain', v: 1 },
-  seed: { name: 'Seed chance', v: 1 },
+  seed: { name: 'Second seed chance', v: 1 },
   drop: { name: 'Rare drop chance', v: 1 },
   extract: { name: 'Extractor yield', v: 1 },
-  solar: { name: 'Solargrass output', v: 1 },
+  solar: { name: 'Solar panel output', v: 1 },
   cost: { name: 'Research and build costs', v: 1 },
+  study: { name: 'Research time', v: 1 },
 }
 
 export const RULES = {
@@ -21,19 +22,24 @@ export const RULES = {
   life: 2, lifePerPlanet: 1.5, // energy/s: the ship, and each planet after the first
   brush: 1.7,                  // cells: radius of the hand mower and sower
   ripe: 0.999,                 // bots wait for this much growth
-  seedChance: 0.22,            // for each full-grown cell cut
+  seedBack: 1,                 // seeds every cut gives back, however early: under 1, a field could not be sown again
+  seedChance: 0.22,            // of one more, for each full-grown cell cut
+  patches: 1.2,                // a planet's own grasses each stand on at least this many times the cells unlocking them takes
   away: 0.5,                   // growth speed of a grass off its home planet
-  stray: 0.004,                // chance that cut Wild comes back as one of the planet's own grasses
+  stray: 0.004,                // chance that sown Wild comes up as one of the planet's own grasses
   day: 240,                    // seconds from dawn to dawn
   spell: [45, 100],            // seconds one weather lasts
-  queue: 6,                    // batches the furnace and the extractor each hold
+  queue: 6,                    // batches the furnace, the extractor and the composter each hold
   slow: [1, 1.5, 2, 3],        // how much longer a grass takes in them, by rarity
   furnace: 10, furnaceUp: 0.4, // common grass/s, and how much each upgrade adds
   biofuel: 2.5, biofuelC: 0.02, // energy multiplier, and the carbon each grass takes
   extractor: 6, extractorUse: 1, // common grass/s, and energy for each grass
+  composter: 2, composterUp: 0.4, // fertilizer/s, and how much each upgrade adds
+  compost: 5, compostUp: 1,    // grass each fertilizer takes, whatever its kind, and how much less with each upgrade
+  feed: 2, feeds: 3, feedsUp: 1, // how much faster a fertilized cell grows, for how many growths, and how many each upgrade adds
   bot: 4, botUp: 0.35, botUse: 0.5, // cells/s along a lane 3 wide, what each upgrade adds, energy/s each
   ship: 12, shipUse: 1,        // grass/s one conveyor ship brings, energy/s each
-  solar: 0.03,                 // energy/s for each grown cell in full sun
+  solar: 1.2,                  // energy/s for each solar panel in full sun
   trip: 12, fare: 80,          // seconds in flight, and energy for each planet passed
 }
 
@@ -71,8 +77,6 @@ export const SPECIES = {
   ashgrass: { name: 'Ashgrass', rarity: 2, home: 'volcano', grow: 120, fuel: 40, el: { Fe: 0.5, Nc: 0.1 } },
   stalwart: { name: 'Stalwart', rarity: 3, home: 'volcano', grow: 81, fuel: 150, el: { Ti: 0.6, Vd: 0.2 } },
   halflight: { name: 'Halflight', rarity: 3, home: 'volcano', grow: 111, fuel: 180, el: { Vd: 0.2, Nc: 0.25 } },
-  // never mown: it stands and feeds the ship
-  solar: { name: 'Solargrass', rarity: 2, home: null, grow: 120, fuel: 0, el: {}, solar: true },
 }
 export const KEYS = Object.keys(SPECIES)
 
@@ -100,21 +104,28 @@ export const DROPS = {
 }
 
 // up: each further level costs this many times the one before
+// time: seconds the first level takes; the second takes twice that, the third three times, and so on
+// needs: other research, or something in BUILD that has to stand first; a list where it is more than one
 export const RESEARCH = {
-  biofuel: { name: 'Biofuel', group: 'Mechanics', max: 1, desc: 'The furnace turns grass and a little carbon into biofuel, for 2.5 times the energy.', cost: { energy: 900, el: { C: 80 }, drops: { root: 2 } } },
-  bots: { name: 'Mowing bots', group: 'Mechanics', max: 1, desc: 'Lets you build bots that mow full-grown grass.', cost: { energy: 1500, el: { Fe: 40, Si: 30 }, drops: { root: 2, fourleaf: 1 } } },
-  sowers: { name: 'Sowing bots', group: 'Mechanics', max: 1, needs: 'bots', desc: 'Lets you build bots that sow the crop you set for a planet.', cost: { energy: 3000, el: { Fe: 80, C: 150 }, drops: { dew: 2 } } },
-  conveyor: { name: 'Conveyor ships', group: 'Mechanics', max: 1, needs: 'bots', desc: 'Lets you build ships that bring home what bots mow on planets you have left.', cost: { energy: 8000, el: { Fe: 150, Ti: 40 }, drops: { storm: 2 } } },
-  solar: { name: 'Solargrass', group: 'Mechanics', max: 1, desc: 'A grass that feeds the ship from sunlight, on any planet, for as long as it stands. Comes with 40 seeds.', cost: { energy: 12000, el: { Si: 200, Vd: 20 }, drops: { dew: 3, moon: 3 } } },
-  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, desc: 'The furnace burns 40% faster.', cost: { energy: 400, el: { Fe: 15 } } },
-  botspeed: { name: 'Bot upgrade', group: 'Efficiencies', max: 6, up: 2.4, needs: 'bots', desc: 'Mowing and sowing bots work 35% faster.', cost: { energy: 2000, el: { Fe: 60, Si: 60 }, drops: { root: 1 } } },
+  biofuel: { name: 'Biofuel', group: 'Mechanics', max: 1, time: 60, desc: 'The furnace turns grass and a little carbon into biofuel, for 2.5 times the energy.', cost: { energy: 900, el: { C: 80 }, drops: { root: 2 } } },
+  bots: { name: 'Mowing bots', group: 'Mechanics', max: 1, time: 90, desc: 'Lets you build bots that mow full-grown grass.', cost: { energy: 1500, el: { Fe: 40, Si: 30 }, drops: { root: 2, fourleaf: 1 } } },
+  sowers: { name: 'Sowing bots', group: 'Mechanics', max: 1, time: 60, needs: 'bots', desc: 'Lets you build bots that sow the crop you set for a planet.', cost: { energy: 1300, el: { Fe: 30, C: 80 }, drops: { dew: 1 } } },
+  botfeed: { name: 'Fertilizing bots', group: 'Mechanics', max: 1, time: 90, needs: ['sowers', 'composter'], desc: 'Sowing bots can put 1 fertilizer on each cell they sow. You switch it on for each planet, in the Ship tab.', cost: { energy: 2500, el: { Fe: 40, C: 120 }, drops: { dew: 1 } } },
+  conveyor: { name: 'Conveyor ships', group: 'Mechanics', max: 1, time: 180, needs: 'bots', desc: 'Lets you build ships that bring home what bots mow on planets you have left.', cost: { energy: 8000, el: { Fe: 150, Ti: 40 }, drops: { storm: 2 } } },
+  solar: { name: 'Solar panels', group: 'Mechanics', max: 1, time: 240, desc: 'Lets you build panels that turn sunlight into energy.', cost: { energy: 12000, el: { Si: 200, Vd: 20 }, drops: { dew: 3, moon: 3 } } },
+  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, desc: 'The furnace burns 40% faster.', cost: { energy: 400, el: { Fe: 15 } } },
+  botspeed: { name: 'Bot upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 60, needs: 'bots', desc: 'Mowing and sowing bots work 35% faster.', cost: { energy: 2000, el: { Fe: 60, Si: 60 }, drops: { root: 1 } } },
+  compostspeed: { name: 'Composter upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'composter', desc: 'The composter works 40% faster.', cost: { energy: 500, el: { C: 30 } } },
+  compostyield: { name: 'Finer compost', group: 'Efficiencies', max: 2, up: 3, time: 60, needs: 'composter', desc: 'Each fertilizer takes 1 grass less, down from 5.', cost: { energy: 1500, el: { C: 100 }, drops: { moon: 1 } } },
+  compostlast: { name: 'Lasting fertilizer', group: 'Efficiencies', max: 3, up: 3, time: 90, needs: 'composter', desc: 'What you spread from then on lasts 1 growth longer, up from 3.', cost: { energy: 2500, el: { C: 150 }, drops: { dew: 1 } } },
 }
 
 // up: how much dearer each one is than the last. here: it is set down on the planet you are on
 export const BUILD = {
   extractor: { name: 'Extractor', once: true, desc: 'Takes elements out of grass.', cost: { energy: 300 } },
-  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Mows full-grown grass on this planet.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
-  sower: { name: 'Sowing bot', here: true, needs: 'sowers', up: 1.35, desc: 'Sows this planet\'s crop, one seed a cell.', cost: { energy: 600, el: { Fe: 25, C: 40 } } },
+  composter: { name: 'Composter', once: true, desc: 'Turns grass into fertilizer.', cost: { energy: 1000, el: { C: 60, Fe: 20 } } },
+  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Mows full-grown grass on this planet. The ground stays bare until it is sown.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
+  sower: { name: 'Sowing bot', here: true, needs: 'sowers', up: 1.35, desc: 'Sows this planet\'s crop on bare ground, one seed a cell, and Wild while there is no seed of it.', cost: { energy: 600, el: { Fe: 25, C: 40 } } },
   ship: { name: 'Conveyor ship', here: true, needs: 'conveyor', up: 1.5, desc: 'Brings this planet\'s harvest home while you are away.', cost: { energy: 2500, el: { Ti: 40, Fe: 60 } } },
-  solarseed: { name: '40 Solargrass seeds', needs: 'solar', desc: 'More of it to sow.', cost: { energy: 800, el: { Si: 40 } } },
+  panel: { name: 'Solar panel', here: true, needs: 'solar', up: 1.15, desc: 'Makes energy from the sunlight on this planet, wherever you are: 1.2 a second in full sun, nothing at night.', cost: { energy: 800, el: { Si: 40 } } },
 }

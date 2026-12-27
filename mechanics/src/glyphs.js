@@ -27,19 +27,18 @@ const MARK = {
   ashgrass: (c) => { c.beginPath(); c.moveTo(0, -0.8); c.lineTo(0.85, 0.7); c.lineTo(-0.85, 0.7); c.fill() },
   stalwart: (c) => c.fillRect(-0.55, -0.55, 1.1, 1.1),
   halflight: (c) => { c.beginPath(); c.arc(0, 0, 0.7, -Math.PI / 2, Math.PI / 2); c.fill(); c.beginPath(); c.arc(0, 0, 0.6, 0, Math.PI * 2); c.save(); c.lineWidth *= 0.5; c.stroke(); c.restore() },
-  solar: (c) => { line(c, 0, -0.75, 0, 0.75); line(c, -0.75, 0, 0.75, 0) },
 }
 
-// one cell of size s at (x, y): grass k at a stage of growth, 0 (just cut or sown) to STAGES - 1 (full-grown)
+// one cell of size s at (x, y): grass k at a stage of growth, 0 (just sown) to STAGES - 1 (full-grown)
 export function drawCell(c, k, stage, x, y, s) {
-  const key = KEYS[k], sp = SPECIES[key], u = stage / (STAGES - 1), full = stage === STAGES - 1, tile = full && (sp.solar || sp.rarity === 3)
-  const ink = sp.solar ? INK : RARE[sp.rarity]
+  const key = KEYS[k], sp = SPECIES[key], u = stage / (STAGES - 1), full = stage === STAGES - 1, tile = full && sp.rarity === 3
+  const ink = RARE[sp.rarity]
   c.save()
   if (full) { c.globalAlpha = tile ? 1 : 0.2; c.fillStyle = ink; c.fillRect(x + s * 0.04, y + s * 0.04, s * 0.92, s * 0.92) }
   c.translate(x + s / 2, y + s / 2)
   c.globalAlpha = 0.4 + 0.6 * u
   c.fillStyle = c.strokeStyle = tile ? GROUND : ink
-  if (stage === 0) c.fillRect(-s * 0.12, s * 0.16, s * 0.24, s * 0.08) // stubble
+  if (stage === 0) c.fillRect(-s * 0.12, s * 0.16, s * 0.24, s * 0.08) // seed
   else {
     const r = s * 0.4 * (0.45 + 0.55 * u)
     c.scale(r, r)
@@ -48,12 +47,19 @@ export function drawCell(c, k, stage, x, y, s) {
   }
   c.restore()
 }
-export function icon(key, size = 22) {
+// fertilizer: a tick for each growth it still speeds up, along the foot of a cell, in rows of three
+export function drawFed(c, n, x, y, s, ink = '#fff1e8') {
+  c.fillStyle = ink
+  for (let t = 0; t < n; t++) c.fillRect(x + s * (0.14 + 0.27 * (t % 3)), y + s * (0.84 - 0.19 * Math.floor(t / 3)), s * 0.18, s * 0.11)
+}
+export const feedIcon = (size) => canvas(size, (c, s) => { for (let t = 0; t < 3; t++) { c.fillStyle = '#fff1e8'; c.fillRect(s * (0.16 + 0.25 * t), s * 0.41, s * 0.18, s * 0.18) } })
+export const icon = (key, size = 22) => canvas(size, (c, s) => drawCell(c, KEYS.indexOf(key), STAGES - 1, 0, 0, s))
+function canvas(size, draw) {
   const el = document.createElement('canvas'), d = Math.ceil(devicePixelRatio || 1)
   el.width = el.height = size * d
   el.style.width = el.style.height = `${size}px`
   el.className = 'mark'
   el.setAttribute('aria-hidden', 'true')
-  drawCell(el.getContext('2d'), KEYS.indexOf(key), STAGES - 1, 0, 0, size * d)
+  draw(el.getContext('2d'), size * d)
   return el
 }

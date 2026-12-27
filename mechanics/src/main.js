@@ -3,7 +3,7 @@ import '@fontsource-variable/inter-tight'
 import './style.css'
 import { createSim } from './sim.js'
 import { createField } from './field.js'
-import { icon } from './glyphs.js'
+import { icon, feedIcon } from './glyphs.js'
 import { line } from './icons.js'
 import { GRID, KEYS, SPECIES, RARITY, ELEMENTS, PLANETS, DROPS, RESEARCH, BUILD, TUNE, RULES } from './data.js'
 
@@ -61,7 +61,7 @@ const setSow = (on) => { sowOn = on; refresh() }
 const setSpeed = (x) => { speed = x; paused = false; refresh() }
 const MACHINES = { furnace: 'Furnace', extractor: 'Extractor' }
 const queued = (m) => S()[m].reduce((t, b) => t + sim.secondsLeft(m, b), 0)
-const clock = (s) => (s < 60 ? `${Math.ceil(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${Math.ceil(s % 60)} s` : `${(s / 3600).toFixed(1)} h`)
+const clock = (t, s = Math.ceil(t)) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${(s / 3600).toFixed(1)} h`)
 const share = (b) => (b ? `${((100 * b.done) / b.n).toFixed(1)}%` : '0%')
 const stalled = (m) => m === 'extractor' && S().extractor.length > 0 && S().energy < 0.05
 const header = h('header', { class: 'plate' },
@@ -78,7 +78,8 @@ const header = h('header', { class: 'plate' },
       [1, 4, 16, 60].map((x, i) => button(`${x}×`, () => setSpeed(x), { 'aria-pressed': () => String(!paused && speed === x), title: `Speed (${i + 1})` }))),
     h('p', {}, () => `${paused ? 'Paused at' : 'Run time'} ${time(S().t)}`)),
   h('div', { class: 'energy' }, h('b', {}, () => num(S().energy)), h('span', {}, () => (S().energy < 0.05 ? 'No energy, machines wait' : `energy, ${rate(sim.net())} a second`))),
-  h('div', { class: 'strip' }, Object.entries(ELEMENTS).map(([k, e]) => h('span', { title: `${e.name}, ${e.kind}` }, h('b', {}, k), ' ', () => num(S().el[k])))),
+  h('div', { class: 'strip' }, Object.entries(ELEMENTS).map(([k, e]) => h('span', { title: `${e.name}, ${e.kind}` }, h('b', {}, k), ' ', () => num(S().el[k]))),
+    h('span', { hidden: () => !S().built.composter && S().fertilizer < 1 }, h('b', {}, 'Fertilizer'), ' ', () => num(S().fertilizer))),
   Object.entries(MACHINES).map(([m, name]) => h('button', { type: 'button', class: 'mini', title: `Open the ${name.toLowerCase()}`, style: () => `--done: ${share(S()[m][0])}`, onclick: () => { tab = name; refresh(); if (innerWidth <= 900) tabs.scrollIntoView({ block: 'start' }) } },
     h('span', {}, name), h('span', {}, () => (m === 'extractor' && !S().built.extractor ? 'Not built' : stalled(m) ? 'No energy' : S()[m].length ? clock(queued(m)) : 'Empty')))),
 )
@@ -87,9 +88,14 @@ const header = h('header', { class: 'plate' },
 const box = h('div', { class: 'box' }, h('p', { class: 'flight', hidden: () => !S().travel }, () => (S().travel ? `On the way to ${PLANETS[S().at].name}` : '')))
 const field = createField(box, () => sim, tool)
 const seen = (k) => S().unlocked[k] || S().found[k] || S().grass[k] >= 1 || S().planets.some((P, p) => P && SPECIES[k].home === PLANETS[p].key)
-const ripeFor = (k) => S().unlocked[k] || (k !== 'solar' && sim.has(sim.unlockCost(k)))
-const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'Grass to sow', hidden: () => !sowing() },
-  KEYS.filter((k) => k !== 'wild').map((k) => {
+const ripeFor = (k) => S().unlocked[k] || sim.has(sim.unlockCost(k))
+const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'What to sow', hidden: () => !sowing() },
+  h('button', {
+    type: 'button', hidden: () => !S().built.composter && S().fertilizer < 1, 'aria-pressed': () => String(S().armed === 'fertilizer'),
+    title: () => `One for each cell, which then grows ${RULES.feed} times as fast for ${sim.feeds()} growths`,
+    onclick: () => { S().armed = 'fertilizer'; sowOn = true; refresh() },
+  }, feedIcon(20), h('span', {}, 'Fertilizer'), h('span', { class: 'n' }, () => num(S().fertilizer))),
+  KEYS.map((k) => {
     const sp = SPECIES[k], home = PLANETS.find((p) => p.key === sp.home)?.name
     return h('button', {
       type: 'button', hidden: () => !seen(k), disabled: () => !ripeFor(k), 'aria-pressed': () => String(!!S().unlocked[k] && S().armed === k),
@@ -100,31 +106,37 @@ const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'Grass to 
 const cell = () => {
   const i = field.over(), P = planet()
   if (i < 0 || !P || S().travel) {
-    if (!sowing()) return 'Drag over the field to mow. What you cut is kept for the furnace and the extractor.'
-    return S().unlocked[S().armed] ? `Sowing ${SPECIES[S().armed].name}, ${num(S().seeds[S().armed])} seed left` : 'Unlock a grass with its own seed, which comes from mowing it'
+    if (!sowing()) return 'Drag over the field to mow. The ground stays bare until you sow it; every cut gives a seed back for that.'
+    if (S().armed === 'fertilizer') return `Spreading fertilizer, ${num(S().fertilizer)} left. A cell grows ${RULES.feed} times as fast for its next ${sim.feeds()} growths`
+    return S().unlocked[S().armed] ? `Sowing ${SPECIES[S().armed].name} on bare ground, ${num(S().seeds[S().armed])} seed left` : 'Unlock a grass with its own seed, which comes from mowing it'
   }
-  const key = KEYS[P.sp[i]], sp = SPECIES[key], g = P.g[i], left = (1 - g) / (sim.growth(key, S().at) * sim.weather(S().at).grow)
-  return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && sp.home !== PLANETS[S().at].key ? ', slow away from home' : ''}`
+  const key = KEYS[P.sp[i]], sp = SPECIES[key], g = P.g[i], fed = P.fed[i], left = (1 - g) / (sim.growth(key, S().at) * sim.weather(S().at).grow * (fed ? RULES.feed : 1))
+  const feeds = fed ? `, fertilized for ${fed} more growth${fed > 1 ? 's' : ''}` : ''
+  if (g < 0) return `Bare ground${feeds}. Nothing grows here until it is sown`
+  return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && sp.home !== PLANETS[S().at].key ? ', slow away from home' : ''}${feeds}`
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------
 const section = (title, ...kids) => h('section', {}, h('h2', {}, title), kids)
 const row = (name, desc, cost, act, attrs = {}) => h('div', { class: 'row', ...attrs }, h('div', {}, h('h3', {}, name), h('p', {}, desc), cost), act)
 
-const SOURCES = ['Furnace', 'Biofuel', 'Solargrass', 'Life support', 'Bots', 'Extractor', 'Conveyor ships']
+const SOURCES = ['Furnace', 'Biofuel', 'Solar panels', 'Life support', 'Bots', 'Extractor', 'Conveyor ships']
 const ship = [
   section('Energy a second',
     h('dl', { class: 'ledger' }, SOURCES.map((s) => h('div', { hidden: () => Math.abs(S().rates[s] ?? 0) < 0.05 }, h('dt', {}, s), h('dd', {}, () => rate(S().rates[s] ?? 0)))),
       h('div', { class: 'sum' }, h('dt', {}, 'Net'), h('dd', {}, () => rate(sim.net()))))),
   section('Build',
-    h('p', { class: 'note', hidden: () => S().research.bots > 0 || S().research.solar > 0 }, 'Research mowing bots or Solargrass to have something to build.'),
-    ['mower', 'sower', 'ship', 'solarseed'].map((id) => row(
-      () => { const P = planet(), n = P && { mower: P.bots.mower.length, sower: P.bots.sower.length, ship: P.ships }[id]; return n ? `${BUILD[id].name}, ${n} here` : BUILD[id].name },
+    h('p', { class: 'note', hidden: () => S().research.bots > 0 || S().research.solar > 0 }, 'Research mowing bots or solar panels to have something to build.'),
+    ['mower', 'sower', 'ship', 'panel'].map((id) => row(
+      () => { const P = planet(), n = P && { mower: P.bots.mower.length, sower: P.bots.sower.length, ship: P.ships, panel: P.panels }[id]; return n ? `${BUILD[id].name}, ${n} here` : BUILD[id].name },
       BUILD[id].desc, price(() => sim.buildCost(id)),
       button('Build', () => sim.build(id), { disabled: () => !!(BUILD[id].here && S().travel) || !sim.has(sim.buildCost(id)) }), { hidden: () => !sim.open(BUILD[id].needs) })),
     h('label', { class: 'crop', hidden: () => !planet()?.bots.sower.length }, 'Sowing bots sow',
       h('select', { onchange: (e) => { if (planet()) planet().crop = e.target.value || null }, value: () => planet()?.crop ?? '' },
-        h('option', { value: '' }, 'nothing'), KEYS.filter((k) => k !== 'wild').map((k) => h('option', { value: k, hidden: () => !S().unlocked[k], disabled: () => !S().unlocked[k] }, SPECIES[k].name))))),
+        h('option', { value: '' }, 'nothing'), KEYS.map((k) => h('option', { value: k, hidden: () => !S().unlocked[k], disabled: () => !S().unlocked[k] }, SPECIES[k].name)))),
+    h('label', { class: 'crop', hidden: () => !planet()?.bots.sower.length || !S().research.botfeed, title: 'One for each cell they sow, while there is some. Cells that still have some are skipped.' },
+      h('span', {}, 'Sowing bots spread fertilizer', h('small', {}, () => `${num(S().fertilizer)} left`)),
+      h('input', { type: 'checkbox', onchange: (e) => { if (planet()) planet().feeding = e.target.checked; refresh() }, checked: () => !!planet()?.feeding }))),
   section('Rare finds', h('ul', { class: 'finds' }, Object.entries(DROPS).map(([k, d]) => h('li', {}, h('span', {}, d.name, h('small', {}, d.hint)), h('b', {}, () => S().drops[k]))))),
   section('Log', (() => {
     const list = h('ol', { class: 'log' })
@@ -136,6 +148,7 @@ const ship = [
 // a machine: its queue in numbered slots, worked through from the first, and under it the grass there is
 const small = (n) => (n < 1 ? String(Math.round(n * 100) / 100) : n < 10 ? String(Math.round(n * 10) / 10) : num(n))
 function gives(m, k, n) {
+  if (m === 'composter') return `${small(n / sim.compostUse())} fertilizer`
   if (m === 'furnace') return `${num(n * SPECIES[k].fuel * S().tune.fuel * (S().research.biofuel && S().el.C > 0 ? RULES.biofuel : 1))} energy`
   return Object.entries(SPECIES[k].el).map(([e, x]) => `${e} ${small(n * x * S().tune.extract)}`).join(', ')
 }
@@ -153,7 +166,7 @@ const machine = (m, note) => [
     h('p', { class: 'note' }, note)),
   section('Inventory',
     h('p', { class: 'note', hidden: () => KEYS.some((k) => S().grass[k] >= 1) }, 'No grass yet. Mow some and it is kept here.'),
-    h('ul', { class: 'stock' }, KEYS.filter((k) => !SPECIES[k].solar).map((k) => h('li', { hidden: () => !(S().grass[k] >= 1 || S().found[k]) },
+    h('ul', { class: 'stock' }, KEYS.map((k) => h('li', { hidden: () => !(S().grass[k] >= 1 || S().found[k]) },
       icon(k, 30),
       h('div', {}, h('h3', {}, SPECIES[k].name, h('b', {}, () => num(S().grass[k]))), h('p', {}, () => `${gives(m, k, 1)} each`)),
       h('div', { class: 'group', role: 'group', 'aria-label': `Queue ${SPECIES[k].name}` }, [['+10', 10], ['+100', 100], ['All', Infinity]].map(([t, n]) =>
@@ -166,12 +179,19 @@ const extractor = [
   h('div', { hidden: () => !S().built.extractor }, machine('extractor', () => `Works through ${RULES.extractor} common grass a second, rarer grass slower, for ${RULES.extractorUse} energy each.`)),
 ]
 
-const research = ['Mechanics', 'Efficiencies'].map((group) => section(group, Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
-  const done = () => S().research[id] >= r.max
+const composter = [
+  h('div', { hidden: () => S().built.composter > 0 }, row('Composter', 'Turns grass of any kind into fertilizer, which makes the ground it is spread on grow faster.', price(() => sim.buildCost('composter')),
+    button('Build', () => sim.build('composter'), { disabled: () => !sim.has(sim.buildCost('composter')) }))),
+  h('div', { hidden: () => !S().built.composter }, machine('composter', () => `Makes ${small(sim.composterRate())} fertilizer a second, from ${sim.compostUse()} grass each. You have ${num(S().fertilizer)}. Spread it with Sow.`)),
+]
+
+const studied = () => `--done: ${(100 * sim.researched()).toFixed(1)}%`
+const research = [h('p', { class: 'note' }, 'One thing at a time, paid for at the start. It goes on while you mow and travel.'), ['Mechanics', 'Efficiencies'].map((group) => section(group, Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
+  const done = () => S().research[id] >= r.max, now = () => S().lab?.id === id
   return row(() => (r.max > 1 ? `${r.name}, ${S().research[id]} of ${r.max}` : r.name), r.desc,
-    h('div', { hidden: done }, price(() => sim.researchCost(id))),
-    button(() => (done() ? 'Done' : sim.open(r.needs) ? 'Research' : `Needs ${RESEARCH[r.needs].name.toLowerCase()}`), () => sim.research(id), { disabled: () => done() || !sim.open(r.needs) || !sim.has(sim.researchCost(id)) }), { class: () => (done() ? 'row done' : 'row') })
-})))
+    h('div', { hidden: done }, h('div', { hidden: now }, price(() => sim.researchCost(id))), h('p', { class: 'takes' }, () => (now() ? `${clock(sim.researchTime(id))} left` : done() ? '' : `Takes ${clock(sim.researchTime(id))}`))),
+    button(() => (done() ? 'Done' : now() ? 'Researching' : sim.open(r.needs) ? 'Research' : `Needs ${(RESEARCH[sim.lacks(r.needs)] ?? BUILD[sim.lacks(r.needs)]).name.toLowerCase()}`), () => sim.research(id), { disabled: () => done() || !!S().lab || !sim.open(r.needs) || !sim.has(sim.researchCost(id)) }), { class: () => (done() ? 'row done' : now() ? 'row now' : 'row'), style: () => (now() ? studied() : '') })
+})))]
 
 const total = (o) => Object.values(o).reduce((a, b) => a + b, 0)
 const planets = [
@@ -180,9 +200,9 @@ const planets = [
     const here = () => S().at === p, P = () => S().planets[p]
     return row(() => `${p + 1}. ${pl.name}`, () => {
       if (!P()) return S().planets[p - 1] || here() ? `Grows ${sim.natives[p].map((k) => SPECIES[k].name).join(', ')}` : `Reached from ${PLANETS[p - 1].name}`
-      const { bots, ships, depot, sp, g } = P(), solar = KEYS.indexOf('solar'), n = sp.reduce((a, k, i) => a + (k === solar && g[i] >= 1), 0)
-      const things = [[bots.mower.length, 'mowing bot'], [bots.sower.length, 'sowing bot'], [ships, 'conveyor ship']].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? 's' : ''}`)
-      return `${sim.clock(p).phase}, ${sim.weather(p).name.toLowerCase()}. ${things.join(', ') || 'No bots'}.${n ? ` ${n} Solargrass.` : ''}${here() ? '' : ` ${num(total(depot.grass))} grass waiting.`}`
+      const { bots, ships, panels, depot } = P()
+      const things = [[bots.mower.length, 'mowing bot'], [bots.sower.length, 'sowing bot'], [ships, 'conveyor ship'], [panels, 'solar panel']].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? 's' : ''}`)
+      return `${sim.clock(p).phase}, ${sim.weather(p).name.toLowerCase()}. ${things.join(', ') || 'No bots'}.${here() ? '' : ` ${num(total(depot.grass))} grass waiting.`}`
     }, h('div', { hidden: () => here() || !(P() || S().planets[p - 1]) }, price(() => sim.travelCost(p))),
     button(() => (here() ? (S().travel ? 'In flight' : 'You are here') : P() ? 'Travel' : 'Land first time'), () => sim.travel(p), { disabled: () => !sim.reachable(p) || !sim.has(sim.travelCost(p)) }))
   }),
@@ -199,7 +219,7 @@ const tuning = [
   section('Shortcuts', h('div', { class: 'wrap' },
     button('Skip 1 minute', () => skip(60)), button('Skip 10 minutes', () => skip(600)),
     button('+1k energy', () => (S().energy += 1e3)), button('+100k energy', () => (S().energy += 1e5)),
-    button('+100 of each element', () => give('el', 100)), button('+5 of each find', () => give('drops', 5)),
+    button('+100 of each element', () => give('el', 100)), button('+5 of each find', () => give('drops', 5)), button('+100 fertilizer', () => (S().fertilizer += 100)),
     button('+100 of each seed', () => { give('seeds', 100); for (const k of KEYS) S().found[k] = true }))),
   section('Run', button(() => (sure > performance.now() ? 'Press again to start over' : 'Start over'), () => {
     if (sure < performance.now()) { sure = performance.now() + 3000; return }
@@ -212,9 +232,10 @@ const tuning = [
   }), h('p', { class: 'note' }, 'The run is saved in this browser. Starting over keeps the multipliers.')),
 ]
 
-const TABS = { Furnace: furnace, Extractor: extractor, Ship: ship, Research: research, Planets: planets, Tuning: tuning }
+const left = (t, s = Math.ceil(t)) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` // (short, for the tab)
+const TABS = { Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Research: research, Planets: planets, Tuning: tuning }
 const tabs = h('aside', {},
-  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(tab === t), onclick: () => { tab = t; refresh() } }, t))),
+  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => { tab = t; refresh() } }, t, () => (t === 'Research' && S().lab ? `, ${left(sim.researchTime(S().lab.id))}` : '')))),
   Object.entries(TABS).map(([t, kids]) => h('div', { class: 'panel', role: 'tabpanel', id: `panel-${t}`, 'aria-labelledby': `tab-${t}`, hidden: () => tab !== t }, kids)))
 
 document.getElementById('app').append(header, h('main', {}, seeds, box, h('p', { class: 'cell' }, () => cell())), tabs)

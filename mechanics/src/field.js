@@ -1,6 +1,6 @@
 // The planet as a grid of cells: draws it, and turns strokes on it into mowing and sowing.
-import { GRID, KEYS, RULES } from './data.js'
-import { INK, GROUND, STAGES, drawCell } from './glyphs.js'
+import { GRID, KEYS, SPECIES, RULES } from './data.js'
+import { INK, GROUND, STAGES, drawCell, drawFed } from './glyphs.js'
 
 export function createField(box, sim, tool) {
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d'), sheet = document.createElement('canvas')
@@ -58,7 +58,8 @@ export function createField(box, sim, tool) {
       if (!P) { flash.clear(); return }
       for (let i = 0; i < P.sp.length; i++) {
         const g = P.g[i], stage = g >= 1 ? STAGES - 1 : Math.floor(g * (STAGES - 1))
-        c.drawImage(sheet, stage * s, P.sp[i] * s, s, s, (i % GRID.w) * s, Math.floor(i / GRID.w) * s, s, s)
+        if (g >= 0) c.drawImage(sheet, stage * s, P.sp[i] * s, s, s, (i % GRID.w) * s, Math.floor(i / GRID.w) * s, s, s)
+        if (P.fed[i]) drawFed(c, P.fed[i], (i % GRID.w) * s, Math.floor(i / GRID.w) * s, s, g >= 1 && SPECIES[KEYS[P.sp[i]]].rarity === 3 ? GROUND : undefined)
       }
       for (const [i, [when, cut]] of flash) {
         const u = (now - when) / 280, x = (i % GRID.w) * s, y = Math.floor(i / GRID.w) * s

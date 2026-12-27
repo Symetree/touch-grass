@@ -1,5 +1,8 @@
 // Every number and name in the economy. Change the game here; sim.js only knows the rules.
 //
+// Your ship and each planet have a stock of their own, and machines of their own: BUILD is for your ship, bots and conveyor ships,
+// BASE for what stands on a planet, and SHIPS for how the kinds of conveyor ships differ.
+//
 // A cost is { energy, el: { C: 10 }, drops: { root: 1 }, seeds: { fescue: 20 } }, each part optional.
 
 export const GRID = { w: 64, h: 36 } // cells on each planet
@@ -14,7 +17,7 @@ export const TUNE = {
   seed: { name: 'Second seed chance', v: 1 },
   drop: { name: 'Rare drop chance', v: 1 },
   extract: { name: 'Extractor yield', v: 1 },
-  solar: { name: 'Solar panel output', v: 1 },
+  solar: { name: 'Solar output', v: 1 },
   cost: { name: 'Research and build costs', v: 1 },
   study: { name: 'Research time', v: 1 },
 }
@@ -35,19 +38,34 @@ export const RULES = {
   slow: [1, 1.5, 2, 3],        // how much longer a grass takes in them, by rarity
   furnace: 10, furnaceUp: 0.4, // common grass/s, and how much each upgrade adds
   biofuel: 2.5, biofuelC: 0.02, // energy multiplier, and the carbon each grass takes
-  extractor: 6, extractorUse: 1, // common grass/s, and energy for each grass
+  extractor: 6, extractorUp: 0.4, extractorUse: 1, // common grass/s, how much each upgrade adds, and energy for each grass
   composter: 2, composterUp: 0.4, // fertilizer/s, and how much each upgrade adds
   compost: 5, compostUp: 1,    // grass each fertilizer takes, whatever its kind, and how much less with each upgrade
   feed: 2, feeds: 3, feedsUp: 1, // how much faster a fertilized cell grows, for how many growths, and how many each upgrade adds
   bot: 4, botUp: 0.35, botUse: 3, // cells/s along a lane 3 wide, what each upgrade adds, energy/s each
-  // conveyor ships, and what each upgrade changes:
-  ship: 360, shipUp: 90,       // grass one carries, and how much more
+  haul: 40, haulUp: 0.5, haulTime: 4, // grass a utility bot carries at a time, how much more with each upgrade, and the seconds to a machine and back
+  ahead: 15, limp: 0.5,        // seconds of work it keeps in a machine's queue, and how fast that and mowing go on without energy where one feeds a furnace
+  // planets, which live off what they have themselves:
+  store: 1000, silo: 5000, siloUp: 0.4, // energy one can store, how much more with each silo, and what each upgrade adds to that
+  low: 0.25, spare: 0.5,       // the shares of that under which its extractors stop and ships bring it some, and over which they take some along
+  reserve: { grass: 1000, el: 200, fertilizer: 200, seeds: GRID.w * GRID.h }, // how much of what its bots and machines use up ships leave there, of each
+  bank: 1, bankUp: 0.5,        // how much more often a second seed comes where there is a seedbank, and what each upgrade adds
+  array: 6, solarUp: 0.25,     // energy/s for each solar array in full sun, and what each upgrade adds to arrays and panels
+  // conveyor ships: what a hauler does (SHIPS has the others), and what each upgrade changes:
+  ship: 360, shipUp: 0.25,     // grass one carries, and how much more. Elements and fertilizer take as much room
+  shipEnergy: 10,              // energy that takes as much room as one grass
   shipHop: 8, shipHopUp: 0.25, // seconds it flies from one planet to the next, and how much faster
-  shipFuel: 64, shipFuelUp: 0.1, // energy it burns on the way from one planet to the next (8 a second), and the share less
+  shipFuel: 64, shipFuelUp: 0.1, // energy it burns on the way from one planet to the next, and the share less
   shipTank: 1, shipTankUp: 1,  // planets it flies before it has to refuel, and how many more
-  shipStop: 1, shipStopUp: 0.25, // seconds it stands on each planet it stops at, to load, unload or refuel, and how much less
-  shipWait: 10, shipWorth: 5,  // seconds it waits for a full hold before it leaves with less, and how many times the energy of its fuel that has to have
-  shipLeast: 30, wanted: 10,   // auto mode: grass that is worth a flight, and how much more what is fetched first counts than any other
+  shipStop: 3, shipStopUp: 0.25, // seconds it takes up a docking port to load, unload or refuel, and the share less
+  shipSun: 2,                  // energy/s any of them makes for itself where there is none to refuel with, so that none is ever stuck
+  berths: 2,                   // conveyor ships that can dock at your own ship at a time, as one can at each port
+  shipWait: 10, shipWorth: 5,  // seconds it waits for a full hold before it leaves with less, and how many times the energy of its fuel that has to be worth
+  worth: { el: 40, fertilizer: 20, seeds: 5, drops: 300 }, // what one of each is worth in energy, for that
+  // and those that route themselves:
+  shipLeast: 30,               // how much is worth a flight
+  counts: { grass: 1, el: 5, fertilizer: 2, energy: 0.3 }, wanted: 10, // what one of each counts for, and how much more it does if it is what you want first
+  keep: { energy: 1000, el: 200, fertilizer: 200, seeds: 200 }, // what they always leave on your ship, of each
   solar: 1.2, moonlight: 0.5,  // energy/s for each solar panel in full sun, and the share of it at night once that is researched
   trip: 12, fare: 80,          // seconds in flight, and energy for each planet passed
 }
@@ -115,33 +133,79 @@ export const DROPS = {
 // up: each further level costs this many times the one before
 // time: seconds the first level takes; the second takes twice that, the third three times, and so on
 // needs: other research, or something in BUILD that has to stand first; a list where it is more than one
+const pct = (x) => `${Math.round(100 * x)}%`
 export const RESEARCH = {
-  biofuel: { name: 'Biofuel', group: 'Mechanics', max: 1, time: 60, desc: 'The furnace turns grass and a little carbon into biofuel, for 2.5 times the energy.', cost: { energy: 900, el: { C: 80 }, drops: { root: 2 } } },
+  biofuel: { name: 'Biofuel', group: 'Mechanics', max: 1, time: 60, desc: 'Furnaces turn grass and a little carbon into biofuel, for 2.5 times the energy.', cost: { energy: 900, el: { C: 80 }, drops: { root: 2 } } },
   bots: { name: 'Mowing bots', group: 'Mechanics', max: 1, time: 90, desc: 'Lets you build bots that mow full-grown grass.', cost: { energy: 1500, el: { Fe: 40, Si: 30 }, drops: { root: 2, fourleaf: 1 } } },
   sowers: { name: 'Sowing bots', group: 'Mechanics', max: 1, time: 60, needs: 'bots', desc: 'Lets you build bots that sow the crop you set for a planet.', cost: { energy: 1300, el: { Fe: 30, C: 80 }, drops: { dew: 1 } } },
-  botfeed: { name: 'Fertilizing bots', group: 'Mechanics', max: 1, time: 90, needs: ['sowers', 'composter'], desc: 'Sowing bots can put 1 fertilizer on each cell they sow. You switch it on for each planet, in the Ship tab.', cost: { energy: 2500, el: { Fe: 40, C: 120 }, drops: { dew: 1 } } },
-  conveyor: { name: 'Conveyor ships', group: 'Mechanics', max: 1, time: 180, needs: 'bots', desc: 'Lets you build ships that bring home what bots mow on planets you have left.', cost: { energy: 8000, el: { Fe: 150, Ti: 40 }, drops: { storm: 2 } } },
+  utilities: { name: 'Utility bots', group: 'Mechanics', max: 1, time: 60, needs: 'furnaces', desc: 'Lets you build bots that carry grass to the machines of a planet, so that it runs without you.', cost: { energy: 1200, el: { Fe: 40, Si: 30 } } },
+  botfeed: { name: 'Fertilizing bots', group: 'Mechanics', max: 1, time: 90, needs: ['sowers', 'composter'], desc: 'Sowing bots can put 1 fertilizer on each cell they sow. You switch it on for each planet, in the Utilities tab.', cost: { energy: 2500, el: { Fe: 40, C: 120 }, drops: { dew: 1 } } },
   solar: { name: 'Solar panels', group: 'Mechanics', max: 1, time: 240, desc: 'Lets you build panels on the ship that turn sunlight into energy.', cost: { energy: 12000, el: { Si: 200, Vd: 20 }, drops: { dew: 3, moon: 3 } } },
-  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, desc: 'The furnace burns 40% faster.', cost: { energy: 400, el: { Fe: 15 } } },
-  botspeed: { name: 'Bot upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 60, needs: 'bots', desc: 'Mowing and sowing bots work 35% faster.', cost: { energy: 2000, el: { Fe: 60, Si: 60 }, drops: { root: 1 } } },
-  compostspeed: { name: 'Composter upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'composter', desc: 'The composter works 40% faster.', cost: { energy: 500, el: { C: 30 } } },
+
+  furnaces: { name: 'Planet furnaces', group: 'Planet buildings', max: 1, time: 45, needs: 'bots', desc: 'Lets you build furnaces on planets, which burn grass from the store there for the bots there.', cost: { energy: 800, el: { Fe: 30 } } },
+  silos: { name: 'Fuel silos', group: 'Planet buildings', max: 1, time: 45, needs: 'furnaces', desc: `Lets you build silos on planets. Without any, a planet can only store ${RULES.store} energy.`, cost: { energy: 900, el: { Fe: 40 } } },
+  extractors: { name: 'Planet extractors', group: 'Planet buildings', max: 1, time: 60, needs: ['furnaces', 'extractor'], desc: 'Lets you build extractors on planets, which take elements out of grass from the store there.', cost: { energy: 1500, el: { Fe: 40, Si: 30 } } },
+  composters: { name: 'Planet composters', group: 'Planet buildings', max: 1, time: 60, needs: ['furnaces', 'composter'], desc: 'Lets you build composters on planets, which make fertilizer for the sowing bots there.', cost: { energy: 1500, el: { C: 80, Fe: 30 } } },
+  seedbanks: { name: 'Seedbanks', group: 'Planet buildings', max: 1, time: 60, needs: 'sowers', desc: 'Lets you build a seedbank on each planet, which saves more of the seed when its grass is mown.', cost: { energy: 1500, el: { C: 100, Si: 30 }, drops: { dew: 1 } } },
+  ports: { name: 'Docking ports', group: 'Planet buildings', max: 1, time: 60, needs: 'bots', desc: 'Lets you build ports on planets, where conveyor ships load, unload and refuel.', cost: { energy: 2000, el: { Fe: 50, Si: 30 } } },
+  arrays: { name: 'Solar arrays', group: 'Planet buildings', max: 1, time: 120, needs: 'solar', desc: 'Lets you build solar arrays on planets, for energy there without any grass.', cost: { energy: 8000, el: { Si: 200, Ti: 20 }, drops: { dew: 1 } } },
+
+  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, desc: `Furnaces burn ${pct(RULES.furnaceUp)} faster, on your ship and on planets.`, cost: { energy: 400, el: { Fe: 15 } } },
+  extractspeed: { name: 'Extractor upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'extractor', desc: `Extractors work ${pct(RULES.extractorUp)} faster, on your ship and on planets.`, cost: { energy: 500, el: { Si: 20 } } },
+  compostspeed: { name: 'Composter upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'composter', desc: `Composters work ${pct(RULES.composterUp)} faster, on your ship and on planets.`, cost: { energy: 500, el: { C: 30 } } },
   compostyield: { name: 'Finer compost', group: 'Efficiencies', max: 2, up: 3, time: 60, needs: 'composter', desc: 'Each fertilizer takes 1 grass less, down from 5.', cost: { energy: 1500, el: { C: 100 }, drops: { moon: 1 } } },
   compostlast: { name: 'Lasting fertilizer', group: 'Efficiencies', max: 3, up: 3, time: 90, needs: 'composter', desc: 'What you spread from then on lasts 1 growth longer, up from 3.', cost: { energy: 2500, el: { C: 150 }, drops: { dew: 1 } } },
-  shiphold: { name: 'Bigger holds', group: 'Conveyor ships', max: 6, up: 2.2, time: 60, needs: 'conveyor', desc: `Each ship carries ${RULES.shipUp} more grass, up from ${RULES.ship}.`, cost: { energy: 4000, el: { Fe: 100, Si: 60 }, drops: { fourleaf: 1 } } },
-  shipspeed: { name: 'Faster engines', group: 'Conveyor ships', max: 6, up: 2.2, time: 60, needs: 'conveyor', desc: `Ships fly ${100 * RULES.shipHopUp}% faster, on the same fuel from planet to planet.`, cost: { energy: 5000, el: { Fe: 60, Ti: 30 }, drops: { storm: 1 } } },
-  shipfuel: { name: 'Thriftier thrusters', group: 'Conveyor ships', max: 5, up: 2.2, time: 60, needs: 'conveyor', desc: `Ships burn ${100 * RULES.shipFuelUp}% less fuel.`, cost: { energy: 3000, el: { C: 150, Si: 40 }, drops: { moon: 1 } } },
-  shiptank: { name: 'Bigger tanks', group: 'Conveyor ships', max: 4, up: 2.2, time: 60, needs: 'conveyor', desc: `Ships fly ${RULES.shipTankUp} planet further before they have to stop and refuel, up from ${RULES.shipTank}.`, cost: { energy: 3000, el: { Fe: 80, C: 100 }, drops: { dew: 1 } } },
-  shipstop: { name: 'Quicker stops', group: 'Conveyor ships', max: 3, up: 3, time: 90, needs: 'conveyor', desc: `Ships load, unload and refuel ${RULES.shipStopUp} s faster, down from ${RULES.shipStop} s.`, cost: { energy: 4000, el: { Fe: 80, Si: 100 }, drops: { bead: 1 } } },
-  shipburn: { name: 'Grass burners', group: 'Conveyor ships', max: 1, time: 240, needs: 'conveyor', desc: 'With grass on board, ships burn a little of that instead of your energy, the poorest first.', cost: { energy: 40000, el: { Fe: 300, Vd: 40 }, drops: { cinder: 2 } } },
-  moonlight: { name: 'Moonlight panels', group: 'Efficiencies', max: 1, time: 240, needs: 'solar', desc: 'Solar panels work at 50% through the night too. Clouds still dim them.', cost: { energy: 15000, el: { Si: 150, Nc: 10 }, drops: { moon: 3 } } },
+  botspeed: { name: 'Bot upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 60, needs: 'bots', desc: `All bots work ${pct(RULES.botUp)} faster.`, cost: { energy: 2000, el: { Fe: 60, Si: 60 }, drops: { root: 1 } } },
+  utilityload: { name: 'Utility bot upgrade', group: 'Efficiencies', max: 4, up: 2.4, time: 45, needs: 'utilities', desc: `Utility bots carry ${RULES.haul * RULES.haulUp} grass more at a time, up from ${RULES.haul}.`, cost: { energy: 1200, el: { Fe: 40, Si: 30 } } },
+  siloroom: { name: 'Silo upgrade', group: 'Efficiencies', max: 5, up: 2.2, time: 45, needs: 'silos', desc: `Each silo holds ${RULES.silo * RULES.siloUp} energy more, up from ${RULES.silo}.`, cost: { energy: 1200, el: { Fe: 60 } } },
+  seedluck: { name: 'Seedbank upgrade', group: 'Efficiencies', max: 4, up: 2.4, time: 60, needs: 'seedbanks', desc: `Seedbanks save a second seed more often: ${pct(RULES.seedChance * RULES.bankUp)} more of the time, up from ${pct(RULES.seedChance * (1 + RULES.bank))}.`, cost: { energy: 1500, el: { C: 100 }, drops: { dew: 1 } } },
+  shipstop: { name: 'Docking port upgrade', group: 'Efficiencies', max: 3, up: 3, time: 90, needs: 'ports', desc: `Conveyor ships load, unload and refuel in ${pct(RULES.shipStopUp)} less time, so each port serves more of them.`, cost: { energy: 4000, el: { Fe: 80, Si: 100 }, drops: { storm: 1 } } },
+  solarpower: { name: 'Solar upgrade', group: 'Efficiencies', max: 4, up: 2.2, time: 90, needs: 'solar', desc: `Solar panels and arrays make ${pct(RULES.solarUp)} more.`, cost: { energy: 8000, el: { Si: 200 }, drops: { dew: 1 } } },
+  moonlight: { name: 'Moonlight panels', group: 'Efficiencies', max: 1, time: 240, needs: 'solar', desc: 'Solar panels and arrays work at 50% through the night too. Clouds still dim them.', cost: { energy: 15000, el: { Si: 150, Nc: 10 }, drops: { moon: 3 } } },
+
+  conveyor: { name: 'Conveyor ships', group: 'Conveyor ships', max: 1, time: 150, needs: 'ports', desc: 'Lets you build haulers, ships that carry things from planet to planet and to you.', cost: { energy: 6000, el: { Fe: 100, Ti: 40 }, drops: { storm: 2 } } },
+  blitzes: { name: 'Blitz ships', group: 'Conveyor ships', max: 1, time: 120, needs: 'conveyor', desc: 'Lets you build ships that are four times as fast as haulers, for what is needed at once.', cost: { energy: 8000, el: { Ti: 60, Vd: 10 }, drops: { storm: 2 } } },
+  tankers: { name: 'Tankers', group: 'Conveyor ships', max: 1, time: 120, needs: 'conveyor', desc: 'Lets you build ships with five times the room of haulers, for grass and energy in bulk.', cost: { energy: 9000, el: { Fe: 250, Ti: 40 }, drops: { root: 3 } } },
+  sailers: { name: 'Solar sailers', group: 'Conveyor ships', max: 1, time: 120, needs: ['conveyor', 'solar'], desc: 'Lets you build ships that need no fuel at all and never stop on the way.', cost: { energy: 10000, el: { Si: 250, Ti: 50 }, drops: { dew: 2 } } },
+  shiphold: { name: 'Bigger holds', group: 'Conveyor ships', max: 6, up: 2.2, time: 60, needs: 'conveyor', desc: `All conveyor ships have ${pct(RULES.shipUp)} more room.`, cost: { energy: 4000, el: { Fe: 100, Si: 60 }, drops: { fourleaf: 1 } } },
+  shipspeed: { name: 'Faster engines', group: 'Conveyor ships', max: 6, up: 2.2, time: 60, needs: 'conveyor', desc: `All conveyor ships fly ${pct(RULES.shipHopUp)} faster, on the same fuel from planet to planet.`, cost: { energy: 5000, el: { Fe: 60, Ti: 30 }, drops: { storm: 1 } } },
+  shipfuel: { name: 'Thriftier thrusters', group: 'Conveyor ships', max: 5, up: 2.2, time: 60, needs: 'conveyor', desc: `All conveyor ships burn ${pct(RULES.shipFuelUp)} less fuel.`, cost: { energy: 3000, el: { C: 150, Si: 40 }, drops: { moon: 1 } } },
+  shiptank: { name: 'Bigger tanks', group: 'Conveyor ships', max: 4, up: 2.2, time: 60, needs: 'conveyor', desc: `All conveyor ships fly ${RULES.shipTankUp} planet further before they have to stop and refuel.`, cost: { energy: 3000, el: { Fe: 80, C: 100 }, drops: { dew: 1 } } },
+  shipburn: { name: 'Grass burners', group: 'Conveyor ships', max: 1, time: 240, needs: 'conveyor', desc: 'With grass on board, conveyor ships burn a little of that instead of energy, the poorest first.', cost: { energy: 40000, el: { Fe: 300, Vd: 40 }, drops: { cinder: 2 } } },
 }
 
-// up: how much dearer each one is than the last. here: it is set down on the planet you are on. max: how many there can be
+// The kinds of conveyor ships, each against a hauler: the room in it, the seconds and the fuel from planet to planet, and the seconds at
+// a port. far: planets more that it flies on one tank. Each is best at something, and pays for that with something else (test/conveyor.test.mjs)
+export const SHIPS = {
+  ship: { hold: 1, hop: 1, fuel: 1, far: 0, stop: 1 },
+  blitz: { hold: 1 / 3, hop: 1 / 4, fuel: 3, far: 0, stop: 1 / 3 },
+  tanker: { hold: 5, hop: 2.5, fuel: 2.5, far: 2, stop: 3 },
+  sailer: { hold: 2, hop: 3, fuel: 0, far: Infinity, stop: 1 },
+}
+
+// for your ship, the bots, which stay on the planet they are built on (here), and the conveyor ships
+// up: how much dearer each one is than the last. max: how many there can be
 export const BUILD = {
   extractor: { name: 'Extractor', max: 1, desc: 'Takes elements out of grass.', cost: { energy: 300 } },
   composter: { name: 'Composter', max: 1, desc: 'Turns grass into fertilizer.', cost: { energy: 1000, el: { C: 60, Fe: 20 } } },
-  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Mows full-grown grass on this planet. The ground stays bare until it is sown.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
+  panel: { name: 'Solar panel', max: 100, needs: 'solar', up: 1.02, desc: `Stands on the ship and makes energy from the sunlight where you are: ${RULES.solar} a second in full sun, and nothing at night without moonlight panels.`, cost: { energy: 800, el: { Si: 40 } } },
+  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Mows full-grown grass into the store here. The ground stays bare until it is sown.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
   sower: { name: 'Sowing bot', here: true, needs: 'sowers', up: 1.35, desc: 'Sows this planet\'s crop on bare ground, one seed a cell, and Wild while there is no seed of it.', cost: { energy: 600, el: { Fe: 25, C: 40 } } },
-  ship: { name: 'Conveyor ship', here: true, needs: 'conveyor', up: 1.5, desc: 'Brings you what bots mow on planets you have left.', cost: { energy: 2500, el: { Ti: 40, Fe: 60 } } },
-  panel: { name: 'Solar panel', max: 100, needs: 'solar', up: 1.02, desc: 'Stands on the ship and makes energy from the sunlight where you are: 1.2 a second in full sun, and nothing at night without moonlight panels.', cost: { energy: 800, el: { Si: 40 } } },
+  utility: { name: 'Utility bot', here: true, needs: 'utilities', up: 1.25, desc: 'Carries the grass you choose from the store to the machine you choose.', cost: { energy: 500, el: { Fe: 25, Si: 20 } } },
+  ship: { name: 'Hauler', needs: 'conveyor', up: 1.5, desc: 'The cheapest, and good at most things.', cost: { energy: 2500, el: { Ti: 40, Fe: 60 } } },
+  blitz: { name: 'Blitz ship', needs: 'blitzes', up: 1.5, desc: 'By far the fastest, but with little room, and it burns a lot of fuel. For planets in need, elements and finds.', cost: { energy: 4000, el: { Ti: 60, Vd: 4 } } },
+  tanker: { name: 'Tanker', needs: 'tankers', up: 1.5, desc: 'Slow, but it brings the most, on the least fuel for each. It refuels less often. For grass and energy in bulk.', cost: { energy: 7500, el: { Fe: 250, Ti: 60 } } },
+  sailer: { name: 'Solar sailer', needs: 'sailers', up: 1.5, desc: 'Needs no fuel and no stops, but is the slowest. For cheap goods from far away, and planets with no energy to spare.', cost: { energy: 5000, el: { Si: 220, Ti: 40 } } },
+}
+
+// what can be built on a planet while you are on it. Each planet has its own of these, which only use what is in its own store
+// up: how much dearer each one is than the last on that planet. max: how many a planet has room for
+export const BASE = {
+  furnace: { name: 'Furnace', max: 3, up: 1.8, needs: 'furnaces', desc: 'Burns grass from the store for energy that stays here. It waits while there is no room for more.', cost: { energy: 600, el: { Fe: 20 } } },
+  silo: { name: 'Fuel silo', max: 6, up: 1.3, needs: 'silos', desc: 'Room for more energy, for the bots here and for conveyor ships that refuel.', cost: { energy: 400, el: { Fe: 25 } } },
+  extractor: { name: 'Extractor', max: 3, up: 1.8, needs: 'extractors', desc: `Takes elements out of grass from the store. It waits while energy is under ${pct(RULES.low)} of what can be stored.`, cost: { energy: 600, el: { Fe: 20, Si: 10 } } },
+  composter: { name: 'Composter', max: 2, up: 1.8, needs: 'composters', desc: 'Turns grass from the store into fertilizer for the sowing bots here, or to take along.', cost: { energy: 800, el: { C: 40, Fe: 20 } } },
+  seedbank: { name: 'Seedbank', max: 1, needs: 'seedbanks', desc: 'Grass mown here gives a second seed more often. Conveyor ships can bring seed of the crop you set.', cost: { energy: 800, el: { C: 60, Si: 20 } } },
+  port: { name: 'Docking port', max: 4, up: 1.5, needs: 'ports', desc: 'Conveyor ships load, unload and refuel here, one at a time at each port.', cost: { energy: 1000, el: { Fe: 40, Si: 20 } } },
+  array: { name: 'Solar array', max: 4, up: 1.2, needs: 'arrays', desc: `Makes energy from sunlight, ${RULES.array} a second in full sun, and nothing at night without moonlight panels.`, cost: { energy: 3500, el: { Si: 160 } } },
 }

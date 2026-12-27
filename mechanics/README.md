@@ -7,17 +7,20 @@ A small, flat tool for trying the game's economy, mechanics and research, withou
 ```
 npm install
 npm run dev      # http://localhost:5191   (or preview "mechanics" from .claude/launch.json)
-npm test         # the rules
+npm test         # the rules, the drawings and the words
 npm run pace     # a simulated player goes through the progression, and prints when it got each thing
 ```
 
 | File | |
 |---|---|
-| `src/data.js` | every number and name: grasses, elements, finds, planets, research, costs. **Change the game here** |
+| `src/data.js` | every number and name: grasses, elements, finds, planets, research, buildings, kinds of ships, costs. **Change the game here** |
 | `src/sim.js` | the rules, with no page in them: one plain state that `step()` moves on |
-| `src/routes.js` | how conveyor ships get from planet to planet, and auto mode: where each flies next |
-| `src/main.js`, `src/field.js`, `src/glyphs.js`, `src/icons.js`, `src/style.css` | the page, the grid, each grass's mark, the look |
-| `src/ship.js`, `src/shipview.js` | the ship over the field: what is drawn and said for a run, and its place on the page |
+| `src/routes.js`, `src/fleet.js` | conveyor ships: which trip is worth it and what they take along, and the flying, docking and refuelling |
+| `src/state.js` | what a run is made of, and how one is saved and opened again, also from older versions |
+| `src/planet.js`, `src/ship.js`, `src/map.js`, `src/draw.js` | what the three windows over the field show and say, as plain SVG, and the shapes they share |
+| `src/spots.js` | which window stands where |
+| `src/main.js`, `src/windows.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the two large tabs, and what all of them share |
+| `src/field.js`, `src/glyphs.js`, `src/icons.js`, `src/format.js`, `src/style.css` | the grid, each grass's mark, the line icons, how numbers are written, the look |
 | `scripts/pace.mjs` | the simulated player: `npm run pace -- --hours 2 --seed 3 --hands 0.3 --tune cost=2,growth=0.5` |
 
 ## The loop
@@ -27,59 +30,98 @@ npm run pace     # a simulated player goes through the progression, and prints w
 - **Seed**: every cut gives back the seed the cell took, however early, and a full-grown one 22% of the time a second. So what was mown
   can always be sown again, and a crop spreads. A grass's own seed unlocks it (Wild needs none); then one seed sows one bare cell.
   Sown Wild now and then comes up as one of the planet's own grasses. Every planet has its own grasses, which grow at half speed elsewhere.
-- **Grass** is all kept, in one inventory that the furnace and the extractor both show. Nothing is used until you queue it.
-- **Furnace** (energy) and **extractor** (elements) each have a queue of six batches, worked through one after another. A batch takes its
-  time by how much grass it is and how rare (`furnace`, `extractor` and `slow` in `data.js`). Taken out of the queue, what is left of it
-  goes back to the inventory.
-- **Composter**: has a queue too, and turns grass of any kind into **fertilizer**, five for one. Spread with Sow, one a cell, it doubles
-  the speed of that cell's next three growths, on top of the weather. The ticks at the foot of a cell are the growths it has left.
-- **Energy** runs life support, bots and conveyor ships, and pays for building, research and travel. Life support takes 3 a second, and
-  each planet you reach adds more than the last (2, 4, 6 and so on: `life` and `lifeUp` in `data.js`); a bot takes 3 (`botUse`). At zero
-  nothing is lost: bots, extractor and conveyor ships only run on what life support leaves, and mowing by hand always works.
+- **Your ship** has a stock of everything, a furnace (energy), and once built an **extractor** (elements) and a **composter** (fertilizer,
+  from any grass, five for one). Each has a queue of six batches, worked through one after another; nothing is used until you queue it.
+  A batch takes its time by how much grass it is and how rare. Taken out of the queue, what is left of it goes back to the stock.
+- **Fertilizer**, one a cell, doubles the speed of that cell's next three growths, on top of the weather. The ticks at the foot of a cell
+  are the growths it has left.
+- **Energy** on your ship runs its life support and extractor, and pays for building, research and travel. Life support takes 3 a second,
+  and each planet you reach adds more than the last (2, 4, 6 and so on: `life` and `lifeUp` in `data.js`). At zero nothing is lost:
+  machines only run on what life support leaves, and mowing by hand and furnaces always work.
 - **Rare finds** depend on the hour, the weather or the grass; research asks for them.
-- **Research**: biofuel, mowing bots, sowing bots, fertilizing bots, conveyor ships, solar panels, and
-  the upgrades of the furnace, the bots, the composter, the conveyor ships and the panels. It is paid for at the start and then takes time
-  (`time` in `data.js`; each level of an upgrade takes longer), one thing at a time. It goes on in flight and without energy.
-- **Composter upgrades**, once it is built: faster (6 levels), less grass for each fertilizer (2), and fertilizer that lasts more growths (3).
-- **Solar panels** stand on the ship, 100 at most (`max` in `data.js`), and feed it from the sunlight of the planet you are on. In flight
-  they are in full sun. They give half at dawn and dusk, and nothing at night, until **moonlight panels** are researched: then half at
-  night too (`moonlight` in `data.js`). The weather dims them at any hour.
-- **Mowing bots** leave bare ground behind; **sowing bots** sow the crop you set, or Wild while there is no seed of it. On a planet you
-  have left they use the seed mown there first. With **fertilizing bots** researched, a switch for each planet has them put 1 fertilizer
-  on each cell they sow, for as long as the ship has some.
-- **Planets** go on without you. What bots mow there waits until you land, or until a conveyor ship brings it.
-- **Conveyor ships** bring you what waits on other planets, wherever you are: up to 360 grass a trip, and the seed and finds with it.
-  They fly along the row of planets, 8 s from one to the next, and stand for a second wherever they stop, to load, unload and refuel. In
-  flight one burns 8 energy a second. That is paid for all at once where it lands next, and it waits there while there is not enough. At
-  first the tank only takes it to the next planet, so it stops at every one on the way. One leaves with a full hold, or after 10 s with
-  what there is, if there is five times as much energy in that as the round trip takes (`ship…` in `data.js`). Any of them can serve any
-  planet you have been to:
-  - **Manual**: you choose the planet for each. One that is loaded brings you that first; an empty one turns round at once.
-  - **Auto**: they choose for themselves, each time they have unloaded, by what you want fetched first: any grass, the most energy, one
-    kind of grass, or an element. A ship goes to where its next load counts most for the time it takes, and how full it will be counts
-    too, so none flies for next to nothing. What you want counts for much more than the rest (`wanted`), is loaded first, and gets as
-    many ships as it takes; the others bring what else there is.
-- **Conveyor ship upgrades**, once they are researched: bigger holds (6 levels), faster engines (6: as much fuel from planet to planet, so
-  more a second), thriftier thrusters (5), bigger tanks (4: a planet further between stops), quicker stops (3), and grass burners: with
-  grass on board a ship burns some of that instead of your energy, the poorest first.
+- **Research** unlocks all that can be built but your ship's own extractor and composter, and has upgrades for everything. It is paid for at
+  the start and then takes time (`time` in `data.js`; each level of an upgrade takes longer), one thing at a time. It goes on in flight and
+  without energy.
+- **Solar panels** stand on the ship, 100 at most, and feed it from the sunlight of the planet you are on. In flight they are in full sun.
+  They give half at dawn and dusk, and nothing at night, until **moonlight panels** are researched: then half at night too. The weather
+  dims them at any hour.
 
-## The ship
+## Planets
 
-It drops down over the field for as long as the **Ship** tab is open. Point at a part for its name and how far it has come; click it to go
-to where it is built or upgraded.
+Each planet has a stock and machines of its own, and goes on without you. Its bots and buildings only use what is there, and nothing moves
+between your ship and a planet by itself: while you are there you **load** and **leave** things, in the Utilities window or tab. The rest
+is up to conveyor ships.
 
-- **The ship** starts bare, and gets a piece for everything built on it and for each level of every upgrade. The solar panels are small
-  tiles on the wings, half of them on each, and the wings grow with them. They are as bright as the sun they get.
-  On both sides of the nose is a berth for a conveyor ship, dashed while none is there, with a part for each of their upgrades.
-- **The bots** have their pods on the planet they were built on: solid marks mow, open ones sow, as on the field.
-- **The conveyor ships** fly along the row of planets, above it with a load and below it without. Point at one for what it carries and
-  when it arrives; click it to go to its row in the list, which has the energy it burns a second too, and where you choose its planet.
+- **Bots** are built on the planet you are on, stay there and take 3 energy a second each. **Mowing bots** bring what they mow into the
+  planet's store. **Sowing bots** sow the crop you set, or Wild while there is no seed of it, and with **fertilizing bots** researched put
+  1 fertilizer on each cell they sow, if you want them to.
+- **Utility bots** run the machines: *send* a grass *to* the furnaces, the extractors or the composters. One carries 40 grass at a time,
+  and goes whenever its machine has less than 15 seconds of work left. You can also fill the queues by hand, from anywhere.
+- **Energy** is the planet's own. It can store 1,000, and 5,000 more for each fuel silo. While you are there it gets what it lacks from your
+  ship. Without any, bots stand still; but where a utility bot feeds a furnace, that one and the mowing bots go on at half speed, so that
+  a planet gets itself going again.
+- **Buildings**, each after its research, built where you are and paid for from your ship:
 
-An upgrade added in `data.js` needs its piece in `drawing()` in `src/ship.js`; a test fails for one that does not change the ship.
+| | Most | |
+|---|---|---|
+| Furnace | 3 | burns grass from the store. Waits while there is no room for more energy |
+| Fuel silo | 6 | room for energy, for the bots and for ships that refuel |
+| Extractor | 3 | elements from grass. Waits while energy is under 25% of what can be stored |
+| Composter | 2 | fertilizer for the sowing bots, or to take along |
+| Seedbank | 1 | a second seed twice as often, and conveyor ships bring seed of the crop |
+| Docking port | 4 | where conveyor ships load, unload and refuel, one at a time at each |
+| Solar array | 4 | energy without any grass, by the sunlight there |
 
-A new grass, element, find, planet or upgrade is a line in `data.js` (a grass also needs a mark in `glyphs.js`). Research that does
-something new needs its rule in `sim.js`.
+## Conveyor ships
 
-**Mow** and **Sow** are at the top left, as in `paint/`; the grasses to sow are listed under them while sowing, and a grass is unlocked there.
+They carry anything from planet to planet, to your ship and from it, wherever it is. They fly along the row of planets and need a docking
+port to load, unload and refuel; two can dock at your own ship at a time. What one burns is paid for all at once where it docks next, from
+the energy there. With no port or no energy on the way it is not stuck: its own cells make 2 energy a second. Each kind is best at
+something (`SHIPS` in `data.js`; a test fails if one is better than another at everything):
 
-Keys: M mow, S (held) sow, space pause, 1 to 4 speed.
+| | Room | A planet in | Fuel for that | Range | In port | For |
+|---|---|---|---|---|---|---|
+| Hauler | 360 | 8 s | 64 | 1 planet | 3 s | most things. The cheapest |
+| Blitz ship | 120 | 2 s | 192 | 1 | 1 s | planets in need, elements and finds |
+| Tanker | 1,800 | 20 s | 160 | 3 | 9 s | grass and energy in bulk: the most, on the least fuel for each |
+| Solar sailer | 720 | 24 s | none | no limit | 3 s | cheap goods from far away, planets with no energy to spare |
+
+Grass, elements and fertilizer take 1 room each, energy a tenth, seed and finds none.
+
+- **Auto**: they find their own trips. First they help planets that run low: on energy under 25% of what is stored there, or on carbon,
+  seed or fertilizer that the bots and machines there need. They bring it from another planet that has it to spare, or else from your ship,
+  which always keeps half of its energy, and at least 1,000. Then they bring you what else there is: what is worth most, or what you want first (any
+  grass, the most energy, an element…). A ship goes to where its load counts most for the time it takes, and never for less than its fuel.
+  What the bots and machines of a planet need stays there.
+- **Manual**: for each ship you set from where, to where and with what, and whether it **repeats** that, makes **one trip** or stands by.
+- **Upgrades**, for all kinds: bigger holds (6 levels), faster engines (6: on as much fuel), thriftier thrusters (5), bigger tanks (4: a planet
+  further), docking ports that take less time (3), and grass burners: with grass on board a ship burns some of that instead of energy.
+
+## The windows
+
+Three windows are always up over the field and never cover it, a large one and two beside it. **Drag** one onto another and they swap spots;
+Escape, or dropping it anywhere else, puts it back. The large one is only as wide as it needs, and the other two get the rest. Where they stand is kept in the
+browser, apart from the run. Point at a part for its name and what it is doing; click it to go to where it is built, upgraded or set.
+
+- **Utilities**, one planet at a time, seen from above: the field with its bots, the store, the landing pad, and a lot for each building,
+  dashed until it is built. ← and →, the arrows and the planets at the bottom go from one to another; the ring of each is how full of energy
+  it is. **Store**, at the top, shows what is in its store instead, with what that gains a second, or while you are there the buttons to load
+  and leave things. A click on the store in the plan opens it too. On a small screen those buttons are only there in the large spot.
+- **Your ship** starts bare, and gets a piece for everything built on it and for each level of its upgrades. The panels are as bright as the
+  sun they get.
+- **Conveyor ships** fly along the row of planets, above it with a load and below it without. The squares by a planet are its docking ports.
+  Click a planet to see it in the Utilities window.
+
+In a narrow window they stand one over the other, and the page scrolls.
+
+**Mow** and **Sow** are at the top left, as in `paint/`; the grasses to sow are in a bar under the field while sowing, and a grass is unlocked
+there.
+
+Keys: M mow, S (held) sow, space pause, 1 to 4 speed, ← and → the planets in the Utilities window.
+
+## Adding things
+
+A new grass, element, find, planet or upgrade is a line in `data.js` (a grass also needs a mark in `glyphs.js`). Research that does something
+new needs its rule in `sim.js`. A new building is a line in `BASE`, its rule, and its lot and look in `planet.js`; a new kind of conveyor
+ship a line in `SHIPS` and one in `BUILD`, and its look in `draw.js`. A test fails for anything that can be built or researched and changes
+none of the drawings.

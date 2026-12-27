@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSim } from '../src/sim.js'
-import { KEYS, SPECIES, RESEARCH, BUILD, PLANETS, ELEMENTS, DROPS, RULES, GRID } from '../src/data.js'
+import { KEYS, SPECIES, RESEARCH, BUILD, BASE, SHIPS, PLANETS, ELEMENTS, DROPS, RULES, GRID } from '../src/data.js'
 
 const run = (sim, s) => { for (let i = 0; i < s * 10; i++) sim.step(0.1) }
 const mowAll = (sim) => { for (let y = 1; y < GRID.h; y += 2) sim.mow(0, y, GRID.w, y) }
@@ -15,13 +15,14 @@ const sowAll = (sim, key) => { sim.S.armed = key; for (let y = 1; y < GRID.h; y 
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0)
 
 test('every name the data refers to exists', () => {
-  const costs = [...Object.values(RESEARCH), ...Object.values(BUILD)].map((r) => r.cost).concat(PLANETS.map((p) => p.open))
+  const all = [...Object.values(RESEARCH), ...Object.values(BUILD), ...Object.values(BASE)], costs = all.map((r) => r.cost).concat(PLANETS.map((p) => p.open))
   for (const c of costs) {
     for (const k in c.el ?? {}) assert.ok(ELEMENTS[k], k)
     for (const k in c.drops ?? {}) assert.ok(DROPS[k], k)
   }
-  for (const r of [...Object.values(RESEARCH), ...Object.values(BUILD)]) for (const id of [r.needs ?? []].flat()) assert.ok(RESEARCH[id] || BUILD[id], id)
+  for (const r of all) for (const id of [r.needs ?? []].flat()) assert.ok(RESEARCH[id] || BUILD[id], id)
   for (const id in RESEARCH) assert.ok(!BUILD[id], id) // (`needs` names either)
+  for (const id in SHIPS) assert.ok(BUILD[id], id)
   for (const k of KEYS) {
     assert.ok(!SPECIES[k].home || PLANETS.some((p) => p.key === SPECIES[k].home), k)
     for (const e in SPECIES[k].el) assert.ok(ELEMENTS[e], e)
@@ -89,7 +90,8 @@ test('a planet left to mowing bots goes bare; sowing bots keep it growing with t
     for (let i = 0; i < 2; i++) { sim.build('mower'); if (sowers) sim.build('sower') }
     S.tune.seed = 0
     P.crop = 'fescue'; S.unlocked.fescue = true
-    const all = () => sum(S.seeds) + sum(P.depot.seeds) + standing(P), had = all()
+    P.energy = 1e6
+    const all = () => sum(S.seeds) + sum(P.seeds) + standing(P), had = all()
     sim.travel(1)
     for (let i = 0; i < 1500; i++) sim.step(0.5)
     assert.equal(all(), had)
@@ -192,20 +194,23 @@ test('life support takes more with every planet you reach, and each takes more t
 })
 
 test('life support, bots and conveyor ships each have a slider for the energy they take', () => {
-  const spent = (tune) => { // over half a minute, by source: what the page shows is the same, eased
+  const spent = (tune) => { // over a few minutes, by source: what the page shows is the same, eased
     const sim = createSim(), { S } = sim
     rich(sim)
-    learn(sim, 'bots', 'conveyor')
+    learn(sim, 'bots', 'ports', 'conveyor')
     for (const id of ['mower', 'mower', 'ship']) assert.ok(sim.build(id))
+    assert.ok(sim.settle('port'))
     sim.travel(1); run(sim, RULES.trip + 1)
     Object.assign(S.tune, tune)
-    S.planets[0].depot.grass.rye = 1e5
-    run(sim, 30)
-    return S.rates
+    Object.assign(S.planets[0], { energy: 1e6 })
+    S.planets[0].grass.rye = 1e6
+    run(sim, 200)
+    const { rates } = S.planets[0]
+    return { life: S.rates['Life support'], bots: rates.Bots, ship: rates['Conveyor ships'] + S.rates['Conveyor ships'] }
   }
   const plain = spent({}), less = spent({ life: 0.5, bots: 0.1, ship: 2 })
-  assert.ok(Math.abs(plain.Bots + 2 * RULES.botUse) < 0.1, `${plain.Bots}`)
-  for (const [source, x] of [['Life support', 0.5], ['Bots', 0.1], ['Conveyor ships', 2]]) assert.ok(plain[source] < -0.5 && Math.abs(less[source] / plain[source] - x) < 0.02, `${source}: ${less[source]} for ${plain[source]}`)
+  assert.ok(Math.abs(plain.bots + 2 * RULES.botUse) < 0.1, `${plain.bots}`)
+  for (const [source, x] of [['life', 0.5], ['bots', 0.1], ['ship', 2]]) assert.ok(plain[source] < -0.5 && Math.abs(less[source] / plain[source] - x) < 0.02, `${source}: ${less[source]} for ${plain[source]}`)
 })
 
 test('at zero energy things stop, nothing is lost, and mowing brings it back', () => {
@@ -233,17 +238,19 @@ test('planets left behind work on; only a conveyor ship brings the harvest home'
   const brought = (ships) => {
     const sim = createSim(), { S } = sim
     rich(sim)
-    learn(sim, 'biofuel', 'bots', 'conveyor')
-    sim.build('mower'); sim.build('mower')
+    learn(sim, 'biofuel', 'bots', 'ports', 'conveyor')
+    sim.build('mower'); sim.build('mower'); sim.settle('port')
     for (let i = 0; i < ships; i++) assert.ok(sim.build('ship'))
     assert.equal(sim.travel(2), false) // one after another
+    S.planets[0].energy = 500; S.tune.bots = 0
     assert.ok(sim.travel(1))
     assert.equal(sim.build('mower'), false) // not in flight
+    assert.equal(sim.settle('port'), false)
     run(sim, RULES.trip + 1)
     assert.ok(S.planets[1])
     const had = sum(S.grass)
     run(sim, 180)
-    assert.ok(sum(S.planets[0].depot.grass) > 100)
+    if (!ships) assert.ok(sum(S.planets[0].grass) > 1000)
     return sum(S.grass) - had
   }
   assert.equal(brought(0), 0)
@@ -526,10 +533,10 @@ test('sowing bots spread fertilizer once that is researched and switched on, unt
   assert.equal(standing(P), N) // it goes on sowing without
   start(); P.fed.fill(2); run(sim, 20) // cells that still have some take no more
   assert.equal(S.fertilizer, 500)
-  // on a planet left behind too, and it is saved
+  // on a planet left behind too, with what there is in its own store, and it is saved
   sim.travel(1); run(sim, 13)
-  start(); run(sim, 20)
-  assert.equal(S.fertilizer, 500 - standing(P))
+  start(); Object.assign(P, { energy: 1e5, fertilizer: 300 }); P.seeds.fescue = N; run(sim, 20)
+  assert.deepEqual([S.fertilizer, P.fertilizer], [500, 300 - standing(P)])
   const old = JSON.parse(sim.pack())
   assert.equal(createSim({ saved: JSON.stringify(old) }).S.planets[0].feeding, true)
   delete old.research.botfeed; for (const p of old.planets) if (p) delete p.feeding

@@ -60,7 +60,7 @@ test('it is shut at first; its chip and ` open and shut it', async () => {
 })
 
 test('no name or number is cut off, in any tab, on any map', async () => {
-  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']], ['crag', ['map', 'light']], ['scree', ['map']], ['mesa', ['map']], ['frost', ['map']]]) {
+  for (const [map, tabs] of [['meadow', ['map', 'grass', 'light', 'view', 'music']], ['snow', ['map']], ['desert', ['map']], ['marsh', ['map']], ['stream', ['map', 'light']], ['volcano', ['map']], ['exotic', ['map', 'light']], ['pink', ['map']], ['beach', ['map', 'light']], ['basalt', ['map']], ['crag', ['map', 'light']], ['scree', ['map']], ['falls', ['map', 'light']], ['mesa', ['map']], ['frost', ['map']]]) {
     await page.evaluate((map) => { if (__paint.world.map !== map) __paint.setMap(map) }, map)
     for (const id of tabs) {
       await tab(id)
@@ -212,7 +212,7 @@ test('a look is kept under its name, taken up again and deleted; everything can 
 test('a map that is out of the game is not in the list, not opened by its address, and its settings are not found', async () => {
   const away = await page.evaluate(async () => (await import('/src/params.js')).SHELVED)
   const list = await page.$$eval('select[data-act=map] option', (l) => l.map((o) => o.value))
-  assert.deepEqual([away.filter((m) => list.includes(m)), list.length], [[], 14 - away.length])
+  assert.deepEqual([away.filter((m) => list.includes(m)), list.length], [[], 15 - away.length])
   for (const m of away) {
     const other = await browser.newPage()
     await other.goto(`${SITE}/?map=${m}`, { timeout: 60000 })

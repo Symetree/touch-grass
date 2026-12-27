@@ -185,7 +185,7 @@ export function rows(stops, snow, water = null, lush = null, dry = null, magma =
   for (const [k, a] of Object.entries(ACCENTS)) out.push(own?.[k]?.slice() ?? (Array.isArray(a) ? turn(stops, (k === 'straw' && dry) || a) : hold(stops, a)))
   out.push((snow || stops).slice())
   out.push((water || snow || stops).slice())
-  out.push((lush || stops).slice())
+  out.push((own?.lush || lush || stops).slice())
   out.push((magma || stops).slice())
   for (const k of STONY) out.push((own?.[k] || stops).slice())
   return out

@@ -388,6 +388,7 @@ const SHEET = LOOPS + TNOISE + /* glsl */ `
 #define NCP ${NCP}
 uniform highp sampler2D uForm, uBins, uLine; // its pieces (a row to each: their planes; then where along the rim, half its width, how round its edges are worn, its hash), which of them reach over each metre, the rim (its points and which way is out; how it bends)
 uniform float uLong; // how long it is (m)
+uniform vec4 uFall; // where a river falls over it: how far along (m), how wide the hollow behind that is, x, z
 float fh(ivec3 c, int s) { return ihash(ivec2(c.x + 71 * c.z + 17 * s, c.y + 113 * c.z - 29 * s)); }
 float fn(vec3 p, int s) {
   vec3 fl = floor(p), f = p - fl, u = f * f * (3.0 - 2.0 * f);
@@ -471,6 +472,11 @@ void main() {
   float b = ihash(ivec2(cx * 7 + cy * 31, sd + 5)), ex = min(fract(gx), 1.0 - fract(gx)) * wide, ey = min(fract(gy), 1.0 - fract(gy)) * tall, open1 = smoothstep(0.4, 0.62, fn(q * 0.9 + 31.0, 13));
   open1 *= 1.0 - smoothstep(0.74, 0.9, way.x); // (none across the tops: snow has filled them)
   float in1 = 0.2 * b * b + 0.075 * open1 * (1.0 - smoothstep(0.0, 0.1, ex)) + 0.05 * open1 * (1.0 - smoothstep(0.0, 0.09, ey));
+#ifdef HOLLOW
+  // (behind a fall the spray has hollowed it out)
+  float beside = (ws - uFall.x) / uFall.y;
+  in1 += smoothstep(-0.9, -0.1, q.z) * 2.6 * exp(-beside * beside) * smoothstep(1.6, 5.5, -q.y) * (1.0 - smoothstep(15.0, 23.0, -q.y));
+#endif
   // (hardly any of it back under the snow: that lies on it)
   t -= (in1 + 0.13 * chip(q * 0.85, 21) + 0.045 * chip(q * 2.3, 22) + 0.1 * (fn(q * 0.55, 23) - 0.5)) * max(smoothstep(-1.5, -0.6, q.z), smoothstep(-0.05, 0.15, q.y));
   // ---- and out into the world: off the rim, its rays drawn together where they would cross ----
@@ -713,6 +719,9 @@ uniform sampler2D uLut;
 #ifdef WET
 uniform vec4 uWetK;   // how high over the water it is wet (m), how much darker that leaves it, how it shines, how green the film on it is low down
 uniform vec3 uWaterC; // what the water throws up under it
+#ifdef ABYSS
+uniform sampler2D uPools; // (among the pools down in a gorge: -, how high water falls past there (m; -99: none does), -, how high it stands (m): cascade.js)
+#endif
 #endif
 #ifdef HOT
 uniform vec4 uMagK;
@@ -721,6 +730,9 @@ uniform vec2 uMagRow;
 #ifdef SHEET
 uniform highp sampler2D uSheetA;
 uniform sampler2D uSheetB;
+#ifdef SPRAY
+uniform vec4 uFall; // (where a river falls over it: -, -, x, z: cliff.js)
+#endif
 #else
 uniform highp sampler2DArray uSkinA;
 uniform sampler2DArray uSkinB;
@@ -764,6 +776,18 @@ out vec4 o;
 #endif
 vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
 // how much of the light gets past the rocks to p, facing n: none where one stands higher on the same ray (uFormS)
+#if defined(SPRAY) || defined(MASS)
+const vec2 SHY = vec2(0.3, 0.9); // (a high wall of many ledges: it would comb itself with shade)
+#elif defined(WET) && defined(ABYSS)
+const vec2 SHY = vec2(0.04, 0.34); // (among the pools of a gorge the rocks are steep, and lie further apart in the light's picture)
+#else
+const vec2 SHY = vec2(0.02, 0.12);
+#endif
+#ifdef MASS
+#define SUNK smoothstep(0.42, 0.8, S.a) // (little of it gets down into a crack, that the light's picture is too coarse to know of)
+#else
+#define SUNK 1.0
+#endif
 float stoneSun(vec3 p, vec3 n) {
 #ifdef SHEET
   p += n * 0.05;
@@ -776,7 +800,7 @@ float stoneSun(vec3 p, vec3 n) {
   int k = LOOP_N(uFormS, 9);
   for (int i = 0; i < k; i++) {
     int a = i % 3, b = i / 3;
-    s += (a == 0 ? w0.x : a == 1 ? w1.x : w2.x) * (b == 0 ? w0.y : b == 1 ? w1.y : w2.y) * smoothstep(0.02, 0.12, texelFetch(uFormS, ivec2(m) + ivec2(a, b) - 1, 0).r - p.y);
+    s += (a == 0 ? w0.x : a == 1 ? w1.x : w2.x) * (b == 0 ? w0.y : b == 1 ? w1.y : w2.y) * smoothstep(SHY.x, SHY.y, texelFetch(uFormS, ivec2(m) + ivec2(a, b) - 1, 0).r - p.y);
   }
   return 1.0 - s * inside(uv, 0.01);
 }
@@ -841,8 +865,22 @@ void main() {
   float up = vWP.y - vF.y, h = vC.w;
 #ifdef WET
   // (in the water it stands on that, not on the bed)
-  float over = vWP.y - uMarsh.y, onLand = uMarsh.x > 0.0 ? smoothstep(-0.01, 0.05, vF.y - uMarsh.y) : 1.0;
+#ifdef ABYSS
+  // (what stands down in the gorge stands in the water there; and where water falls past it, it is wet as high as that)
+  float sea = uMarsh.y, fell = 0.0;
+  if (vWP.y < -1.2) {
+    vec4 po = texelFetch(uPools, ivec2(clamp((vWP.xz + n1.xz * 0.34 + 0.3 * (vec2(M.x, M.w) - 0.5)) / 44.0 + 0.5, 0.001, 0.999) * vec2(textureSize(uPools, 0))), 0);
+    sea = po.a < -90.0 ? -uAbyss.w : po.a;
+    fell = smoothstep(0.5, -0.7, vWP.y - po.g + 0.8 * (M.y - 0.5));
+  }
+#else
+#define sea uMarsh.y
+#endif
+  float over = vWP.y - sea, onLand = uMarsh.x > 0.0 ? smoothstep(-0.01, 0.05, vF.y - sea) : 1.0;
   float wTop = uWetK.x * (1.0 + 0.9 * (M.w - 0.5) + 0.8 * (M.y - 0.5)), wet = uMarsh.x > 0.0 ? smoothstep(wTop + 0.012, wTop - 0.012, over) : 0.0;
+#ifdef ABYSS
+  wet = max(wet, fell);
+#endif
   up = mix(over + 0.12, up, onLand);
 #endif
 #ifdef HOT
@@ -904,7 +942,7 @@ void main() {
   // (what stands in the light's way by the ground it would have met: the plants' shadows climb its foot)
   vec2 gr = vWP.xz - uFormL * max(up, 0.0) * uCastL;
   vec4 dyn = dynAt(gr);
-  float nl = dot(n, uSunDir), open = stoneSun(vWP, even), low = 1.0 - smoothstep(0.05, 0.4, up);
+  float nl = dot(n, uSunDir), open = stoneSun(vWP, even) * SUNK, low = 1.0 - smoothstep(0.05, 0.4, up);
 #ifdef LIES
   // ---- what lies on it: how deep here, how far over the stone's top this is; and whether it stands between this and the sun ----
   vec4 Y = lieSmooth(vWP.xz);
@@ -949,6 +987,11 @@ void main() {
   hue += bedHue;
 #endif
   vec3 c = mix(mix(rampAt(t - dim, uStoneR.x), rampAt(t - dim, uStoneR.y), uStoneK.z * smoothstep(0.12, 0.62, hue)), rampAt(t - dim, uStoneR.z), uStoneK.z * smoothstep(0.12, 0.62, -hue));
+#ifdef SPRAY
+  // (by the fall it is wet, and dark)
+  vec2 by = (vWP.xz - uFall.zw) / (1.06 * uFall.y);
+  c *= mix(vec3(1.0), vec3(0.56, 0.62, 0.7), 0.85 * exp(-dot(by, by)) * smoothstep(0.6, 3.0, -vWP.y));
+#endif
   // (what the ground round it throws up under it)
   float thrown = exp(-max(up, 0.0) / (0.35 + 0.25 * vB.y)) * clamp(0.62 - 0.6 * n.y, 0.0, 1.0);
 #ifdef WET
@@ -1059,7 +1102,7 @@ void main() {
   c = mix(c, rampAt(hot, uMagRow.x), glow);
 #endif
 #ifdef ABYSS
-  o = vec4(mix(deepAir(c, vWP), uBg, 0.35 * vF.x), 1.0);
+  o = vec4(mix(deepAir(c, vWP), uBg, (uAbyss2.z > 0.0 ? 1.0 : 0.35) * vF.x), 1.0); // (down among the pools it is no further off than all else there)
 #else
   o = vec4(mix(c, uBg, vF.x), 1.0 - 0.8 * glow * (1.0 - vF.x)); // (alpha: how much of it is light of its own)
 #endif
@@ -1378,5 +1421,253 @@ void main() {
   float grow = length(F.yz - F.x) / E;
   // (and round a small stone it all lies closer in)
   o = vec4(max(0.6 - F.x / max(grow, 0.35 / max(vB.x, vB.z)) * mix(6.0, 1.0, smoothstep(0.03, 0.5, vB.y)), 0.0), 0.0, 0.0, 1.0);
+}
+`
+
+// ---- the Rocky Falls' ridges: many skins of rock in one picture, in bands (massif.js) -----------------------------------------
+// uCols: two rows to a band, a column to each of its texels: where on the skin's line and which way is out there; how high the turf lies there, how far down it goes from that, how far in its rays start (m), which row of uBins
+export const MASS_BAND = 256
+const MASS = SHEET + /* glsl */ `
+#define BAND ${MASS_BAND}
+uniform highp sampler2D uCols;
+// (up over the turf, out)
+void massRay(float v, vec4 K, out vec2 from, out vec2 way) {
+  float turn = mix(1.5708, 0.68, clamp((v - 0.02) / 0.16, 0.0, 1.0)), d = clamp((v - 0.12) / 0.88, 0.0, 1.0);
+  way = vec2(sin(turn), cos(turn));
+  from = vec2(-0.7 - (max(K.y - 0.7, 0.1) + 0.81 * K.z) * d, -K.z);
+}
+`
+export const massShapeFrag = MASS + /* glsl */ `
+out vec4 o;
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+// broken faces (as cliffShapeFrag has them)
+float chip(vec3 p, int s) {
+  vec3 fl = floor(p), f = p - fl;
+  ivec3 i = ivec3(fl);
+  float sw = 0.0, sum = 0.0;
+  int n = LOOP_N(uForm, 27);
+  for (int k = 0; k < n; k++) {
+    ivec3 c = ivec3(k % 3, (k / 3) % 3, k / 9) - 1;
+    vec3 at = f - vec3(c) - 0.12 - 0.76 * vec3(fh(i + c, s), fh(i + c, s + 1), fh(i + c, s + 2));
+    vec3 g = vec3(fh(i + c, s + 3), fh(i + c, s + 4), fh(i + c, s + 5)) - 0.5;
+    float w = exp(-20.0 * dot(at, at));
+    sw += w;
+    sum += w * (dot(at, g / max(length(g), 0.05)) + 0.5 * (fh(i + c, s + 6) - 0.5));
+  }
+  return sum / max(sw, 1e-6);
+}
+void main() {
+  ivec2 t0 = ivec2(gl_FragCoord.xy);
+  int band = t0.y / BAND;
+  vec4 L = texelFetch(uCols, ivec2(t0.x, band * 2), 0), K = texelFetch(uCols, ivec2(t0.x, band * 2 + 1), 0);
+  if (K.w < 0.0) { o = vec4(0.0, -99.0, 0.0, 0.5); return; }
+  vec2 from, way;
+  massRay((float(t0.y - band * BAND) + 0.5) / float(BAND), K, from, way);
+  vec3 O = vec3(L.x + L.z * from.y, K.x + from.x, L.y + L.w * from.y), D = vec3(L.z * way.y, way.x, L.w * way.y);
+  // (nothing in it runs quite straight)
+  vec3 q0 = vec3(L.x, O.y + 0.8, L.y) + 60.0;
+  vec3 W1 = O + 0.34 * (vec3(fn(q0 * 0.36, 3), fn(q0 * 0.4 + 7.0, 5), fn(q0 * 0.36 + 13.0, 7)) - 0.5) + 0.13 * (vec3(fn(q0 * 1.3, 4), fn(q0 * 1.5 + 3.0, 6), fn(q0 * 1.3 + 9.0, 8)) - 0.5);
+  // ---- how far out the outermost of its pieces comes along the ray; and the wall they all stand in ----
+  float t = smin((-0.08 - from.x) / way.x, (-0.42 - from.y) / (way.y + 1e-4), 0.1), hash = 0.37, along = 0.0;
+  int bin = int(K.w + 0.5), nb = textureSize(uBins, 0).x, n = LOOP_N(uForm, 40);
+  for (int i = 0; i < n; i++) {
+    if (i >= nb) break;
+    float id0 = texelFetch(uBins, ivec2(i, bin), 0).r;
+    if (id0 < 0.0) break;
+    int id = int(id0 + 0.5);
+    vec4 I = texelFetch(uForm, ivec2(NCP, id), 0);
+    float a = -1e3, b = 1e3;
+    int m = LOOP_N(uForm, NCP);
+    for (int k = 0; k < m; k++) {
+      vec4 pl = texelFetch(uForm, ivec2(k, id), 0);
+      float d = pl.w - dot(pl.xyz, W1), r = dot(pl.xyz, D);
+      if (r > 1e-3) b = smin(b, d / r, I.z); else if (r < -1e-3) a = max(a, d / r); else if (d < 0.0) b = -1e3;
+    }
+    if (b > a && b > t && b < 900.0) { t = b; hash = I.w; along = I.x; }
+  }
+  // ---- its lesser joints: each piece parted into blocks, one standing back a little from the next, with a crack here and there between them ----
+  vec3 q = W1 + D * t;
+  float u = dot(q.xz, vec2(cos(along), sin(along))), wide = mix(0.8, 1.9, fract(hash * 17.3)), tall = mix(1.4, 3.4, fract(hash * 31.7));
+  float gx = (u + (fract(hash * 7.1) - 0.5) * 0.3 * q.y + 0.35 * (fn(q * 0.8 + 65.0, 11) - 0.5)) / wide + hash * 9.0;
+  int cx = int(floor(gx)), sd = int(hash * 977.0);
+  float gy = (q.y + (fract(hash * 11.3) - 0.5) * 0.4 * u + 0.3 * (fn(q * 0.7 + 75.0, 12) - 0.5)) / tall + 3.0 * ihash(ivec2(cx, sd));
+  int cy = int(floor(gy));
+  float b1 = ihash(ivec2(cx * 7 + cy * 31, sd + 5)), ex = min(fract(gx), 1.0 - fract(gx)) * wide, ey = min(fract(gy), 1.0 - fract(gy)) * tall, open1 = smoothstep(0.46, 0.62, fn(q * 0.9 + 91.0, 13));
+  open1 *= 1.0 - smoothstep(0.74, 0.9, way.x); // (none across the tops)
+  float in1 = 0.17 * b1 * b1 + 0.07 * open1 * (1.0 - smoothstep(0.0, 0.14, ex)) + 0.045 * open1 * (1.0 - smoothstep(0.0, 0.12, ey));
+  // ---- its beds: at the same heights in all of it, each standing back from the next by its own share; and the soft seam between two of them, worn out here and there ----
+  float bed = (q.y + 0.045 * q.x - 0.03 * q.z + 0.55 * (fn(q * 0.17 + 40.0, 31) - 0.5)) / 1.9 + 50.0, bf = fract(bed), under = (1.0 - bf) * 1.9;
+  in1 += 0.13 * ihash(ivec2(int(bed), 7)) + 0.09 * smoothstep(0.02, 0.07, under) * smoothstep(0.34, 0.12, under) * smoothstep(0.42, 0.6, fn(vec3(q.x, bed, q.z) * 0.42 + 23.0, 33));
+  // (hardly any of it up under the turf: that lies on it)
+  t -= (in1 + 0.1 * chip(q * 0.85 + 60.0, 21) + 0.035 * chip(q * 2.3 + 60.0, 22) + 0.08 * (fn(q * 0.55 + 60.0, 23) - 0.5)) * mix(0.25, 1.0, smoothstep(0.95, 0.75, way.x));
+  o = vec4(max(t, 0.02), 0.55 * hash + 0.45 * b1, 0.0, 0.0);
+}
+`
+// Then out into the world. Where a side of a piece lies along the rays the next one goes right past it, and one strip of the skin would have to cover all of that side, drawn out: so nowhere does it fall back
+// from one ray to the next by more than a slope (uCell: how far apart they start (m))
+export const massPlaceFrag = MASS + /* glsl */ `
+uniform highp sampler2D uWhere;
+uniform float uCell;
+out vec4 o;
+void main() {
+  ivec2 t0 = ivec2(gl_FragCoord.xy);
+  int band = t0.y / BAND, wide = textureSize(uWhere, 0).x - 1;
+  vec4 L = texelFetch(uCols, ivec2(t0.x, band * 2), 0), K = texelFetch(uCols, ivec2(t0.x, band * 2 + 1), 0);
+  if (K.w < 0.0) { o = vec4(0.0, -99.0, 0.0, 0.5); return; }
+  vec2 best = texelFetch(uWhere, t0, 0).rg;
+  float own = best.x;
+  int n = LOOP_N(uWhere, 48);
+  for (int i = 0; i < n; i++) {
+    int d = i / 2 + 1, x = t0.x + (i % 2 == 0 ? d : -d);
+    if (x < 0 || x > wide || texelFetch(uCols, ivec2(x, band * 2 + 1), 0).w < 0.0) continue;
+    vec2 a = texelFetch(uWhere, ivec2(x, t0.y), 0).rg;
+    a.x -= 2.0 * uCell * float(d);
+    if (a.x > best.x) best = a;
+  }
+  n = LOOP_N(uWhere, 20);
+  for (int i = 0; i < n; i++) {
+    int d = i / 2 + 1, y = t0.y + (i % 2 == 0 ? d : -d);
+    if (y < band * BAND || y > band * BAND + BAND - 1) continue;
+    vec2 a = texelFetch(uWhere, ivec2(t0.x, y), 0).rg;
+    a.x -= 3.0 * (K.y + 0.8) / float(BAND) * float(d);
+    if (a.x > best.x) best = a;
+  }
+  vec2 from, way;
+  massRay((float(t0.y - band * BAND) + 0.5) / float(BAND), K, from, way);
+  o = vec4(vec3(L.x + L.z * from.y, K.x + from.x, L.y + L.w * from.y) + vec3(L.z * way.y, way.x, L.w * way.y) * best.x, best.y + (best.x > own + 0.01 ? 2.0 : 0.0)); // (2 more: that is what it was drawn out to)
+}
+`
+const BANDED = LOOPS + /* glsl */ `
+#define BAND ${MASS_BAND}
+uniform highp sampler2D uWhere;
+ivec2 inBand(ivec2 t, int band) { return ivec2(clamp(t.x, 0, textureSize(uWhere, 0).x - 1), clamp(t.y, band * BAND, band * BAND + BAND - 1)); }
+`
+export const massSoftFrag = BANDED + /* glsl */ `
+out vec4 o;
+void main() {
+  ivec2 t = ivec2(gl_FragCoord.xy);
+  int band = t.y / BAND;
+  vec4 s = texelFetch(uWhere, t, 0);
+  if (s.a > 1.5) {
+    // (where it was drawn out it goes in small steps, as the edge it was drawn from does from texel to texel: evened out along that)
+    vec3 sum = vec3(0.0);
+    float w = 0.0;
+    int m = LOOP_N(uWhere, 63);
+    for (int i = 0; i < m; i++) {
+      ivec2 a = ivec2(i % 7 - 3, i / 7);
+      if (t.y - a.y < band * BAND || t.y + a.y > band * BAND + BAND - 1) continue;
+      vec4 p = texelFetch(uWhere, inBand(t + a, band), 0), q = texelFetch(uWhere, inBand(t - a, band), 0);
+      if (p.a < 1.5 || q.a < 1.5) continue;
+      float k = float(4 - abs(a.x)) * float(9 - a.y);
+      sum += k * (p.xyz + q.xyz);
+      w += 2.0 * k;
+    }
+    o = vec4(sum / max(w, 1.0), s.a - 2.0);
+    return;
+  }
+  s = vec4(0.0);
+  int m = LOOP_N(uWhere, 9);
+  for (int i = 0; i < m; i++) {
+    ivec2 a = ivec2(i % 3, i / 3) - 1;
+    s += float((2 - abs(a.x)) * (2 - abs(a.y))) / 16.0 * vec4(texelFetch(uWhere, inBand(t + a, band), 0).xyz, mod(texelFetch(uWhere, inBand(t + a, band), 0).a, 2.0));
+  }
+  o = s;
+}
+`
+export const massSkinFrag = MASS + /* glsl */ `
+uniform highp sampler2D uWhere;
+out vec4 o;
+int band;
+vec3 at(vec2 t) { ivec2 q = ivec2(t); return texelFetch(uWhere, ivec2(clamp(q.x, 0, textureSize(uWhere, 0).x - 1), clamp(q.y, band * BAND, band * BAND + BAND - 1)), 0).xyz; }
+void main() {
+  vec2 t = gl_FragCoord.xy;
+  band = int(t.y) / BAND;
+  vec4 L = texelFetch(uCols, ivec2(int(t.x), band * 2), 0), K = texelFetch(uCols, ivec2(int(t.x), band * 2 + 1), 0);
+  if (K.w < 0.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec3 p = at(t), dx = vec3(0.0), dy = vec3(0.0);
+  int n = LOOP_N(uWhere, 6);
+  for (int i = 0; i < n; i++) {
+    float k = float(i % 3) - 1.0, w = k == 0.0 ? 2.0 : 1.0;
+    if (i < 3) dx += w * (at(t + vec2(1.0, k)) - at(t + vec2(-1.0, k))); else dy += w * (at(t + vec2(k, 1.0)) - at(t + vec2(k, -1.0)));
+  }
+  vec2 from, way;
+  massRay((t.y - float(band * BAND)) / float(BAND), K, from, way);
+  vec3 D = vec3(L.z * way.y, way.x, L.w * way.y), c = cross(dx, dy), nr = length(c) > 1e-9 ? normalize(c) : D;
+  if (dot(nr, D) < 0.0) nr = -nr;
+  float bend = 0.0, all = 0.0, shut = 0.0, turn = 0.7;
+  n = LOOP_N(uWhere, 60);
+  for (int i = 0; i < n; i++) {
+    float q = (float(i) + 0.5) / 60.0, R = mix(1.5, 70.0, q * q);
+    vec3 v = at(t + R * vec2(cos(turn), sin(turn))) - p;
+    float l = length(v), up = dot(v, nr) / max(l, 1e-4);
+    turn += 2.39996;
+    if (i < 30) { float w = exp(-l * l * 60.0); bend += w * up; all += w; }
+    shut += max(up - 0.08, 0.0) * (1.0 - smoothstep(0.5, 2.0, l));
+  }
+  bend /= max(all, 9.0);
+  float edge = bend < 0.0 ? smoothstep(0.13, 0.45, -bend) : -smoothstep(0.1, 0.46, bend);
+  vec3 f = nr / (abs(nr.x) + abs(nr.y) + abs(nr.z));
+  vec2 g = f.y >= 0.0 ? f.xz : (1.0 - abs(f.zx)) * vec2(f.x >= 0.0 ? 1.0 : -1.0, f.z >= 0.0 ? 1.0 : -1.0);
+  o = vec4(g, edge, clamp(1.0 - 2.4 * shut / 60.0, 0.0, 1.0));
+}
+`
+export const massMarkFrag = SHEET + BANDED.replace(LOOPS, '') + /* glsl */ `
+out vec4 o;
+void main() {
+  ivec2 t = ivec2(gl_FragCoord.xy);
+  int band = t.y / BAND;
+  vec4 P = texelFetch(uWhere, t, 0);
+  float tone = 0.0;
+  for (int i = 0; i < 9; i++) tone += texelFetch(uWhere, inBand(t + ivec2(i % 3, i / 3) - 1, band), 0).a / 9.0;
+  vec3 p = P.xyz + 60.0;
+  float broad = 0.5 * fn(p * 0.32, 151) + 0.5 * fn(p * 0.85 + 3.0, 152), fine = 0.62 * fn(p * 1.2, 153) + 0.38 * fn(p * 2.7 + 7.0, 154), down = fn(p * vec3(1.1, 0.12, 1.1), 155);
+  o = vec4(clamp(tone, 0.0, 1.0), clamp(vec3(broad, down, fine) * 1.7 - 0.35, 0.0, 1.0));
+}
+`
+// its mesh points (a: how far down that skin goes)
+export const massMeshFrag = BANDED + /* glsl */ `
+uniform highp sampler2D uCols;
+out vec4 o;
+void main() {
+  ivec2 t = ivec2(gl_FragCoord.xy) * 4;
+  int band = t.y / BAND;
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 9; i++) s += (i == 4 ? 4.0 : i % 2 == 1 ? 2.0 : 1.0) / 16.0 * texelFetch(uWhere, inBand(t + ivec2(i % 3, i / 3) - 1, band), 0).xyz;
+  vec4 K = texelFetch(uCols, ivec2(t.x, band * 2 + 1), 0);
+  o = vec4(s, K.x - K.y);
+}
+`
+export const massVert = FIELDS + /* glsl */ `
+out vec3 vWP, vF, vP, vQ;
+out vec2 vE;
+out vec4 vLand;
+void main() {
+  vQ = vWP = position;
+  vE = uv;
+  vF = vec3(fogAt(position), position.y - 2.0, 0.5);
+  vP = vec3(0.0);
+  vLand = vec4(0.0, 1.0, 0.0, 9.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}
+`
+export const massLayVert = /* glsl */ `
+in float foot;
+uniform vec2 uFormL;
+uniform vec4 uFormSR;
+out float vH;
+void main() {
+  vec3 w = position;
+  // (under a low sun it does not cast all of its height, as the rocks do not)
+  w.y = min(w.y, foot + max(w.y - foot, 0.0) * mix(1.0, 0.62, smoothstep(0.9, 2.2, length(uFormL))));
+  vH = w.y;
+  gl_Position = vec4((w.xz - uFormL * w.y - uFormSR.xy) / uFormSR.zw * 2.0 - 1.0, 0.0, 1.0);
+}
+`
+export const massTopVert = /* glsl */ `
+uniform vec4 uTopR;
+out float vH;
+void main() {
+  vH = position.y;
+  gl_Position = vec4((position.xz - uTopR.xy) / uTopR.zw * 2.0 - 1.0, 0.0, 1.0);
 }
 `

@@ -26,6 +26,9 @@ import * as THREE from 'three'
 import { streamC, streamDC, streamDDC, streamHW, courseNow } from './fields.js'
 import { RIMN } from './stones.js'
 
+const edgeAt = () => (courseNow().lip ?? 1e3) + 0.1
+// (and whether (x, z) is over it: the edge lies square across the water, whichever way that runs)
+const over = (x, z) => { const e = edgeAt(); if (x < e - 2) return false; const s = streamDC(x); return x + ((z - streamC(x)) * s) / (1 + s * s) > e }
 const ROCK_STEP = 0.85 // the rocks are kept by where along the creek they lie, in stretches this long (m)
 const TAU = Math.PI * 2
 const fract = (x) => x - Math.floor(x)
@@ -445,7 +448,7 @@ export function createCurrent(rim) {
           // (It lasted twice as long in slack water, and grew there: a thick white raft behind every rock.)
           p.age[i] += dt * (0.85 + 0.35 * Math.min(Math.hypot(ux, uz) / 0.7, 1.6) + K.crowd * Math.min(p.crowd[i], 6))
         }
-        if (p.age[i] > p.life[i] || p.x[i] < S.x0 - 3 || p.x[i] > S.x1 + 3) { kill(p, i); continue }
+        if (p.age[i] > p.life[i] || p.x[i] < S.x0 - 3 || p.x[i] > S.x1 + 3 || over(p.x[i], p.z[i])) { kill(p, i); continue }
         i++
       }
     }
@@ -510,7 +513,7 @@ export function createCurrent(rim) {
     const s = Math.min(Math.max(level / 0.28, 0), 1)
     S.edge = 0.9 * (0.5 - Math.sin(Math.asin(1 - 2 * s) / 3))
     const jump = !S.on || Math.abs(fx - S.fx) > 12 || t < S.t - 1e-6 || t - S.t > 2
-    const x0 = fx - K.back, x1 = fx + K.ahead
+    const x0 = fx - K.back, x1 = Math.min(fx + K.ahead, edgeAt()) // (over the Rocky Falls' edge nothing floats)
     if (jump) {
       S.fx = fx; S.x0 = x0; S.x1 = x1
       tableFor(x0, x1)

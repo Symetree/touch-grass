@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import { tfbm, tnoise } from './fields.js'
+import { COURSES } from './shaders.js'
 import { SHAPES, SHAPE, STONES, CRUSTS, relight } from './rockkinds.js'
-import { valeFoot } from './valley.js'
+import { valeFoot, lineOf } from './valley.js'
+import { cascadeOf, CASC } from './cascade.js'
 import { keyAt, overcast, oklab, fromOklab, COAST, DESERT, WINTER, RED_SAND } from './daylight.js'
 import { turn } from './species.js'
 
-// The rocky maps: the Rocky Meadow, the Rocky Highland, the Rocky Dunes and the Rocky Snow. Each is laid out here, in numbers, as the map
+// The rocky maps: the Rocky Meadow, the Rocky Highland, the Rocky Falls, the Rocky Dunes and the Rocky Snow. Each is laid out here, in numbers, as the map
 // is opened: its land, with more rise and fall than the other maps have, and every rock on it. stones.js makes and draws the rocks,
 // and the shaders read the land from the plan (cragPlan).
 //
@@ -32,19 +34,23 @@ const rng = (s) => () => { // (mulberry32)
 const LOOK = (r) => 0.36 * Math.hypot(r, 3) - 0.05
 const WIND = [Math.cos(25 * D), Math.sin(25 * D)] // (as P.wind.dirDeg)
 
-// ---- the four of them ----------------------------------------------------------------------------------------
+// ---- the five of them ----------------------------------------------------------------------------------------
 // hills: { at, r: [half length, half width], turn (degrees), h: how many steps over the middle it is (less than 0: under it), flat: the share of it that is its top }. dunes: the same, of
 //   sand and in m, their steep sides downwind
 // scarps: the steps: { at: how many steps over the middle (or under it) the land breaks, rise: by how much (m), share: how much of its length is rock, of: what stands there, over: how much
 //   taller that is than the step }; keep: how much the land goes on rising from one step to the next (m); roll: how it rolls all over (m); lie: how steeply the ground can lie (m for
 //   each m along) where rock holds it
-// edge: where the land ends, in a sheer drop (frost has it: cliff.js, valley.js); look: how high the land may stand r m from the middle (LOOK); stacks: great rocks beyond the edge; wide: the window of the rocks' shadows (m)
+// river: one that runs across it (falls has it)
+// edge: where the land ends, in a sheer drop (falls and frost have it: cliff.js, valley.js); look: how high the land may stand r m from the middle (LOOK); stacks: great rocks beyond the edge; wide: the window of the rocks' shadows (m)
 // pave: rock that lies bare in the ground, hardly standing out of it { n, H, of, out: how much of it does (share) }
 // big: rocks placed one by one: { of, at, H, face (degrees: which way its front looks; none: any), lean, sink }
 // families: { at, H, of, n: how many smaller ones round it, near: how close }; strew: single stones over the land { n, H: [from, to], of, by: how much they keep to the rocks }
-// grass(x, z, slope, rocky, h): how well grass grows (0..1); sward: [how short it is where it grows worst (its share), how much gravel lies in the bare ground]
+// grass(x, z, slope, rocky, h, damp, inland, river): how well grass grows (0..1; inland, river: how far from the edge and from the water, m); sward: [how short it is where it grows worst (its share), how much gravel lies in the bare ground]
 // stone, crusts: which of STONES and CRUSTS; coats: what lies on it, lowest first (COATS; the last lies deep m thick where that is given); moss: a rock's usual share of the first of them;
 // foot: what the ground throws up under them; k: how far their faces differ in tone, how much of the other hues there is, how plainly its tones part; lit: whose ground tells the hour's light
+// (the Rocky Falls are laid out as whoever looks at the fall sees them: u toward them, v to their right, m from the middle)
+const FALL_WAY = COURSES.falls.way, uv = (u, v) => [u * FALL_WAY[0] + v * FALL_WAY[1], u * FALL_WAY[1] - v * FALL_WAY[0]]
+const SEEPS = (({ arm: { at, w, end }, side }) => [1, -1].flatMap((s) => { const k = s > 0 ? 1 : 1 / 0.82; return [{ at: uv(end, s * k * at[3]), y: -0.02, way: FALL_WAY, half: w[1] * k }, { at: uv(side.at[0], s * side.at[1]), y: -0.02, way: uv(side.way[0], s * side.way[1]), half: side.w }] }))(COURSES.falls)
 export const CRAGS = {
   // A green dell among pale limestone: ledges with grass on their backs and moss on their tops, boulders ice has left on the turf
   crag: {
@@ -120,6 +126,89 @@ export const CRAGS = {
     strew: { n: 230, H: [0.05, 0.32], of: ['shard0', 'shard1', 'shard2', 'cobble1'], by: 0.8 },
     grass: (x, z, slope, rocky) => 0.36 + 0.9 * (tfbm(x * 0.21 + 31, z * 0.21 + 8) - 0.42) * 1.6 + 0.35 * (tnoise(x * 0.9 + 4, z * 0.9 + 12) - 0.5) - 0.35 * sstep(0.5, 1.1, slope) - 0.42 * rocky,
     moss: 0.3,
+  },
+  // A horseshoe of falls: a river comes over the rim of a green plateau into a broad pool, and from there goes down on all sides of a basin, from pool to pool, between islets of rock with turf on their heads (cascade.js, falls.js)
+  falls: {
+    seed: 71, stone: 'gorge', crusts: ['mint', 'iron'], coats: [['moss', 1, { up: 0.95, broad: 0.8, line: 0.7 }], ['lichen', 0.7], ['spots', 0.6]], foot: [0.94, 1.0, 0.8], k: [0.07, 0.8, 0.6], sward: [0.4, 0.8], lit: COAST, wide: 64,
+    soil: ['#1f2133', '#33313f', '#4c4548', '#6b5f55', '#8c7c66', '#ad9b7e', '#cbb999', '#e6d8ba'], mossy: ['#1b2f24', '#2f4a2b', '#4c6a33', '#6f8b3d', '#95aa4c', '#b9c765', '#d7de8f', '#eef0c0'],
+    leafy: ['#0f2a30', '#1a413f', '#26583f', '#3a7440', '#5b9243', '#86ae4c', '#b3cb6c', '#dbe59c'], // (its bushes' and pines': bushes.js)
+    roll: 0.9, keep: 0.9, lie: 1.2, look: (r) => 0.3 * Math.hypot(r, 3) - 0.35,
+    // its river (COURSES in shaders.js): how deep; its boulders, by how far along (x) and across (-1 .. 1: from bank to bank) they stand, and how high over the water
+    river: { course: 'falls', deep: 0.75, stones: [[-22.6, 0.3, 0.42], [-18.6, -0.55, 0.34]] }, // (none near the edge: the water runs faster and faster toward that, and has swept its bed clean)
+    // its edge, from above: along one side of the gorge, round behind the falls in a bowl, and out along the other
+    edge: {
+      at: [uv(96, -190), uv(78, -110), uv(58, -66), uv(43, -44), uv(30, -33), uv(20, -27), uv(12, -23.4), uv(5, -21), uv(-3, -18.6), uv(-8.1, -16.4), uv(-12.2, -12.3), uv(-14.0, -10.4), uv(-14.2, -6), uv(-14.4, -2.8), uv(-14.4, 0), uv(-14.4, 2.8), uv(-14.2, 6), uv(-14.0, 9), uv(-12.1, 12.4), uv(-8.1, 16.4), uv(-2.6, 18.6), uv(5, 21), uv(12, 23.4), uv(20, 27), uv(30, 33.5), uv(42, 45), uv(57, 67), uv(76, 110), uv(94, 190), uv(-160, 160), uv(-160, -160)],
+      deep: 24, vale: 11.2, turf: true,
+      seeps: SEEPS, // (where the river's arms go over it, and the rivers beside it)
+      pool: { at: uv(-2, 0), r: [6, 7] }, plunge: uv(-5.6, -3.4),
+      below: { at: [uv(-3.0, 0.2), uv(8, 1), uv(20, 2), uv(28, 7.4), uv(40, 5.4), uv(60, 10), uv(90, 5), uv(130, 10)], wide: [5, 4, 3, 2.5, 2.6, 3, 3.4, 3.6] },
+      low: {
+        end: 19.6, // (how far from the middle that land ends as well (m): there the water falls once more, into the mist)
+        // (u: the way the river goes over; v: to the right of whoever faces it. The lowest pools first)
+        cascade: {
+          basin: { y: -11.2, deep: 2.0 },
+          pools: [
+            { y: -10.2, blobs: [[uv(9.0, -4.0), [2.3, 4.2], 0], [uv(9.4, -8.2), [2.3, 3.0]]] },
+            { y: -9.4, blobs: [[uv(2.0, -6.0), [1.7, 1.9], 0], [uv(2.4, -8.4), [1.4, 1.8]]] },
+            { y: -8.4, blobs: [[uv(-0.7, 6.4), [1.7, 2.0], 0], [uv(-1.3, 8.4), [1.7, 1.8]]] },
+            { y: -8.4, blobs: [[uv(5.6, 12.4), [2.7, 3.2], 0], [uv(5.8, 17.4), [2.8, 2.8]], [uv(3.4, 14.0), [2, 3]]] },
+            { y: -7.2, blobs: [[uv(2.2, -13.0), [3.7, 4.4], 0], [uv(6.8, -12.8), [3.4, 3.6], 0], [uv(4.2, -18), [5.4, 4]]] },
+            { y: -6.6, blobs: [[uv(1.4, 16.6), [2.8, 3.8], 0]] },
+            { y: -6.2, blobs: [[uv(-4.9, 3.7), [1.4, 1.5], 0]] },
+            { y: -5.6, blobs: [[uv(-2.9, 10.4), [1.6, 1.7], 0]] },
+            { y: -4.2, blobs: [[uv(-11.8, 0), [5.8, 12], 0], [uv(-8.6, 9.4), [4.1, 5.2], 0], [uv(-8.4, -10.4), [4.4, 5.0], 0], [uv(-10.2, 13.4), [5.8, 7], 0], [uv(-10.2, -13.4), [5.8, 7], 0], [uv(-6.6, 17.6), [5.4, 3.8]], [uv(-6.6, -17.6), [5.4, 3.8]]], bites: [[uv(-3.2, -2.7), [5.0, 5.7], 0]] },
+          ],
+          // (what comes down over the rim, and where the basin runs out)
+          plants: { seed: 3, n: 64, first: [[uv(-15.4, -4.35), 'bush', 0.95, 1.15], [uv(-15.5, 4.35), 'bush', 0.9, 1.05], [uv(-14.6, -10.7), 'bush', 0.95, 1.15], [uv(-14.6, 9.5), 'bush', 1.05, 1.3]] }, // (along the rim: backdropOf. First those that stand between the falls)
+          into: [{ at: uv(-12.2, 0), way: FALL_WAY, half: 3.3, reach: 1.6 }, ...SEEPS.map((q) => ({ at: [q.at[0] + 1.9 * q.way[0], q.at[1] + 1.9 * q.way[1]], way: q.way, half: q.half, reach: 1.3 }))],
+          out: [{ at: uv(18, 7.6), half: 3.0 }],
+          // Its rock: a few long ridges, each of two or three broad levels of turf that step down toward the gorge. They hold the water in; wherever none does, it goes over (cascade.js)
+          ridges: [
+            // the two that part the lake's water, and one off in the quiet
+            [{ top: -3.4, blobs: [[uv(-10.2, -1.5), [1.5, 1.7]], [uv(-8.2, -1.7), [1.5, 1.35]]] }],
+            [{ top: -3.4, blobs: [[uv(-8.5, 2.95), [1.3, 1.45]], [uv(-6.7, 2.4), [1.4, 1.0]]] }, { top: -5.3, blobs: [[uv(-5.5, 2.5), [1.0, 0.75]]] }],
+            [{ top: -3.6, blobs: [[uv(-8.3, -11.4), [1.2, 1.4], 60]] }],
+            // the first on the right
+            [{ top: -3.4, blobs: [[uv(-4.7, 7.9), [1.5, 1.8], -50], [uv(-3.9, 6.1), [1.6, 1.5], -62]] }, { top: -5.7, blobs: [[uv(-2.6, 4.7), [1.3, 1.4], -62]] }, { top: -8.0, blobs: [[uv(-1.7, 3.5), [1.1, 1.2], -62]] }],
+            // the second, the longest
+            [{ top: -3.4, blobs: [[uv(-2.2, 13.6), [1.8, 2.1], -55]] }, { top: -4.8, blobs: [[uv(0.0, 12.0), [2.0, 2.0], -55], [uv(0.9, 10.3), [2.0, 2.0], -55]] }, { top: -6.9, blobs: [[uv(2.3, 8.3), [1.5, 1.6], -55]] }, { top: -9.1, blobs: [[uv(3.0, 6.3), [1.3, 1.3], -55]] }],
+            // at the side on the right
+            [{ top: -7.5, blobs: [[uv(6.1, 9.8), [1.3, 1.2], -20]] }],
+            [{ top: -6.9, blobs: [[uv(9.6, 13.7), [2.1, 2.2], -30], [uv(9.2, 17.4), [2.2, 2.8]]] }, { top: -9.2, blobs: [[uv(12.6, 12.0), [1.7, 1.9], -60], [uv(14.2, 14.2), [2.3, 2.6], -40]] }],
+            [{ top: -5.6, blobs: [[uv(4.0, 18.4), [1.6, 2.2]]] }],
+            // the back on the left
+            [{ top: -3.5, blobs: [[uv(-3.4, -13.6), [1.9, 2.4], 70], [uv(-2.7, -10.8), [2.1, 2.1], 73]] }, { top: -5.4, blobs: [[uv(-1.75, -8.1), [1.75, 1.8], 73], [uv(-0.9, -6.2), [1.5, 1.4], 73], [uv(-0.3, -8.6), [1.5, 2.2], 0]] }, { top: -7.6, blobs: [[uv(-0.1, -5.0), [1.4, 1.4], 60]] }],
+            [{ top: -6.1, blobs: [[uv(3.0, -14.8), [1.5, 1.8]]] }],
+            // the great rock in the middle
+            [{ top: -6.3, blobs: [[uv(5.6, -8.7), [1.9, 2.0], 10]] }, { top: -8.0, blobs: [[uv(5.3, -6.2), [2.4, 2.4]], [uv(5.3, -2.3), [2.4, 2.8]]] }, { top: -9.6, blobs: [[uv(5.0, 0.7), [1.3, 1.3], 50]] }],
+            // and before it
+            [{ top: -9.0, blobs: [[uv(13.0, -5.0), [2.2, 4.4]], [uv(12.7, -9.8), [1.9, 2.6]], [uv(11.8, -1.6), [1.7, 1.6]]] }],
+            [{ top: -6.0, blobs: [[uv(10.4, -17.6), [2.4, 4.0]], [uv(11.2, -13.6), [2.0, 1.9]]] }, { top: -8.5, blobs: [[uv(13.6, -12.0), [1.7, 2.2], 20]] }],
+          ],
+          // boulders in its pools, a few, where the water is quiet, and none near an edge or where a fall comes down: how high out of it, how large
+          boulders: [
+            [uv(1.0, 0.9), 0.55, 0.85, 'wedge0'], [uv(1.5, -1.3), 0.3, 0.7, 'boulder1'], [uv(2.9, 1.6), 0.55, 0.72, 'boulder3'],
+            [uv(9.0, 4.4), 0.45, 0.95, 'boulder0'], [uv(10.4, 5.4), 0.2, 0.6, 'rolled1'], [uv(16.4, 1.6), 0.5, 1.0, 'boulder3'], [uv(12.2, 1.4), 0.25, 0.75, 'rolled1'],
+            [uv(5.0, -17.4), 0.35, 0.6, 'boulder1'], [uv(-0.6, 17.0), 0.4, 0.55, 'wedge0'], [uv(6.4, -15.4), 0.4, 0.8, 'boulder0'], [uv(4.9, -13.2), 0.2, 0.55, 'rolled1'], [uv(8.2, -5.6), 0.15, 0.5, 'boulder1'],
+            [uv(-9.6, 10.6), 0.2, 0.6, 'rolled1'], [uv(-8.6, 12.0), 0.35, 0.5, 'boulder1'], [uv(-6.6, 14.2), 0.18, 0.55, 'boulder3'],
+          ],
+        },
+      },
+    },
+    kit: ['crag1', 'hulk0', 'boulder0', 'boulder1', 'boulder2', 'boulder3', 'wedge0', 'rolled0', 'rolled1', 'cobble0', 'cobble1', 'shard0'], // (all its rocks are of: that has to be known before its land is laid out; one that is left out is found all the same, but then they are all made twice)
+    focus: -5.5, // how high the camera looks (m): the middle of the falls
+    sunAz: 100, sunWay: -1, // (its sun stands off to the left of whoever faces the falls and a little before them: the left cliff and the great fall under it are in blue shade, and the light is on the rocks and the falls to the right. It goes round the other way here, so that the evening's is on them all)
+    hills: [{ at: uv(-24, -13), r: [12, 9], turn: 24, h: 1.3, flat: 0.2 }, { at: uv(-23, 14), r: [12, 9], turn: -28, h: 1.1, flat: 0.25 }],
+    scarps: [],
+    pave: { n: 0, H: [0.6, 1.1], of: ['outcrop0', 'outcrop1', 'dome0', 'dome1'], out: [0.24, 0.42] },
+    talus: { of: ['wedge0'], n: 0, H: [0.2, 0.6] },
+    big: [{ of: 'crag1', at: uv(-20, 13), H: 1.9, sink: 0.15 }, { of: 'hulk0', at: uv(-19, -14), H: 2.0, sink: 0.15 }],
+    families: [],
+    familyOf: ['boulder0', 'boulder1', 'boulder2', 'boulder3', 'wedge0', 'rolled1'], smallOf: ['cobble0', 'cobble1', 'boulder2', 'shard1'],
+    strew: { n: 50, H: [0.07, 0.26], of: ['cobble0', 'cobble1', 'boulder2', 'shard0'], by: 0.85 },
+    // (tall on most of it; thinner and shorter toward the river and the edge, where moss and bare rock take over)
+    grass: (x, z, slope, rocky, h, damp, inland, river) => 1.12 - 0.85 * sstep(1.9, 0.25, river + 1.3 * (tnoise(x * 0.55 + 3, z * 0.55 + 5) - 0.5)) - 0.95 * sstep(2.9, 0.7, inland + 1.8 * (tnoise(x * 0.4 + 13, z * 0.4 + 2) - 0.5)) - 0.35 * sstep(0.6, 1.2, slope) - 0.4 * rocky * tnoise(x * 0.8 + 3, z * 0.8 + 5) - 0.6 * sstep(0.62, 0.74, tfbm(x * 0.17 + 8, z * 0.17 + 21)),
+    moss: 0.72,
   },
   // A bowl of orange sand between towering cliffs of bedded sandstone (canyon.js); at both its ends the sand winds on out of it, past a tower
   mesa: {
@@ -216,7 +305,7 @@ export const CRAGS = {
 // how a map's rocks are painted (stones.js: wear)
 export function cragLook(map, ROW) {
   const S = CRAGS[map]
-  return { rows: { stone: ROW.stone, stone2: ROW.stone2, stone3: ROW.stone3, crust: ROW.crust, crust2: ROW.crust2, moss: ROW.moss, cover: ROW.snow }, coats: S.coats, deep: S.deep ?? 0, k: S.k, foot: S.foot, meet: S.meet ?? 1, joins: true, as: S.sand ? 'sandy' : S.edge ? 'high' : 'dry', wets: Boolean(S.sand), seen: true } // (the Rocky Dunes have pools in the rain)
+  return { rows: { stone: ROW.stone, stone2: ROW.stone2, stone3: ROW.stone3, crust: ROW.crust, crust2: ROW.crust2, moss: ROW.moss, cover: ROW.snow }, coats: S.coats, deep: S.deep ?? 0, k: S.k, foot: S.foot, meet: S.meet ?? 1, joins: true, as: S.sand ? 'sandy' : S.river ? 'brink' : S.edge ? 'high' : 'dry', wets: Boolean(S.sand || S.river), seen: true, ...(S.river && { water: [0.74, 0.95, 1.02], wet: [0.17, 0.15, 0.3, 0.5] }) } // (the Rocky Dunes have pools in the rain)
 }
 // Their colours at this hour (rows of the ramp by name: species.js): as they are by day, in the light that this hour's ground lies in. clear: how clear the sky is;
 // grass: the grass's ramp now (moss turns with it, half the way)
@@ -228,7 +317,7 @@ export function cragRamps(P, map, hour, clear = 1, grass = null) {
   const stone = STONES[S.stone], mixed = (a, b, t) => a.map((c, i) => { const p = oklab(c), q = oklab(b[i]); return fromOklab(p.map((v, k) => lerp(v, q[k], t))) })
   // (tuft: its grass is dry, straw and olive, and stays that at every hour: as light as the hour's, in midday's hues by the hour's light. The hour's own turn green toward evening)
   const dry = S.tuft && at(turn(keyAt(P, 12, 1, 1, S.lit).palette, S.tuft), 0.12).map((c, i) => { const [L, a, b] = oklab(c), l = oklab(turn(grass, S.tuft)[i])[0], k = Math.min(l / Math.max(L, 0.01), 1); return fromOklab([l, a * k, b * k]) })
-  return { ...(dry && { stormgrass: dry }), stone: at(own(stone.ramp), stone.keep), stone2: at(own(stone.piles[0]), stone.keep), stone3: at(own(stone.piles[1]), stone.keep), crust: at(CRUSTS[S.crusts[0]]), crust2: at(CRUSTS[S.crusts[1]]), moss: grass ? mixed(at(CRUSTS.moss), grass, 0.45) : at(CRUSTS.moss), soil: at(S.soil ?? stone.ramp) }
+  return { ...(dry && { stormgrass: dry }), stone: at(own(stone.ramp), stone.keep), stone2: at(own(stone.piles[0]), stone.keep), stone3: at(own(stone.piles[1]), stone.keep), crust: at(CRUSTS[S.crusts[0]]), crust2: at(CRUSTS[S.crusts[1]]), ...(S.leafy && { lush: at(S.leafy) }), moss: S.mossy ? at(S.mossy) : grass ? mixed(at(CRUSTS.moss), grass, 0.45) : at(CRUSTS.moss), soil: at(S.soil ?? stone.ramp) }
 }
 
 // The Rocky Dunes' own hour k (keyAt, of the Dunes'), changed in place: its sand, and the air over that
@@ -263,7 +352,7 @@ export function cragVeg(x, z) {
 function rimOf(at, size) {
   const n = at.length, pts = []
   for (let i = 0; i < n; i++) {
-    const [p, q, r, s] = [at[(i + n - 1) % n], at[i], at[(i + 1) % n], at[(i + 2) % n]], m = Math.ceil(Math.hypot(r[0] - q[0], r[1] - q[1]) / 0.35)
+    const [p, q, r, s] = [at[(i + n - 1) % n], at[i], at[(i + 1) % n], at[(i + 2) % n]], m = Math.ceil(Math.hypot(r[0] - q[0], r[1] - q[1]) / (Math.min(Math.hypot(...q), Math.hypot(...r)) < 36 ? 0.35 : 4))
     for (let k = 0; k < m; k++) { const t = k / m; pts.push([0, 1].map((c) => 0.5 * (2 * q[c] + (r[c] - p[c]) * t + (2 * p[c] - 5 * q[c] + 4 * r[c] - s[c]) * t * t + (3 * q[c] - p[c] - 3 * r[c] + s[c]) * t * t * t))) }
   }
   // (uneven, as rock breaks)
@@ -286,12 +375,65 @@ function rimOf(at, size) {
   return { line, inland }
 }
 const giant = (name) => SHAPES[SHAPE[name]].size === 'giant'
-export const crags = { tex: null, map: '', rocks: [], stacks: [], kit: [], spec: null, inland: null, rim: null, lip: null }
+// A river's bed and its banks (falls), carved into the land: its course is one of COURSES (shaders.js), which all that has to do with its water goes by too. As the Stream's (streamH in fields.js), but that it
+// shoals toward the edge it falls over
+export function channelOf(R) {
+  const c = COURSES[R.course], sum = (f) => f(0) + f(1) + f(2)
+  const line = (x) => sum((i) => c.a[i] * Math.sin(c.k[i] * x + c.p[i])) + c.mid, slope = (x) => sum((i) => c.a[i] * c.k[i] * Math.cos(c.k[i] * x + c.p[i])), curl = (x) => -sum((i) => c.a[i] * c.k[i] ** 2 * Math.sin(c.k[i] * x + c.p[i]))
+  const half = (x) => (c.w + c.wa[0] * Math.sin(c.wk[0] * x + c.wp[0]) + c.wa[1] * Math.sin(c.wk[1] * x + c.wp[1])) * lerp(1, c.narrow, sstep(c.lip - 4, c.lip, x))
+  // how far off its middle line (x, z) is (m, + on the flow's left), and how far outside the water
+  const across = (x, z) => { const dc = slope(x), ac = (z - line(x)) / Math.sqrt(1 + dc * dc); return [ac, Math.abs(ac) - half(x), dc] }
+  // the arms that part from it, one to each side: how far outside that a place lies, and half its width there (armAt in shaders.js)
+  const arm = (x, z) => {
+    if (!c.arm) return [99, 1]
+    const [u0, u1, v0, v1] = c.arm.at, u = x * c.way[0] + z * c.way[1], v0s = x * c.way[1] - z * c.way[0], v = v0s < 0 ? -0.82 * v0s : v0s, s = clamp((u - u0) / (u1 - u0)), k = s * s * (3 - 2 * s), dc = (6 * s * (1 - s) * (v1 - v0)) / (u1 - u0), w = lerp(c.arm.w[0], c.arm.w[1], k)
+    const e = Math.abs(v - lerp(v0, v1, k)) / Math.sqrt(1 + dc * dc) - w + Math.max(u0 - u, 0)
+    // (and the rivers beside it)
+    const [su, sv] = c.side.way, qu = u - c.side.at[0], qv = Math.abs(v0s) - c.side.at[1], on = qu * su + qv * sv, ws = c.side.w + 0.22 * Math.sin(0.55 * on + 1), es = Math.abs(qu * sv - qv * su) - ws + Math.max(on - 1.5, 0)
+    return es < e ? [es, ws] : [e, w]
+  }
+  return {
+    lip: c.lip, line, slope, half, across, arm,
+    off: (x, z) => Math.min(across(x, z)[1], arm(x, z)[0]),
+    land(x, z, h0) {
+      const h = this.main(x, z, h0), [e, w] = arm(x, z)
+      if (e < 0) return Math.min(h, -0.42 * Math.pow(Math.max(1 - (1 + e / w) ** 2, 0), 0.8))
+      return lerp(Math.min(h, 0.16 * sstep(0, 0.6, e)), h, sstep(0.25, 1.9, e))
+    },
+    main(x, z, h) {
+      const [ac, e, dc] = across(x, z), hw = half(x), px = x + CRAG_LAND[0], pz = z + CRAG_LAND[1]
+      if (e < 0) {
+        const c2 = -2.4 * curl(x) * Math.pow(1 + dc * dc, -1.5), bend = c2 / Math.sqrt(1 + c2 * c2), q = clamp(ac / hw, -1, 1), t = 0.4 * bend, k = q > t ? (q - t) / (1 - t) : (t - q) / (1 + t), bar = Math.abs(bend) * sstep(0, 0.35, (t - q) * Math.sign(bend))
+        return -R.deep * (0.8 + 0.34 * Math.abs(bend)) * lerp(1, 0.5, sstep(c.lip - 2.4, c.lip - 0.5, x)) * Math.pow(Math.max(1 - k * k, 0), 0.8 + 0.9 * bar) + (tfbm(px * 0.9 + 3, pz * 0.9 + 1) - 0.5) * 0.08 * (1 - sstep(0.6, 1, k))
+      }
+      // (low, round banks, here right at the water, there a step back)
+      const bank = (0.2 + 0.22 * tnoise(px * 0.5 + 9, pz * 0.5 + 4)) * sstep(0, 0.6 + 0.6 * tnoise(px * 0.34 + 2, pz * 0.34 + 31), e)
+      return lerp(bank, Math.max(h, bank), sstep(0.35, 3.2, e))
+    },
+  }
+}
+// low: what a river's fall comes down to is land one plays on as well: pools and islets (cascade.js). tops(kit, rocks, half, n): how high some rocks stand, seen from above (stones.js); massif(cascade, ..): its ridges, and how high they do (massif.js; main.js puts both here)
+// What grows along the rim over the falls (bushes.js), as a backdrop to them: heaps of bushes a little back from its edge, lower ones before them, and pines behind; here close, there with a gap. None in the way of the
+// water, and only low ones where the camera looks out over it from behind. way: which way the river falls
+function backdropOf({ seed = 3, n = 60, first = [] }, { way, inland, river }) {
+  const r = rng(seed), list = [...first], among1 = (a, b) => lerp(a, b, r())
+  for (let t = 0; t < 9000 && list.length < n; t++) {
+    const x = among1(-34, 34), z = among1(-34, 34), d = inland(x, z), far = Math.hypot(x, z), v = Math.abs(x * way[1] - z * way[0])
+    if (d < 0.5 || d > 5.5 || far > 33 || x * way[0] + z * way[1] > 21) continue
+    const over = sstep(8, 13, v), pine = d > 1.5 && over > 0.5 && r() < 0.3, R = pine ? among1(0.65, 1.0) : d < 1.5 ? among1(0.55, 1.0) : among1(1.0, 1.85), h = pine ? R * among1(3.6, 4.3) : Math.min(R * among1(0.95, 1.2), lerp(1.1, 9, over))
+    if (d < 0.55 * R || river.off(x, z) < 0.62 * R + 0.3 || r() > sstep(0.36, 0.56, tfbm(x * 0.21 + 5, z * 0.21 + 9))) continue
+    if (list.some(([[a, b], kind, q]) => Math.hypot(a - x, b - z) < (kind === 'pine' || pine ? 0.75 : 0.62) * (q + R))) continue
+    list.push([[x, z], pine ? 'pine' : 'bush', R, h, pine || h < 1.3 ? {} : { stems: 2 + Math.floor(2 * r()) }])
+  }
+  return list
+}
+
+export const crags = { tops: null, massif: null, cascade: null, low: null, lowTex: null, tex: null, map: '', rocks: [], stacks: [], kit: [], spec: null, inland: null, rim: null, lip: null, river: null, breaks: [] }
 export function openCrag(map) {
   if (crags.map === map) return crags
   const S = CRAGS[map], n = CRAG.n, size = CRAG.size, cell = size / n, r01 = rng(S.seed * 7919), at = (i) => (i + 0.5) * cell - size / 2
-  const ring = S.edge ?? S.canyon, rim = ring ? rimOf(ring.at, size) : null, inland = rim ? rim.inland : () => 99, bowl = S.canyon ? bowlOf(S.canyon, inland) : null // (inland: in a canyon, how far out from the foot of its cliffs)
-  const soft = new Float32Array(n * n), rest = new Float32Array(n * n), data = new Float32Array(n * n * 4)
+  const ring = S.edge ?? S.canyon, rim = ring ? rimOf(ring.at, size) : null, inland = rim ? rim.inland : () => 99, bowl = S.canyon ? bowlOf(S.canyon, inland) : null, river = S.river ? channelOf(S.river) : null // (inland: in a canyon, how far out from the foot of its cliffs)
+  const soft = new Float32Array(n * n), rest = new Float32Array(n * n), data = new Float32Array(n * n * 4), rocks = []
   // ---- the soft land: how many steps up it is, and what else there is to it (m) ----
   const hills = S.hills.map((o) => ({ ...o, c: Math.cos((o.turn ?? 0) * D), s: Math.sin((o.turn ?? 0) * D) }))
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -360,11 +502,23 @@ export function openCrag(map) {
   // (the middle stands at 0, as the other maps' lands do; what is higher keeps under what is looked over from there)
   const mid = H[(n / 2) * n + n / 2]
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = smin(H[j * n + i] - mid, (S.look ?? LOOK)(S.look ? Math.max(Math.hypot(at(i), at(j)), 2.4) : Math.hypot(at(i), at(j))) - (S.look ? 0 : 0.5), 0.9)
+  if (river) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = river.land(at(i), at(j), H[j * n + i] + 0.45)
+  // (and what lies under its rim: from there on the land is that. It is laid out round the rock that stands there, and by how high that does)
+  const low = S.edge?.low ? cascadeOf(S.edge.low.cascade, { way: FALL_WAY, vale: S.edge.vale, inland, end: endOf(S.edge) }) : null, HU = low ? H.slice() : H, L0 = low ? new Float32Array(n * n) : null
+  if (low) {
+    for (const q of low.standing) {
+      const asp = SHAPES[SHAPE[q.shape]].asp
+      Object.assign(put(q.shape, q.x, q.z, q.H, { yaw: q.yaw, sx: q.L / (q.H * asp[0]), sz: q.W / (q.H * asp[1]), foot: q.foot, sink: 0, flip: q.flip, lean: undefined }), { solid: true, low: 0.6 * q.H, share: among(0, 0.3) }) // (what lies in the water is washed clean, the most of it)
+    }
+    const rock = crags.massif(low, { ...CASC, seed: S.seed }), loose = crags.tops(S.kit, rocks, CASC.half, CASC.n)
+    low.settle(rock.map((h, i) => Math.max(h, loose[i])))
+    low.plants = backdropOf(S.edge.low.cascade.plants, { way: FALL_WAY, inland, river })
+  }
+  if (low) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; L0[k] = low.land(at(i), at(j)); if (inland(at(i), at(j)) < -0.45) H[k] = L0[k] }
   const land = (x, z) => grid(H, x, z)
   const rise = (x, z, e = 0.25) => [(land(x + e, z) - land(x - e, z)) / (2 * e), (land(x, z + e) - land(x, z - e)) / (2 * e)]
 
   // ---- the rocks ----
-  const rocks = []
   // set one down: of its shape, its foot's middle at (x, z), H m high. o: yaw (rad), sx, sz (how much longer and wider than its kind), sink (the share of it in the ground),
   // lean ([along, across], m for each m up), foot (where the ground at its foot is, if not under it), flip
   // (one stands on the lowest ground under it, near enough: none hangs in the air)
@@ -385,7 +539,7 @@ export function openCrag(map) {
     return k
   }
   // whether one of r m can go at (x, z): not into another about as large, nor right in the middle
-  const free = (x, z, r, k = 0.72) => Math.hypot(x, z) > 1.7 + r && inland(x, z) > 0.5 + 0.9 * r && rocks.every((o) => o.r < 0.45 * r || (o.r > 4 * r ? Math.hypot(o.x - x, o.z - z) > 0.62 * o.r : Math.hypot(o.x - x, o.z - z) > k * (o.r + r)))
+  const free = (x, z, r, k = 0.72) => Math.hypot(x, z) > 1.7 + r && (inland(x, z) > 0.5 + 0.9 * r || (low && inland(x, z) < -1 - r && low.off(x, z) > 0.3 && low.head(x, z) > 0.2 + r && low.end(x, z) < -0.5 - r && Math.hypot(...rise(x, z, 0.3)) < 0.8)) && rocks.every((o) => o.r < 0.45 * r || (o.r > 4 * r ? Math.hypot(o.x - x, o.z - z) > 0.62 * o.r : Math.hypot(o.x - x, o.z - z) > k * (o.r + r)))
 
   for (const b of S.big) {
     const yaw = b.yaw !== undefined ? b.yaw * D : b.face !== undefined ? Math.atan2(-Math.cos(b.face * D), Math.sin(b.face * D)) : undefined
@@ -393,6 +547,18 @@ export function openCrag(map) {
     // (or by how high its head stands and how far it reaches along and across: its foot well in the ground)
     const asp = SHAPES[SHAPE[b.of]].asp, h = 1.18 * (b.top - land(...b.at)) + 0.4
     put(b.of, b.at[0], b.at[1], h, { yaw, sx: b.r[0] / (h * asp[0]), sz: b.r[1] / (h * asp[1]), foot: b.top - h, sink: 0, lean: b.lean ?? [among(-0.04, 0.04), among(-0.04, 0.04)] })
+  }
+  // and here and there one along the end of that land
+  if (low) for (let a = 0; a < TAU; a += among(2, 6) / S.edge.low.end) {
+    let r = S.edge.low.end + 4
+    while (low.end(Math.cos(a) * r, Math.sin(a) * r) > -1.1) r -= 0.1
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, h = lerp(0.35, 1.5, r01() ** 1.8)
+    if (r01() > 0.3 && inland(x, z) < -1.5 && low.off(x, z) > 0.2 + 0.6 * h) put(pick(h > 0.8 ? ['outcrop0', 'outcrop1', 'hulk0', 'boulder1'] : S.familyOf), x, z, h, { sink: among(0.12, 0.3) })
+  }
+  // the boulders in its river, each well down on the bed
+  for (const [x0, q, up, of] of S.river?.stones ?? []) {
+    const dc = river.slope(x0), il = 1 / Math.hypot(1, dc), a = q * river.half(x0), x = x0 - dc * il * a, z = river.line(x0) + il * a, bed = Math.min(land(x, z), 0), h = (up - bed) * 1.16 + 0.06
+    put(of ?? pick(['rolled0', 'boulder0', 'rolled1', 'boulder2', 'rolled2']), x, z, h, { foot: up - h, sink: 0, sx: among(1, 1.4), sz: among(0.9, 1.2) })
   }
   // great rocks out beyond it, each down to its own heap in the valley (valeFoot in valley.js)
   const stacks = (S.stacks ?? []).map((s) => {
@@ -481,7 +647,8 @@ export function openCrag(map) {
     for (let i = 0; i < n * n; i++) H[i] += Math.cbrt(add[i])
   }
   // (the snow sinks a little toward a rim: as rimSag in shaders.js)
-  if (S.edge) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] -= 0.26 * sstep(1.7, -0.1, inland(at(i), at(j)))
+  if (river) for (let i = rocks.length - 1; i >= 0; i--) if (rocks[i].H < 0.5 && Math.abs(inland(rocks[i].x, rocks[i].z) + (low ? 0.1 : 0)) < (low ? 1.7 : 0.5) + 0.9 * rocks[i].r || (rocks[i].y > -2 && rocks[i].H < 0.6 && river.arm(rocks[i].x, rocks[i].z)[0] < 0.6 * rocks[i].r)) rocks.splice(i, 1) // (no small stone lies out over the gorge's rim, nor in the river's narrow arm)
+  if (S.edge && S.snow) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] -= 0.26 * sstep(1.7, -0.1, inland(at(i), at(j)))
   // (the small stones lie on all that: they were set down before it was there, and would be buried)
   small.forEach((o, i) => { o.y += on(o) - was[i] })
   // ---- kept ----
@@ -489,16 +656,51 @@ export function openCrag(map) {
     const k = j * n + i, x = at(i), z = at(j)
     const a = Math.max(i - 1, 0), b = Math.min(i + 1, n - 1), c = Math.max(j - 1, 0), d = Math.min(j + 1, n - 1), s = Math.hypot(H[j * n + b] - H[j * n + a], H[d * n + i] - H[c * n + i]) / (2 * cell)
     data[k * 4] = S.edge ? lerp(-S.edge.deep, H[k], sstep(-0.6, 0.05, inland(x, z))) : H[k]
-    data[k * 4 + 1] = clamp(S.grass(x + CRAG_LAND[0], z + CRAG_LAND[1], s, rocky[k], H[k], bowl ? bowl.damp(x, z) : 0, inland(x, z))) * (bowl ? sstep(1.9, 2.7, inland(x, z)) : sstep(0.3, 1.2, inland(x, z)))
-    data[k * 4 + 2] = S.edge ? H[k] : rocky[k]
+    data[k * 4 + 1] = clamp(S.grass(x + CRAG_LAND[0], z + CRAG_LAND[1], s, rocky[k], H[k], bowl ? bowl.damp(x, z) : 0, inland(x, z), river ? river.off(x, z) : 99)) * (bowl ? sstep(1.9, 2.7, inland(x, z)) : sstep(0.3, 1.2, inland(x, z)))
+    if (low) {
+      const d = inland(x, z)
+      data[k * 4] = H[k]
+      if (d < -0.45 && low.head(x, z) > -0.5) data[k * 4 + 1] = (1 - 0.35 * sstep(0.58, 0.7, tfbm(x * 0.5 + 8, z * 0.5 + 21))) * sstep(0.7, 1.5, -d)
+      else if (d < -0.45) data[k * 4 + 1] = clamp(1.05 - 1.2 * sstep(0.75, 1.3, s) - 0.35 * rocky[k] - 0.7 * sstep(0.95, 0.3, low.off(x, z) + 0.7 * (tnoise(x * 1.1 + 3, z * 1.1 + 5) - 0.5)) - 0.3 * sstep(0.6, 0.72, tfbm(x * 0.5 + 8, z * 0.5 + 21))) * sstep(0.7, 1.5, -d) * sstep(-0.2, -1.1, low.end(x, z)) * sstep(0.03, 0.2, low.off(x, z)) * sstep(0.05, 0.6, low.head(x, z) + 0.5 * (tnoise(x * 1.3 + 7, z * 1.3 + 2) - 0.5))
+    }
+    data[k * 4 + 2] = S.edge ? (low && inland(x, z) < -1.6 ? L0[k] : HU[k]) : rocky[k]
     data[k * 4 + 3] = S.edge ? clamp(inland(x, z), -8, 8) : s
+  }
+  // those that stand in its river, as the current asks for them (flow.js)
+  const breaks = river ? rocks.filter((o) => o.y > -2 && o.y + o.H > 0.02 && river.across(o.x, o.z)[1] < 0.8 * o.r) : []
+  for (const o of breaks) Object.assign(o, { top: o.y + o.H, g: land(o.x, o.z), sx: o.L, sz: o.W * o.flip, cr: Math.cos(o.yaw), sr: -Math.sin(o.yaw) })
+  if (low) {
+    crags.lowTex?.dispose(); crags.lowFlow?.dispose(); crags.lowSod?.dispose()
+    crags.lowTex = low.tex
+    crags.lowSod = low.sod
+    crags.lowFlow = low.flow
   }
   if (!crags.tex) crags.tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.FloatType)
   crags.tex.image.data = data
   crags.tex.needsUpdate = true
   plan = data
-  Object.assign(crags, { map, spec: S, rocks, stacks, inland, rim: rim?.line ?? null, lip: (x, z) => grid(H, x, z), kit: [...new Set(rocks.map((o) => o.shape))] })
+  Object.assign(crags, { cascade: low, low: L0, map, spec: S, rocks, stacks, inland, rim: rim?.line ?? null, lip: (x, z) => grid(H, x, z), river, breaks, kit: [...new Set([...(S.kit ?? []), ...rocks.map((o) => o.shape)])] })
   return crags
+}
+// how far outside the pool under a fall, and the river that runs off out of it, a place lies (m), and how far down along that
+export function waterOf(E) {
+  const water = lineOf(E.below.at, E.below.wide), run = [0]
+  for (let i = 1; i < water.length; i++) run.push(run[i - 1] + Math.hypot(water[i][0] - water[i - 1][0], water[i][1] - water[i - 1][1]))
+  return (x, z) => {
+    let wet = 1e9, along = 0
+    for (let k = 0; k < water.length - 1; k++) {
+      const p = water[k], q = water[k + 1], bx = q[0] - p[0], bz = q[1] - p[1], t = Math.min(1, Math.max(0, ((x - p[0]) * bx + (z - p[1]) * bz) / (bx * bx + bz * bz))), d = Math.hypot(x - p[0] - bx * t, z - p[1] - bz * t) - (p[2] + (q[2] - p[2]) * t)
+      if (d < wet) { wet = d; along = run[k] + t * (run[k + 1] - run[k]) }
+    }
+    // (the pool, and the river out of it, as one)
+    const P = E.pool, dx = x - P.at[0], dz = z - P.at[1], a = (Math.abs((dx * FALL_WAY[0] + dz * FALL_WAY[1]) / P.r[0]) ** 2.4 + Math.abs((dx * FALL_WAY[1] - dz * FALL_WAY[0]) / P.r[1]) ** 2.4) ** (1 / 2.4), pool = (a - 1) * Math.min(P.r[0], P.r[1]), h = Math.max(2.5 - Math.abs(pool - wet), 0) / 2.5
+    return [Math.min(pool, wet) - h * h * 0.62, along]
+  }
+}
+// how far out past the end of that land a place lies (m; less than 0: on it)
+export function endOf(E) {
+  const R = E.low?.end
+  return (x, z) => { if (!R) return -99; const r = Math.hypot(x, z) || 1; return r - R - 4.5 * (tfbm((x / r) * 2.4 + 7, (z / r) * 2.4 + 19) - 0.5) - 1.2 * (tfbm((x / r) * 9 + 3, (z / r) * 9 + 5) - 0.5) }
 }
 // The sand between a canyon's cliffs: a bowl. It lies lowest along its bed, runs up against the cliffs in banks, higher here than there, rises toward both ends, and carries a few dunes
 function bowlOf(C, inland) {

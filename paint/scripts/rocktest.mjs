@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { launch } from './chrome.mjs'
 
-const SITE = process.env.SITE || 'http://localhost:5190', ROCKY = ['crag', 'scree', 'mesa', 'frost'], ALL = ['marsh', 'stream', 'volcano', 'beach', ...ROCKY]
+const SITE = process.env.SITE || 'http://localhost:5190', ROCKY = ['crag', 'scree', 'falls', 'mesa', 'frost'], ALL = ['marsh', 'stream', 'volcano', 'beach', ...ROCKY]
 let browser, page
 const problems = []
 before(async () => {
@@ -14,7 +14,7 @@ before(async () => {
   await page.setViewport({ width: 640, height: 360 })
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => (m.type() === 'error' || m.type().startsWith('warn')) && /THREE|shader|program|WebGL/i.test(m.text()) && problems.push(m.text().slice(0, 400)))
-  await page.goto(`${SITE}/?map=crag`)
+  await page.goto(`${SITE}/?map=falls`)
   await page.waitForFunction(() => window.__paint)
   await page.evaluate(() => {
     const g = window.__paint
@@ -89,8 +89,8 @@ test('on the rocky maps they stand in the ground, and the middle is open', async
     }
     return out
   }, ROCKY)
-  // (the Rocky Dunes are the floor of a canyon: its height is in the cliffs, and few rocks lie on the sand)
-  for (const m of ROCKY) assert.ok(r[m].n > (m === 'mesa' ? 60 : 100) && r[m].middle === 0 && r[m].hang === 0 && r[m].drop > (m === 'mesa' ? 2 : 4), `${m}: ${JSON.stringify(r[m])}`)
+  // (the Rocky Dunes are the floor of a canyon: its height is in the cliffs, and few rocks lie on the sand; and the Rocky Falls' ridges are one skin of rock, massif.js, so only boulders are left there)
+  for (const m of ROCKY) assert.ok(r[m].n > (m === 'falls' ? 30 : m === 'mesa' ? 60 : 100) && r[m].middle === 0 && r[m].hang === 0 && r[m].drop > (m === 'mesa' ? 2 : 4), `${m}: ${JSON.stringify(r[m])}`)
 })
 
 test('the cursor meets a rock as it is drawn', async () => {
@@ -118,8 +118,42 @@ test('the cursor meets a rock as it is drawn', async () => {
     }
     return out
   }, ROCKY)
-  for (const m of ROCKY) assert.ok(r[m].n > (m === 'mesa' ? 3 : 10) && r[m].off <= Math.max(1, r[m].n * 0.02) && r[m].far < 0.3, // (one in fifty, or one on a map, may be read right on a crack or a step)
+  for (const m of ROCKY) assert.ok(r[m].n > (m === 'falls' || m === 'mesa' ? 3 : 10) && r[m].off <= Math.max(1, r[m].n * 0.02) && r[m].far < 0.3, // (one in fifty, or one on a map, may be read right on a crack or a step)
     `${m}: ${JSON.stringify(r[m])}`)
+})
+
+test("the Rocky Falls' turf reaches to where its rock breaks off, and the cursor meets the ridges' sides", async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, out = { n: 0, met: 0 }, bare = []
+    g.setMap('falls')
+    g.step(3, 1 / 30)
+    const C = g.crags.cascade, turn = (k, n) => [Math.cos((k / n) * 6.2832), Math.sin((k / n) * 6.2832)]
+    const sod = g.U.uSod.value.image, root = (x, z) => sod.data[(Math.floor((z / 44 + 0.5) * sod.height) * sod.width + Math.floor((x / 44 + 0.5) * sod.width)) * 4]
+    for (const t of C.tiers) {
+      const [x0, z0] = t.blobs[0].at
+      for (let k = 0; k < 36; k++) {
+        // (out from the middle to where the rock breaks off: e; and the last place on that way where grass roots: r)
+        const [c, s] = turn(k, 36)
+        let e = 0, r = 0
+        for (let d = 0; d < 9; d += 0.03) {
+          const x = x0 + c * d, z = z0 + s * d
+          if (Math.hypot(x, z) > 19 || C.tiers.some((o) => o !== t && o.d(x, z) < 0.3)) { e = 0; break }
+          if (C.rockAt(x, z) < t.top - 0.6 && t.d(x, z) > -0.6) break
+          e = d
+          if (Math.abs(root(x, z)) < 900) r = d
+        }
+        if (e < 0.6) continue
+        bare.push(e - r)
+        // (and a ray that comes down at 32 degrees on the side there meets it, or something before it)
+        const w = { x: -c * 0.848, y: -0.53, z: -s * 0.848 }, hit = g.massif.meets({ x: x0 + c * e - w.x * 6, y: t.top - 0.8 - w.y * 6, z: z0 + s * e - w.z * 6 }, w, 20)
+        out.n++
+        if (hit && hit.t < 7.5) out.met++
+      }
+    }
+    bare.sort((a, b) => a - b)
+    return { ...out, half: bare[bare.length >> 1], most: bare[Math.floor(bare.length * 0.9)] }
+  })
+  assert.ok(r.n > 300 && r.half < 0.12 && r.most < 0.35 && r.met > 0.95 * r.n, JSON.stringify(r))
 })
 
 test("the cursor meets the Rocky Dunes' cliffs on the far side", async () => {

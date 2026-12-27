@@ -295,9 +295,10 @@ export function createRocks(U) {
   mesh.frustumCulled = false
   scene.add(mesh)
   // (once the current has said how it runs past them: tx, ty its way there, U its speed, R how far across it finds them)
-  function wakes(stones, level) {
+  // (of: which rocks; the Rocky Falls' are not of this list: crags.js)
+  function wakes(stones, level, of = list) {
     let n = 0
-    for (const k of list) {
+    for (const k of of) {
       if (n >= N || !(k.U > 0.35) || (k.r < 0.1 && !(k.R > 0.05))) continue
       A.array.set([k.x, k.z, k.tx, k.ty], n * 4)
       B.array.set([k.U, k.R ?? 0, level - k.top, k.L], n++ * 4)

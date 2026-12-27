@@ -24,7 +24,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Rocky Meadow → the Rocky Highland → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=crag`, `?map=scree`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Rocky Meadow → the Rocky Highland → the Rocky Falls → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=crag`, `?map=scree`, `?map=falls`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
 | `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it. The four rocky maps: those of the Meadow, the Snowfield or the Dunes, whichever they are like |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
@@ -1986,14 +1986,15 @@ lies there, smoothly (0), how far out from its edge that is (1), and how well gr
 `__paint.swellAt(x, z, dt)`: how high the sea stands there, `dt` s from now; `__paint.fish`: its `shoals` and `list`, and
 `clear()`.
 
-## The rocky maps (rough, to be looked at)
-Four stretches of rocky, hilly country, last in the map list (`M`). They are laid out and can be played, but only the Rocky Dunes are polished; of the others the layout and
-the feel are to be judged first.
+## The rocky maps
+Five stretches of rocky, hilly country, last in the map list (`M`). The Rocky Falls and the Rocky Dunes are polished; the others are laid out and can be played, and their
+feel is to be judged first.
 
 | Map | `?map=` | What it is | Weather, light, sounds and settings of |
 |---|---|---|---|
 | Rocky Meadow | `crag` | a green dell among pale limestone: ledges with grass on their backs and moss on their tops, boulders ice has left on the turf | the Meadow |
 | Rocky Highland | `scree` | high, stony ground: grey monoliths and tipped slabs, rust run down from their joints, screes below them, thin grass on bare soil | the Meadow |
+| Rocky Falls | `falls` | a horseshoe of falls: five broad ones over the rim into a lake, from there on all sides of a gorge from pool to pool, 11 m down in all, between broad ridges of rock with grass right to their edges; bushes and pines stand along the top | the Stream, with a sun of its own |
 | Rocky Dunes | `mesa` | a bowl of orange sand between towering cliffs of bedded sandstone, a low layered butte in it, a few dry tufts; at both ends the sand winds on out of it past a tower; a downpour leaves a stream along its bed | the Dunes |
 | Rocky Snow | `frost` | a headland over a valley: a cliff of one piece on three sides with the snow lying out to its broken edge, a great crag behind, rocks as large as houses in warm brown and slate, few patches of straw; past the edge a deep valley with a frozen river and mountains | the Snowfield |
 
@@ -2002,7 +2003,7 @@ slope: the middle is a shelf of it, with the land rising in steps to one side an
 hollows. Where it rises through certain heights it breaks (`scarps`): here into a wall of rock, there, where that has worn away, into a slope. On
 the way to the middle it keeps under what the camera sees over (`LOOK`).
 
-**The rocks** follow from it, 390 to 1080 on a map. Walls stand in the scarps, and what has come down off them lies at their feet, the largest
+**The rocks** follow from it, some 200 to 1080 on a map. Walls stand in the scarps, and what has come down off them lies at their feet, the largest
 furthest out. Great ones are placed by hand (`big`), others stand in families, some rock lies bare in the ground, and single stones are
 strewn between. Sand and snow bank up before them and trail off in their lee. Each map is one entry of numbers in `CRAGS` (`crags.js`); the plan is laid out
 as the map opens, the same each time, and the shaders and the code read the land from it (`cragPlan`, `cragH`).
@@ -2018,29 +2019,93 @@ densest where it comes out of the sand and gone some way up, and it is cut open 
 cliff's shadow showed as a lighter patch inside it.) Rain wets the sand on the rocks as it wets the ground's (`wetSand`, `drySoon`), on every map with sand or ash on its rocks, and darkens the bare stone; the
 high ones dry first. Up on the orange stone the wet sand is a little warmer than the ground's, for beside that the same brown looks a greenish grey.
 
-**What is rough:** nothing in the panel is their own yet. In the evening the Rocky Highland's middle lies in very dark shade. They were looked at on one laptop, in Chrome, and only
-`rocktest.mjs` tests them.
+**The Rocky Falls.** One plays among the falls, on the ridges of rock that stand between them, where grass is mown and sown. All that lies under the rim is worked out from one list (`cascade` in
+`CRAGS.falls.edge.low`, `crags.js`): pools (how high each stands, its outline as a few ovals, the `bites` taken out of it), ridges (each a few broad levels of turf, one lower than the last) and boulders.
+Where the falls are is in no list: the ridges hold a pool's water in, and wherever its edge runs free of them it goes over, from the one rock to the next. So no wall or rim stands beside the water. Over the rim come the river (`COURSES.falls` in `shaders.js`), that spreads out toward its lip, two arms that part from it (`arm`), and to each
+side a river of its own (`side`; for all four, `armAt` there and `arm` in `channelOf`). The land under the rim is a second sheet of ground (`LOWER`), that goes on in under the cliff; what is lower than `uUnder` goes
+by its own pool's water, not by the river's. Some 20 m out it ends too (`end`, `endOf`), and the water falls once more (`out`), into mist that hides whatever is further off. The river is the Stream's, on a course of its
+own that ends at a lip (`LIP`); past it nothing floats on. The wall behind is `cliff.js`' one skin of rock, as the Rocky Snow's, hollowed out behind the river's fall (`HOLLOW` in `stoneshaders.js`), and the gorge is `valley.js`'
+other country (`GREEN`).
+
+*Its camera* is the one of every map, but it stands twice as far back (`farther` in `main.js`: 34 m, at most 37) and looks at the middle of the drop (`focus`), not at the ground; the map opens at yaw −54, facing the
+falls. What it looks at is then no ground, so the lens, the dense grass and the reach of the tools go by the land that is in the picture instead, the nearer part of it (`lookAhead`).
+
+*Its rock* is what the river has left of one great bed, and is made as the Rocky Snow's cliff is (`massif.js`): a skin of rock right round each level of a ridge, from its turf down into the water, and one under each
+edge the water goes over. Each skin is the furthest out that any of its pieces comes, along a fan of rays from inside of it: a wall, buttresses before that, some of them broken off lower, slabs, blocks along the crest.
+The faces of all of them go by the same three joints (`JOINTS`), and the same ledges run on from one ridge to the next, so they read as one rock. All 41 skins lie in one picture (4096 x 1024) and are one mesh. Where a
+side lies along the rays, one strip of the picture would have to cover all of it: so none falls back from its neighbour by more than a slope (`massPlaceFrag`). Then it is drawn once from above and the turf is laid on it
+(`settle`), a sheet of its own on each level, close on the rock and out to where that breaks off; grass roots on it right to the edge (`uSod`), and on the rock itself where a level piece of it has broken off lower or stands a little out of the turf. Only the boulders in the pools are rocks of the kit (*The rocks*, below).
+Falling water wears away what is in its way, so nothing is: where it comes down a face stands upright and clear of it. Near the water the rock is dark and wet and has a green film (`uPools`).
+
+*Its falling water* (`falls.js`, `fallshaders.js`) is a body, with a front, two sides and a back, that hangs from the very edge its pool ends in: a ring of points carried along the way water takes, out at the speed it
+leaves the edge, held back by the air, and faster and faster down (at the second fall 2 m/s at the crest, 7 at the foot). It swells as air gets into it, and the heads it bunches into stand out of it (`relief`), so it has
+a round edge and a shade of its own from wherever one looks. What is seen in it is told by when that water left the edge, so nothing slides over it at one speed: its heads drop ahead, draw tails out behind them, and break
+into lesser ones. It is painted in four flat tones (`painted`) out of three small pictures made as the map opens (`whitewater.js`). Where it bends away from the eye its shapes would close up into hairs: there it is calmer.
+
+The same clock runs on where it comes down. There the pool itself surges (`surgeVert`): its own surface, with the same foam on it, wells up along the foot of the fall and runs outward in low swells, one for each head of water
+that has landed, white on their crowns and turquoise in between, and is level again before it gets to the next edge. All along that line water is thrown up (`burstVert`): torn fans, each up and down again in the time a thing
+thrown that high takes, higher where a great head has just landed, and right round the fall, since a narrow one is seen from its ends. None is drawn where rock hides its foot: it would hang there with nothing under it. One low
+bank of mist lies along the feet of them all (`hazeFrag`), out of a small picture of how thick and how high it is at each place. All of this goes by how hard a fall strikes (`force`: how far it falls, and a little by how wide
+it is) and grows faster than the fall does: a step of a metre laps and spits, the greatest throws it up one to two metres, and higher now and then.
+
+On the lowest pool, where the greatest come down, lies more mist, in two layers. The low one comes off the splashes: a picture of it from above (`vapour.js`: 384² for 44 m, thirty times a second) is carried on from frame to frame, as the
+foam is. Each head of water that lands gives some off; it is driven outward low over the water, slows, goes along with the current and the wind, and thins (`bankFrag`). What is thrown up stands before it, and takes on its tone where it
+stands in it: left in its own shade it looked like grey smoke there. Over all that stands a veil of fine spray (`veilFrag`), up to some three metres before the greatest, that rises, billows, and hides where the falls end.
+
+A spray of soft clouds stands over the greatest and drifts with the wind, thinner when one looks out over the edge from behind. The falls and what surges are drawn with the land; the soft things are laid over the picture after
+the water has been. The bow is not where a true one would be, which this camera would mostly have out of the picture: it is an arch that stands in the spray before the greatest of them, when the sun is behind the viewer.
+
+*Its pools* (`pools.js`) stand each at a height of its own, and the water in them runs to where it goes over (`cascade.js`: 352² points). Their foam is a picture of all of them that is carried on from frame to frame
+(`drift.js`: 2048² for 44 m, thirty times a second), its threads, rafts and holes themselves, and how long ago each came up: burst after burst where falling water comes down; from there taken along outward and down the
+current, round in slow eddies and past the stones. So what goes down the stream is one and the same foam, never a pattern that slides and starts over. As it grows old its holes open, then only threads are left, and in
+some eight seconds those have torn and faded. The quiet pools
+are turquoise and milky with the air the falls beat into them, the lake is blue, the basin deep and dark. They show what stands round them (the less, the further off that is), take the rain's rings, and ripple under the
+cursor, each at its own height.
+
+*Its green* (`bushes.js`) is bushes and pines along the top, over and beside the falls, as a backdrop to them and out of the way of what is played on (`backdropOf` in `crags.js`): one mesh of broad strokes that turn to the lens and move in the wind. *Its light* comes from the left of whoever faces the
+falls (`sunAz`, `sunWay`), so the great one stands in blue shade and the rocks to the right in the sun; what is further off goes blue (`gorgeAir` in `main.js`). It sounds as the Stream does, with a downpour's
+recording, its highs gone, under it (`fall` in `ambience.js`), louder toward the gorge.
+
+**What is rough:** nothing in the panel is their own yet, and only the Rocky Falls and the Rocky Dunes have been polished. In the evening the Rocky Highland's middle lies in very dark shade. They were looked at on one laptop, in Chrome; `rocktest.mjs` tests them, and `soundtest.mjs` what they sound like.
 
 **Cost** (game camera, 1920×1080, 14:00, RTX 4070 laptop): 7.2 to 8.2 ms a frame, with the Meadow at 6.4 and the Marsh at 11.1. Going to one from the Meadow for the first time holds the game
-up for 2 to 3 s, once (the Marsh: 7).
+up for 2 to 3 s, once (the Marsh: 7). The Rocky Falls cost about what the Stream does; whole frames at noon, by turns with
+the Stream: 14.2 ms facing them (the Stream 12.9), 12.4 close by (12.7), 13.5 from behind (12.0), 14.0 in a downpour (12.6).
 
-For stills: `node scripts/maps.mjs <folder> crag mesa:downpour@17.5/0,90*16` puts a map from several sides on one sheet.
+For stills: `node scripts/maps.mjs <folder> falls mesa:downpour@17.5/0,90*16` puts a map from several sides on one sheet.
+
+### Research: falling water
+- *What it does:* it wears a [plunge pool](https://en.wikipedia.org/wiki/Plunge_pool) out under itself and clears its own way, and it is
+  [white](https://www.scienceabc.com/eyeopeners/why-does-water-appear-white-while-going-over-a-waterfall.html) with the air it takes in as it breaks up.
+- *How others have made it:* [the waterfall in SEASON](https://realtimevfx.com/t/how-we-made-waterfall-in-season-a-letter-to-the-future/23420),
+  [a stylized one with Flow](http://www.jaybroderick.blog/2019/11/stylized-waterfall-fx-with-flow.html),
+  [a floating island with one](https://80.lv/articles/crafting-a-stylized-floating-island-with-waterfall-001agt),
+  [one from noise in Godot](https://jettelly.com/blog/making-a-waterfall-shader-from-noise-in-godot/), and
+  [one that took four tries](https://sinopskyd.itch.io/phosphor/devlog/1729809/it-took-me-four-tries-to-make-a-waterfall).
 
 ## The rocks
-One engine makes and draws the rocks of the Marsh, the Stream, the Volcano and the Beach, and all there is on the four
-[rocky maps](#the-rocky-maps-rough-to-be-looked-at); it is meant for the maps to come as well. The Exotic Dunes keep rocks of their
+One engine makes and draws the rocks of the Marsh, the Stream, the Volcano and the Beach, and all there is on the three
+[rocky maps](#the-rocky-maps); it is meant for the maps to come as well. The Exotic Dunes keep rocks of their
 own (`formations.js`, which it grew out of), and so does the Exotic Beach (`basalt.js`). The Exotic Stream has none.
 
 | | |
 |---|---|
-| `rockkinds.js` | what rocks there are, in numbers: 67 shapes, seven kinds of stone, and what comes to lie or grow on them |
+| `rockkinds.js` | what rocks there are, in numbers: 77 shapes, nine kinds of stone, and what comes to lie or grow on them |
 | `stones.js`, `stoneshaders.js` | the engine: makes the shapes, draws the rocks, and keeps what everything else reads of them |
 | `lying.js` | what lies loose on them (snow, sand, ash), as a layer with a depth of its own that a stroke clears |
 | `rocks.js` | where they stand on the four older maps, and which they are there (`STREWN`) |
 | `crags.js` | the rocky maps: their land, and every rock on it (`edge`: a headland's rim and how deep it falls; `stacks`: the great rocks beyond it) |
 | `canyon.js` | the Rocky Dunes' cliffs, one skin of rock each (`canyon` in `crags.js`: the line they stand on, the bed the sand lies lowest along, the dunes) |
-| `cliff.js` | the Rocky Snow's cliff: one skin of rock from under the snow over the edge and right down, worked out once as the map opens; where its rock has broken away, the land ends |
-| `valley.js` | what the Rocky Snow's headland looks down on: the valley with its frozen river, the mountains behind, and the mist that fills it as it snows. Nobody walks there and the camera's blur never has it sharp, so it is three small pictures (land, skin, sun) on one coarse mesh |
+| `cliff.js` | the cliff of the Rocky Snow and of the Rocky Falls: one skin of rock from under the snow or the turf over the edge and right down, worked out once as the map opens; where its rock has broken away, the land ends |
+| `valley.js` | what the Rocky Snow's headland looks down on: the valley with its frozen river, the mountains behind, and the mist that fills it as it snows. Nobody walks there and the camera's blur never has it sharp, so it is three small pictures (land, skin, sun) on one coarse mesh; and the Rocky Falls' gorge, further off than its pools |
+| `cascade.js` | the Rocky Falls' land under the rim, from a list of pools and ridges: where the water goes over, how the turf lies on the rock, where each pool's water stands and which way it runs |
+| `massif.js` | the rock of the Rocky Falls' ridges: one skin round each of their levels, all cut the same way, worked out once as the map opens |
+| `pools.js` | the water of those pools |
+| `drift.js` | the foam on them, carried along by the water |
+| `vapour.js` | the mist on the lowest of them, carried along from the splashes it comes off |
+| `falls.js`, `fallshaders.js` | the Rocky Falls' falling water, the surge, thrown water and mist where it comes down, the spray over that and the bow in it (the shaders: the pools' and their foam's too) |
+| `whitewater.js` | the small pictures all their white water is painted from |
+| `bushes.js` | the bushes and pines along the top of the Rocky Falls |
 
 **A shape is a recipe.** Rock breaks along its joints: three sets of them, about square to each other, and the same way round
 through a whole outcrop. How far apart they lie tells one kind from another, and what has worn it since does the rest. So a
@@ -2054,6 +2119,7 @@ opened, how many blocks have dropped out), and how it is worn (rounded, rolled, 
 | bedded, as sandstone: hard beds stand out, soft ones are hollowed | ledges, towers, buttes, domes, a pedestal, slabs |
 | leaved, as slate | plates |
 | basalt | columns, rafts of lava crust |
+| cut by falling water, 2 to 10 m high here | low islets, stumps of great slabs, the ends of ridges |
 | rolled by water | round boulders, cobbles |
 | what the frost has split off | shards |
 
@@ -2063,7 +2129,7 @@ worn edges, its creases, how much sky it sees, and its markings. A shape is draw
 mirrored, so few of them go a long way.
 
 **Its colour** is a ramp of eight tones, mixed for midday as a painter would (cool in the shade, warm in the light), and two more
-piles of another hue at the same lightness, into which it goes over in broad patches (`STONES`: pale, honey, grey, red, violet, basalt).
+piles of another hue at the same lightness, into which it goes over in broad patches (`STONES`: pale, honey, grey, red, violet, umber, gorge, lava, basalt).
 At other hours it is seen in the light that the map's own ground is in then (`relight`).
 
 **What lies on it** is a table too (`COATS`: moss, two lichens, rust, desert varnish, dust, snow). Each says where it wants to be: on what faces up,
@@ -2342,7 +2408,7 @@ Median ms a frame, game camera, 1920×1080, 14:00, RTX 4070 laptop, the two vers
 (The Volcano came later: 5.1, with the Meadow at 5.2 and the Marsh at 9.0 in the same run. And the Exotic Dunes after it: 6.9,
 with the Volcano at 6.2, the Meadow at 6.0 and the Dunes at 5.0. And the Beach: 8.3, with the Meadow at 7.0 and the Marsh at 10.7.
 And the Exotic Beach: 10.6, with the Meadow at 7.1, the Beach at 11.2 and the Marsh at 15.3, all four with another view of the game
-drawing beside them. And the four rocky maps: 7.2 to 8.2, with the Meadow at 6.4 and the Marsh at 11.1.)
+drawing beside them. And the four rocky maps there were then: 7.2 to 8.2, with the Meadow at 6.4 and the Marsh at 11.1.)
 
 - **No geometry shader.** WebGL reads a `flat` value from a triangle's last corner and Direct3D from its first,
   and Chrome on Windows made up the difference by sending every blade through a geometry shader. The page now
@@ -2472,6 +2538,7 @@ over a few seconds, as the weather itself eases over:
 | **Exotic Stream** | the river | crickets, faintly | a breeze, salt blowing, a storm's gale | a raven, a poorwill at night |
 | **Beach** | the far surf, and each wave as it comes up the sand | crickets, faintly | a breeze, a rough sea's weight, rain, a storm's gale | gulls by day |
 | **Exotic Beach** | the sea in among the stone, and the swells that strike it close by | | a breeze, a rough sea's weight, rain, a storm's gale | gulls by day |
+| **Rocky Falls** | the stream, and under it the falls, louder as one turns to them | birds; crickets | a breeze, rain | a songbird, an owl |
 | **Volcano** | magma, a rumble under it | | blowing ash, an eruption; tufts on fire | gas breaking through, a raven |
 
 It thunders only in a downpour. However many sound at once, they stay apart and don't turn to mud (`src/ambience.js`):
@@ -2531,7 +2598,7 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/beachtest.mjs` | the Beach: its land the same to the code as on the screen, the tide by the hour, the waves in each weather and that none lies past the crest of the sand, what a stroke leaves on dry sand and where they run, spray at the boulders, the palms seen through, the grass, that nothing jumps between the sun's light and the moon's, and none of it on the other maps (`SHOW=1` prints what it measured) |
 | `node scripts/basalttest.mjs` | the Exotic Beach: its stone and its swell the same to the code as on the screen, the mound and the causeway with the deep on both sides, no holes in the stone, the swell in each weather, wet stone drying, where grass grows and what can be sown, what a stroke does, the spray and its sound, the fish and what frightens them, the light by day and by night, and none of it on the other maps (`SHOW=1` prints what it measured) |
 | `node scripts/rocktest.mjs` | the rocks: a map has all of its own whichever was open before it, every shape can be made, on the rocky maps they stand in the ground and leave the middle open, the cursor meets them where they are drawn, and the snow, sand or ash on them comes off under it and comes back, a faint stroke taking its share; on the Rocky Dunes: the cliff before the camera is seen through evenly, the cursor goes through it and meets the far ones, the grass is dry at every hour, a dune's shade and a rock's shadow are one, and the rain wets the sand on the rocks |
-| `node scripts/maps.mjs <folder> <map>[:weather][@hour][/yaw,..][*distance] ...` | stills of any map in the game camera, several ways round on one sheet each, to judge its layout by (`crag mesa:downpour@17.5/0,90*16`) |
+| `node scripts/maps.mjs <folder> <map>[:weather][@hour][/yaw,..][*distance] ...` | stills of any map in the game camera, several ways round on one sheet each, to judge its layout by (`falls mesa:downpour@17.5/0,90*16`) |
 | `node scripts/fireflytest.mjs` | the fireflies: when they are out, their flash and its climb, rain, the mower, the cursor, wind, a fast world, and no light without them |
 | `node scripts/raintest.mjs` | the Meadow's weather: `W` and the list, each rain heavier than the last, easing in, and the clear day coming back as it was |
 | `node scripts/dropdowntest.mjs` | the dropdowns' lists by mouse, finger and keys, the list of grass to sow, and that the bars and the panel fit any window (`SHOTS=<folder>` keeps stills) |

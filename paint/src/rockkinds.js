@@ -298,6 +298,49 @@ export const SHAPES = [
       round: 0.035, sway: 0.08, chips: [0.05, 0.014, 2.2, 6], join: 0.014,
     }
   })),
+  // ---- what a river leaves standing where it has cut down: each with a broad, nearly level head, that turf can lie on; its front (toward +z) broken off in steps ----
+  // a holm: a low islet, broader than it is high
+  ...[[331, 0.78, 0.62], [337, 0.9, 0.64], [347, 0.7, 0.62]].map(([seed, a, b], i) => shape(`holm${i}`, 'giant', 11100 + seed, [a, b], (r01) => {
+    const s = i & 1 ? -1 : 1
+    return {
+      bodies: [
+        body(r01, { a: a * 0.98, b: b * 0.94, sides: 7, back: [3, 15], tip: 3 + 4 * r01(), tipAz: 90, cut: 4, bite: [0.05, 0.26], slant: [34, 60], at: [0, -0.06 * b], ragged: 0.2 }),
+        body(r01, { a: a * 0.56, b: b * 0.5, h: lerp(0.7, 0.82, r01()), sides: 6, back: [4, 18], at: [a * 0.34 * s, b * 0.5], tip: 9, tipAz: 90, cut: 3, bite: [0.08, 0.26] }),
+        body(r01, { a: a * 0.4, b: b * 0.42, h: lerp(0.44, 0.6, r01()), sides: 5, back: [6, 22], at: [-a * 0.52 * s, b * 0.52], tip: 16, cut: 2 }),
+      ],
+      joints: { strike: 40 * r01(), dip: 8, to: 80, every: [0.46, 0.4, 0.26], uneven: 0.95, brick: 0.5, step: 0.018, ledge: 0.018, lost: 0.06, hole: 0.05, bevel: 0.012, gap: 0.0045, deep: 0.05, blocky: 0.2, tilt: 0.16, one: 0.6, skew: 28 },
+      round: 0.028, sway: 0.09, chips: [0.034, 0.01, 2.8, 8], join: 0.012, marks: [2.8, 10],
+    }
+  })),
+  // a stump: about as high as it is across, great slabs leaning on each other, the foremost broken off lower
+  ...[[353, 0.46, 0.38, 20], [359, 0.52, 0.4, -26], [367, 0.44, 0.42, 48]].map(([seed, a, b, strike], i) => shape(`stump${i}`, 'giant', 11300 + seed, [a, b], (r01) => {
+    const s = i & 1 ? -1 : 1
+    return {
+      bodies: [
+        body(r01, { a: a * 0.94, b: b * 0.86, sides: 6, back: [1, 9], tip: 3 + 4 * r01(), tipAz: 90, cut: 4, bite: [0.04, 0.24], slant: [28, 58], at: [0, -0.12 * b], ragged: 0.2 }),
+        body(r01, { a: a * 0.52, b: b * 0.52, h: lerp(0.76, 0.88, r01()), sides: 6, back: [1, 12], at: [a * 0.36 * s, b * 0.46], tip: 10, tipAz: 90, cut: 3, bite: [0.06, 0.24], slant: [26, 56] }),
+        body(r01, { a: a * 0.4, b: b * 0.44, h: lerp(0.52, 0.66, r01()), sides: 5, back: [2, 15], at: [-a * 0.5 * s, b * 0.52], tip: 18, tipAz: 100, cut: 3, bite: [0.08, 0.3], slant: [22, 52] }),
+        body(r01, { a: a * 0.44, b: b * 0.4, h: lerp(0.24, 0.36, r01()), sides: 5, back: [6, 26], at: [a * 0.12 * s, b * 0.76], tip: 20, cut: 2 }),
+      ],
+      joints: { strike, dip: 14, to: 150, every: [0.3, 0.25, 0.24], uneven: 0.95, brick: 0.5, step: 0.014, ledge: 0.013, lost: 0.06, hole: 0.035, bevel: 0.009, gap: 0.003, deep: 0.04, blocky: 0.18, tilt: 0.17, one: 0.6, skew: 30 },
+      round: 0.02, sway: 0.07, chips: [0.026, 0.008, 3.6, 10], join: 0.009, marks: [3.6, 13],
+    }
+  })),
+  // a spur: the end of a ridge, that the water has cut down on both sides of: tall, in upright slabs that lean, each before a higher one
+  ...[[373, 0.32, 0.25, 12], [379, 0.36, 0.28, -34], [383, 0.3, 0.29, 30], [389, 0.38, 0.26, 62]].map(([seed, a, b, strike], i) => shape(`spur${i}`, 'giant', 11500 + seed, [a, b], (r01) => {
+    const s = i & 1 ? -1 : 1, slab = (x, z, w, h, o) => body(r01, { a: a * w * lerp(0.92, 1.12, r01()), b: b * w * lerp(0.86, 1.08, r01()), h, sides: 5 + (r01() < 0.5 ? 1 : 0), back: [0, 7], at: [a * x, b * z], cut: 3, bite: [0.04, 0.24], slant: [22, 56], ragged: 0.2, ...o })
+    return {
+      bodies: [
+        slab(0, -0.14, 0.92, 1, { tip: 3 + 4 * r01(), tipAz: 90, sides: 7, cut: 4, bite: [0.03, 0.16] }),
+        slab(0.36 * s, 0.4, 0.58, lerp(0.8, 0.9, r01()), { tip: 10, tipAz: 90 }),
+        slab(-0.46 * s, 0.42, 0.5, lerp(0.58, 0.72, r01()), { tip: 18, tipAz: 80 }),
+        slab(0.05 * s, 0.7, 0.46, lerp(0.36, 0.48, r01()), { tip: 20, tipAz: 100, back: [2, 13] }),
+        slab(-0.2 * s, 0.1, 1.02, lerp(0.12, 0.2, r01()), { back: [14, 32], tip: 16, cut: 2 }),
+      ],
+      joints: { strike, dip: 11, to: 210, every: [0.17, 0.14, 0.2], uneven: 0.95, brick: 0.5, step: 0.011, ledge: 0.01, lost: 0.06, hole: 0.026, bevel: 0.007, gap: 0.0024, deep: 0.03, blocky: 0.18, tilt: 0.17, one: 0.6, skew: 30 },
+      round: 0.015, sway: 0.055, chips: [0.02, 0.0065, 4.8, 14], join: 0.007, marks: [5, 18],
+    }
+  })),
 ]
 export const SHAPE = Object.fromEntries(SHAPES.map((s, i) => [s.name, i]))
 
@@ -367,6 +410,17 @@ export const STONES = {
     keep: 0.3,
     ramp: ['#1d1f3b', '#33324e', '#4d465a', '#6d5b5f', '#8f7466', '#ae8b72', '#cba98c', '#e8cfb4'],
     piles: [['#1a2340', '#2b3a57', '#455772', '#627285', '#828d97', '#a3a7a6', '#c6c3b8', '#e6ddcd'], ['#2a1c33', '#48303f', '#69443f', '#8b5945', '#a86f50', '#c18a69', '#d8ab8b', '#eed0b3']],
+  },
+  // the rock of a wet gorge: violet-grey in the shade, tan and ochre where the sun has it
+  gorge: {
+    ramp: ['#1f2038', '#36344c', '#554c5d', '#786766', '#9c826f', '#bc9f80', '#d6bd9a', '#efdfc2'],
+    piles: [['#212241', '#393957', '#58536c', '#7a7079', '#9b8b84', '#b9a794', '#d3c3ab', '#eee1ca'], ['#251f31', '#41343f', '#64504a', '#8a6c54', '#ad8a62', '#caa878', '#e0c594', '#f4e4bf']],
+  },
+  // old lava, weathered: a dark blue-grey, brown where the sun has it and red-brown where it has rusted
+  lava: {
+    keep: 0.15,
+    ramp: ['#161928', '#26293a', '#3a3b49', '#524f57', '#716962', '#948574', '#b9a68b', '#dccbaf'],
+    piles: [['#151d2b', '#243140', '#374754', '#4f5f69', '#6d7a7e', '#919791', '#b7b5a5', '#dad3c0'], ['#221723', '#39252d', '#543834', '#72503f', '#91694d', '#b08863', '#cbaa83', '#e6cfac']],
   },
   // black lava stone
   basalt: {

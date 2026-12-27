@@ -171,15 +171,17 @@ export function createStones(renderer, mat, U) {
   // ---- drawn ------------------------------------------------------------------------------------------------
   const group = new THREE.Group()
   group.visible = false
+  const dryPools = new THREE.DataTexture(new Float32Array([-99, -99, 0, -99]), 1, 1, THREE.RGBAFormat, THREE.FloatType)
+  dryPools.needsUpdate = true
   const look = { uStoneR: { value: new THREE.Vector4() }, uStoneK: { value: new THREE.Vector4(1, 0.07, 0.8, 0.6) }, uFootC: { value: new THREE.Vector3(1, 1, 1) }, uDeepK: { value: new THREE.Vector4() },
-    uWetK: { value: new THREE.Vector4(0.05, 0.1, 0, 0) }, uWaterC: { value: new THREE.Vector3(0.72, 0.95, 1.02) },
+    uWetK: { value: new THREE.Vector4(0.05, 0.1, 0, 0) }, uPools: { value: dryPools }, uWaterC: { value: new THREE.Vector3(0.72, 0.95, 1.02) },
     uRough: { value: chances() },
     uCoat: { value: Array.from({ length: NCOAT * 5 }, () => new THREE.Vector4()) }, uCoats: { value: 0 } }
   const skinU = SKIN.map(() => ({ uSkinA: { value: blank }, uSkinB: { value: blank }, uFirst: { value: 0 } })) // (of each size: its skins, and which shape the first of them is of)
-  // What draws them, for each size: on a map with water about them (wet), by the Volcano's magma (hot), over a deep valley (high), or none of these (dry); thin: those of the tall ones that stand in the way of the
+  // What draws them, for each size: on a map with water about them (wet), by the Volcano's magma (hot), over a deep valley (high), by a river over one (brink), or none of these (dry); thin: those of the tall ones that stand in the way of the
   // view (main.js lays them over the picture). Made when a map first asks for them
   // (lies: with a layer of its own lying on them: lying.js)
-  const DEFS = { dry: {}, wet: { WET: 1 }, hot: { HOT: 1, FIRES: 1 }, high: { ABYSS: 1 }, sandy: { WET: 1, BEDS: 1, SIFT: 1 } }, made = {}
+  const DEFS = { dry: {}, wet: { WET: 1 }, hot: { HOT: 1, FIRES: 1 }, high: { ABYSS: 1 }, brink: { WET: 1, ABYSS: 1 }, sandy: { WET: 1, BEDS: 1, SIFT: 1 } }, made = {}
   let uDepth = { value: null } // (the picture's: main.js)
   const lying = createLying(renderer, mat, U, { own: { uFormP: own.uFormP }, look: { uCoat: look.uCoat, uCoats: look.uCoats, uDeepK: look.uDeepK }, skins: skinU })
   Object.assign(look, lying.L, { uLieK: { value: new THREE.Vector4() } })
@@ -208,15 +210,20 @@ export function createStones(renderer, mat, U) {
   // by how finely they are drawn: how large it is, and how near one comes to it
   const size = (o) => Math.max(o.H, 0.8 * Math.max(o.L, o.W))
   const SETS = [[0, 1], [0, 2], [0, 4], [1, 2], [1, 4], [1, 8], [2, 4], [2, 8], [2, 16]].map(([skin, step]) => ({ skin, step }))
-  const setOf = (o) => {
-    const near = size(o) / Math.max(6, Math.hypot(o.x, o.z) - 4), k = classOf(o.v)
+  const setOf = (o, off = Math.max(6, Math.hypot(o.x, o.z) - 4)) => {
+    const near = size(o) / off, k = classOf(o.v)
     return 3 * k + (k === 0 ? (near > 0.3 ? 0 : near > 0.12 ? 1 : 2) : k === 1 ? (near > 0.09 ? 0 : near > 0.026 ? 1 : 2) : near > 0.022 ? 0 : near > 0.01 ? 1 : 2)
   }
   const layScene = new THREE.Scene(), nearScene = new THREE.Scene(), thinScene = new THREE.Scene()
   let nearMesh = null, rocks = [], kind = 'dry', thin = false, loose = null, fresh = false // (loose: the layer that lies on them; fresh: it has yet to be laid)
-  const give = (g, list) => {
+  const give = (g, list, room = list.length) => {
     g.dispose() // (what it held before is let go of; and three never draws more of them than it held the first time, until it is)
-    const A = new Float32Array(list.length * 4), B = A.slice(), C = A.slice(), E = A.slice(), D = new Float32Array(list.length)
+    const A = new Float32Array(room * 4), B = A.slice(), C = A.slice(), E = A.slice(), D = new Float32Array(room)
+    fill(list, A, B, C, E, D)
+    for (const [name, a, n] of [['iA', A, 4], ['iB', B, 4], ['iC', C, 4], ['iE', E, 4], ['iD', D, 1]]) g.setAttribute(name, new THREE.InstancedBufferAttribute(a, n))
+    g.instanceCount = list.length
+  }
+  const fill = (list, A, B, C, E, D) => {
     list.forEach((o, i) => {
       A.set([o.x, o.y, o.z, o.yaw], i * 4)
       B.set([o.L, o.H, o.W, o.v], i * 4)
@@ -224,8 +231,24 @@ export function createStones(renderer, mat, U) {
       E.set([o.hue, o.share, o.tone, o.solid ? 1 : 0], i * 4)
       D[i] = Math.min(1, o.low / o.H)
     })
-    for (const [name, a, n] of [['iA', A, 4], ['iB', B, 4], ['iC', C, 4], ['iE', E, 4], ['iD', D, 1]]) g.setAttribute(name, new THREE.InstancedBufferAttribute(a, n))
-    g.instanceCount = list.length
+  }
+  // The nearest are drawn first, so what they hide is not painted for nothing: put in order again whenever the camera has gone some way round them
+  // (not where something lies loose on them: that goes by their numbers). And where they are many and all large (byEye) each is drawn as finely as it is seen from there
+  const from = { x: 1e3, z: 1e3 }
+  let byEye = false
+  function inOrder({ x, y, z }) {
+    if (loose || Math.hypot(x - from.x, z - from.z) < 0.08 * Math.hypot(x, z)) return
+    from.x = x; from.z = z
+    const off = new Map(rocks.map((o) => [o, Math.hypot(o.x - x, o.y + 0.5 * o.H - y, o.z - z)])), set = byEye && new Map(rocks.map((o) => [o, setOf(o, Math.max(4, off.get(o) - 0.5 * size(o)))]))
+    SETS.forEach((s, i) => {
+      if (!s.list || !(byEye || s.list.length > 1)) return
+      const g = s.mesh.geometry, list = (byEye ? rocks.filter((o) => set.get(o) === i) : [...s.list]).sort((a, b) => off.get(a) - off.get(b))
+      if (list.length === s.list.length && list.every((o, j) => o === s.list[j])) return
+      s.list = list
+      fill(list, ...['iA', 'iB', 'iC', 'iE', 'iD'].map((k) => { g.attributes[k].needsUpdate = true; return g.attributes[k].array }))
+      g.instanceCount = list.length
+      s.mesh.visible = s.laid.visible = s.thin.visible = list.length > 0
+    })
   }
   function raise() {
     if (!nearMesh) {
@@ -248,7 +271,8 @@ export function createStones(renderer, mat, U) {
     }
     SETS.forEach((s, i) => {
       const list = rocks.filter((o) => setOf(o) === i)
-      give(s.mesh.geometry, list)
+      give(s.mesh.geometry, s.list = list, byEye ? rocks.length : list.length)
+      from.x = 1e3
       s.mesh.visible = s.laid.visible = s.thin.visible = list.length > 0
     })
     give(nearMesh.geometry, rocks)
@@ -259,18 +283,47 @@ export function createStones(renderer, mat, U) {
   const fields = { dry: new THREE.WebGLRenderTarget(4, 4, { ...half, format: THREE.RGFormat }), wet: new THREE.WebGLRenderTarget(4, 4, half) } // (wet: with the Stream's white water at them besides, in b and a: rocks.js)
   let fieldRT = fields.dry
   const rect = new THREE.Vector4(-1, -1, 2, 2)
-  const fieldM = bakeMat(formFieldFrag, { uNear: { value: nearRT.texture }, uFormS: { value: layRT.texture }, uFormL: U.uFormL, uRect: { value: rect }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uKey: U.uKey, uCutAt: nearM.uniforms.uCutAt, uRim: U.uRim, uBrink: U.uBrink })
+  const fieldM = bakeMat(formFieldFrag, { uNear: { value: nearRT.texture }, uFormS: { value: layRT.texture }, uFormL: U.uFormL, uRect: { value: rect }, uTerrain: U.uTerrain, uTerrRect: U.uTerrRect, uKey: U.uKey, uCutAt: nearM.uniforms.uCutAt, uRim: U.uRim, uBrink: U.uBrink, uShy: { value: 0 } })
   let drawn = '', laid = '', on = false, eye = null, cut = NaN
 
   // ---- a map's rocks ------------------------------------------------------------------------------------------------
-  // The map opens, or its plan has changed. kit: the shapes it uses, by name; list: its rocks [{ shape, x, y (its foot), z, H, L, W (m: its height, half its length and
-  // width), yaw, lx, lz (how far it leans), flip, h (its hash), hue, share, tone, low (how high it casts a shadow under a low sun), solid (it holds the land up: never seen through) }]; wet: whether
-  // there is water about them; wide: the window of the shadows and the field (m). The land has to be baked before this
-  function open(kit, list, { wet = false, wide = 56 } = {}) {
+  function take(kit, list) {
     build(kit)
     const at = Object.fromEntries(K.list.map((v, i) => [SHAPES[v].name, i]))
     rocks = list.filter((o) => at[o.shape] !== undefined)
     for (const o of rocks) { o.v = at[o.shape]; o.c = Math.cos(o.yaw); o.s = Math.sin(o.yaw); o.r = Math.sqrt(o.L * o.W) }
+  }
+  // How high some rocks stand, seen from above: n x n points over the square w m each way round the middle (-1e3: none there). For a land that is laid out round them (cascade.js): before it is, and before open
+  function tops(kit, list, w, n) {
+    take(kit, list)
+    raise()
+    const way = U.uFormL.value.clone(), was = U.uFormSR.value.clone(), low = layM.uniforms.uLow.value, rt = new THREE.WebGLRenderTarget(n, n, { ...half, format: THREE.RedFormat }), read = new THREE.WebGLRenderTarget(n, n, exact), all = new Float32Array(n * n * 4)
+    const copy = bakeMat('uniform sampler2D t; out vec4 o; void main() { o = vec4(texelFetch(t, ivec2(gl_FragCoord.xy), 0).r); }', { t: { value: rt.texture } })
+    // (laid down along a light from right overhead)
+    U.uFormL.value.set(0, 0)
+    U.uFormSR.value.set(-w, -w, 2 * w, 2 * w)
+    layM.uniforms.uLow.value = 0
+    if (more) layScene.remove(more)
+    drawTo(layScene, cam, rt, 0, new THREE.Color(-1e3, -1e3, -1e3))
+    if (more) layScene.add(more)
+    pass(copy, read)
+    renderer.readRenderTargetPixels(read, 0, 0, n, n, all)
+    U.uFormL.value.copy(way)
+    U.uFormSR.value.copy(was)
+    layM.uniforms.uLow.value = low
+    drawn = laid = ''
+    for (const o of [rt, read, copy]) o.dispose()
+    return all.filter((_, i) => i % 4 === 0)
+  }
+  // The map opens, or its plan has changed. kit: the shapes it uses, by name; list: its rocks [{ shape, x, y (its foot), z, H, L, W (m: its height, half its length and
+  // width), yaw, lx, lz (how far it leans), flip, h (its hash), hue, share, tone, low (how high it casts a shadow under a low sun), solid (it holds the land up: never seen through) }]; wet: whether
+  // there is water about them; wide: the window of the shadows and the field (m); floor: lower than any of them stands (m). The land has to be baked before this
+  function open(kit, list, { wet = false, wide = 56, floor = -9, pools = null, shy = 0 } = {}) {
+    take(kit, list)
+    look.uPools.value = pools ?? dryPools
+    byEye = Boolean(pools)
+    fieldM.uniforms.uShy.value = shy
+    NONE.setRGB(floor, floor, floor)
     const f = wet ? 'wet' : 'dry'
     if (fieldRT !== fields[f]) fieldRT.dispose()
     fieldRT = fields[f]
@@ -329,6 +382,7 @@ export function createStones(renderer, mat, U) {
   function update({ sun, strength, clear = 1, cam: eye1 = null, reachMax = 2.6, level = null, wetTop = null, by = '' }) {
     group.visible = on = true
     eye = eye1
+    if (eye1) inOrder(eye1.position)
     own.uSee.value = eye1 ? 1 : 0
     look.uStoneK.value.x = clear
     if (fresh) {
@@ -510,5 +564,5 @@ export function createStones(renderer, mat, U) {
     const mesh = (m) => new THREE.Mesh(quad.geometry, m)
     return [[pointM, depthRT[2][0]], [depthM, depthRT[2][0]], [easeM, depthRT[2][0]], [smoothM, depthRT[2][0]], [meshM, depthRT[2][0]], [skinM, fieldRT], [markM, fieldRT], [fieldM, fieldRT], [layM, layRT], [nearM, nearRT]].map(([m, rt]) => [mesh(m), rt, cam, scene]).concat([...skinsOf(as, false, !!looseOf(list)), ...(seen ? skinsOf(as, true, !!looseOf(list)) : [])].map((m) => [mesh(m)]), looseOf(list) ? lying.ahead(fieldRT) : [])
   }
-  return { lying, get depth() { return uDepth }, get loose() { return loose }, group, open, also, wear, coat, update, front, behind(u) { uDepth = u }, leave, topAt, meets, rim, ahead, layRT, nearRT, get fieldRT() { return fieldRT }, drawTo, SETS, K, get rocks() { return rocks }, own, look, reach }
+  return { tops, lying, rows: look.uStoneR, get depth() { return uDepth }, get loose() { return loose }, group, open, also, wear, coat, update, front, behind(u) { uDepth = u }, leave, topAt, meets, rim, ahead, layRT, nearRT, get fieldRT() { return fieldRT }, drawTo, SETS, K, get rocks() { return rocks }, own, look, reach }
 }

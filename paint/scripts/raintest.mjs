@@ -37,10 +37,10 @@ test('the Meadow opens clear, with its five weathers in the list', async () => {
   assert.equal((await page.evaluate(() => window.drawn())).rain, 0)
 })
 
-test('W steps from each rain to a heavier one, darker and wetter, and round to clear', async () => {
+test('each rain in the Weather list is heavier than the one before, darker and wetter, and clear is none', async () => {
   let was = await page.evaluate(() => window.drawn())
   for (const k of [...LEVELS.slice(1), 'clear']) {
-    await page.keyboard.press('w')
+    await page.select('[data-act=weather]', k)
     assert.equal(await weather(), k)
     if (k === 'clear') break
     await page.evaluate((k) => { window.__paint.weather(k, true); window.__paint.step(1) }, k)

@@ -150,11 +150,10 @@ test('the grass to sow is listed while sowing, and only then', async () => {
   await shot('seeds')
   await page.click('[data-act=mow]')
   assert.equal(await shown(), false)
-  // S held sows too
+  // (S held moves the camera, and sows nothing)
   await page.keyboard.down('s')
-  assert.equal(await shown(), true)
-  await page.keyboard.up('s')
   assert.equal(await shown(), false)
+  await page.keyboard.up('s')
 })
 
 test('the panel starts with its two tools, and they work', async () => {

@@ -27,6 +27,7 @@ import { foamTile } from './whitewater.js'
 import { createBushes } from './bushes.js'
 import { createCanyon } from './canyon.js'
 import { createMassif } from './massif.js'
+import { rideOver } from './ride.js'
 import { createEmbers, GLOWING, SMOKY } from './embers.js'
 import { createFires, FIREU } from './fires.js'
 import { createFish } from './fish.js'
@@ -125,6 +126,7 @@ const U = {
   uLight2: { value: new THREE.Vector4() },
   uMowP: { value: new THREE.Vector4() }, uStub: { value: new THREE.Vector4() }, uStub2: { value: new THREE.Vector4() }, uStub3: { value: new THREE.Vector4() },
   uCamPos: { value: new THREE.Vector3() },
+  uAim: { value: new THREE.Vector3() }, // what the game's camera looks at (y: over the height the middle of the map is laid out at)
   uCamRight: { value: new THREE.Vector2(1, 0) },
   uCamFwd: { value: new THREE.Vector2(0, -1) },
   uNearC: { value: new THREE.Vector4(0, 0, 7, 7) },
@@ -869,7 +871,7 @@ controls.maxDistance = 30
 controls.maxPolarAngle = 1.53
 controls.update()
 
-// game: perspective, close and low, orbiting a focus point on the ground. Zoom and turns ease in.
+// game: perspective, close and low, orbiting a focus point on the ground. Moves, turns and zoom ease in.
 const game = new THREE.PerspectiveCamera(P.cam.fov, 1, 0.1, 300)
 const G = {
   goal: { x: 0, z: 0, yaw: 0, pitch: P.cam.pitch, dist: P.cam.dist },
@@ -879,16 +881,81 @@ const G = {
 }
 // (the Rocky Falls are looked at from further back than the other maps, so that all of the falls are in the picture, and what grows over them)
 const farther = (map = world.map) => (map === 'falls' ? 2.15 : 1)
+const farthest = () => P.cam.maxDist * farther() * (world.map === 'falls' ? 0.86 : 1)
 function clampGoal() {
   const g = G.goal, C = P.cam
-  g.dist = Math.min(C.maxDist * farther() * (world.map === 'falls' ? 0.86 : 1), Math.max(C.minDist, g.dist))
-  g.pitch = C.pitch // the tilt is fixed: only zoom and turn are the player's
+  g.dist = Math.min(farthest(), Math.max(C.minDist, g.dist))
+  g.pitch = C.pitch // the tilt is fixed: only where it looks, zoom and turn are the player's
+  keepIn(g)
+}
+// How far the focus may go from the middle of the map with the camera d m off: so far that what is in view stays inside what is
+// seen from the middle at the farthest zoom. So the closer, the further; and zooming out brings it back. (By the same measure whichever
+// way it looks, so that turning never moves it.)
+function roam(d) {
+  const C = P.cam, p = C.pitch * D2R, t = Math.tan((C.fov * D2R) / 2), dip = Math.sin(p) - t * Math.cos(p), far = Math.max(0, farthest() - d)
+  if (dip < 0.03) return 0 // (tilted so low that the horizon is in the picture)
+  // (how far from the focus the picture's top corners meet level ground, for each metre the camera is off: on a 16:9 screen)
+  const k = Math.sin(p) / dip, R = far * Math.hypot(k * (Math.cos(p) + t * Math.sin(p)) - Math.cos(p), k * t * (16 / 9))
+  return world.map === 'falls' ? Math.min(R, FALLS_R * Math.max(0, 1 - d / farthest())) : R // (these are seen from so far off that the picture takes in more than there is of them)
+}
+const FALLS_R = 18
+const SHORE = 2 // (m: how far from a cliff's edge, or its foot, the focus stays)
+function keepIn(g) {
+  // (where the land ends in a cliff, or stands between them, it stays on it, and goes along its edge)
+  const inland = crags.map === world.map && (crags.spec.canyon || (crags.spec.edge && !crags.low)) ? crags.inland : null
+  for (let i = 0; i < 4; i++) {
+    const r = Math.hypot(g.x, g.z), R = roam(g.dist)
+    if (r > R) { g.x *= R / r; g.z *= R / r }
+    const d = inland ? inland(g.x, g.z) : SHORE
+    if (d >= SHORE) break
+    const e = 0.3, nx = inland(g.x + e, g.z) - inland(g.x - e, g.z), nz = inland(g.x, g.z + e) - inland(g.x, g.z - e), l = Math.hypot(nx, nz) || 1
+    g.x += (nx / l) * (SHORE - d)
+    g.z += (nz / l) * (SHORE - d)
+  }
 }
 // what the camera rides over: the land, or on the Marsh the water standing over it
 // (over the Exotic Beach's columns by how the headland lies, not by each step of them)
 const groundY = (x, z) => (hasWater() ? Math.max(world.map === 'basalt' ? planAt(x, z, 0) : terrainHeight(x, z), marsh.level) : terrainHeight(x, z))
-// how high the camera looks: at the ground in the middle, or at the Rocky Falls halfway down their fall
-const focusY = (x, z) => (world.map === 'falls' ? crags.spec.focus : groundY(x, z))
+// how high the camera looks: at the ground, or in the middle of the Rocky Falls halfway down their fall. Off the middle of a rocky map it
+// rides over its ledges and great rocks (ride.js)
+const ride = { of: null, at: null, firm: null } // (firm: the same, over the rocks alone that hold the land up. The others are seen through where they stand before the middle: stones.js)
+function offMiddle(x, z, over = world.map === 'falls' ? 8.5 : 3.5) {
+  const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - 0.5) / over))
+  return t * t * (3 - 2 * t)
+}
+function rides() {
+  if (ride.of !== crags.rocks) {
+    const { spec, inland, cascade, low, rocks } = crags
+    const land = (x, z) => {
+      if (low) { const h = terrainHeight(x, z), y = h < -1.2 ? Math.max(h, cascade.level(x, z)) : h; return y < -spec.edge.vale - 3 ? undefined : y }
+      return (spec.edge || spec.canyon) && inland(x, z) < 1 ? undefined : terrainHeight(x, z)
+    }
+    ride.of = rocks
+    // (the Falls' ridges are narrow and stand sheer: the camera starts to rise well before one)
+    const over = low ? { soft: 2.2 } : {}
+    ride.at = rideOver({ land, rocks, ...over })
+    ride.firm = rideOver({ land, rocks: rocks.filter((o) => o.solid), ...over, grow: low ? 1 : 0 })
+  }
+  return ride
+}
+// how much higher the camera must be at (x, z), up m over the focus, for the land between them not to hide what it looks at (m)
+function overLand(x, z, up) {
+  const c = G.cur, k = offMiddle(c.x, c.z, 2)
+  if (!k) return 0
+  const { firm } = rides()
+  let most = 0
+  for (const t of [0.5, 0.75, 1]) {
+    const h = firm(c.x + (x - c.x) * t, c.z + (z - c.z) * t)
+    if (h === h) most = Math.max(most, (h + 1.2 * t - G.y) / t - up)
+  }
+  return k * Math.min(most, 0.8 * c.dist)
+}
+function focusY(x, z) {
+  const mid = world.map === 'falls' ? crags.spec.focus : groundY(x, z)
+  if (!rocky() || crags.map !== world.map) return mid
+  const k = offMiddle(x, z), y = k > 0 ? rides().at(x, z) : NaN
+  return Number.isNaN(y) ? mid : mid + (y - mid) * k
+}
 // what stands under (x, z), or the deep water over that
 const topY = (x, z) => (world.map === 'basalt' ? Math.max(terrainHeight(x, z), marsh.level) : terrainHeight(x, z))
 function placeGame(dt) {
@@ -901,7 +968,7 @@ function placeGame(dt) {
   game.position.set(c.x - Math.sin(yaw) * fh, G.y + Math.sin(pitch) * c.dist, c.z + Math.cos(yaw) * fh)
   // keep clear of the land under the camera (a dune's crest can stand higher than the focus): lifted,
   // softly, to 1.2 m over it
-  const clear = Math.max(0, (world.map === 'falls' ? terrainHeight : groundY)(game.position.x, game.position.z) + 1.2 - game.position.y)
+  const clear = Math.max(0, (world.map === 'falls' ? terrainHeight : groundY)(game.position.x, game.position.z) + 1.2 - game.position.y, rocky() && crags.map === world.map ? overLand(game.position.x, game.position.z, game.position.y - G.y) : 0)
   G.lift += (clear - G.lift) * (dt < 0 ? 1 : 1 - Math.exp(-dt * 6))
   game.position.y += G.lift
   game.lookAt(c.x, G.y, c.z)
@@ -909,17 +976,17 @@ function placeGame(dt) {
   if (world.map === 'falls' && crags.map === 'falls') lookAhead(dt)
 }
 const camera = () => (P.view.camera === 'game' ? game : low)
-// The focus stays at the origin and the tilt is fixed, so the map only needs to reach as far as the
-// camera can ever see: the top corners of the screen at the farthest zoom, on a wide screen.
+// The tilt is fixed and the focus keeps in (roam), so the map only needs to reach as far as the camera can
+// ever see: the top corners of the screen from the middle at the farthest zoom, on a wide screen.
 // seenRadius(d): how far from the focus the screen's top corners reach on flat ground with the camera
 // d m away (Infinity if the view reaches the horizon)
-function seenRadius(d) {
+function seenRadius(d, aspect = Math.max(game.aspect, 16 / 9)) {
   const C = P.cam, p = C.pitch * D2R, half = (C.fov * D2R) / 2
   const dep = p - half
   if (dep < 0.03) return Infinity
   const h = Math.sin(p) * d, slant = h / Math.sin(dep)
   const ahead = h / Math.tan(dep) - Math.cos(p) * d
-  const side = slant * Math.tan(half) * Math.max(game.aspect, 16 / 9)
+  const side = slant * Math.tan(half) * aspect
   return Math.hypot(ahead, side)
 }
 // where the game camera's pixels land on the ground (flat, at the focus) at zoom d, turned through every
@@ -948,6 +1015,7 @@ function mapRadius() {
   return Math.min(GROUND_R, (seenRadius(P.cam.maxDist) + 2) * 1.25)
 }
 const bounded = () => P.view.camera === 'game'
+const MIDDLE = new THREE.Vector3() // (of the map)
 const focusPoint = (v) => (P.view.camera === 'game' ? v.set(G.cur.x, G.y, G.cur.z) : v.copy(controls.target))
 // What the lens is focused on, the dense grass stands round and the tools work at. On the other maps that is the ground in the middle, which is what the camera looks at. By the Rocky Falls it looks at
 // a place halfway down their fall, where there is no ground: it stands before that, or far below. So there it goes by the land in the picture, the nearer part of it: rays are sent down
@@ -1044,15 +1112,14 @@ function setView(name) {
   low.updateProjectionMatrix()
   controls.update()
 }
-// jump the game camera there (no easing)
+// jump the game camera there (no easing), over the middle of the map unless o has x, z
 function setGame(o = {}) {
   P.view.camera = 'game'
   controls.enabled = false
-  Object.assign(G.goal, o)
-  G.goal.x = G.goal.z = 0 // the focus never moves
+  Object.assign(G.goal, { x: 0, z: 0 }, o)
   clampGoal()
   Object.assign(G.cur, G.goal)
-  G.y = terrainHeight(G.cur.x, G.cur.z)
+  G.y = focusY(G.cur.x, G.cur.z)
   placeGame(-1)
 }
 
@@ -2024,6 +2091,7 @@ function setMap(name) {
   ambience.leave()
   compileAhead(name)
   { const k = farther(name) / farther(); G.goal.dist *= k; G.cur.dist *= k }
+  G.goal.x = G.goal.z = G.cur.x = G.cur.z = 0 // (each opens on its middle)
   world.map = name
   const m = MAPS[name]
   // a map with a field of its own: keep the one it replaces, to put back on leaving
@@ -2127,6 +2195,7 @@ function setMap(name) {
   fish.clear()
   U.uGlow.value.w = 0
   if (name === 'basalt') { washed = false; stepDeep() }
+  if (crag) rides() // (now, not at the first step)
   G.y = focusY(G.cur.x, G.cur.z)
   snowUniforms()
   syncUniforms()
@@ -2142,11 +2211,6 @@ function setWeather(key) {
   wxOf().at.weather = key
   hud.map()
   panel.refresh()
-}
-// the next one in its list
-function cycleWeather() {
-  const { list, at } = wxOf()
-  setWeather(list[(list.findIndex((c) => c.key === at.weather) + 1) % list.length].key)
 }
 
 // the Exotic Dunes' rocks laid afresh, and the land round them, once the sliders for them have come to rest (it takes a moment)
@@ -2271,14 +2335,14 @@ hudEl.innerHTML = `
   <section class="tools" aria-label="tools">
     <div class="seg" role="group" aria-label="left-drag tool">
       <button data-act="mow" title="mow with left-drag">${icon('mow')}<span>Mow</span></button>
-      <button data-act="sow" title="sow with left-drag (or hold S)">${icon('sow')}<span>Sow</span></button>
+      <button data-act="sow" title="sow with left-drag">${icon('sow')}<span>Sow</span></button>
     </div>
     <div class="seeds" role="group" aria-label="grass to sow"></div>
   </section>
   <section class="world day" aria-label="map, weather and time">
     <div class="picks">
       <label class="pick" title="M: the map: the summer Meadow, the winter Snowfield, the Dunes, the Marsh, the Stream, the Volcano, the Exotic Stream, the Beach, the Exotic Beach, the Rocky Meadow, the Rocky Highland, the Rocky Falls, the Rocky Dunes or the Rocky Snow">${icon('map')}<select data-act="map" aria-label="map">${MAP_ORDER.map((k) => `<option value="${k}">${MAPS[k].name}</option>`).join('')}</select></label>
-      <label class="pick wx" title="W: the weather. Meadow: clear, drizzle, light rain, steady rain, downpour (the grass dries after); Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it); Volcano: calm, drifting ash, ashfall, eruption (the magma runs hotter and faster); Exotic Stream: calm, breezy, pink haze, salt storm; Beach: calm, breezy, passing shower, storm (the waves rise with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
+      <label class="pick wx" title="The weather. Meadow: clear, drizzle, light rain, steady rain, downpour (the grass dries after); Snowfield: clear, flurries, snowfall, blizzard (the snow cover follows it); Dunes: calm, breezy, dust haze, sandstorm, drizzle, rain, downpour (the rains fill puddles in the low ground, which dry after); Marsh and Stream: after rain, drizzle, steady rain, downpour (the water rises and falls with it); Volcano: calm, drifting ash, ashfall, eruption (the magma runs hotter and faster); Exotic Stream: calm, breezy, pink haze, salt storm; Beach: calm, breezy, passing shower, storm (the waves rise with it)">${icon('weather')}<select data-act="weather" aria-label="weather"></select></label>
     </div>
     <div class="time">
       <div class="join" role="group" aria-label="play controls">
@@ -2301,14 +2365,15 @@ const playEl = hudEl.querySelector('[data-act=play]')
 const speedEl = hudEl.querySelector('[data-act=speed]')
 const mowEl = hudEl.querySelector('[data-act=mow]'), segEl = hudEl.querySelector('.tools .seg')
 const mapEl = hudEl.querySelector('select[data-act=map]'), weatherEl = hudEl.querySelector('select[data-act=weather]')
-// pick a map or a weather from its list; then hand the keys back to the field (W, M, space)
+// pick a map or a weather from its list; then hand the keys back to the field (W A S D, M, space)
 mapEl.addEventListener('change', () => { setMap(mapEl.value); mapEl.blur() })
 weatherEl.addEventListener('change', () => { setWeather(weatherEl.value); weatherEl.blur() })
 const sowEl = hudEl.querySelector('[data-act=sow]'), swEl = hudEl.querySelector('.seeds')
 // the species you can sow so far (forms not built yet are left out)
 swEl.innerHTML = SPECIES.filter(built).map((s) => `<button data-sp="${s.key}" title="${s.name} (${s.real})"><i></i><span>${s.name}</span>${icon('check', 14)}</button>`).join('')
 const sow = { on: false }
-const sowing = () => sow.on || keys.has('s')
+const sowing = () => sow.on
+todEl.addEventListener('pointerup', () => todEl.blur()) // (the keys are the camera's again)
 todEl.addEventListener('input', () => { P.tod.hour = +todEl.value; P.tod.on = true; syncUniforms(); hud.clock() })
 const hud = {
   clock() {
@@ -2390,10 +2455,11 @@ hudEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mow') { sow.on = false; P.interact.drag = 'mow'; hud.swatches(); panel.refresh() }
   if (b.dataset.sp) { P.species.sow = b.dataset.sp; sow.on = true; hud.swatches(); panel.refresh() }
 })
-const keys = new Set()
-// a shortcut sounds as its button does (M and W as what is picked from their lists)
+// the keys that move the camera, held now (keyMove): by where they lie on the keyboard, whatever is printed on them
+const MOVES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'], held = new Set()
+// a shortcut sounds as its button does (M as what is picked from its list)
 const keySounds = {
-  c: () => uiSound.play('click'), h: () => uiSound.play('click'), s: () => uiSound.play('sow'), ' ': () => uiSound.play(state.paused ? 'off' : 'on'),
+  c: () => uiSound.play('click'), h: () => uiSound.play('click'), ' ': () => uiSound.play(state.paused ? 'off' : 'on'),
   t: () => uiSound.press(playEl), f: () => uiSound.press(speedEl), '`': () => uiSound.press(panel.el.querySelector('.head')),
 }
 window.addEventListener('keydown', (e) => {
@@ -2402,16 +2468,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 't' || e.key === 'T') togglePlay()
   if ((e.key === 'f' || e.key === 'F') && !e.repeat) cycleSpeed()
   if ((e.key === 'm' || e.key === 'M') && !e.repeat) { uiSound.play('pick'); toggleMap() }
-  if ((e.key === 'w' || e.key === 'W') && !e.repeat) { uiSound.play('pick'); cycleWeather() }
   if (e.key === '`') panel.toggle()
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('clean')
   if (e.key === ' ') state.paused = !state.paused
-  keys.add(e.key.toLowerCase())
-  if (e.key === 's' || e.key === 'S') hud.swatches()
+  if (MOVES.includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code)
   if (!e.repeat) keySounds[e.key.toLowerCase()]?.()
 })
-window.addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === 's' || e.key === 'S') hud.swatches() })
-window.addEventListener('blur', () => keys.clear())
+window.addEventListener('keyup', (e) => held.delete(e.code), true) // (first of all: the panel keeps to itself what is typed in it)
+window.addEventListener('blur', () => held.clear())
 
 // picking: walk the camera ray onto the terrain
 const ray = new THREE.Raycaster()
@@ -2944,10 +3008,19 @@ canvas.addEventListener('wheel', (e) => {
   G.goal.dist *= Math.exp(e.deltaY * 0.0012)
   clampGoal()
 }, { passive: false })
+// W A S D move the focus over the ground, the way the camera looks, so many times as far a second as the camera is off (so it goes
+// as fast over the screen at every zoom); Q / E turn round it (degrees a second)
+const GO = 0.7, TURN = 70
 function keyMove(dt) {
-  if (P.view.camera !== 'game' || !keys.size) return
-  // A / D turn around the focus too
-  G.goal.yaw += ((keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0)) * 70 * dt
+  if (P.view.camera !== 'game' || !held.size) return
+  const on = (k) => (held.has(k) ? 1 : 0), g = G.goal
+  g.yaw += (on('KeyE') - on('KeyQ')) * TURN * dt
+  const right = on('KeyD') - on('KeyA'), ahead = on('KeyW') - on('KeyS')
+  if (!right && !ahead) return
+  const k = (GO * G.cur.dist * dt) / Math.hypot(right, ahead), s = Math.sin(G.cur.yaw * D2R), c = Math.cos(G.cur.yaw * D2R)
+  g.x += (right * c + ahead * s) * k
+  g.z += (right * s - ahead * c) * k
+  clampGoal()
 }
 
 // When the camera moves (turning, zooming) the ground slides under a still cursor. Find what the cursor
@@ -3177,14 +3250,18 @@ function tussocks() {
 function frameUniforms() {
   const cam = camera()
   focusPoint(_f)
-  fields.follow(_f.x, _f.z)
+  // (the game's camera keeps inside what is seen from the middle (roam), and the windows and the ground's grid reach as far as that: they
+  // stay there, so nothing is baked again as it moves, and what was mown at the other end is not lost)
+  const mid = bounded() ? MIDDLE : _f
+  fields.follow(mid.x, mid.z)
   U.uMow.value = fields.mowTex()
   U.uSpField.value = fields.spTex()
-  const t = fields.W.terrain.texel * 4 // the ground grid follows the focus in whole terrain texels
-  U.uGroundOrigin.value.set(Math.round(_f.x / t) * t, Math.round(_f.z / t) * t)
+  const t = fields.W.terrain.texel * 4 // the low camera's ground grid follows its focus in whole terrain texels
+  U.uGroundOrigin.value.set(Math.round(mid.x / t) * t, Math.round(mid.z / t) * t)
   U.uGroundR.value = bounded() ? mapRadius() : GROUND_R
   updateZones()
   U.uCamPos.value.copy(cam.position)
+  U.uAim.value.set(G.cur.x, G.y - (rocky() && crags.spec.focus || 0) * (1 - offMiddle(G.cur.x, G.cur.z)), G.cur.z)
   cam.updateMatrixWorld()
   viewLight(cam)
   RAYU.uInvProj.value.copy(cam.projectionMatrixInverse)
@@ -3348,7 +3425,7 @@ function frameUniforms() {
     sandSplash.mesh.visible = flying && !over
     sandOver.visible = flying && over
   }
-  if (floating) current.update(state.time, _f.x, marsh.level, streamFlow(), salt ? BARE : P.stream, craggy ? (x0, x1) => crags.breaks.filter((o) => o.x > x0 && o.x < x1) : rocks.along)
+  if (floating) current.update(state.time, bounded() ? 0 : _f.x, marsh.level, streamFlow(), salt ? BARE : P.stream, craggy ? (x0, x1) => crags.breaks.filter((o) => o.x > x0 && o.x < x1) : rocks.along)
   else if (current.state.on) current.off()
   floats.visible = floating && current.count > 0
   if (redraw && flow > 0) rocks.wakes(stones, marsh.level, craggy ? crags.breaks : undefined) // (once the current has said how it runs past them)

@@ -480,8 +480,11 @@ export function createStones(renderer, mat, U) {
     }
     return found
   }
-  // how far the rock o stands in front of the middle, seen from (x, z) (0 .. 1: as in stonesVert)
-  const inFront = (o, x, z) => o.solid || o.y + o.H < Math.max(SEE.tall, STONE_UP * Math.hypot(o.x, o.z)) ? 0 : 1 - sstep(SEE.near, SEE.far, ((x - o.x) * x + (z - o.z) * z) / Math.max(x * x + z * z, 1e-6))
+  // how far the rock o stands in front of the middle of the view, seen from (x, z) (0 .. 1: as in stonesVert)
+  function inFront(o, x, z) {
+    const M = U.uAim.value, bx = x - M.x, bz = z - M.z
+    return o.solid || o.y + o.H - M.y < Math.max(SEE.tall * Math.min(1, Math.max(0.7, U.uCamPos.value.distanceTo(M) / 11)), STONE_UP * Math.hypot(o.x - M.x, o.z - M.z)) ? 0 : 1 - sstep(SEE.near, SEE.far, ((x - o.x) * bx + (z - o.z) * bz) / Math.max(bx * bx + bz * bz, 1e-6))
+  }
   // Those that do, into target, for main.js to lay over the picture. False: there is none in view
   const _frustum = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _ball = new THREE.Sphere(), _was = new THREE.Color()
   function front(target) {

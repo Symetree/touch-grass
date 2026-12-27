@@ -334,7 +334,7 @@ export function redSand(P, k, hour) {
 let plan = null
 export function cragAt(x, z, ch) {
   if (!plan) return 0
-  const n = CRAG.n, u = clamp(((x + CRAG.size / 2) / CRAG.size) * n - 0.5, 1, n - 2), v = clamp(((z + CRAG.size / 2) / CRAG.size) * n - 0.5, 1, n - 2)
+  const n = CRAG.n, fold = (w) => { const p = Math.abs((w / CRAG.size + 0.5) * n - 1.5) + 1; return clamp(n - 2 - Math.abs(n - 2 - p), 1, n - 2) }, u = fold(x), v = fold(z)
   const i = Math.min(n - 2, Math.floor(u + 0.5)), j = Math.min(n - 2, Math.floor(v + 0.5)), f = u - i, g = v - j
   const x0 = 0.5 * (0.5 - f) * (0.5 - f), x1 = 0.75 - f * f, x2 = 0.5 * (0.5 + f) * (0.5 + f), z0 = 0.5 * (0.5 - g) * (0.5 - g), z1 = 0.75 - g * g, z2 = 0.5 * (0.5 + g) * (0.5 + g)
   const k = ((j - 1) * n + i - 1) * 4 + ch, w = n * 4

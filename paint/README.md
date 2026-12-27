@@ -6,7 +6,7 @@ overgrown by summer. That means lemon-lime grass in full sun under deep teal-gre
 white daisies with blue, orange and a little pink among them, and warm light that glows. References
 1, 2 and 4, which the earlier look was fitted to, are still in `public/refs/`. Shares no code with
 `proto/`. A gently rolling meadow under trees (their shade, no sky or props) is seen through a low,
-close, Tiny Glade-style camera with tilt-shift depth of field. The camera only turns (right-drag, A / D) and zooms (wheel) around a fixed focus, and the
+close, Tiny Glade-style camera with tilt-shift depth of field. The camera zooms (wheel), turns (right-drag, Q / E) and, zoomed in, moves about (W A S D), and the
 map ends just past what it can ever see.
 
 ```
@@ -18,14 +18,15 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | | |
 |---|---|
 | left-drag | mow; each plant regrows on its species' clock, and clippings fly where there was grass to cut |
-| `S` held (or **Sow**) + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
-| right-drag, A / D | turn the game camera around the focus (right-drag orbits the low camera) |
+| **Sow** + left-drag | sow the species picked in the HUD's list, which shows while sowing; it cuts the grass there first (clippings fly), then the new plants grow up out of the stubble |
+| `W` `A` `S` `D` | move the game camera over the map, the way it looks. The closer the zoom, the further it goes (25 m from the middle at the closest, 7 m to begin with, nowhere at the farthest); zooming out brings it back |
+| right-drag, `Q` / `E` | turn the game camera around what it looks at (right-drag orbits the low camera) |
 | wheel | zoom (5–20 m, from 16 to begin with); the tilt is set in the panel |
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
 | `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Rocky Meadow → the Rocky Highland → the Rocky Falls → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=crag`, `?map=scree`, `?map=falls`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
-| `W` (or the **Weather** list) | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it. The four rocky maps: those of the Meadow, the Snowfield or the Dunes, whichever they are like |
+| the **Weather** list | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it. The four rocky maps: those of the Meadow, the Snowfield or the Dunes, whichever they are like |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
 | left-drag on the Exotic Stream | rakes the pink salt and turns paler and deeper colour up in it, till the wind has smoothed it; across the river it lets a wisp of pink into the water |
@@ -335,9 +336,16 @@ follow, each heavier: *drizzle*, *light rain*, *steady rain* and *downpour*. A w
 Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080, as `__paint.bench` times it).
 
 ## The game camera, the endless field and the blur
-- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 16 m from a fixed focus point
-  on the ground (zoom 5–20 m; until 2026-12-24 it began at 9 m and went to 13, and most costs and measures in this file were taken there). Right-drag (one screen height = 300°) and A / D turn, the wheel zooms,
-  all easing in.
+- **Camera.** Perspective, 35° field of view, 32° down (*View → Game camera → tilt*), 16 m from a focus point
+  on the ground (zoom 5–20 m; until 2026-12-24 it began at 9 m and went to 13, and most costs and measures in this file were taken there). Right-drag (one screen height = 300°) and Q / E (70° a second) turn, the wheel zooms, W A S D move the focus
+  (0.7 of the zoom distance a second, so as fast over the screen at every zoom), all easing in. The keys go by where they lie on the keyboard (`KeyboardEvent.code`).
+- **Where it may go** (`roam`, `keepIn` in `main.js`). The focus keeps so near the middle of the map that the top corners of the picture stay inside what they
+  reach from the middle at the farthest zoom: 1.65 m further for each metre the camera is closer than that. The limit is a circle, the same whichever way
+  the camera looks, so turning never moves it. On the Rocky Snow and the Rocky Dunes the focus also stops 2 m short of the cliff's edge and the canyon's walls, and
+  slides along them; the Rocky Falls, seen from so much further off, have a limit of their own (`FALLS_R`).
+- **Over rocky land** (`src/ride.js`). Off the middle of a rocky map the camera rides over a soft land laid over the real one: the ground with the great rocks on it, blurred, so it goes
+  over ledges and crags and doesn't end up inside them; and it is lifted where solid land would come between it and what it looks at. In the middle none of this counts, and the views from there are what they were.
+  The rocks it sees through are the ones in front of what it looks at, wherever that is (`uAim`). From a hilltop one can see past the end of the land's plan (40 m), which is read back from there as in a mirror.
 - **Cursor bend** (`push`). A 48 m window at 6.25 cm around the focus holds a damped spring per texel:
   how far the grass there is bent, and how fast that is changing. Under the cursor the spring's rest
   point is the parted shape (out from the centre, peaking at a third of the radius, plus a sweep along
@@ -439,14 +447,14 @@ Rain adds 0.1–0.7 ms to a clear frame of about 8.2 ms (game camera, 1920×1080
   (*side blur kept at the bottom*), where the foreground is already blurred, and it doesn't stack
   with the lens blur (the larger wins), so the bottom corners stay no softer than the bottom middle.
   It costs nothing measurable.
-- **Bounded map.** The focus stays at the origin, so the ground ends where the camera's widest view
-  does: the top corners of the screen at the farthest zoom, on a 16:9 or wider screen, plus 25% for
+- **Bounded map.** Nothing past what is seen from the middle at the farthest zoom ever comes into view (*Where it may go*, above; but for a little more from a rocky map's hilltops), so the ground ends where that
+  does: the top corners of the screen, on a 16:9 or wider screen, plus 25% for
   terrain dips and the edge fade (about 45 m at the default tilt; the corners themselves lie 27 m off at the usual zoom, 34 m at
-  the farthest). What is kept only round the focus reaches as far: the edits, rocks (small stones to 24 m), reeds, the lava's chart, the Stream's foam. It saves nothing per frame. The
+  the farthest). What is kept only round the middle reaches as far, and stays there as the camera moves, so nothing is baked again and what was mown at one end is still there after a trip to the other: the edits, rocks (small stones to 24 m), reeds, the lava's chart, the Stream's foam. It saves nothing per frame. The
   distant ground and far blades were already almost free; the cost is the near blades the close
   camera shows large, which is why the near density is 650/m² with 0.09 m blades (950/m² at
   0.075 m looked nearly the same and cost 1.4 ms more).
-- **Field windows.** Every field texture is a window that follows the focus and recentres in whole
+- **Field windows.** Every field texture is a window that follows the low camera's focus (the game camera's stay on the middle of the map) and recentres in whole
   texels, so nothing shifts when it moves: terrain 160 m, paint 96 m, gusts and clouds 80 m (every
   frame), and mowing and hand paint 72 m. Edits are carried along when the edit window recentres;
   ones more than ~36 m behind are dropped. The terrain height is an integer-hash noise computed the
@@ -559,7 +567,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   curls, and how it falls. The four forms not built yet have theirs (straw and ears; blades and canes; lances; needles), which were looked
   at by throwing them over the Meadow; they want another look beside the plants themselves.
 - **HUD.** While sowing, a list of the species you can sow: a square in its colour as the light has it now, and
-  its name. **Sow** turns sowing on and off, or hold `S`; **Mow** puts the list away.
+  its name. **Sow** turns sowing on and off; **Mow** puts the list away.
 - **Cost.** Nothing measurable for the tufts: 7.2 ms a frame default, 6.5 ms with the near field
   sown Wild (the most seed stalks), 6.85 ms with the whole field Ashgrass (RTX 4070 laptop,
   2709×1842). Seed stalks are one card per clump (18k, near tile only, and none past the clumps that
@@ -578,7 +586,7 @@ most 5/255, from shader rounding at blade edges; no 16×16 block changes).
   Each frame the cursor's spot is found again from where it sits on screen, so the brush ring stays
   under it and a held mow or sow keeps working through a turn. Its push on the grass lifts while the
   view moves (quickly, ~0.07 s) and settles back once it stops (~0.3 s): before, the ground sweeping
-  past read as a very fast flick and dragged a parting wave across the field, and with A / D the
+  past read as a very fast flick and dragged a parting wave across the field, and with Q / E the
   parted hollow stayed where it was in the world and slid away from the cursor.
 - **Frame pacing** (*frame pacing* in View: auto, every refresh, 60, 30). On a 240 Hz laptop screen
   with ~8 ms frames, frames landed 2 or 3 refreshes apart at random (8 / 12 / 17 ms), and anything
@@ -948,7 +956,7 @@ the reeds (4).
 into each other, gentler rises between them, a little hummocky detail on the banks). The spread is small:
 after rain's level and a downpour's are about 6 cm apart here, so a few
 centimetres of water are metres of shore. Its stretch of noise was picked by a search over the noise
-so the focus stands on a shore with about 40% of the view under water, as the camera can only turn
+so the focus stands on a shore with about 40% of the view under water, as the camera could then only turn
 about that one spot.
 
 **The water level.** The water is a level plane over the land. On arrival the map measures the land's
@@ -2583,7 +2591,8 @@ The browser scripts launch Chrome through `scripts/chrome.mjs`, which finds it o
 | `node scripts/bench.mjs` | median GPU-synced ms per frame per view (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/abbench.mjs '<A>' '<B>'` | A/B two settings in one session, interleaved, so machine load hits both alike |
 | `node scripts/mowtest.mjs` | real mouse strokes from the near blur through the focus into the far blur; prints tool strength by screen height and width |
-| `node scripts/pushtest.mjs`, `inputtest.mjs` | cursor push; checks that right-drag, A / D and the wheel move the camera and left / middle drags don't |
+| `node scripts/pushtest.mjs` | cursor push |
+| `node --test scripts/inputtest.mjs` | real keys and drags on the game camera: W A S D, Q / E, right-drag and the wheel move it, left and middle drags don't; its view never leaves the play zone, it keeps off the cliffs, and what was mown stays mown (`SITE`) |
 | `node scripts/parts.mjs`, `probe.mjs cases.json` | frame cost with parts hidden / of any named setups |
 | `node scripts/ident.mjs save <tag>`, `diff <a> <b>`, `png <tag>` | pixel-exact stills of the default field (read straight from the drawing buffer), and how two differ, per pixel and in 16×16 block averages: proves a change leaves today's look alone (`MAP=snow` / `MAP=desert` on that map) |
 | `node scripts/stages.mjs <tag> [species] [times]` | growth contact sheet: sows a patch of each species near the focus, stills at times after sowing → `.shots/stages/<tag>.png` (`DIST`, `HOUR`, `JIT` sprout jitter, `DOF=1`, `RAD` sowing radius, `MOWAT` mows across at that time, `ZOOM=1` the middle at full resolution) |

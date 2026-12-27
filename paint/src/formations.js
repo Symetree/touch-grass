@@ -429,7 +429,10 @@ export function createFormations(renderer, mat, U) {
   }
   const clampS = (g) => Math.max(-2.5, Math.min(2.5, g))
   // how far the rock o stands in front of the middle, seen from (x, z) (0 .. 1: as in formVert)
-  const inFront = (o, x, z) => o.H < Math.max(SEE.tall, SEE.up * Math.hypot(o.x, o.z)) ? 0 : 1 - sstep(SEE.near, SEE.far, ((x - o.x) * x + (z - o.z) * z) / Math.max(x * x + z * z, 1e-6))
+  function inFront(o, x, z) {
+    const M = U.uAim.value, bx = x - M.x, bz = z - M.z
+    return o.H < Math.max(SEE.tall, SEE.up * Math.hypot(o.x - M.x, o.z - M.z)) ? 0 : 1 - sstep(SEE.near, SEE.far, ((x - o.x) * bx + (z - o.z) * bz) / Math.max(bx * bx + bz * bz, 1e-6))
+  }
   // Those that do, into target, for main.js to lay over the picture. False: there is none in view
   const _frustum = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _ball = new THREE.Sphere(), _was = new THREE.Color()
   function front(target) {

@@ -1,13 +1,13 @@
-// The Conveyors tab: building conveyor ships of each kind, how they are steered, and what each of them is doing.
-import { RULES, ELEMENTS, PLANETS, BUILD, SHIPS, RESEARCH } from './data.js'
+// The Conveyors tab: how conveyor ships are steered, and what each of them is doing. They are built in the Build tab.
+import { RULES, ELEMENTS, PLANETS, BUILD } from './data.js'
 import { craft } from './draw.js'
 import { num } from './format.js'
 import { SHIP, size, specs } from './routes.js'
-import { task, figures } from './map.js'
-import { game, S, h, always, watch, button, section, row, choice, menu, price, grasses } from './page.js'
+import { task } from './map.js'
+import { game, S, h, always, watch, button, section, choice, menu, grasses } from './page.js'
 
 const sim = () => game.sim
-function look(kind, load = () => 0) {
+export function look(kind, load = () => 0) {
   const t = document.createElement('template')
   t.innerHTML = '<svg class="kind" viewBox="-33 -13 66 26" aria-hidden="true"></svg>'
   const svg = t.content.firstChild
@@ -15,15 +15,6 @@ function look(kind, load = () => 0) {
   return svg
 }
 const elements = Object.entries(ELEMENTS).map(([k, e]) => [k, `${e.name}, ${k}`])
-
-// ---- what there is to build, with what each kind can do by now ------------------------------------------------------------------
-const kind = (id) => row([look(() => id), () => `${BUILD[id].name}${S().built[id] ? `, ${S().built[id]}` : ''}`], BUILD[id].desc,
-  [h('dl', { class: 'figures' }, figures(S(), id).map(([name], i) => h('div', {}, h('dt', {}, name), h('dd', {}, () => figures(S(), id)[i][1])))), price(() => sim().buildCost(id))],
-  button('Build', () => sim().build(id), { disabled: () => !!S().travel || !sim().has(sim().buildCost(id)) }), { hidden: () => !sim().open(BUILD[id].needs), 'data-row': id })
-const missing = () => ['conveyor', 'blitzes', 'tankers', 'sailers'].filter((id) => !S().research[id])
-const build = section('Build',
-  h('p', { class: 'note', hidden: () => !missing().length }, () => (missing().length === 4 ? `Research ${S().research.ports ? '' : `${RESEARCH.ports.name.toLowerCase()} and then `}conveyor ships to have something to build here.` : `There is more to research: ${missing().map((id) => RESEARCH[id].name.toLowerCase()).join(', ')}.`)),
-  Object.keys(SHIPS).map(kind))
 
 // ---- all of them, and one by one ------------------------------------------------------------------------------------------------
 const auto = () => S().ships.some((s) => s.auto) || S().auto
@@ -51,4 +42,5 @@ function ship(i) {
 }
 const ships = h('ol', { class: 'fleet' })
 watch(() => S().ships.length, (n) => { while (ships.children.length < n) ships.append(ship(ships.children.length)) })
-export const conveyors = [steer, build, h('section', { hidden: () => !S().ships.length }, h('h2', {}, () => `Ships, ${S().ships.length}`), ships)]
+const none = h('div', { hidden: () => S().ships.length > 0 }, section('Ships', h('p', { class: 'note' }, 'None built yet. They carry things from planet to planet, and to you.'), button('Build one', () => game.go('Build', 'ship'))))
+export const conveyors = [none, steer, h('section', { hidden: () => !S().ships.length }, h('h2', {}, () => `Ships, ${S().ships.length}`), ships)]

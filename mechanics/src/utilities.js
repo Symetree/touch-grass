@@ -1,28 +1,25 @@
-// The Utilities tab: everything about the planet that the window of that name shows. Its bots and what they do, what is built there and can
-// be, and all that is in its store. Building and loading take being there; what bots and machines do can be set from anywhere.
-import { RULES, SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, BUILD, BASE, RESEARCH } from './data.js'
-import { num, small } from './format.js'
+// The Utilities tab: everything about the planet that the window of that name shows. What its bots and machines do, which can be set from
+// anywhere, and all that is in its store, which takes being there to load. What there is to build there is in the Build tab.
+import { SPECIES, KEYS, PLANETS, ELEMENTS, DROPS } from './data.js'
+import { num, many } from './format.js'
 import { icon } from './glyphs.js'
 import { line } from './icons.js'
-import { doing, errand } from './planet.js'
+import { doing, errand, label } from './planet.js'
 import { keeps } from './routes.js'
 import { STEPS } from './windows.js'
-import { game, S, shown, base, onIt, page, h, watch, button, section, row, choice, menu, price, ledger, grasses } from './page.js'
+import { game, S, shown, base, onIt, page, h, watch, button, section, choice, menu, ledger, grasses } from './page.js'
 
 const at = (read, none = '') => () => (base() ? read(base()) : none) // (there is no planet to read from before you have been there)
 const sim = () => game.sim
-const known = (o) => sim().open(o.needs) // (whether what building it takes has been researched)
 const arrow = (way, by, name) => button(line(way, 18), () => page(by), { class: 'arrow', title: name, 'aria-label': name })
 const top = h('section', {},
   h('div', { class: 'pager' }, arrow('left', -1, 'The planet before (←)'), h('h2', {}, () => PLANETS[shown()].name), arrow('right', 1, 'The next planet (→)')),
   h('p', { class: 'note' }, () => (onIt() ? 'You are here, so you can build, load and leave things.' : S().at === shown() ? 'You are on the way there.' : base() ? `You are on ${PLANETS[S().at].name}. To build, load or leave things here, fly here first.` : 'You have not been here yet.')),
-  h('div', { hidden: () => S().at === shown() }, button(() => (base() ? 'Fly here' : 'To the planets'), () => game.go('Planets', shown()))),
+  h('div', { class: 'wrap' }, button('Build here', () => game.go('Build', 'mower'), { hidden: () => !onIt() }), button(() => (base() ? 'Fly here' : 'To the planets'), () => game.go('Planets', shown()), { hidden: () => S().at === shown() })),
   h('div', { hidden: () => !base() }, ledger(['Furnace', 'Biofuel', 'Solar arrays', 'Bots', 'Extractor', 'Conveyor ships', 'Energy shipped'], () => base()?.rates ?? {},
     h('div', {}, h('dt', {}, 'Stored'), h('dd', {}, at((P) => `${num(P.energy)} of ${num(sim().capacity(shown()))}`))))))
 
 // ---- bots --------------------------------------------------------------------------------------------------------------------
-const bot = (id) => row(at((P) => `${BUILD[id].name}, ${P.bots[id].length}`), () => `${BUILD[id].desc} Takes ${small(RULES.botUse * S().tune.bots)} energy a second.`, price(() => sim().buildCost(id)),
-  button('Build', () => sim().build(id), { title: () => (onIt() ? null : 'Fly here first'), disabled: () => !onIt() || !sim().has(sim().buildCost(id)) }), { hidden: () => !known(BUILD[id]) && !base()?.bots[id].length, 'data-row': id })
 // a utility bot: which grass it brings to which machine, and what it is at
 const MACHINES = [['furnace', 'the furnaces'], ['extractor', 'the extractors'], ['composter', 'the composters']]
 function job(i) {
@@ -36,31 +33,25 @@ const jobs = h('ol', { class: 'jobs' })
 watch(() => base()?.bots.utility.length ?? 0, (n) => { while (jobs.children.length < n) jobs.append(job(jobs.children.length)) })
 const sown = at((P) => P.bots.sower.length > 0, false)
 const bots = section('Bots',
-  h('p', { class: 'note', hidden: () => S().research.bots > 0 }, 'Research mowing bots to have something to build here.'),
-  bot('mower'), bot('sower'),
-  h('label', { class: 'crop', hidden: () => !sown() }, 'Sowing bots sow', menu('What sowing bots sow', [['', 'nothing'], ...KEYS.map((k) => [k, SPECIES[k].name, () => S().unlocked[k]])], () => base()?.crop ?? '', (k) => { if (base()) base().crop = k || null })),
+  h('p', { class: 'note' }, at(({ bots: { mower, sower, utility } }) => [[mower, 'mowing bot'], [sower, 'sowing bot'], [utility, 'utility bot']].filter(([all]) => all.length).map(([all, name]) => many(all.length, name)).join(', ') || 'None here yet.')),
+  h('label', { class: 'crop', 'data-row': 'sower', hidden: () => !sown() }, 'Sowing bots sow', menu('What sowing bots sow', [['', 'nothing'], ...KEYS.map((k) => [k, SPECIES[k].name, () => S().unlocked[k]])], () => base()?.crop ?? '', (k) => { if (base()) base().crop = k || null })),
   h('label', { class: 'crop', hidden: () => !sown() || !S().research.botfeed, title: 'One for each cell they sow, while there is some. Cells that still have some are skipped.' },
     h('span', {}, 'Sowing bots spread fertilizer', h('small', {}, at((P) => `${num(P.fertilizer)} in the store here`))),
     h('input', { type: 'checkbox', onchange: (e) => { if (base()) base().feeding = e.target.checked }, checked: () => !!base()?.feeding })),
-  bot('utility'), jobs)
+  h('div', { hidden: () => !base()?.bots.utility.length, 'data-row': 'utility' }, h('h3', { class: 'shelf' }, 'What utility bots do'), jobs))
 
-// ---- buildings, and for machines what they are at and what they are given by hand -----------------------------------------------
+// ---- machines: what they are at, and what they are given by hand ------------------------------------------------------------------
 const chosen = {} // the grass to queue in each kind of machine, by hand
 const most = (o) => KEYS.reduce((a, b) => (o[b] > o[a] ? b : a))
 function hand(m) {
   const key = () => (chosen[m] ?? 'any') === 'any' ? most(base().grass) : chosen[m]
   const add = (t, n) => button(t, () => sim().enqueue(m, key(), n, base()), { disabled: at((P) => P.grass[key()] < 1 || !sim().fits(m, key(), P), true) })
-  return h('div', { class: 'hand', hidden: () => !base()?.built[m] },
+  return h('div', { class: 'hand', hidden: () => !base()?.built[m], 'data-row': m }, h('h3', {}, at((P) => `${label(m)}, ${P.built[m]}`)),
     h('p', {}, at(() => doing(sim(), shown(), m))),
     h('div', { class: 'order' }, 'Add', menu('Grass to add by hand', [['any', 'any grass'], ...grasses()], () => chosen[m] ?? 'any', (k) => { chosen[m] = k }), h('div', { class: 'group' }, add('100', 100), add('1k', 1000), add('All', Infinity)),
       button('Empty it', () => { while (base()[m].length) sim().dequeue(m, 0, base()) }, { title: 'What is left goes back into the store', disabled: at((P) => !P[m].length, true) })))
 }
-const building = (id) => h('div', { class: 'building', hidden: () => !known(BASE[id]) && !base()?.built[id], 'data-row': id }, row(at((P) => (BASE[id].max > 1 ? `${BASE[id].name}, ${P.built[id]} of ${BASE[id].max}` : BASE[id].name)), BASE[id].desc,
-  h('div', { hidden: () => sim().baseFull(id, shown()) }, price(() => sim().baseCost(id, shown()))),
-  button(() => (sim().baseFull(id, shown()) && base() ? (BASE[id].max > 1 ? 'Full' : 'Built') : 'Build'), () => sim().settle(id), { title: () => (onIt() ? null : 'Fly here first'), disabled: () => !onIt() || sim().baseFull(id) || !sim().has(sim().baseCost(id)) })), MACHINES.some(([m]) => m === id) ? hand(id) : null)
-const buildings = section('Buildings',
-  h('p', { class: 'note' }, () => (Object.values(BASE).some(known) ? 'They use what is in the store here, and stay on this planet.' : `Research ${RESEARCH.furnaces.name.toLowerCase()} to have something to build here${S().research.bots ? '' : '. That takes mowing bots first'}.`)),
-  Object.keys(BASE).map(building))
+const machines = section('Machines', h('p', { class: 'note', hidden: () => MACHINES.some(([m]) => base()?.built[m]) }, 'No furnaces, extractors or composters here yet.'), MACHINES.map(([m]) => hand(m)))
 
 // ---- the store, one thing at a time ------------------------------------------------------------------------------------------
 function item(kind, key, name, mark) {
@@ -78,4 +69,4 @@ const store = section('Store',
   shelf('seeds', 'Seed', KEYS.map((k) => item('seeds', k, SPECIES[k].name, icon(k, 26)))), shelf('drops', 'Finds', Object.keys(DROPS).map((k) => item('drops', k, DROPS[k].name, h('b', { class: 'mark' }, '◆')))))
 store.dataset.row = 'store'
 
-export const utilities = [top, h('div', { class: 'on-planet', hidden: () => !base() }, bots, buildings, store)]
+export const utilities = [top, h('div', { class: 'on-planet', hidden: () => !base() }, bots, machines, store)]

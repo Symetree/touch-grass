@@ -75,7 +75,7 @@ test('everything that can be built or researched can be seen on the ship, on the
 })
 
 // where a click can lead: tabs, and the rows in them
-const ROWS = { Research: Object.keys(RESEARCH), Utilities: [...HERE, ...Object.keys(BASE), 'store'], Ship: ['panel'], Planets: PLANETS.map((_, p) => p), Furnace: [], Extractor: [], Composter: [] }
+const ROWS = { Research: Object.keys(RESEARCH), Build: ['panel', ...HERE, ...Object.keys(BASE), ...KINDS], Utilities: ['sower', 'utility', 'furnace', 'extractor', 'composter', 'store'], Ship: [], Planets: PLANETS.map((_, p) => p), Furnace: [], Extractor: [], Composter: [] }
 test('whatever state things are in, every part has something sensible to say, and leads to a tab and a row that there is', () => {
   const sim = createSim(), { S } = sim, seen = new Set()
   const check = (when) => {
@@ -84,7 +84,7 @@ test('whatever state things are in, every part has something sensible to say, an
     for (const { name, more, to, planet } of all) {
       fine(name, when); fine(more, `${when}, ${name}`)
       if (planet !== undefined) { assert.ok(PLANETS[planet]); continue }
-      const [tab, row] = to, rows = tab === 'Conveyors' ? [...KINDS, ...S.ships.map((_, i) => `ship-${i}`)] : ROWS[tab]
+      const [tab, row] = to, rows = tab === 'Conveyors' ? S.ships.map((_, i) => `ship-${i}`) : ROWS[tab]
       assert.ok(rows && (row === undefined || rows.includes(row)), `${when}, ${name}: ${to}`)
       seen.add(tab)
     }
@@ -119,7 +119,20 @@ test('whatever state things are in, every part has something sensible to say, an
     run(sim, any([1, 3, 8]))
     check(`step ${i}`)
   }
-  assert.ok(seen.has('Utilities') && seen.has('Conveyors') && seen.has('Research'))
+  assert.ok(seen.has('Build') && seen.has('Utilities') && seen.has('Conveyors') && seen.has('Research'))
+})
+
+test('a part of the planet leads to where it is built, and once it is there to where it is set, if there is something to set', () => {
+  const sim = createSim(), to = (id) => aboutPlanet(sim, 0, id).to
+  assert.deepEqual(to('field'), ['Research', 'bots'])
+  learnAll(sim)
+  assert.deepEqual(to('field'), ['Build', 'mower'])
+  for (const id of ['utility', ...Object.keys(BASE)]) assert.deepEqual(to(id), ['Build', id])
+  for (const id of HERE) assert.ok(sim.build(id), id)
+  for (const id in BASE) assert.ok(sim.settle(id), id)
+  assert.deepEqual(to('field'), ['Utilities', 'sower'])
+  for (const id of ['utility', 'furnace', 'extractor', 'composter', 'store']) assert.deepEqual(to(id), ['Utilities', id])
+  for (const id of ['silo', 'seedbank', 'port', 'array']) assert.deepEqual(to(id), ['Build', id])
 })
 
 // ---- your ship ---------------------------------------------------------------------------------------------------------------
@@ -167,11 +180,11 @@ test('a part of the ship leads to what can still be built or upgraded, and to it
   rich(sim)
   assert.deepEqual([to('furnace'), to('cockpit')], [['Research', 'furnace'], ['Planets']])
   learn(sim, 'extractor', 'composter', 'solar', 'conveyor')
-  assert.deepEqual([to('panels'), to('dock'), to('extractor'), to('composter'), to('control')], [['Ship', 'panel'], ['Conveyors', 'ship'], ['Research', 'extractspeed'], ['Research', 'compostspeed'], ['Research', 'botspeed']])
+  assert.deepEqual([to('panels'), to('dock'), to('extractor'), to('composter'), to('control')], [['Build', 'panel'], ['Build', 'ship'], ['Research', 'extractspeed'], ['Research', 'compostspeed'], ['Research', 'botspeed']])
   assert.ok(sim.build('ship'))
   assert.deepEqual(to('dock'), ['Research', 'blitzes'])
   learnAll(sim)
-  assert.deepEqual([to('furnace'), to('extractor'), to('composter'), to('control'), to('dock')], [['Furnace'], ['Extractor'], ['Composter'], ['Utilities', 'mower'], ['Conveyors', 'ship']])
+  assert.deepEqual([to('furnace'), to('extractor'), to('composter'), to('control'), to('dock')], [['Furnace'], ['Extractor'], ['Composter'], ['Build', 'mower'], ['Conveyors']])
   assert.equal(there(sim).length, 7)
 })
 

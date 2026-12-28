@@ -19,7 +19,7 @@ npm run pace     # a simulated player goes through the progression, and prints w
 | `src/state.js` | what a run is made of, and how one is saved and opened again, also from older versions |
 | `src/planet.js`, `src/ship.js`, `src/map.js`, `src/draw.js` | what the three windows over the field show and say, as plain SVG, and the shapes they share |
 | `src/spots.js` | which window stands where |
-| `src/main.js`, `src/windows.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the two large tabs, and what all of them share |
+| `src/main.js`, `src/windows.js`, `src/build.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the three large tabs, and what all of them share |
 | `src/field.js`, `src/glyphs.js`, `src/icons.js`, `src/format.js`, `src/style.css` | the grid, each grass's mark, the line icons, how numbers are written, the look |
 | `scripts/pace.mjs` | the simulated player: `npm run pace -- --hours 2 --seed 3 --hands 0.3 --tune cost=2,growth=0.5` |
 
@@ -96,6 +96,12 @@ Grass, elements and fertilizer take 1 room each, energy a tenth, seed and finds 
 - **Manual**: for each ship you set from where, to where and with what, and whether it **repeats** that, makes **one trip** or stands by.
 - **Upgrades**, for all kinds: bigger holds (6 levels), faster engines (6: on as much fuel), thriftier thrusters (5), bigger tanks (4: a planet
   further), docking ports that take less time (3), and grass burners: with grass on board a ship burns some of that instead of energy.
+
+## Building
+
+All that can be built is in the **Build** tab: what goes on your ship, the bots and buildings of the planet that the Utilities window shows, and
+conveyor ships. What they do once they are there is set in the tabs of their own: Utilities for bots and machines on planets, Conveyors for
+ships, Extractor and Composter for those on your ship.
 
 ## The windows
 

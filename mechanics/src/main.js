@@ -3,6 +3,7 @@ import '@fontsource-variable/inter-tight'
 import './style.css'
 import { createField } from './field.js'
 import { windows, drawWindows } from './windows.js'
+import { build } from './build.js'
 import { utilities } from './utilities.js'
 import { conveyors } from './conveyors.js'
 import { num, small, rate, clock, total, many } from './format.js'
@@ -72,13 +73,9 @@ const cell = () => {
   return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && sp.home !== PLANETS[S().at].key ? ', slow away from home' : ''}${feeds}`
 }
 
-// ---- tabs for what is on your ship. (utilities.js and conveyors.js have those for planets and for conveyor ships) ------------------
+// ---- tabs for what is on your ship. (build.js, utilities.js and conveyors.js have those for building, planets and conveyor ships) -----
 const ship = [
   section('Energy a second', ledger(['Furnace', 'Biofuel', 'Solar panels', 'Life support', 'Bots', 'Extractor', 'Conveyor ships', 'Energy shipped'], () => S().rates)),
-  section('Build',
-    h('p', { class: 'note' }, 'Bots and buildings are in the Utilities tab, and conveyor ships in the Conveyors tab.'),
-    row(() => `${BUILD.panel.name}s, ${S().built.panel} of ${BUILD.panel.max}`, BUILD.panel.desc, h('div', { hidden: () => sim().full('panel') }, price(() => sim().buildCost('panel'))),
-      button(() => (sim().full('panel') ? 'Full' : 'Build'), () => sim().build('panel'), { disabled: () => sim().full('panel') || !sim().has(sim().buildCost('panel')) }), { hidden: () => !sim().open(BUILD.panel.needs), 'data-row': 'panel' })),
   section('Rare finds', h('ul', { class: 'finds' }, Object.entries(DROPS).map(([k, d]) => h('li', {}, h('span', {}, d.name, h('small', {}, d.hint)), h('b', {}, () => num(S().drops[k])))))),
   section('Log', (() => {
     const list = h('ol', { class: 'log' })
@@ -114,13 +111,13 @@ const machine = (m, note) => [
         button(t, () => sim().enqueue(m, k, n), { disabled: () => S().grass[k] < 1 || !sim().fits(m, k), title: () => (sim().fits(m, k) ? null : 'The queue is full') }))))))),
 ]
 const furnace = machine('furnace', () => `Burns ${sim().furnaceRate().toFixed(0)} common grass a second, rarer grass slower${S().research.biofuel ? ', as biofuel while there is carbon' : ''}.`)
-const first = (id, desc) => h('div', { hidden: () => S().built[id] > 0 }, row(BUILD[id].name, desc, price(() => sim().buildCost(id)), button('Build', () => sim().build(id), { disabled: () => !sim().has(sim().buildCost(id)) })))
+const first = (id, desc) => h('div', { hidden: () => S().built[id] > 0 }, h('p', { class: 'note' }, desc), button('Build it', () => game.go('Build', `own-${id}`)))
 const extractor = [
-  first('extractor', 'Takes elements out of grass, for research and building.'),
+  first('extractor', 'Not built yet. An extractor takes elements out of grass, for research and building.'),
   h('div', { hidden: () => !S().built.extractor }, machine('extractor', () => `Works through ${small(sim().extractorRate())} common grass a second, rarer grass slower, for ${RULES.extractorUse} energy each.`)),
 ]
 const composter = [
-  first('composter', 'Turns grass of any kind into fertilizer, which makes the ground it is spread on grow faster.'),
+  first('composter', 'Not built yet. A composter turns grass of any kind into fertilizer, which makes the ground it is spread on grow faster.'),
   h('div', { hidden: () => !S().built.composter }, machine('composter', () => `Makes ${small(sim().composterRate())} fertilizer a second, from ${sim().compostUse()} grass each. You have ${num(S().fertilizer)}. Spread it with Sow.`)),
 ]
 
@@ -171,9 +168,9 @@ const tuning = [
 ]
 
 const left = (t, s = Math.ceil(t)) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` // (short, for the tab)
-const TABS = { Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Utilities: utilities, Conveyors: conveyors, Research: research, Planets: planets, Tuning: tuning }
+const TABS = { Build: build, Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Utilities: utilities, Conveyors: conveyors, Research: research, Planets: planets, Tuning: tuning }
 const tabs = h('aside', {},
-  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(game.tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => { game.tab = t; refresh() } }, t, () => (t === 'Research' && S().lab ? `, ${left(sim().researchTime(S().lab.id))}` : '')))),
+  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(game.tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => { game.tab = t; refresh() } }, t, t === 'Research' ? h('small', { hidden: () => !S().lab }, () => (S().lab ? left(sim().researchTime(S().lab.id)) : '')) : null))),
   Object.entries(TABS).map(([t, kids]) => h('div', { class: 'panel', role: 'tabpanel', id: `panel-${t}`, 'aria-labelledby': `tab-${t}`, hidden: () => game.tab !== t }, kids)))
 
 // opens a tab, and shows one of its rows: where the thing pointed at is built or upgraded

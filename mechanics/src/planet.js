@@ -145,13 +145,13 @@ const ABOUT = {
   field: (sim, p, P) => {
     const { mower, sower } = P.bots, n = mower.length + sower.length, kinds = and([mower.length && `${mower.length} mowing`, sower.length && `${sower.length} sowing`].filter(Boolean))
     const { S } = sim, sows = !sower.length ? '' : P.crop ? `Sowing ${SPECIES[P.crop].name}${P.feeding && S.research.botfeed ? ' with fertilizer' : ''}. ` : 'Nothing set to sow. '
-    return [`Field, ${n ? `${kinds} bot${n === 1 ? '' : 's'}` : 'no bots'}`, !n ? (S.research.bots ? 'Bots mow it into the store here' : 'Research mowing bots first') : P.energy < 0.05 && !landed(S, p) ? 'Not enough energy for the bots' : `${sows}They take ${(n * R.botUse * S.tune.bots).toFixed(1)} energy a second`, S.research.bots ? 'mower' : null]
+    return [`Field, ${n ? `${kinds} bot${n === 1 ? '' : 's'}` : 'no bots'}`, !n ? (S.research.bots ? 'Bots mow it into the store here' : 'Research mowing bots first') : P.energy < 0.05 && !landed(S, p) ? 'Not enough energy for the bots' : `${sows}They take ${(n * R.botUse * S.tune.bots).toFixed(1)} energy a second`, !S.research.bots ? ['Research', 'bots'] : sower.length ? ['Utilities', 'sower'] : ['Build', 'mower']]
   },
   store: (sim, p, P) => {
     const all = [...things(P.grass, SPECIES), ...things(P.el, ELEMENTS), P.fertilizer >= 1 ? `${num(P.fertilizer)} fertilizer` : '', total(P.seeds) >= 1 ? many(total(P.seeds), 'seed') : '', ...things(P.drops, DROPS)].filter(Boolean)
-    return ['Store', all.length ? all.slice(0, 6).join(', ') + (all.length > 6 ? ' and more' : '') : 'Empty. Bots bring what they mow here', 'store']
+    return ['Store', all.length ? all.slice(0, 6).join(', ') + (all.length > 6 ? ' and more' : '') : 'Empty. Bots bring what they mow here', ['Utilities', 'store']]
   },
-  utility: (sim, p, { bots: { utility } }) => [many(utility.length, 'utility bot'), utility.length ? and(utility.slice(0, 4).map((b) => `${b.grass === 'any' ? 'any grass' : SPECIES[b.grass].name} to the ${MACHINE[b.to]}`)) + (utility.length > 4 ? ' and more' : '') : 'They carry grass to the machines here', 'utility'],
+  utility: (sim, p, { bots: { utility } }) => [many(utility.length, 'utility bot'), utility.length ? and(utility.slice(0, 4).map((b) => `${b.grass === 'any' ? 'any grass' : SPECIES[b.grass].name} to the ${MACHINE[b.to]}`)) + (utility.length > 4 ? ' and more' : '') : 'They carry grass to the machines here', [utility.length ? 'Utilities' : 'Build', 'utility']],
   furnace: (sim, p, P) => [, doing(sim, p, 'furnace') + (works(sim, p, 'furnace') ? `. ${rate((P.rates.Furnace ?? 0) + (P.rates.Biofuel ?? 0))} energy a second` : '')],
   extractor: (sim, p) => [, doing(sim, p, 'extractor')],
   composter: (sim, p) => [, doing(sim, p, 'composter')],
@@ -160,10 +160,10 @@ const ABOUT = {
   port: ({ S }, p, P) => [, P.built.port ? `${S.ships.filter((s) => s.berth === 'port' && s.x === p).length} taken by conveyor ships` : 'Conveyor ships cannot load or unload here without one'],
   array: (sim, p, P) => [, P.built.array ? `${rate(P.rates['Solar arrays'] ?? 0)} energy a second` : 'None built yet'],
 }
-// what is said about a part of planet p, and the tab and row that a click on it opens
+// what is said about a part of planet p, and the tab and row that a click on it opens: where a machine is set once there is one, or else where it is built
 export function about(sim, p, id) {
   const { S } = sim, P = S.planets[p]
   if (id === 'pad') return landed(S, p) ? { name: 'Your ship', more: 'Beside the plan you choose what it takes along and what it leaves here', to: ['Ship'] } : { name: 'Landing pad', more: S.travel && S.at === p ? `You land in ${clock(S.travel.left)}` : `You are on ${PLANETS[S.at].name}. Things can only be built where you are`, to: ['Planets', p] }
-  const [name = `${label(id)}, ${P.built[id]} of ${BASE[id].max}`, more, row = id] = ABOUT[id](sim, p, P)
-  return { name, more, to: row ? ['Utilities', row] : ['Research', 'bots'] }
+  const [name = `${label(id)}, ${P.built[id]} of ${BASE[id].max}`, more, to = [WORK[id] && P.built[id] ? 'Utilities' : 'Build', id]] = ABOUT[id](sim, p, P)
+  return { name, more, to }
 }

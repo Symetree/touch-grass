@@ -105,12 +105,12 @@ const SHIPS = Object.keys(RESEARCH).filter((id) => RESEARCH[id].group === 'Conve
 const PARTS = {
   dock: {
     there: (S) => S.research.conveyor, name: ({ S }) => `Conveyor ship dock, ${levels(S, ...SHIPS)}`, more: ({ S }) => (S.ships.length ? `${S.ships.length} built. Two at a time can dock here` : 'None built yet'),
-    to: (sim) => (sim.S.ships.length ? next(sim, ['Conveyors', 'ship'], ...SHIPS) : ['Conveyors', 'ship']),
+    to: (sim) => (sim.S.ships.length ? next(sim, ['Conveyors'], ...SHIPS) : ['Build', 'ship']),
   },
   panels: {
     there: (S) => S.research.solar, name: ({ S }) => `Solar panels, ${S.built.panel} of ${BUILD.panel.max}`,
     more: ({ S }) => (S.built.panel ? `${rate(S.rates['Solar panels'] ?? 0)} energy a second` : 'None built yet'),
-    to: (sim) => (sim.full('panel') ? next(sim, ['Ship', 'panel'], 'solarpower', 'moonlight') : ['Ship', 'panel']),
+    to: (sim) => (sim.full('panel') ? next(sim, ['Build', 'panel'], 'solarpower', 'moonlight') : ['Build', 'panel']),
   },
   cockpit: { there: () => true, name: () => 'Cockpit', more: ({ S }) => (S.travel ? `Landing on ${PLANETS[S.at].name} in ${clock(S.travel.left)}` : `On ${PLANETS[S.at].name}`), to: () => ['Planets'] },
   furnace: {
@@ -120,7 +120,7 @@ const PARTS = {
   composter: { there: (S) => S.built.composter, name: ({ S }) => `Composter, ${levels(S, 'compostspeed', 'compostyield', 'compostlast')}`, more: (sim) => queue(sim, 'composter', 'Composting'), to: (sim) => next(sim, ['Composter'], 'compostspeed', 'compostyield', 'compostlast') },
   control: {
     there: (S) => S.research.bots, name: ({ S }) => `Bot control, ${levels(S, 'botspeed')}`,
-    more: ({ S }) => `Steers ${and(['mowing', S.research.sowers && 'sowing', S.research.utilities && 'utility'].filter(Boolean))} bots on every planet`, to: (sim) => next(sim, ['Utilities', 'mower'], 'botspeed', 'sowers', 'utilities', 'botfeed'),
+    more: ({ S }) => `Steers ${and(['mowing', S.research.sowers && 'sowing', S.research.utilities && 'utility'].filter(Boolean))} bots on every planet`, to: (sim) => next(sim, ['Build', 'mower'], 'botspeed', 'sowers', 'utilities', 'botfeed'),
   },
   extractor: { there: (S) => S.built.extractor, name: ({ S }) => `Extractor, ${levels(S, 'extractspeed')}`, more: (sim) => (sim.S.extractor.length && dark(sim) ? 'No energy' : queue(sim, 'extractor', 'Working on')), to: (sim) => next(sim, ['Extractor'], 'extractspeed') },
 }

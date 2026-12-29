@@ -3,9 +3,10 @@ import { createSim } from './sim.js'
 import { SPECIES, KEYS, PLANETS, GROWS, DROPS } from './data.js'
 import { num, rate, total } from './format.js'
 
-// sim: the run (another one after starting over); tab: the one that is open; planet: the one that you have paged to in the Utilities window,
-// or null for the one you are on; view: whether that shows the 'base' or the 'store'; step: how much the buttons there move at a time; go: opens a tab, at one of its rows
-export const game = { sim: null, tab: 'Furnace', planet: null, view: 'base', step: 1000, paused: false, go: null }
+// sim: the run (another one after starting over); tab: the one that is open, and was: the one before it; planet: the one that you have paged to in the Utilities window,
+// or null for the one you are on; view: whether that shows the 'base' or the 'store'; step: how much the buttons there move at a time; go: opens a tab, at one of its rows, and
+// close: the research window, and goes back to the tab before
+export const game = { sim: null, tab: 'Furnace', was: 'Build', planet: null, view: 'base', step: 1000, paused: false, go: null, close: null }
 const SAVE = 'touch-grass-mechanics' // (the run is kept in this browser)
 try { game.sim = createSim({ saved: localStorage.getItem(SAVE) }) } catch (e) { console.warn('The saved run could not be read; starting afresh.', e); game.sim = createSim({ seed: Date.now() }) }
 export function save() { try { localStorage.setItem(SAVE, game.sim.pack()) } catch (e) { console.warn('The run could not be saved.', e) } }
@@ -21,6 +22,7 @@ export const S = () => game.sim.S
 export const shown = () => game.planet ?? S().at
 export const show = (p) => { game.planet = p === S().at ? null : p }
 export const base = () => S().planets[shown()] // the planet shown, or null where you have not been yet
+export const stocked = (n) => (S().dev ? '∞' : num(n)) // how much there is of something that dev mode never uses up
 export const onIt = () => shown() === S().at && !S().travel // whether your ship is there, which building and loading take
 // to the next planet that you have been to, or back
 export function page(by) {
@@ -76,7 +78,7 @@ export function price(cost) {
   watch(() => {
     const c = cost(), parts = c.energy ? [[`${num(c.energy)} energy`, S().energy >= c.energy]] : []
     for (const kind of ['el', 'drops', 'seeds']) for (const [k, n] of Object.entries(c[kind] ?? {})) parts.push([`${num(n)} ${NAMES[kind](k)}`, S()[kind][k] >= n])
-    return JSON.stringify(parts)
+    return JSON.stringify(!parts.length && S().dev ? [['Free', true]] : parts)
   }, (text) => el.replaceChildren(...JSON.parse(text).map(([t, ok]) => h('span', { class: ok ? '' : 'short', title: ok ? null : 'Not enough on your ship yet' }, t))))
   return el
 }

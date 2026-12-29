@@ -9,6 +9,13 @@ export function createField(box, sim, tool) {
   box.append(canvas)
   let s = 0, pointer = null, down = false
   const flash = new Map() // cell → [when, whether it was cut]
+  const trail = new WeakMap() // bot → [when it got there, where it was a step before, where it is], to draw it on its way between the two
+  function between(b, t, u) {
+    const at = trail.get(b), now = [b.x, b.y, b.a]
+    if (at?.[0] !== t) trail.set(b, [t, at?.[2] ?? now, now])
+    const [, was] = trail.get(b)
+    return now.map((v, i) => { const d = v - was[i]; return was[i] + (i < 2 ? d : d - 2 * Math.PI * Math.round(d / (2 * Math.PI))) * u })
+  }
 
   function fit() {
     const d = devicePixelRatio || 1, size = Math.max(4, Math.floor(Math.min((box.clientWidth * d) / GRID.w, (box.clientHeight * d) / GRID.h)))
@@ -50,8 +57,9 @@ export function createField(box, sim, tool) {
       if (!pointer || pointer.x < 0 || pointer.y < 0 || pointer.x >= GRID.w || pointer.y >= GRID.h) return -1
       return Math.floor(pointer.y) * GRID.w + Math.floor(pointer.x)
     },
-    draw(now) {
-      const { S, fx, lane } = sim(), P = S.travel ? null : S.planets[S.at]
+    // u: how far it is from the last step of the simulation to the next, 0 to 1
+    draw(now, u) {
+      const { S, fx } = sim(), P = S.travel ? null : S.planets[S.at]
       for (const { i, cut } of fx.splice(0)) flash.set(i, [now, cut])
       c.fillStyle = GROUND
       c.fillRect(0, 0, canvas.width, canvas.height)
@@ -62,22 +70,28 @@ export function createField(box, sim, tool) {
         if (P.fed[i]) drawFed(c, P.fed[i], (i % GRID.w) * s, Math.floor(i / GRID.w) * s, s, g >= 1 && SPECIES[KEYS[P.sp[i]]].rarity === 3 ? GROUND : undefined)
       }
       for (const [i, [when, cut]] of flash) {
-        const u = (now - when) / 280, x = (i % GRID.w) * s, y = Math.floor(i / GRID.w) * s
-        if (u >= 1) { flash.delete(i); continue }
-        c.globalAlpha = (1 - u) * 0.8
+        const age = (now - when) / 280, x = (i % GRID.w) * s, y = Math.floor(i / GRID.w) * s
+        if (age >= 1) { flash.delete(i); continue }
+        c.globalAlpha = (1 - age) * 0.8
         c.fillStyle = c.strokeStyle = cut ? INK : '#fff1e8'
         if (cut) c.fillRect(x, y, s, s) // cut: a solid cell; sown: an outline
         else { c.lineWidth = s * 0.12; c.strokeRect(x + s * 0.1, y + s * 0.1, s * 0.8, s * 0.8) }
         c.globalAlpha = 1
       }
-      // bots: a bar as wide as their lane, solid for mowing and open for sowing
+      // bots: a bar as wide as they reach with their cab behind it, solid for mowing and open for sowing
+      const wide = RULES.reach + RULES.reachUp * S.research.botreach
       for (const [kind, solid] of [['mower', true], ['sower', false]]) for (const b of P.bots[kind]) {
-        const { x, y } = lane(b)
+        const [x, y, a] = between(b, S.t, u)
+        c.setTransform(s * Math.cos(a), s * Math.sin(a), -s * Math.sin(a), s * Math.cos(a), x * s, y * s)
         c.fillStyle = solid ? '#fff1e8' : GROUND
-        c.fillRect(x * s, y * s, s, s * 3)
         c.strokeStyle = solid ? GROUND : '#fff1e8'
-        c.lineWidth = Math.max(1, s * 0.14)
-        c.strokeRect(x * s, y * s, s, s * 3)
+        c.lineWidth = Math.max(1 / s, 0.14)
+        c.beginPath()
+        c.rect(-1.5, -0.7, 1.4, 1.4)
+        c.rect(-0.3, -wide, 0.9, 2 * wide)
+        c.fill()
+        c.stroke()
+        c.resetTransform()
       }
       if (pointer) {
         c.strokeStyle = '#fff1e8'

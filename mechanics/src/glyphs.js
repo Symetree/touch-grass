@@ -49,10 +49,10 @@ export function drawCell(c, k, stage, x, y, s) {
   }
   c.restore()
 }
-// fertilizer: a tick for each growth it still speeds up, along the foot of a cell, in rows of three
+// fertilizer: a tick for each growth it still speeds up, along the foot of a cell, in rows of four
 export function drawFed(c, n, x, y, s, ink = '#fff1e8') {
   c.fillStyle = ink
-  for (let t = 0; t < n; t++) c.fillRect(x + s * (0.14 + 0.27 * (t % 3)), y + s * (0.84 - 0.19 * Math.floor(t / 3)), s * 0.18, s * 0.11)
+  for (let t = 0; t < n; t++) c.fillRect(x + s * (0.1 + 0.215 * (t % 4)), y + s * (0.84 - 0.19 * Math.floor(t / 4)), s * 0.155, s * 0.11)
 }
 export const feedIcon = (size) => canvas(size, (c, s) => { for (let t = 0; t < 3; t++) { c.fillStyle = '#fff1e8'; c.fillRect(s * (0.16 + 0.25 * t), s * 0.41, s * 0.18, s * 0.18) } })
 export const icon = (key, size = 22) => canvas(size, (c, s) => drawCell(c, KEYS.indexOf(key), STAGES - 1, 0, 0, s))

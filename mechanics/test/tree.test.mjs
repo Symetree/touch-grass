@@ -2,27 +2,40 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { RESEARCH } from '../src/data.js'
-import { TREE, LINKS, needs } from '../src/tree.js'
+import { TREE, HEADS, LINKS, needs, also, node } from '../src/tree.js'
 
-const at = Object.fromEntries(TREE.map((n) => [n.id, n]))
+const COLS = Math.max(...TREE.map((n) => n.col)) + 1
 
-test('all that can be researched is in the tree once, in a place of its own, to the right of everything it needs', () => {
+test('all that can be researched is in the tree once, in a place of its own, and few enough stand over each other for all of it to be seen at once', () => {
   for (const id in RESEARCH) assert.equal(TREE.filter((n) => n.id === id).length, 1, id)
   assert.equal(new Set(TREE.map((n) => `${n.row} ${n.col}`)).size, TREE.length)
-  for (const { id, col } of TREE) for (const need of needs(id)) assert.ok(at[need].col < col, `${need}, then ${id}`)
+  assert.ok(COLS <= 6 && Math.max(...TREE.map((n) => n.row)) < 12, 'more than the research window has room for') // (as its smallest tiles are in a page of 1280 x 720)
 })
 
-test('a line leads to each thing from everything it needs', () => {
-  for (const { id, from } of TREE) assert.deepEqual([from, ...LINKS.filter((l) => l.to.id === id).map((l) => l.from.id)].filter(Boolean).toSorted(), needs(id).toSorted(), id)
-})
-
-test('a branch starts beside what it hangs from, and no line runs along another one or ends beside a stranger', () => {
-  const lines = new Map() // (in the gap before a column, row by row: whose it is)
-  for (const { id, from, row, col, up } of TREE) {
-    if (!from) continue
-    assert.deepEqual([row - up, col - 1], [at[from].row, at[from].col], id)
-    for (let r = row - up; r <= row; r++) { assert.equal(lines.get(`${r} ${col}`) ?? from, from, id); lines.set(`${r} ${col}`, from) }
+test('each hangs from the last of what it needs, a step further in under it or in a column further on, and the rest of that is written on it', () => {
+  for (const n of TREE) {
+    assert.deepEqual([n.from, ...also(n.id)].filter(Boolean).toSorted(), needs(n.id).toSorted(), n.id)
+    if (!n.from) { assert.equal(n.deep, 0, n.id); continue }
+    const up = node(n.from)
+    if (up.col === n.col) assert.ok(n.deep === up.deep + 1 && n.row > up.row, `${n.id} under ${n.from}`)
+    else assert.ok(n.deep === 0 && up.col < n.col && LINKS.some((l) => l.to === n && l.from === up), `${n.id} beside ${n.from}`)
   }
-  for (const { id, row, col } of TREE) assert.equal(lines.get(`${row} ${col + 1}`) ?? id, id)
-  for (const from of new Set(lines.values())) assert.ok(TREE.some((n) => n.from === from && !n.up), from)
+  assert.equal(LINKS.length, TREE.filter((n) => n.from && node(n.from).col !== n.col).length)
+})
+
+test('no line runs through something else or along the line of another', () => {
+  for (const n of TREE) if (n.from && node(n.from).col === n.col) { // (down beside what else hangs from the same thing)
+    const up = node(n.from)
+    for (const o of TREE) if (o.col === n.col && o.row > up.row && o.row < n.row) assert.ok(o.deep > up.deep, `${o.id} in the way from ${up.id} to ${n.id}`)
+  }
+  const gaps = new Map() // (those across, in the gap before a column: whose they are)
+  for (const { from, to } of LINKS) {
+    if (to.col > from.col + 1) assert.ok(from.row === 0 && to.row === 0, `over the top from ${from.id} to ${to.id}`)
+    else for (let r = Math.min(from.row, to.row); r <= Math.max(from.row, to.row); r++) { const at = `${r} ${to.col}`; assert.equal(gaps.get(at) ?? from.id, from.id); gaps.set(at, from.id) }
+  }
+  assert.ok(LINKS.filter(({ from, to }) => to.col > from.col + 1).length <= 1)
+})
+
+test('every column is under a heading', () => {
+  assert.equal(HEADS.reduce((n, { col, wide }) => { assert.equal(col, n); return n + wide }, 0), COLS)
 })

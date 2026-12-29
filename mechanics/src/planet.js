@@ -1,163 +1,205 @@
-// A planet's base, seen from above, for the Utilities window: the field with its bots, the store, the landing pad, and a lot for everything that
-// can be built there, dashed until it is. And the words for all of it.
-import { GRID, RULES as R, SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, BASE } from './data.js'
-import { GROUND, PALE, WARM, FAINT, DIM, INK, SOFT, SHELL, list, each, line, rect, path, dot, text, leaf, move, lively, filled, mill, craft, reach } from './draw.js'
-import { num, rate, clock, total, many, and } from './format.js'
-import { landed, size, specs } from './routes.js'
+// A planet's base, seen from above, for the Utilities window: the store, a lot for everything that can be built there, dashed until it is, along the road that
+// its utility bots drive on, the docking ports with the conveyor ships in them, and the landing pad. And the words for all of it.
+import { RULES as R, SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, BUILD, BASE } from './data.js'
+import { GROUND, PALE, WARM, FAINT, DIM, INK, SOFT, SHELL, LIFT, list, each, line, rect, path, dot, text, leaf, move, lively, squares, dots, gauge, mill, craft, reach, load, tank, moored, cart, carries, along, flow, flows } from './draw.js'
+import { num, rate, clock, total, many, and, first } from './format.js'
+import { SHIP, place, landed, specs, serving, space } from './routes.js'
 import { outline, glow } from './ship.js'
 
 export const PLAN = [640, 340] // the size of the drawing
-export const FIELD = [10, 22, GRID.w * 3, GRID.h * 3] // where the field is on it: that is painted cell by cell (ground)
-const STORE = [216, 22, 60, 136], YARD = [218, 183], PAD = [10, 156, 192, 174] // the store, where utility bots stand, and the landing pad
-const ROAD = [276, 134, 356, 24], OUT = 141, BACK = 152, DOOR = 292 // from the store past the machines, one lane each way
-// for each building: the first lot, how far it is to the next one, how wide and high they are, and what they are called together
+const STORE = [8, 37, 84, 119], ROAD = [8, 160, 624, 24], PAD = [8, 204, 84, 118]
+const OUT = 166, BACK = 178, EXIT = 96 // the lanes of the road, one each way. Up to the exit it is where utility bots wait, below the store
+// for each building: the first lot, how far it is to the next one, how wide and high they are, what they are called together, and how much larger they are drawn
 const LOTS = {
-  array: [290, 18, 86, 78, 32, 'Solar arrays'], furnace: [290, 72, 40, 38, 54, 'Furnaces'], extractor: [420, 72, 40, 38, 54, 'Extractors'], composter: [550, 72, 40, 38, 54, 'Composters'],
-  silo: [290, 184, 38, 36, 40, 'Fuel silos'], seedbank: [538, 184, 0, 92, 40, 'Seedbank'], port: [290, 248, 86, 78, 56, 'Docking ports'],
+  silo: [104, 20, 40, 38, 44, 'Fuel silos', 1], array: [356, 20, 69, 67, 44, 'Solar arrays', 1],
+  furnace: [104, 83, 56, 54, 73, 'Furnaces', 1.35], extractor: [280, 83, 56, 54, 73, 'Extractors', 1.35], composter: [456, 83, 56, 54, 73, 'Composters', 1.35], seedbank: [576, 83, 0, 56, 73, 'Seedbank', 1],
+  port: [104, 188, 88, 84, 134, 'Docking ports', 1],
 }
 export const label = (id) => LOTS[id][5]
+const RAMP = 42, ROOM = 90 // how far down in its port a conveyor ship begins, and how long it can be there
 
 const DASHED = { ...line(1.5, FAINT), 'stroke-dasharray': '4 3' }
-const marks = (n, y, o = SOFT, x = 4) => each(n, (i) => rect(x + i * 6, y, 4, 4, o)) // one for each level of an upgrade, under what it is for
 const corners = (x, y, w, h, l) => `M${x} ${y + l}V${y}H${x + l}M${x + w - l} ${y}H${x + w}V${y + l}M${x + w} ${y + h - l}V${y + h}H${x + w - l}M${x + l} ${y + h}H${x}V${y + h - l}`
 
+// the grasses that the store has no room for, so that bots leave them standing, and whether there is none for what a machine would make of any grass there
+const crammed = (sim, p) => KEYS.filter((k) => sim.S.planets[p].grass[k] > sim.limit(p, 'grass') - sim.yields())
+const stuck = (sim, p, m) => { const P = sim.S.planets[p], some = P[m].length ? [P[m][0].key] : KEYS.filter((k) => P.grass[k] >= 1); return some.length > 0 && some.every((k) => !space(sim.S, P, m, k)) }
 // whether a planet's machine has something to do, and what it needs for that
 const full = (sim, p) => sim.S.planets[p].energy >= sim.capacity(p) - 0.01, low = (sim, p) => sim.S.planets[p].energy <= R.low * sim.capacity(p) + 0.01
-const waits = { furnace: (sim, p) => full(sim, p) && 'there is no room for more energy', extractor: (sim, p) => low(sim, p) && `less than ${100 * R.low}% of the energy store is full`, composter: () => false }
+const waits = {
+  furnace: (sim, p) => full(sim, p) && 'there is no room for more energy',
+  extractor: (sim, p) => (stuck(sim, p, 'extractor') ? 'there is no room for more of these elements' : low(sim, p) && `less than ${100 * R.low}% of the energy store is full`),
+  composter: (sim, p) => stuck(sim, p, 'composter') && 'there is no room for more fertilizer',
+}
 const works = (sim, p, m) => sim.S.planets[p][m].length > 0 && !waits[m](sim, p)
 
-// what stands on each lot
+// what stands on each lot. The marks for upgrades are those that machines on your ship have too. Silos: a third of the ring turns pale with each level of heat
+// recovery. The seedbank: the more room it has, the more leaves
+const third = (i) => { const at = (deg) => `${(19 + 15.5 * Math.sin((deg * Math.PI) / 180)).toFixed(2)} ${(18 - 15.5 * Math.cos((deg * Math.PI) / 180)).toFixed(2)}`; return path(`M${at(120 * i + 6)}A15.5 15.5 0 0 1 ${at(120 * i + 114)}`, line(3, PALE)) }
 const LOOK = {
-  furnace: (sim, p) => rect(5, 2, 28, 28, line(3)) + (works(sim, p, 'furnace') ? lively('fire', true, path('M19 7L27.5 24H10.5Z')) : '') + each(sim.S.research.furnace, (i) => rect(4.5 + i * 5, 37, 3, 12)),
-  extractor: (sim, p) => path('M2 5H36L19 26Z') + lively('drips', works(sim, p, 'extractor'), each(3, (i) => dot(10 + i * 9, 34, 2.5))) + marks(sim.S.research.extractspeed, 43, INK, 2),
-  composter: (sim, p) => move(19, 17, mill(sim.S.research, works(sim, p, 'composter')), ' scale(0.72)') + marks(sim.S.research.compostlast, 41) + each(sim.S.research.compostyield, (i) => dot(27 + i * 7, 43, 2.2)),
-  silo: (sim, p) => dot(18, 16, 13.5, line(3)) + filled((o) => dot(18, 16, 10, o), sim.S.planets[p].energy / sim.capacity(p), true) + marks(sim.S.research.siloroom, 34),
-  seedbank: (sim) => rect(2, 2, 88, 28, line(3)) + each(5, (i) => leaf(14 + i * 16, 16, 5, INK)) + marks(sim.S.research.seedluck, 35),
-  port: (sim) => path(corners(2, 8, 74, 44, 11), line(2.5)) + dot(39, 30, 2.5, { fill: FAINT }) + each(sim.S.research.shipstop, (i) => rect(29 + i * 8, 0, 4, 9, SOFT)),
-  array: (sim, p) => rect(2, 2, 74, 22, line(2.5)) + `<g opacity="${glow(sim, p).toFixed(1)}">${each(10, (i) => rect(6 + (i % 5) * 13.6, 5 + Math.floor(i / 5) * 8.5, 11, 6.5))}</g>` + marks(sim.S.research.solarpower, 28) + (sim.S.research.moonlight ? rect(38, 29, 38, 2, SOFT) : ''),
-}
-// a utility bot, going to the right, with one car, and one more for each time that they carry more
-const hauler = ({ utilityload: n }, load) => rect(0, -4.5, 9, 9, SOFT) + each(n + 1, (i) => rect(-7 - i * 8, -3.5, 5.5, 7, load ? INK : line(1.5)))
-const ship = (S, s, big) => {
-  const [tail, nose] = reach(s.kind, S.research, false)
-  return `<g transform="scale(${big})">${craft(s.kind, S.research, { load: s.hold ? size(s.hold) / specs(S, s.kind).hold : 0, i: S.ships.indexOf(s) })}</g>` + rect(tail * big, -14, (nose - tail) * big, 28, { class: 'hit' })
-}
-
-// at: the port that each conveyor ship was at the last time, where it stays while it is docked
-export function plan(sim, p, at = new Map()) {
-  const { S } = sim, P = S.planets[p], out = [], put = (group, key, svg, more) => out.push({ group, key, svg, ...more })
-  if (!P) return out
-  const { research: r } = S, here = landed(S, p), name = (group, x, y, t) => put(group, 'label', text(x, y, t, { class: 'label' }))
-  name('field', FIELD[0], FIELD[1] - 6, 'Field')
-  put('field', 'frame', rect(FIELD[0] - 1, FIELD[1] - 1, FIELD[2] + 2, FIELD[3] + 2, line(1.5)))
-  for (const [kind, o] of [['mower', { fill: PALE, stroke: GROUND }], ['sower', { fill: GROUND, stroke: PALE, 'stroke-width': 1.3 }]]) {
-    P.bots[kind].forEach((b, i) => { const { x, y } = sim.lane(b); put('field', `${kind}${i}`, rect(-1, 0, 5, 9, o), { at: [FIELD[0] + 3 * x, FIELD[1] + 3 * y] }) })
-  }
-  // the store has a tile for so much grass, and each eight more stand for ten times as much; as many of them light as there is rare grass in it
-  const [x, y, w, h] = STORE, all = total(P.grass), tiles = Math.min(32, Math.round(8 * Math.log10(1 + all / 10)))
-  const rare = [0, 1, 2].map((n) => KEYS.reduce((t, k) => t + (SPECIES[k].rarity <= n ? P.grass[k] : 0), 0) / all)
-  name('store', x, y - 6, 'Store')
-  put('store', 'walls', path(`M${x + w} ${ROAD[1]}V${y}H${x}V${y + h}H${x + w}`, SHELL))
-  list(tiles, (i) => put('store', `tile${i}`, rect(x + 7 + (i % 4) * 12, 120 - Math.floor(i / 4) * 12, 10, 10, { fill: ['currentColor', WARM, PALE, PALE].find((_, n) => n === 3 || (i + 0.5) / tiles <= rare[n]) })))
-  // the pad, with your ship on it while you are here, and what docks at that
-  const [px, py, pw, ph] = PAD, mid = [px + pw / 2, py + ph / 2]
-  name('pad', px, py - 6, here ? 'Your ship' : 'Landing pad')
-  put('pad', 'pad', path(corners(px, py, pw, ph, 18), line(3)))
-  if (here) put('pad', 'ship', `<g transform="translate(${mid[0]} ${mid[1]}) scale(0.3) translate(-360 -130)">${outline(S, line(8, 'currentColor', GROUND))}</g>`)
-  else put('pad', 'free', dot(mid[0], mid[1], 34, DASHED))
-  // the lots, and the ships at the ports. Those that wait stand below
-  for (const id in LOTS) {
-    const [x, y, , w, h, all] = LOTS[id], n = P.built[id]
-    if (!n && !sim.open(BASE[id].needs)) continue
-    name(id, x, y - 6, all)
-    list(BASE[id].max, (i) => put(id, `${i < n ? id : 'lot'}${i}`, move(lot(id, i), y, i < n ? LOOK[id](sim, p) : rect(2, 2, w - 4, (id === 'port' ? h : 30) - 2, DASHED))))
-  }
-  const docked = S.ships.filter((s) => s.berth && s.x === p), free = list(P.built.port, (i) => i)
-  for (const s of at.keys()) if (!docked.includes(s)) at.delete(s)
-  for (const s of docked) if (s.berth === 'port') { if (free.includes(at.get(s))) free.splice(free.indexOf(at.get(s)), 1); else at.delete(s) }
-  for (const s of docked) if (s.berth === 'port' && !at.has(s) && free.length) at.set(s, free.shift())
-  const stand = (s, at, big) => { const i = S.ships.indexOf(s); put('ships', `ship${i}`, ship(S, s, big), { at, part: `flight-${i}` }) }
-  docked.filter((s) => s.berth === 'ship').forEach((s, i) => stand(s, [mid[0] + 60, mid[1] + (i ? 34 : -34)], 1))
-  for (const [s, i] of at) stand(s, [lot('port', i) + 39, LOTS.port[1] + 30], 1.35)
-  const wait = S.ships.filter((s) => !s.up && !s.berth && s.x === p), room = wait.length > 6 ? 5 : 6
-  wait.slice(0, room).forEach((s, i) => stand(s, [312 + i * 56, 324], 1))
-  if (wait.length > room) put('ships', 'more', text(312 + room * 56, 329, `+${wait.length - room}`, { fill: 'currentColor' }))
-  // the road, and the utility bots on it, one behind the other. Those that have nothing to do stand in the yard, and those there is no room for yet
-  if (r.furnaces) put('road', 'road', rect(...ROAD, { fill: DIM }))
-  const { utility } = P.bots, spots = utility.length > 8 ? 7 : 8, tail = 7 + 8 * r.utilityload
-  const stay = (b, i) => { if (i < spots) put('bots', `bot${i}`, hauler(r, b.load), { at: [YARD[0] + 45, YARD[1] + 7 + i * 18] }) }
-  if (r.utilities) {
-    name('utility', YARD[0] - 2, YARD[1] - 7, 'Utility bots')
-    list(Math.max(1, Math.min(spots, utility.length)), (i) => put('utility', `spot${i}`, rect(YARD[0], YARD[1] + i * 18, 56, 14, utility.length ? line(1, FAINT) : DASHED)))
-    if (utility.length > spots) put('utility', 'more', text(YARD[0] + 28, YARD[1] + spots * 18 + 11, `+${utility.length - spots}`, { fill: 'currentColor' }))
-  }
-  const away = [[], []] // (those that take grass to a machine, and those that come back; by how far they are, counted the way they go)
-  utility.forEach((b, i) => {
-    const far = lot(b.to, i % Math.max(1, P.built[b.to])) + 19 - DOOR
-    if (b.x || b.load) away[+(b.x >= 0.5)].push({ b, i, x: b.x < 0.5 ? DOOR + far * b.x * 2 : -DOOR - far * (2 - b.x * 2) })
-    else stay(b, i)
-  })
-  away.forEach((all, back) => {
-    const least = tail + (back ? -ROAD[0] - ROAD[2] : STORE[0] + 4) // (its last car is still on the road, or in the store)
-    let next = Infinity
-    for (const { b, i, x } of all.sort((a, b) => b.x - a.x)) {
-      const to = Math.min(x, next - tail - 11)
-      if (to < least && next < Infinity) { stay(b, i); continue }
-      next = Math.max(to, least)
-      put('bots', `bot${i}`, `<g transform="scale(${back ? -1 : 1} 1)">${hauler(r, b.load)}</g>`, { at: [back ? -next : next, back ? BACK : OUT] })
-    }
-  })
-  return out
+  furnace: (sim, p) => rect(5, 2, 28, 28, line(3)) + (works(sim, p, 'furnace') ? lively('fire', true, path('M19 7L27.5 24H10.5Z')) : '') + dots(sim.S.research.furnaceheat, 6, 35.8, 6.5, 1.7) + each(sim.S.research.furnace, (i) => rect(4.5 + i * 5, 40, 3, 10)),
+  extractor: (sim, p) => path('M2 5H36L19 26Z') + each(sim.S.research.extractuse, (i) => rect(2, 9 + i * 4.5, 34, 1.7, { fill: GROUND })) + lively('drips', works(sim, p, 'extractor'), each(3, (i) => dot(10 + i * 9, 32, 2.5)))
+    + squares(sim.S.research.extractspeed, 2, 39, 6, INK) + dots(sim.S.research.extractyield, 5, 48, 7),
+  composter: (sim, p) => move(19, 17, mill(sim.S.research, works(sim, p, 'composter')), ' scale(0.72)') + squares(sim.S.research.compostlast, 2, 38) + dots(sim.S.research.compostyield, 24, 40, 6) + each(sim.S.research.compostpower, (i) => leaf(6 + i * 8.5, 48, 2.6, SOFT)),
+  silo: (sim) => dot(19, 18, 15.5, line(3)) + each(sim.S.research.siloheat, third) + gauge((o) => dot(19, 18, 12, o), 'below') + squares(sim.S.research.siloroom, 4, 38),
+  seedbank: (sim) => rect(2, 2, 52, 54, line(3)) + each(4 + sim.S.research.seedroom, (i) => leaf(13 + (i % 3) * 15, 44 - Math.floor(i / 3) * 15, 5, INK)) + squares(sim.S.research.seedluck, 4, 62),
+  port: (sim) => path(corners(2, 2, 80, 130, 14), line(2.5)) + each(sim.S.research.shipstop, (i) => rect(57 + i * 8, 28, 4, 8, SOFT)) + dots(sim.S.research.portpump, 20, 32, 6.5, 2.3),
+  array: (sim, p) => rect(2, 2, 63, 32, line(2.5)) + `<g opacity="${glow(sim, p).toFixed(1)}">${each(15, (i) => rect(6 + (i % 5) * 11.4, 5.5 + Math.floor(i / 5) * 9, 9.4, 7))}</g>` + squares(sim.S.research.solarpower, 4, 38) + dots(sim.S.research.cloudcells, 34, 40) + (sim.S.research.moonlight ? rect(47, 39, 18, 2, SOFT) : ''),
 }
 const lot = (id, i) => LOTS[id][0] + i * LOTS[id][2]
+const wide = (id) => LOTS[id][3] / 2
 
-// the field, a pixel for each cell: dark where it is bare, and brighter the further the grass has grown, in the shade of how rare it is
-const shade = (hex, share) => [1, 3, 5].reduce((all, i, n) => { const [a, b] = [GROUND, hex].map((c) => parseInt(c.slice(i, i + 2), 16)); return all | (Math.round(a + (b - a) * share) << (8 * n)) }, 0xff000000) >>> 0
-const STEPS = 6, SHADES = ['#ff7236', WARM, PALE, PALE].map((c) => list(STEPS + 1, (n) => shade(c, n === STEPS ? 0.9 : 0.14 + (0.4 * n) / STEPS)))
-export function ground({ sp, g }, pixels) { // (a Uint32Array over the bytes of an image)
-  const bare = shade(GROUND, 1)
-  for (let i = 0; i < g.length; i++) pixels[i] = g[i] < 0 ? bare : SHADES[SPECIES[KEYS[sp[i]]].rarity][g[i] >= 1 ? STEPS : Math.floor(g[i] * STEPS)]
-  return pixels
+// kept: where each conveyor ship and each bot was the last time, for it to stay in its dock and to go on along its way (the page keeps that, for all planets)
+export function plan(sim, p, kept = new Map()) {
+  const { S } = sim, P = S.planets[p], out = [], put = (group, key, svg, more) => out.push({ group, key, svg, ...more })
+  if (!P) return out
+  const { research: r } = S, name = (group, x, y, t, o) => put(group, 'label', text(x, y, t, { class: 'label', ...o }))
+  // how many bots there are on the field, a mark for each kind as they look there
+  name('field', STORE[0], 14, 'Field')
+  if (r.bots) put('field', 'mower', rect(47, 3, 5, 13, SOFT) + text(56, 14, P.bots.mower.length, { class: 'label' }))
+  if (r.sowers) put('field', 'sower', rect(72.5, 3.5, 4, 12, line(1.3, PALE)) + text(81, 14, P.bots.sower.length, { class: 'label' }))
+  // the store: until it is built the grass there is heaped up in its place. With it a mark over that for each time that it got larger, and its door is shut while bots
+  // find no room in it. A tile stands for so much grass, and each six more for ten times as much; as many of them light as there is rare grass
+  const [x, y, w, h] = STORE, all = total(P.grass), tiles = Math.min(24, Math.round(6 * Math.log10(1 + all / 10))), room = sim.open(BASE.store.needs) || P.built.store
+  const rare = [0, 1, 2].map((n) => KEYS.reduce((t, k) => t + (SPECIES[k].rarity <= n ? P.grass[k] : 0), 0) / all)
+  name('store', x, y - 6, room ? 'Store' : 'Heap')
+  if (P.built.store) put('store', 'store0', path(`M${x + 26} ${y + h}H${x}V${y}H${x + w}V${y + h}H${x + w - 26}`, { ...SHELL, fill: 'none' }) + squares(r.storeroom, x + 10, y + 9, 15) + (crammed(sim, p).length ? rect(x + 29, y + h - 1.5, w - 58, 3, SOFT) : ''))
+  else if (room) put('store', 'lot0', rect(x + 1, y + 1, w - 2, h - 2, DASHED))
+  list(tiles, (i) => put('store', `tile${i}`, rect(x + 7.5 + (i % 4) * 18, y + h - 19 - Math.floor(i / 4) * 15.5, 15, 13, { fill: ['currentColor', WARM, PALE, PALE].find((_, n) => n === 3 || (i + 0.5) / tiles <= rare[n]) })))
+
+  // the lots. The names of what stands above the road are over them, and under those below it
+  const under = (id) => LOTS[id][1] > ROAD[1]
+  for (const id in LOTS) {
+    const [x, y, , w, h, all, big] = LOTS[id], n = P.built[id]
+    if (!n && !sim.open(BASE[id].needs)) continue
+    if (id === 'seedbank') name(id, x + w, y - 6, all, { style: 'text-anchor: end' }) // (at the very edge, where there is no room for a longer name)
+    else name(id, x, under(id) ? y + h + 12 : y - 6, all)
+    list(BASE[id].max, (i) => put(id, `${i < n ? id : 'lot'}${i}`, move(lot(id, i), y, i < n ? LOOK[id](sim, p) : rect(2 / big, 2 / big, (w - 4) / big, (h - 4) / big, DASHED), big === 1 ? '' : ` scale(${big})`), id === 'silo' && i < n ? { full: P.energy / sim.capacity(p) } : {}))
+  }
+
+  // the conveyor ships stand nose down in their ports, for them to fill from below, like silos. They back in, and leave downwards
+  const slide = (out) => 200 * out
+  const stand = (all, large, at) => {
+    for (const { s, i, n, up, out } of all) {
+      const ends = reach(s.kind, r, false), big = large ?? Math.min(2.2, ROOM / (ends[1] - ends[0])), [tail, nose] = ends.map((v) => v * big), [x, y] = at(n, tail)
+      put('ships', `ship${i}`, `<g transform="rotate(90) scale(${big})">${craft(s.kind, r, { up, i, from: 'right' })}</g>${rect(-10 * big, tail, 20 * big, nose - tail, { class: 'hit' })}`, { at: [x, y + slide(out)], big: 1 + out / 4, full: load(S, s), part: `flight-${i}` })
+    }
+  }
+  const [px, py] = LOTS.port, docked = moored(sim, p, P.built.port, kept)
+  stand(docked, null, (n, tail) => [lot('port', n) + wide('port'), py + RAMP - tail])
+  // beside each how full its tank is, and what bots are just loading, unloading or refuelling. An empty port that is kept for a ship on its way has a light on
+  for (const { s, n, out } of docked) if (!out) {
+    const x = lot('port', n), line1 = (x, y0, y1) => `M${x} ${y0}V${y1}`
+    if (specs(S, s.kind).fuel) put('port', `tank${n}`, rect(x + 8, py + RAMP, 9, 84, line(1.5)) + gauge((o) => rect(x + 10.25, py + RAMP + 2.25, 4.5, 79.5, o), 'below'), { full: tank(S, s) })
+    for (const how of flows(S, s)) put('port', `${how}${n}`, flow(how === 'fuel' ? line1(x + 12.5, py + 24, py + RAMP) : how === 'in' ? line1(x + wide('port'), py + 24, py + RAMP + 3) : line1(x + wide('port'), py + RAMP + 3, py + 24), how))
+  }
+  const empty = list(P.built.port, (n) => n).filter((n) => !docked.some((o) => o.n === n)), coming = S.ships.reduce((n, s) => n + (s.up && s.dock === p), 0) - docked.reduce((n, o) => n + (o.s.up && !o.up), 0)
+  empty.forEach((n, i) => put('port', `light${n}`, dot(lot('port', n) + wide('port'), py + 80, 3.5, { fill: i < coming ? WARM : FAINT })))
+
+  // the pad, with your ship on it while you are here, and those that are docked at that
+  const [ax, ay, aw, ah] = PAD, mid = [ax + aw / 2, ay + ah / 2], t = S.travel
+  const away = !t ? (S.at === p ? 0 : null) : p === t.from && t.time - t.left < LIFT ? ((t.time - t.left) / LIFT) ** 2 : p === S.at && t.left < LIFT ? (t.left / LIFT) ** 2 : null
+  name('pad', ax, ay + ah + 12, away === null ? 'Landing pad' : 'Your ship')
+  put('pad', 'pad', path(corners(ax, ay, aw, ah, 18), line(3)))
+  if (away === null) put('pad', 'free', dot(mid[0], mid[1], 30, DASHED))
+  else {
+    put('pad', 'ship', `<g transform="rotate(90) scale(0.19) translate(-364 -134)">${outline(S, line(11, 'currentColor', GROUND))}</g>`, { at: [mid[0], mid[1] + slide(away)], big: 1 + away / 4 })
+    stand(moored(sim, SHIP, R.berths, kept), 0.6, (n) => [mid[0] + (n ? -18 : 18), mid[1] + 38 + slide(away)])
+  }
+
+  // the road and the utility bots, each on a way of its own: out to a machine or to a place at a ship's port, and back to where it waits
+  if (r.furnaces || r.ports) put('road', 'road', rect(...ROAD, { fill: DIM }))
+  const { utility } = P.bots, SPOTS = 6, home = (i) => (i < SPOTS ? [ROAD[0] + 14 + 28 * (i % 3), i < 3 ? OUT : BACK] : [EXIT - 14, i % 2 ? OUT : BACK]) // (there is room for so many to wait)
+  if (r.utilities) {
+    name('utility', ROAD[0], ROAD[1] + ROAD[3] + 13, utility.length ? many(utility.length, 'utility bot') : 'Utility bots')
+    list(Math.max(1, Math.min(SPOTS, utility.length)), (i) => { const [x, y] = home(i); put('utility', `spot${i}`, rect(x - 13, y - 5, 26, 10, utility.length ? line(1, FAINT) : DASHED)) })
+  }
+  const goal = (b, i) => {
+    const was = kept.get(b)
+    if (was?.job === b.job) return was.to
+    const { to, i: which, task } = b.job, now = { job: b.job, to: [(EXIT + PLAN[0]) / 2, OUT], spot: 0 }, dock = kept.get(S.ships[which])
+    if (to !== 'ships') now.to = [lot(to, i % Math.max(1, P.built[to])) + wide(to), OUT]
+    else if (dock?.end === p) {
+      const taken = utility.flatMap((o) => (o !== b && o.job?.to === 'ships' && o.job.i === which && kept.get(o)?.job === o.job ? [kept.get(o).spot] : []))
+      now.spot = (task === 'fuel' ? [0, 3, 1, 4, 2, 5] : [1, 2, 4, 5, 3, 0]).find((k) => !taken.includes(k)) ?? 1
+      now.to = [lot('port', dock.n) + 16 + 26 * (now.spot % 3), py + 9 + 12 * Math.floor(now.spot / 3)]
+    }
+    kept.set(b, now)
+    return now.to
+  }
+  utility.forEach((b, i) => {
+    if (!b.job && i >= SPOTS) return
+    const to = b.job && goal(b, i), at = !b.job ? home(i) : b.x < 1 ? along([home(i), [EXIT, OUT], [to[0], OUT], to], b.x) : b.x < 2 ? to : along([to, [to[0], BACK], [EXIT, BACK], home(i)], b.x - 2)
+    put('bots', `bot${i}`, cart(r, b.job && b.x >= 2), { at, full: carries(S, b) })
+  })
+  return out
 }
 
 // ---- the words ---------------------------------------------------------------------------------------------------------------
 const WORK = { furnace: 'Burning', extractor: 'Working on', composter: 'Composting' }
-export const things = (o, names) => Object.entries(o).filter(([k, n]) => names[k] && n >= 1).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${num(n)} ${names[k].name}`)
+// most: how much there is room for
+export const things = (o, names, most = Infinity) => Object.entries(o).filter(([k, n]) => names[k] && n >= 1).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${num(n)} ${names[k].name}${n > most - 5 ? ' (full)' : ''}`)
+const roomy = (n) => (n === Infinity ? 'endless room' : `room for ${num(n)}`)
+// what a stock or a load is made of
+export function goods({ energy, fertilizer, grass, el, seeds, drops }) {
+  const n = total(seeds)
+  return [energy >= 1 ? `${num(energy)} energy` : '', ...things(grass, SPECIES), ...things(el, ELEMENTS), fertilizer >= 1 ? `${num(fertilizer)} fertilizer` : '', n >= 1 ? many(Math.floor(n), 'seed') : '', ...things(drops, DROPS)].filter(Boolean)
+}
 // what the machines of one kind on a planet are at
 export function doing(sim, p, m) {
   const P = sim.S.planets[p], b = P[m][0]
   if (!P.built[m]) return 'None built yet'
+  if (!b && stuck(sim, p, m)) return `Waiting, because ${waits[m](sim, p)}`
   if (!b) return `Nothing queued.${sim.S.research.utilities ? ' Utility bots bring what you choose' : ''}`
   const wait = waits[m](sim, p)
   return wait ? `Waiting, because ${wait}` : `${WORK[m]} ${SPECIES[b.key].name}, ${num(Math.ceil(b.n - b.done))} left. All done in ${clock(sim.busy(m, P))}`
 }
-// what a utility bot is at
-const MACHINE = { furnace: 'furnace', extractor: 'extractor', composter: 'composter' }
-export function errand(sim, p, b) {
-  const P = sim.S.planets[p], what = b.grass === 'any' ? 'grass' : SPECIES[b.grass].name
-  if (b.load) return `Taking ${num(b.load.n)} ${SPECIES[b.load.key].name} there`
-  if (b.x) return 'On its way back'
-  if (!P.built[b.to]) return `There is no ${MACHINE[b.to]} here yet`
-  if (!(b.grass === 'any' ? KEYS.some((k) => P.grass[k] >= 1) : P.grass[b.grass] >= 1)) return `Waiting for ${what} in the store`
+// what a utility bot is at, on a planet or on your ship (end)
+const MACHINE = { furnace: 'furnace', extractor: 'extractor', composter: 'composter' }, TASK = { unload: 'Unloading', load: 'Loading', fuel: 'Refuelling' }
+export function errand(sim, end, b) {
+  const { S } = sim, o = place(S, end), own = end === SHIP
+  if (b.job) {
+    const { to, i, task } = b.job, some = b.load && goods(b.load).join(', ')
+    if (to !== 'ships') return some ? `Taking ${some} to the ${MACHINE[to]}` : 'On its way back'
+    const ship = `${BUILD[S.ships[i].kind].name.toLowerCase()} ${i + 1}`
+    if (b.x < 1) return some ? `Taking ${some} to ${ship}` : `On its way to ${ship}`
+    return b.x < 2 ? `${TASK[task]} ${ship}` : some ? `Bringing ${some} from ${ship}` : 'On its way back'
+  }
+  const grass = KEYS.some((k) => o.grass[k] >= 1), where = own ? 'on your ship' : 'in the store'
+  if (b.auto && o.favour !== 'save') return grass ? 'Waiting: the machines have enough to do, and no conveyor ship needs it' : `Waiting for grass ${where}, or for a conveyor ship that needs it`
+  if (b.auto || b.to === 'ships') return 'Waiting for a conveyor ship that needs it'
+  if (!sim.count(b.to, o)) return `There is no ${MACHINE[b.to]} ${own ? 'on your ship' : 'here'} yet`
+  if (!(b.grass === 'any' ? grass : o.grass[b.grass] >= 1)) return `Waiting for ${b.grass === 'any' ? 'grass' : SPECIES[b.grass].name} ${where}`
   return 'Waiting, enough is queued'
+}
+// what all of them at an end do, in short
+export const FAVOURS = { furnace: 'energy first', extractor: 'elements first', composter: 'fertilizer first', save: 'saving the grass' }
+export function crew(S, end) {
+  const { bots: { utility }, favour } = place(S, end)
+  return [['auto', `on auto${favour ? `, ${FAVOURS[favour]}` : ''}`], ['furnace', 'for the furnaces'], ['extractor', 'for the extractors'], ['composter', 'for the composters'], ['ships', 'for conveyor ships']]
+    .map(([t, say]) => [utility.filter((b) => (b.auto ? 'auto' : b.to) === t).length, say]).filter(([n]) => n).map(([n, say]) => `${n} ${say}`).join('; ')
 }
 const ABOUT = {
   field: (sim, p, P) => {
     const { mower, sower } = P.bots, n = mower.length + sower.length, kinds = and([mower.length && `${mower.length} mowing`, sower.length && `${sower.length} sowing`].filter(Boolean))
-    const { S } = sim, sows = !sower.length ? '' : P.crop ? `Sowing ${SPECIES[P.crop].name}${P.feeding && S.research.botfeed ? ' with fertilizer' : ''}. ` : 'Nothing set to sow. '
-    return [`Field, ${n ? `${kinds} bot${n === 1 ? '' : 's'}` : 'no bots'}`, !n ? (S.research.bots ? 'Bots mow it into the store here' : 'Research mowing bots first') : P.energy < 0.05 && !landed(S, p) ? 'Not enough energy for the bots' : `${sows}They take ${(n * R.botUse * S.tune.bots).toFixed(1)} energy a second`, !S.research.bots ? ['Research', 'bots'] : sower.length ? ['Utilities', 'sower'] : ['Build', 'mower']]
+    const { S } = sim, sows = !sower.length ? '' : `Sowing ${P.crop ? SPECIES[P.crop].name : 'what grew there'}${P.feeding && S.research.botfeed ? ' with fertilizer' : ''}. `, full = mower.length ? crammed(sim, p).filter((k) => P.sp.some((n, i) => KEYS[n] === k && P.g[i] >= R.ripe)) : []
+    return [`Field, ${n ? `${kinds} bot${n === 1 ? '' : 's'}` : 'no bots'}`, !n ? (S.research.bots ? 'Bots mow it into the store here' : 'Research mowing bots first') : P.energy < 0.05 && !landed(S, p) ? 'Not enough energy for the bots' : `${sows}${full.length ? `There is no room for more ${and(full.map((k) => SPECIES[k].name))}, so that stands. ` : ''}They take ${(n * sim.botUse()).toFixed(1)} energy a second`, !S.research.bots ? ['Research', 'bots'] : sower.length ? ['Utilities', 'sower'] : ['Build', 'mower']]
   },
   store: (sim, p, P) => {
-    const all = [...things(P.grass, SPECIES), ...things(P.el, ELEMENTS), P.fertilizer >= 1 ? `${num(P.fertilizer)} fertilizer` : '', total(P.seeds) >= 1 ? many(total(P.seeds), 'seed') : '', ...things(P.drops, DROPS)].filter(Boolean)
-    return ['Store', all.length ? all.slice(0, 6).join(', ') + (all.length > 6 ? ' and more' : '') : 'Empty. Bots bring what they mow here', ['Utilities', 'store']]
+    const all = goods({ ...P, energy: 0 }), most = sim.limit(p, 'grass'), there = P.built.store, open = sim.open(BASE.store.needs)
+    return [`${there || open ? 'Store' : 'Heap'}, ${there || !open ? `${roomy(most)}${most === Infinity ? '' : ' of each'}` : 'not built yet'}`,
+      (all.length ? all.slice(0, 6).join(', ') + (all.length > 6 ? ' and more' : '') : 'Empty. Bots bring what they mow here') + (there || !open ? '' : `. Without a store there is ${roomy(most)} of each`), there || !open ? ['Utilities', 'store'] : ['Build', 'store']]
   },
-  utility: (sim, p, { bots: { utility } }) => [many(utility.length, 'utility bot'), utility.length ? and(utility.slice(0, 4).map((b) => `${b.grass === 'any' ? 'any grass' : SPECIES[b.grass].name} to the ${MACHINE[b.to]}`)) + (utility.length > 4 ? ' and more' : '') : 'They carry grass to the machines here', [utility.length ? 'Utilities' : 'Build', 'utility']],
+  utility: ({ S }, p, { bots: { utility } }) => [many(utility.length, 'utility bot'), utility.length ? crew(S, p) : 'They carry grass to the machines here, and load, unload and refuel conveyor ships', [utility.length ? 'Utilities' : 'Build', 'utility']],
   furnace: (sim, p, P) => [, doing(sim, p, 'furnace') + (works(sim, p, 'furnace') ? `. ${rate((P.rates.Furnace ?? 0) + (P.rates.Biofuel ?? 0))} energy a second` : '')],
   extractor: (sim, p) => [, doing(sim, p, 'extractor')],
   composter: (sim, p) => [, doing(sim, p, 'composter')],
   silo: (sim, p, P) => [, `${num(P.energy)} of ${num(sim.capacity(p))} energy stored here`],
-  seedbank: (sim, p, P) => ['Seedbank', P.built.seedbank ? `Full-grown grass gives a second seed ${Math.round(100 * sim.seedChance(P))}% of the time` : 'Not built yet'],
-  port: ({ S }, p, P) => [, P.built.port ? `${S.ships.filter((s) => s.berth === 'port' && s.x === p).length} taken by conveyor ships` : 'Conveyor ships cannot load or unload here without one'],
+  seedbank: (sim, p, P) => { const room = roomy(sim.limit(p, 'seeds')) + (sim.limit(p, 'seeds') === Infinity ? '' : ' of each seed'); return ['Seedbank', P.built.seedbank ? `${first(room)}. Full-grown grass gives a second one ${Math.round(100 * sim.seedChance(P))}% of the time` : `Not built yet. Without it there is ${room}`] },
+  port: ({ S }, p, P) => {
+    const [here, coming] = [false, true].map((up) => S.ships.filter((s) => s.dock === p && s.up === up).length)
+    return [, !P.built.port ? 'Conveyor ships cannot dock here without one' : `${here} taken${coming ? `, ${coming} kept for ships on their way` : ''}${serving(S, p) || !(here + coming) ? '' : '. No utility bot here loads, unloads or refuels ships'}`]
+  },
   array: (sim, p, P) => [, P.built.array ? `${rate(P.rates['Solar arrays'] ?? 0)} energy a second` : 'None built yet'],
 }
 // what is said about a part of planet p, and the tab and row that a click on it opens: where a machine is set once there is one, or else where it is built

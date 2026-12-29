@@ -37,12 +37,13 @@ test('what is mown stays bare until it is sown again', () => {
   run(sim, 100)
   mowAll(sim)
   assert.equal(standing(P), 0)
-  assert.ok(sum(S.grass) > 0.99 * N)
+  const got = sum(S.grass)
+  assert.ok(got > 0.99 * N * RULES.yield && got <= N * RULES.yield)
   assert.ok(sum(S.seeds) > 1.15 * N && sum(S.seeds) < 1.3 * N) // each its own, and some a second
   run(sim, 120)
   assert.equal(standing(P), 0)
   mowAll(sim)
-  assert.ok(sum(S.grass) <= N) // nothing more to get
+  assert.equal(sum(S.grass), got) // nothing more to get
   const had = S.seeds.wild
   sim.sow(10.5, 10.5)
   const sown = standing(P)
@@ -76,7 +77,7 @@ test('every planet has enough of its own grasses to unlock them, though they do 
     const sim = createSim({ seed }), { S } = sim
     rich(sim)
     PLANETS.forEach((_, p) => {
-      if (p) { S.energy = 1e7; assert.ok(sim.travel(p)); for (let i = 0; i < 13; i++) sim.step(1) }
+      if (p) { S.energy = 1e7; assert.ok(sim.travel(p)); S.travel.left = 0; sim.step(1) }
       for (const k of sim.natives[p]) assert.ok(standing(S.planets[p], k) >= sim.unlockCost(k).seeds[k], `${k}, seed ${seed}`)
     })
   }
@@ -86,7 +87,8 @@ test('a planet left to mowing bots goes bare; sowing bots keep it growing with t
   const left = (sowers) => {
     const sim = createSim({ seed: 3 }), { S } = sim, P = S.planets[0]
     rich(sim)
-    learn(sim, 'bots', 'sowers')
+    learn(sim, 'bots', 'sowers', 'stores')
+    assert.ok(sim.settle('store')) // (or mowing bots would leave standing what there is no room for)
     for (let i = 0; i < 2; i++) { sim.build('mower'); if (sowers) sim.build('sower') }
     S.tune.seed = 0
     P.crop = 'fescue'; S.unlocked.fescue = true
@@ -106,7 +108,15 @@ test('grass cut early gives less', () => {
   sim.S.planets[0].sp.fill(0)
   sim.S.planets[0].g.fill(0.5)
   mowAll(sim)
-  assert.ok(sum(sim.S.grass) < GRID.w * GRID.h * 0.4)
+  assert.ok(sum(sim.S.grass) < N * RULES.yield * 0.4)
+})
+
+test('each cell gives several grasses, and more with thicker grass', () => {
+  const sim = createSim(), { S } = sim, P = S.planets[0], got = () => { P.sp.fill(0); P.g.fill(1); S.grass.wild = 0; mowAll(sim); return S.grass.wild / N }
+  rich(sim)
+  assert.equal(got(), RULES.yield)
+  learn(sim, 'bots', 'sowers', 'thickgrass')
+  assert.equal(got(), RULES.yield + RULES.yieldUp)
 })
 
 test('sowing needs the grass unlocked, and one seed a cell', () => {
@@ -194,19 +204,18 @@ test('life support takes more with every planet you reach, and each takes more t
 })
 
 test('life support, bots and conveyor ships each have a slider for the energy they take', () => {
-  const spent = (tune) => { // over a few minutes, by source: what the page shows is the same, eased
+  const spent = (tune) => { // over a few minutes, by source, and a conveyor ship in the air
     const sim = createSim(), { S } = sim
     rich(sim)
-    learn(sim, 'bots', 'ports', 'conveyor')
-    for (const id of ['mower', 'mower', 'ship']) assert.ok(sim.build(id))
+    learn(sim, 'bots', 'furnaces', 'utilities', 'ports', 'conveyor')
     assert.ok(sim.settle('port'))
-    sim.travel(1); run(sim, RULES.trip + 1)
+    for (const id of ['mower', 'utility', 'ship']) assert.ok(sim.build(id))
+    sim.travel(1); run(sim, 100)
     Object.assign(S.tune, tune)
     Object.assign(S.planets[0], { energy: 1e6 })
     S.planets[0].grass.rye = 1e6
-    run(sim, 200)
-    const { rates } = S.planets[0]
-    return { life: S.rates['Life support'], bots: rates.Bots, ship: rates['Conveyor ships'] + S.rates['Conveyor ships'] }
+    while (!sim.flights()[0].up) run(sim, 1)
+    return { life: S.rates['Life support'], bots: S.planets[0].rates.Bots, ship: -sim.flights()[0].use }
   }
   const plain = spent({}), less = spent({ life: 0.5, bots: 0.1, ship: 2 })
   assert.ok(Math.abs(plain.bots + 2 * RULES.botUse) < 0.1, `${plain.bots}`)
@@ -220,26 +229,29 @@ test('at zero energy things stop, nothing is lost, and mowing brings it back', (
   S.energy = 0
   S.grass.fescue = 40
   assert.ok(sim.enqueue('extractor', 'fescue'))
-  const C = S.el.C, at = S.planets[0].bots.mower[0]
+  const C = S.el.C, [bot] = S.planets[0].bots.mower, at = { ...bot }
+  S.planets[0].g.fill(1) // (enough for it to do)
   run(sim, 30)
   assert.equal(S.energy, 0)
   assert.equal(S.el.C, C)
   assert.equal(S.extractor[0].n - S.extractor[0].done, 40)
-  assert.equal(S.planets[0].bots.mower[0], at)
+  assert.deepEqual({ ...bot }, at)
   mowAll(sim)
+  S.planets[0].g.fill(1)
   sim.enqueue('furnace', 'wild')
   run(sim, 20)
   assert.ok(S.energy > 0)
   assert.ok(S.el.C > C)
-  assert.notEqual(S.planets[0].bots.mower[0], at)
+  assert.notDeepEqual({ ...bot }, at)
 })
 
 test('planets left behind work on; only a conveyor ship brings the harvest home', () => {
   const brought = (ships) => {
     const sim = createSim(), { S } = sim
     rich(sim)
-    learn(sim, 'biofuel', 'bots', 'ports', 'conveyor')
-    sim.build('mower'); sim.build('mower'); sim.settle('port')
+    learn(sim, 'biofuel', 'bots', 'furnaces', 'utilities', 'ports', 'conveyor')
+    for (const id of ['mower', 'mower', 'utility', 'crew']) assert.ok(sim.build(id))
+    sim.settle('port')
     for (let i = 0; i < ships; i++) assert.ok(sim.build('ship'))
     assert.equal(sim.travel(2), false) // one after another
     S.planets[0].energy = 500; S.tune.bots = 0
@@ -248,8 +260,9 @@ test('planets left behind work on; only a conveyor ship brings the harvest home'
     assert.equal(sim.settle('port'), false)
     run(sim, RULES.trip + 1)
     assert.ok(S.planets[1])
+    S.favour = 'save' // (the utility bot on your ship is not to burn any)
     const had = sum(S.grass)
-    run(sim, 180)
+    run(sim, 400)
     if (!ships) assert.ok(sum(S.planets[0].grass) > 1000)
     return sum(S.grass) - had
   }
@@ -410,13 +423,13 @@ test('the composter makes fertilizer of any grass at the same speed, once it is 
   assert.ok(sim.enqueue('composter', 'wild') && sim.enqueue('composter', 'halflight'))
   assert.ok(Math.abs(sim.secondsLeft('composter', S.composter[0]) - sim.secondsLeft('composter', S.composter[1])) < 1e-9)
   run(sim, 5)
-  assert.ok(Math.abs(S.fertilizer - 5 * RULES.composter) < 1e-6)
-  run(sim, 6)
+  assert.ok(Math.abs(S.fertilizer - (5 * RULES.composter) / RULES.compost) < 1e-6)
+  run(sim, 8)
   assert.ok(Math.abs(S.fertilizer - 100 / RULES.compost) < 1e-6)
   assert.equal(S.composter.length, 0)
 })
 
-test('fertilizer takes one a cell, and doubles its next three growths on top of the weather', () => {
+test('fertilizer takes one a cell, and doubles its next few growths on top of the weather', () => {
   const sim = createSim(), { S } = sim, P = S.planets[0]
   P.sp.fill(0); P.g.fill(0)
   Object.assign(P, { weather: 2, spell: 1e6 }) // a downpour: 1.5x
@@ -424,7 +437,7 @@ test('fertilizer takes one a cell, and doubles its next three growths on top of 
   S.armed = 'fertilizer'
   sim.sow(10.5, 10.5)
   assert.equal(S.fertilizer, 0)
-  assert.equal([...P.fed].filter((n) => n === 3).length, 5)
+  assert.equal([...P.fed].filter((n) => n === RULES.feeds).length, 5)
   S.fertilizer = 100
   sim.sow(10.5, 10.5); const spent = 100 - S.fertilizer
   sim.sow(10.5, 10.5) // nothing more for those that have it
@@ -434,7 +447,7 @@ test('fertilizer takes one a cell, and doubles its next three growths on top of 
   assert.ok(Math.abs(P.g[plain] - (5 * 1.5) / 30) < 1e-3)
   assert.ok(Math.abs(P.g[i] - 2 * P.g[plain]) < 1e-3)
   S.armed = 'wild'
-  for (const left of [2, 1, 0]) { run(sim, 12); assert.equal(P.g[i], 1); assert.equal(P.fed[i], left); sim.mow(10.5, 10.5); sim.sow(10.5, 10.5) }
+  for (let left = RULES.feeds - 1; left >= 0; left--) { run(sim, 12); assert.equal(P.g[i], 1); assert.equal(P.fed[i], left); sim.mow(10.5, 10.5); sim.sow(10.5, 10.5) }
   run(sim, 5)
   assert.ok(P.g[i] < 0.27) // back to the usual speed
 })
@@ -445,13 +458,13 @@ test('a growth cut short uses fertilizer up too, sowing does not, and it is save
   S.fertilizer = 100
   S.armed = 'fertilizer'
   sim.sow(10.5, 10.5)
-  assert.equal(P.fed[i], 3)
+  assert.equal(P.fed[i], RULES.feeds)
   sim.mow(10.5, 10.5)
-  assert.equal(P.fed[i], 2)
+  assert.equal(P.fed[i], RULES.feeds - 1)
   Object.assign(S.seeds, { fescue: 50 }); S.unlocked.fescue = true; S.armed = 'fescue'
   sim.sow(10.5, 10.5)
   assert.equal(KEYS[P.sp[i]], 'fescue')
-  assert.equal(P.fed[i], 2)
+  assert.equal(P.fed[i], RULES.feeds - 1)
   const again = createSim({ saved: sim.pack() })
   assert.deepEqual(again.S.planets[0].fed, P.fed)
   const old = JSON.parse(sim.pack()) // a run from before there was any
@@ -463,33 +476,39 @@ test('a growth cut short uses fertilizer up too, sowing does not, and it is save
   assert.ok(o.S.planets[0].fed.length === GRID.w * GRID.h && o.S.planets[0].fed.every((n) => n === 0))
 })
 
-test('the composter upgrades need the composter, and make it faster, thriftier and its fertilizer last', () => {
-  const sim = createSim(), { S } = sim, P = S.planets[0], ids = ['compostspeed', 'compostyield', 'compostlast']
+test('the composter upgrades need the composter, and make it faster and thriftier, and its fertilizer last and stronger', () => {
+  const sim = createSim(), { S } = sim, P = S.planets[0], ids = ['compostspeed', 'compostyield', 'compostlast', 'compostpower']
   rich(sim)
   for (const id of ids) assert.equal(sim.research(id), false)
   sim.build('composter')
   learn(sim, 'compostspeed')
   S.grass.wild = 1000; sim.enqueue('composter', 'wild')
   run(sim, 5)
-  assert.ok(Math.abs(S.fertilizer - 5 * RULES.composter * 1.4) < 1e-6)
-  const had = S.fertilizer, grass = S.composter[0].n - S.composter[0].done
-  learn(sim, 'compostyield') // in the middle of a batch: what is left of it makes more, no slower
+  const pace = RULES.composter * (1 + RULES.composterUp), left = () => S.composter[0].n - S.composter[0].done // (grass/s)
+  assert.ok(Math.abs(S.fertilizer - (5 * pace) / RULES.compost) < 1e-6)
+  const had = S.fertilizer, grass = left()
+  learn(sim, 'compostyield') // in the middle of a batch: what is left of it makes more, at the same pace
   run(sim, 4.9)
-  assert.ok(Math.abs(S.fertilizer - had - 5 * RULES.composter * 1.4) < 0.1)
-  assert.ok(Math.abs((grass - (S.composter[0].n - S.composter[0].done)) / (S.fertilizer - had) - 4) < 0.05)
+  assert.ok(Math.abs(grass - left() - 5 * pace) < 0.1)
+  assert.ok(Math.abs((grass - left()) / (S.fertilizer - had) - (RULES.compost - RULES.compostUp)) < 0.05)
   P.sp.fill(0); P.g.fill(0)
   S.armed = 'fertilizer'
   sim.sow(10.5, 10.5)
   learn(sim, 'compostlast')
   sim.sow(10.5, 10.5); sim.sow(30.5, 20.5)
-  assert.equal(P.fed[10 * GRID.w + 10], 3) // spread before: as it was
-  assert.equal(P.fed[20 * GRID.w + 30], 4)
+  assert.equal(P.fed[10 * GRID.w + 10], RULES.feeds) // spread before: as it was
+  assert.equal(P.fed[20 * GRID.w + 30], RULES.feeds + RULES.feedsUp)
+  learn(sim, 'compostpower') // at once, also for what was spread before
+  P.g.fill(0); P.spell = 1e6
+  const fed = 10 * GRID.w + 10, plain = 5 * GRID.w + 50
+  run(sim, 5)
+  assert.ok(Math.abs(P.g[fed] / P.g[plain] - (RULES.feed + RULES.feedUp)) < 1e-3)
   for (const id of ids) while (S.research[id] < RESEARCH[id].max) learn(sim, id)
   assert.ok(sim.compostUse() >= 1)
   const old = JSON.parse(sim.pack()) // a run from before there were any
   for (const id of ids) delete old.research[id]
   const o = createSim({ saved: JSON.stringify(old) })
-  assert.deepEqual([o.composterRate(), o.compostUse(), o.feeds()], [RULES.composter, RULES.compost, RULES.feeds])
+  assert.deepEqual([o.composterRate(), o.compostUse(), o.feeds(), o.feedPower()], [RULES.composter, RULES.compost, RULES.feeds, RULES.feed])
 })
 
 test('sowing bots sow the crop, and Wild once its seed runs out', () => {
@@ -498,10 +517,10 @@ test('sowing bots sow the crop, and Wild once its seed runs out', () => {
   learn(sim, 'bots', 'sowers'); sim.build('sower')
   S.planets[0].sp.fill(0)
   S.planets[0].g.fill(-1)
-  S.seeds.wild = N
-  S.seeds.clover = 100
+  S.seeds.wild = 2 * N
+  S.seeds.clover = 100; S.unlocked.clover = true
   S.planets[0].crop = 'clover'
-  run(sim, 200)
+  run(sim, 400)
   assert.equal(S.seeds.clover, 0)
   assert.ok([...S.planets[0].sp].filter((k) => KEYS[k] === 'clover').length - 100 < 15) // (and a few that came up from the Wild)
   assert.equal(standing(S.planets[0]), N)
@@ -514,7 +533,7 @@ test('sowing bots spread fertilizer once that is researched and switched on, unt
   learn(sim, 'bots', 'sowers')
   assert.equal(sim.lacks(RESEARCH.botfeed.needs), 'composter')
   assert.equal(sim.research('botfeed'), false)
-  sim.build('composter'); sim.build('sower')
+  sim.build('composter'); sim.build('sower'); S.unlocked.fescue = true
   const start = () => { P.g.fill(-1); P.fed.fill(0); S.seeds.wild = S.seeds.fescue = 2 * N; S.fertilizer = 500 }
   P.crop = 'fescue'
   start(); P.feeding = true; run(sim, 20) // not researched yet
@@ -528,7 +547,7 @@ test('sowing bots spread fertilizer once that is researched and switched on, unt
   assert.ok(n > 100 && n < 500)
   assert.equal(fed(), n) // one for each cell sown, and nowhere else
   assert.equal(S.fertilizer, 500 - n)
-  run(sim, 180)
+  run(sim, 380)
   assert.equal(S.fertilizer, 0)
   assert.equal(standing(P), N) // it goes on sowing without
   start(); P.fed.fill(2); run(sim, 20) // cells that still have some take no more
@@ -589,4 +608,44 @@ test('a grass grows at full speed on every planet that it is at home on, and at 
   assert.equal(on('beach'), on('snow'))
   assert.equal(on('meadow'), on('snow') * RULES.away)
   PLANETS.forEach((pl, p) => { assert.ok(sim.natives[p].length > 1, pl.name); for (const k of pl.also ?? []) assert.ok(SPECIES[k] && SPECIES[k].home !== pl.key, `${pl.name} ${k}`) })
+})
+
+test('in dev mode everything is free and at once, any planet can be landed on and nothing is used up, and it all stays after that', () => {
+  const sim = createSim(), { S } = sim, last = PLANETS.length - 1, free = (c) => assert.deepEqual(c, {})
+  Object.assign(S, { energy: 0 })
+  sim.learnAll()
+  assert.ok(!sim.research('furnace') && !sim.reachable(last) && Object.values(S.research).every((n) => n === 0)) // (not without it)
+  Object.assign(S, { energy: 1e6 })
+  for (const k in S.el) S.el[k] = 1e4
+  assert.ok(sim.research('furnace') && sim.travel(1))
+  sim.dev(true)
+  assert.deepEqual([S.research.furnace, S.lab, S.at, S.travel], [1, null, 1, null]) // what was under way is done
+  assert.ok(KEYS.every((k) => S.unlocked[k]))
+  const had = JSON.stringify([S.energy, S.el, S.drops])
+  for (const id in RESEARCH) free(sim.researchCost(id))
+  assert.ok(sim.research('bots') && S.research.bots === 1 && !S.lab)
+  sim.learnAll()
+  assert.ok(Object.entries(RESEARCH).every(([id, r]) => S.research[id] === r.max))
+  assert.ok(sim.travel(last) && S.at === last && !S.travel && S.planets[last]) // past all those between
+  for (const id in BASE) { free(sim.baseCost(id)); assert.ok(sim.settle(id), id) }
+  assert.ok(sim.settle('port')) // (each conveyor ship needs a dock, here too)
+  for (const id in BUILD) { free(sim.buildCost(id)); assert.ok(sim.build(id), id) }
+  assert.equal(JSON.stringify([S.energy, S.el, S.drops]), had)
+  // seed and fertilizer do not run out
+  const P = S.planets[last]
+  P.g.fill(-1); P.fed.fill(0)
+  Object.assign(S.seeds, { rye: 0 }); S.fertilizer = P.fertilizer = 0
+  sowAll(sim, 'rye')
+  assert.deepEqual([standing(P, 'rye'), S.seeds.rye], [N, 0])
+  sowAll(sim, 'fertilizer')
+  assert.ok(P.fed.every(Boolean) && S.fertilizer === 0 && P.fertilizer === 0)
+  // nor does energy, whatever takes it
+  S.energy = P.energy = 0
+  run(sim, 60)
+  assert.ok(S.energy >= 0 && P.energy >= 0 && P.g.some((g) => g > 0))
+  // and once it is off all that is still there, while anything more has its price again
+  sim.dev(false)
+  const again = createSim({ saved: sim.pack() }).S
+  assert.deepEqual([again.dev, again.at, again.research, again.unlocked, again.built, again.planets[last].built], [false, last, S.research, S.unlocked, S.built, P.built])
+  assert.ok(sim.tripTime(0) === RULES.trip * last && sim.buildCost('panel').energy > 0 && sim.baseCost('port').energy > 0)
 })

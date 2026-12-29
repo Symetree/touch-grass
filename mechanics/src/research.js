@@ -1,7 +1,8 @@
-// The Research tab: the tree of all there is to research (tree.js), and under it what is picked there, with what it costs.
+// Research: the large window that opens with its tab, with the tree of all there is to research (tree.js), and in the tab what is picked there, with what it costs.
 import { RESEARCH, BUILD, BASE } from './data.js'
-import { TREE, LINKS, needs } from './tree.js'
+import { TREE, HEADS, LINKS, needs, also, node } from './tree.js'
 import { clock, first } from './format.js'
+import { line as icon } from './icons.js'
 import { game, S, refresh, h, button, price } from './page.js'
 
 const sim = () => game.sim
@@ -21,21 +22,21 @@ export const pick = (id) => { picked = id }
 const way = (id) => [id, ...needs(id).flatMap(way)] // it, and all that leads to it
 const line = (from, to) => `${level(from) > 0 ? ' lit' : ''}${way(picked).includes(to) ? ' way' : ''}`
 
-const tile = ({ id, from, row, col, up }) => {
+const tile = ({ id, from, row, col, deep }) => {
   const { name, desc, max } = thing(id)
   return h('button', {
     type: 'button', 'data-row': id, title: desc, 'aria-current': () => String(picked === id), 'aria-label': () => `${name}${max > 1 ? `, ${level(id)} of ${max}` : ''}, ${says(id)}`,
-    class: () => `${state(id)}${RESEARCH[id] ? '' : ' made'}${from ? ` from${up ? '' : ' beside'}${line(from, id)}` : ''}`,
-    style: () => `grid-area: ${row + 1} / ${col + 1}; --up: ${up}; ${now(id) ? studied() : ''}`,
+    class: () => `${state(id)}${RESEARCH[id] ? '' : ' made'}${from && node(from).col === col ? ' from' : ''}${from ? line(from, id) : way(picked).includes(id) ? ' way' : ''}`,
+    style: () => `grid-area: ${row + 2} / ${col + 1}; --deep: ${deep}; --up: ${from ? row - node(from).row : 0}; ${now(id) ? studied() : ''}`,
     onclick: () => { pick(id); refresh() },
-  }, name, max > 1 ? h('span', { class: 'levels' }, Array.from({ length: max }, (_, i) => h('i', { class: () => (level(id) > i ? 'on' : '') }))) : null)
+  }, h('span', {}, name, also(id).map((n) => h('small', {}, `and ${thing(n).name.toLowerCase()}`))), max > 1 ? h('span', { class: 'levels' }, Array.from({ length: max }, (_, i) => h('i', { class: () => (level(id) > i ? 'on' : '') }))) : null)
 }
-// a line across. Those that start from different things have lanes of their own
+// a line across, to the column beside it or over the top of those between
 const link = ({ from, to }) => {
-  const lane = [...new Set(LINKS.filter((l) => l.to.col === to.col).map((l) => l.from.row))].toSorted((a, b) => a - b).indexOf(from.row) + 1
+  const over = to.col - from.col > 1
   return h('i', {
-    class: () => `link${to.row > from.row ? ' down' : ''}${line(from.id, to.id)}`,
-    style: `grid-area: ${Math.min(from.row, to.row) + 1} / ${from.col + 1} / ${Math.max(from.row, to.row) + 2} / ${to.col + 1}; --lane: ${lane}`,
+    class: () => `${over ? 'over' : to.row > from.row ? 'link down' : 'link'}${line(from.id, to.id)}`,
+    style: `grid-area: ${Math.min(from.row, to.row) + 2} / ${over ? from.col + 2 : to.col + 1} / ${Math.max(from.row, to.row) + 3} / ${over ? to.col + 1 : to.col + 2}`,
   })
 }
 
@@ -45,9 +46,13 @@ const card = h('div', { class: () => (now(picked) ? 'card now' : 'card'), style:
   h('h2', {}, () => thing(picked).name, h('span', { class: 'sum' }, () => (thing(picked).max > 1 ? `${level(picked)} of ${thing(picked).max}` : ''))),
   h('p', {}, () => thing(picked).desc),
   h('div', { hidden: () => done(picked) || now(picked) }, price(() => cost(picked))),
-  h('p', { class: 'takes' }, () => (now(picked) ? `${clock(sim().researchTime(picked))} left. It goes on while you mow and travel.` : done(picked) ? '' : RESEARCH[picked] ? `Takes ${clock(sim().researchTime(picked))}` : 'Built on your ship, without research')),
+  h('p', { class: 'takes' }, () => (now(picked) ? `${clock(sim().researchTime(picked))} left` : done(picked) ? '' : !RESEARCH[picked] ? 'Built on your ship, without research' : S().dev ? 'Done at once' : `Takes ${clock(sim().researchTime(picked))}`)),
   button(() => (opens(picked) ? 'Build it' : now(picked) ? 'Researching' : ['done', 'shut'].includes(state(picked)) ? first(says(picked)) : 'Research'),
     () => (opens(picked) ? game.go('Build', opens(picked)) : sim().research(picked)), { disabled: () => !opens(picked) && (state(picked) !== 'ready' || !!S().lab) }))
 
-export const research = [h('p', { class: 'note' }, 'One thing at a time, paid for at the start. Solid is done, and white is what you can pay for now.'),
-  h('div', { class: 'tree', style: `--cols: ${Math.max(...TREE.map((n) => n.col)) + 1}` }, LINKS.map(link), TREE.map(tile)), card]
+export const research = [card, h('p', { class: 'note' }, 'One thing at a time, paid for at the start. It goes on while you mow and travel.')]
+export const lab = h('section', { class: 'lab', hidden: () => game.tab !== 'Research', 'aria-label': 'Research tree' },
+  h('header', {}, h('h2', {}, 'Research'), h('p', {}, 'Solid is done, white is what you can pay for now, and dark needs something else first.'),
+    h('button', { type: 'button', class: 'x', 'aria-label': 'Close the research window', title: 'Close (Esc)', onclick: () => game.close() }, icon('x', 15))),
+  h('div', { class: 'reach' }, h('div', { class: 'tree', style: `--cols: ${Math.max(...TREE.map((n) => n.col)) + 1}; --rows: ${Math.max(...TREE.map((n) => n.row)) + 1}` },
+    HEADS.map(({ title, col, wide }) => h('h3', { style: `grid-area: 1 / ${col + 1} / auto / span ${wide}` }, title)), LINKS.map(link), TREE.map(tile))))

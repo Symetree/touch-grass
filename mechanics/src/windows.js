@@ -1,14 +1,14 @@
-// The three windows over the field, which are always up: what is on one planet at a time (Utilities), your ship, and the conveyor ships.
+// The three windows over the field, which are always up: what is on one planet at a time (Utilities), your ship, and what is on its way (Navigation).
 // planet.js, ship.js and map.js have the drawings and the words; this puts them on the page, keeps them up to date, and has the parts
 // pointed at and clicked. Each window can be dragged to the spot of another, which then takes its own (spots.js).
-import { GRID, PLANETS, KEYS, SPECIES, ELEMENTS, DROPS, RESEARCH } from './data.js'
+import { PLANETS, KEYS, SPECIES, ELEMENTS, DROPS, RESEARCH } from './data.js'
 import { globe } from './draw.js'
 import { num, small, clock, total } from './format.js'
 import { keeps } from './routes.js'
 import { line } from './icons.js'
 import { VIEW, drawing, there, glow, about as aboutShip } from './ship.js'
-import { PLAN, FIELD, plan, ground, things, about as aboutPlanet } from './planet.js'
-import { route, fleet, nameRoom, about as aboutMap } from './map.js'
+import { PLAN, plan, things, about as aboutPlanet } from './planet.js'
+import { route, fleet, voyage, nameRoom, about as aboutMap } from './map.js'
 import { arranged, swap, heights, width, under } from './spots.js'
 import { game, S, shown, show, base, onIt, page, refresh, h, watch, button, choice } from './page.js'
 
@@ -23,18 +23,17 @@ function picture(name, inside, size) {
 }
 const y = VIEW[1] / 2
 const SHIP = picture('The ship from above', [
-  part('dock', groups('dock'), [508, y - 84, 120, 50], [508, y + 34, 120, 50]), part('panels', groups('wings', 'rails', 'tiles')), groups('hull', 'flame'),
+  part('dock', groups('dock'), [508, y - 102, 120, 60], [508, y + 42, 120, 60]), part('panels', groups('wings', 'rails', 'tiles')), groups('hull', 'flame'), part('crew', groups('crew'), [354, y - 38, 84, 14], [354, y + 24, 84, 14]),
   part('furnace', groups('engine'), [92, y - 30, 148, 60]), part('composter', groups('drum'), [260, y - 28, 82, 56]),
-  part('control', groups('control'), [350, y - 28, 112, 56]), part('extractor', groups('funnel'), [480, y - 28, 60, 56]), part('cockpit', groups('cockpit'), [566, y - 28, 58, 56]),
+  part('control', groups('control'), [350, y - 28, 112, 56]), part('extractor', groups('funnel'), [480, y - 28, 60, 56]), part('cockpit', groups('cockpit'), [566, y - 24, 62, 48]), groups('moored'),
 ].join(''), VIEW)
 const lots = (id, ...hit) => part(id, groups(id), hit)
 const BASE = picture('The planet\'s base from above', [
-  part('field', `<foreignObject x="${FIELD[0]}" y="${FIELD[1]}" width="${FIELD[2]}" height="${FIELD[3]}"><canvas width="${GRID.w}" height="${GRID.h}"></canvas></foreignObject>${groups('field')}`, [8, 2, 196, 130]),
-  part('store', groups('store'), [214, 2, 64, 158]), part('pad', groups('pad'), [8, 138, 196, 194]), lots('utility', 214, 164, 64, 168),
-  lots('array', 286, 2, 346, 50), lots('furnace', 286, 55, 124, 76), lots('extractor', 416, 55, 124, 76), lots('composter', 546, 55, 86, 76),
-  lots('silo', 286, 166, 234, 60), lots('seedbank', 534, 166, 100, 60), lots('port', 286, 230, 346, 78), groups('road', 'bots', 'ships'),
+  part('field', groups('field'), [6, 1, 90, 17]), part('store', groups('store'), [6, 20, 90, 138]), part('pad', groups('pad'), [6, 202, 92, 136]),
+  lots('silo', 102, 4, 244, 62), lots('array', 354, 4, 280, 62), lots('furnace', 102, 67, 170, 91), lots('extractor', 278, 67, 170, 91), lots('composter', 454, 67, 114, 91), lots('seedbank', 574, 67, 62, 91),
+  lots('port', 102, 186, 532, 152), groups('road'), part('utility', groups('utility', 'bots'), [6, 160, 88, 41]), groups('ships'),
 ].join(''), PLAN)
-const MAP = picture('Conveyor ships on their way', groups('route', 'planets', 'crafts'))
+const MAP = picture('The planets, and the ships on their way', groups('route', 'crafts', 'planets', 'own'))
 
 // draws pieces into their groups: touches only what has changed. What is new since the last time pops in, unless all of it is (of: what is shown)
 function drawn(svg) {
@@ -44,7 +43,7 @@ function drawn(svg) {
     const now = new Set(), fresh = [], turned = of !== was
     was = of
     if (turned) { for (const g of had.values()) g.remove(); had.clear() }
-    for (const { group, key, svg: look, at, part } of pieces) {
+    for (const { group, key, svg: look, at, big = 1, turn, full, part } of pieces) {
       const name = `${group}/${key}`
       now.add(name)
       let g = had.get(name)
@@ -56,7 +55,8 @@ function drawn(svg) {
         if (part) { g.classList.add('part'); for (const [k, v] of [['role', 'button'], ['tabindex', 0], ['data-part', part]]) g.setAttribute(k, v) }
       }
       if (g.look !== look) g.innerHTML = g.look = look
-      if (at) g.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`
+      if (at) g.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) scale(${big.toFixed(3)})${turn === undefined ? '' : ` rotate(${turn.toFixed(1)}deg)`}`
+      if (full !== undefined) g.style.setProperty('--full', `${(100 * full).toFixed(1)}%`)
     }
     for (const [name, g] of had) if (!now.has(name)) { g.remove(); had.delete(name) }
     for (const g of fresh) { g.classList.add('new'); setTimeout(() => g.classList.remove('new'), 400) }
@@ -77,9 +77,11 @@ const STOCK = [
   ['drops', 'Finds', (o) => total(o.drops), () => 'Load all rare finds'],
 ]
 const full = () => base().energy >= game.sim.capacity(shown()) - 0.5
-const inside = { grass: (P) => things(P.grass, SPECIES), el: (P) => things(P.el, ELEMENTS), seeds: (P) => things(P.seeds, SPECIES), drops: (P) => things(P.drops, DROPS) } // (what there is most of)
+const most = (kind) => game.sim.limit(shown(), kind)
+const inside = { grass: (P) => things(P.grass, SPECIES, most('grass')), el: (P) => things(P.el, ELEMENTS, most('el')), seeds: (P) => things(P.seeds, SPECIES, most('seeds')), drops: (P) => things(P.drops, DROPS) } // (what there is most of)
+const room = () => { const [each, seed] = ['grass', 'seeds'].map((kind) => (most(kind) === Infinity ? 'any amount' : num(most(kind)))); return [`Room for ${each} each, ${seed} of seed`, `Room for ${each} of each grass and element, and ${seed} of each seed`] }
 const stock = h('div', { class: 'store', hidden: () => !base() || game.view !== 'store' },
-  h('div', { class: 'steps' }, h('span', { hidden: onIt }, 'With what it gains a second. Fly here to load and leave things'),
+  h('div', { class: 'steps' }, h('span', { title: () => (base() ? room()[1] : null) }, () => (base() ? `${room()[0]}${onIt() ? '' : '. With what it gains a second. Fly here to load and leave things'}` : '')),
     h('div', { hidden: () => !onIt() }, 'Move', choice('How much to move at a time', STEPS, () => game.step, (v) => { game.step = v })), button('One by one', () => game.go('Utilities', 'store'), { title: 'Every grass, element and find by itself, in the Utilities tab' })),
   h('ul', {}, STOCK.map(([kind, name, amount, load, leave, one]) => {
     const has = () => (base() ? amount(base()) : 0), mine = () => (one ? S()[kind][one()] : amount(S())), gains = () => (base() ? amount(base().made) : 0)
@@ -111,20 +113,20 @@ const utilities = h('section', { class: 'pane utilities', 'data-window': 'planet
   bar(() => ({ name: `Utilities on ${PLANETS[shown()].name}`, more: [state(), fuel()].filter(Boolean).join('. ') }),
     h('div', { class: 'view', hidden: () => !base() }, choice('What to see of it', [['Base', 'base', 'Its field and buildings, from above'], ['Store', 'store', 'What is in its store, to load and to leave']], () => game.view, (v) => { game.view = v }))),
   h('div', { class: 'plan', hidden: () => !base() || game.view === 'store' }, BASE, h('p', { class: 'hint', hidden: () => !none() }, 'Room for furnaces, fuel silos, extractors, docking ports and more, once you have researched them.')),
-  h('p', { class: 'unseen', hidden: () => !!base() }, () => (S().at === shown() ? 'You are on the way there' : S().planets[shown() - 1] ? 'Land here, from the Planets tab, to start a base' : `Reached from ${PLANETS[shown() - 1]?.name}`)),
+  h('p', { class: 'unseen', hidden: () => !!base() }, () => (S().travel && S().at === shown() ? `You land here in ${clock(S().travel.left)}` : S().dev || S().planets[shown() - 1] ? 'Land here, from the Planets tab, to start a base' : `Reached from ${PLANETS[shown() - 1]?.name}`)),
   h('nav', { class: 'globes', 'aria-label': 'Planets' },
     button(line('left', 20), () => page(-1), { class: 'arrow', title: 'The planet before (←)', 'aria-label': 'The planet before' }),
     PLANETS.map((pl, p) => button(ball(p), () => show(p), { class: 'globe', 'aria-label': pl.name, title: () => { const { name, more } = aboutMap(game.sim, `planet-${p}`); return `${name}. ${more}` }, 'aria-current': () => String(shown() === p) })),
     button(line('right', 20), () => page(1), { class: 'arrow', title: 'The next planet (→)', 'aria-label': 'The next planet' })))
 utilities.insertBefore(stock, utilities.lastChild)
 const ship = h('section', { class: 'pane ship', 'data-window': 'ship', 'aria-label': 'Your ship' }, bar(() => aboutShip(game.sim, 'ship')), SHIP)
-const conveyors = h('section', { class: () => `pane map${aboutMap(game.sim, 'flights').none ? ' none' : ''}`, 'data-window': 'map', 'aria-label': 'Conveyor ships' }, bar(() => aboutMap(game.sim, 'flights')), MAP)
+const navigation = h('section', { class: 'pane map', 'data-window': 'map', 'aria-label': 'Navigation' }, bar(() => aboutMap(game.sim, 'flights')), MAP)
 const tip = h('p', { class: 'tip', 'aria-hidden': 'true', hidden: true }, h('b'), h('span'))
 const hole = h('div', { class: 'hole', hidden: true }) // (the spot that a window is being dragged from)
-export const windows = h('div', { class: 'windows' }, utilities, ship, conveyors, hole, tip)
+export const windows = h('div', { class: 'windows' }, utilities, ship, navigation, hole, tip)
 
 // ---- where they stand, and dragging them ------------------------------------------------------------------------------------------
-const panes = { planet: utilities, ship, map: conveyors }
+const panes = { planet: utilities, ship, map: navigation }
 function place() {
   spots.forEach((id, i) => { panes[id].dataset.spot = i })
   heights(spots).forEach((row, i) => windows.style.setProperty(i ? '--low' : '--top', row))
@@ -214,7 +216,7 @@ function tell() {
 const partOf = (e) => e.target.closest?.('.part') ?? null
 function follow(p) {
   if (!p) return
-  if (p.dataset.part === 'store') { game.view = 'store'; return refresh() }
+  if (p.dataset.part === 'store' && about(p).to[0] === 'Utilities') { game.view = 'store'; return refresh() } // (until it is built it leads to where that is done)
   const { to, planet } = about(p)
   if (planet === undefined) game.go(...to)
   else { show(planet); game.go('Utilities') }
@@ -229,8 +231,7 @@ windows.addEventListener('keydown', (e) => {
   follow(partOf(e))
 })
 
-const draw = { ship: drawn(SHIP), base: drawn(BASE), map: drawn(MAP) }, lanes = [], ports = new Map()
-const c = BASE.querySelector('canvas').getContext('2d'), image = c.createImageData(GRID.w, GRID.h), pixels = new Uint32Array(image.data.buffer)
+const draw = { ship: drawn(SHIP), base: drawn(BASE), map: drawn(MAP) }, lanes = [], kept = new Map()
 let run = null, runs = 0
 export function drawWindows() {
   fitted()
@@ -238,14 +239,10 @@ export function drawWindows() {
   // in a large window all of the map is larger, not only longer. In a very low one it is smaller, for the ships to stay inside
   const least = 113 + nameRoom(room[0]), zoom = room[1] < least ? Math.max(0.5, room[1] / least) : Math.max(1, Math.min(room[0] / (62 * PLANETS.length), room[1] / (least + 21), 2.2)), size = room.map((v) => v / zoom), box = `0 0 ${size.map((v) => v.toFixed(1)).join(' ')}`
   if (size[0] && size[1] && MAP.getAttribute('viewBox') !== box) MAP.setAttribute('viewBox', box)
-  if (run !== sim) { run = sim; runs++; lanes.length = 0; ports.clear() } // (started over)
-  draw.ship(drawing(sim), runs)
-  if (size[0]) draw.map([...route(sim, size), ...fleet(sim, size, lanes)], runs)
-  if (base()) {
-    draw.base(plan(sim, p, ports), `${runs} ${p}`)
-    ground(base(), pixels)
-    c.putImageData(image, 0, 0)
-  }
+  if (run !== sim) { run = sim; runs++; lanes.length = 0; kept.clear() } // (started over)
+  draw.ship(drawing(sim, kept), runs)
+  if (size[0]) draw.map([...route(sim, size), ...fleet(sim, size, lanes), ...voyage(sim, size)], runs)
+  if (base()) draw.base(plan(sim, p, kept), `${runs} ${p}`)
   windows.style.setProperty('--glow', glow(sim).toFixed(2))
   windows.classList.toggle('paused', game.paused)
   // the names on the plan stay readable where it is small, for as long as there is room for them
@@ -255,7 +252,7 @@ export function drawWindows() {
   // parts that are not there yet, and what the others are called
   const onShip = there(sim)
   for (const el of windows.querySelectorAll('.part')) {
-    const id = el.dataset.part, own = el.closest('svg'), off = own === SHIP ? !onShip.includes(id) : own === BASE && !!base() && !id.startsWith('flight-') && !['field', 'store', 'pad'].includes(id) && !el.querySelector('[data-group] > *')
+    const id = el.dataset.part, own = el.closest('svg'), off = id.startsWith('flight-') ? false : own === SHIP ? !onShip.includes(id) : own === BASE && !!base() && !['field', 'store', 'pad'].includes(id) && !el.querySelector('[data-group] > *')
     el.toggleAttribute('hidden', off)
     if (off || (own === BASE && !base())) continue
     const { name, more } = about(el), label = more ? `${name}. ${more}` : name

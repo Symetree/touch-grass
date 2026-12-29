@@ -5,6 +5,7 @@
 // hands: the share of the time it mows or sows by hand
 import { createSim } from '../src/sim.js'
 import { GRID, KEYS, SPECIES, PLANETS, RESEARCH, BUILD, BASE, SHIPS, DROPS, RULES } from '../src/data.js'
+import { SHIP, serving } from '../src/routes.js'
 
 const arg = (name, or) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? or : process.argv[i + 1] }
 const hours = +arg('hours', 4), hands = +arg('hands', 0.5), sim = createSim({ seed: +arg('seed', 1) }), { S } = sim
@@ -39,8 +40,8 @@ function sowZones(ax, ay, bx) {
   sim.sow(ax, ay, bx, ay)
 }
 const spread = (...stroke) => { S.armed = 'fertilizer'; sim.sow(...stroke) }
-// how many of each it wants on every planet, and of the ships in all
-const ENOUGH = { mower: 2, sower: 2, furnace: 2, silo: 2, port: 2, array: 2 }
+// how many of each it wants on every planet, of the bots on its own ship, and of the ships in all
+const ENOUGH = { mower: 2, sower: 2, furnace: 2, silo: 2, port: 3, array: 2, crew: 4 }
 const fleet = () => ({ ship: S.planets.filter(Boolean).length, blitz: 1, tanker: 2, sailer: 1 })
 // what it could still buy, the cheapest first
 function wants() {
@@ -54,8 +55,8 @@ function wants() {
     for (const [id, b] of Object.entries(BUILD)) {
       if (!sim.open(b.needs) || sim.full(id)) continue
       const have = b.here ? P.bots[id].length : SHIPS[id] ? S.ships.filter((s) => s.kind === id).length : S.built[id]
-      const enough = id === 'utility' ? ['furnace', 'extractor', 'composter'].reduce((n, m) => n + P.built[m], 0) : SHIPS[id] ? fleet()[id] : ENOUGH[id] ?? b.max
-      if (have < enough) list.push([sim.buildCost(id), () => sim.build(id)])
+      const enough = id === 'utility' ? ['furnace', 'extractor', 'composter', 'port'].reduce((n, m) => n + P.built[m], 0) : SHIPS[id] ? fleet()[id] : ENOUGH[id] ?? b.max
+      if (have < enough && (!SHIPS[id] || sim.slip() !== undefined)) list.push([sim.buildCost(id), () => sim.build(id)])
     }
     for (const id in BASE) if (sim.open(BASE[id].needs) && P.built[id] < Math.min(BASE[id].max, ENOUGH[id] ?? 1)) list.push([sim.baseCost(id), () => sim.settle(id)])
   }
@@ -63,19 +64,15 @@ function wants() {
   return list.sort((a, b) => a[0].energy - b[0].energy)
 }
 // what it does with the store of the planet it is on: it takes along what the bots there do not use, and leaves them energy
-function store(P, short) {
-  const jobs = P.bots.utility, run = jobs.some((b) => b.to === 'furnace') && P.built.furnace
+function store(P) {
+  const run = P.bots.utility.length && P.built.furnace
   for (const kind of ['drops', 'seeds', 'el']) sim.move(true, kind)
   if (P.built.furnace && S.research.biofuel && S.el.C > 300) sim.move(false, 'el', 'C', 100)
-  for (const k of KEYS) sim.move(true, 'grass', k, P.grass[k] - (run ? 300 : 0))
+  for (const k of KEYS) sim.move(true, 'grass', k, P.grass[k] - (run ? 500 : 0))
   if (!P.bots.sower.length) sim.move(true, 'fertilizer')
   if (P.bots.sower.length && S.seeds[P.crop] > 500) sim.move(false, 'seeds', P.crop, Math.max(0, 1000 - P.seeds[P.crop]))
   const need = (run ? 0.3 : 0.9) * sim.capacity(S.at) - P.energy
   if (need > 0 && S.energy > 3000) sim.move(false, 'energy', undefined, Math.min(need, S.energy / 4))
-  // the first utility bots keep the furnaces going, then the extractor and the composter
-  const line = ['furnace', 'extractor', 'furnace', 'composter'].filter((m, i) => P.built[m] > (i === 2 ? 1 : 0))
-  jobs.forEach((b, i) => Object.assign(b, { to: line[i % line.length] ?? 'furnace', grass: 'any' }))
-  for (const b of jobs) if (b.to !== 'furnace') b.grass = b.to === 'composter' ? 'wild' : short ? KEYS.reduce((a, k) => ((SPECIES[k].el[short] ?? 0) * Math.sqrt(P.grass[k]) > (SPECIES[a].el[short] ?? 0) * Math.sqrt(P.grass[a]) ? k : a)) : 'any'
 }
 function decide() {
   for (const k of KEYS) if (!S.unlocked[k]) sim.unlock(k)
@@ -84,7 +81,9 @@ function decide() {
   // short of elements or a find for the next few things: it keeps the grass that has them for the extractor, and sows it
   const next = list.slice(0, 5), lacks = [...new Set(next.flatMap(([c]) => Object.entries(c.el ?? {}).filter(([e, n]) => S.el[e] < n).map(([e]) => e)))]
   const P = S.planets[S.at], sown = (k) => S.unlocked[k] && S.seeds[k] > 0 && k !== 'wild'
-  if (P && !S.travel && S.t % 10 < 1) store(P, lacks[0])
+  if (P && !S.travel && S.t % 10 < 1) store(P)
+  // where no utility bot sees to the conveyor ships it does that itself, whenever it looks
+  if (S.t % 10 < 1) S.ships.forEach((s, i) => { if (!serving(S, s.dock === SHIP ? SHIP : s.dock)) for (const task of ['unload', 'load', 'fuel']) sim.hand(i, task) })
   if (S.t % 60 < 1 && S.ships.length) sim.want(lacks[0] ?? 'any')
   const standing = new Set(P && !S.travel ? [...P.sp].filter((_, i) => P.g[i] >= 0).map((k) => KEYS[k]) : [])
   const kept = new Set()

@@ -17,9 +17,10 @@ npm run pace     # a simulated player goes through the progression, and prints w
 | `src/sim.js` | the rules, with no page in them: one plain state that `step()` moves on |
 | `src/routes.js`, `src/fleet.js` | conveyor ships: which trip is worth it and what they take along, and the flying, docking and refuelling |
 | `src/state.js` | what a run is made of, and how one is saved and opened again, also from older versions |
+| `src/tree.js` | where each thing stands in the research tree and what its lines come from, worked out from what it needs |
 | `src/planet.js`, `src/ship.js`, `src/map.js`, `src/draw.js` | what the three windows over the field show and say, as plain SVG, and the shapes they share |
 | `src/spots.js` | which window stands where |
-| `src/main.js`, `src/windows.js`, `src/build.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the three large tabs, and what all of them share |
+| `src/main.js`, `src/windows.js`, `src/build.js`, `src/research.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the four large tabs, and what all of them share |
 | `src/field.js`, `src/glyphs.js`, `src/icons.js`, `src/format.js`, `src/style.css` | the grid, each grass's mark, the line icons, how numbers are written, the look |
 | `scripts/pace.mjs` | the simulated player: `npm run pace -- --hours 2 --seed 3 --hands 0.3 --tune cost=2,growth=0.5` |
 
@@ -51,6 +52,11 @@ npm run pace     # a simulated player goes through the progression, and prints w
 Each planet has a stock and machines of its own, and goes on without you. Its bots and buildings only use what is there, and nothing moves
 between your ship and a planet by itself: while you are there you **load** and **leave** things, in the Utilities window or tab. The rest
 is up to conveyor ships.
+
+There are fourteen, one for each map in `paint/` on main (its weathers are the map's too): Meadow, Stream, Marsh, Snowfield, Dunes, Volcano, Exotic
+Stream, Beach, Exotic Beach, Rocky Meadow, Rocky Highland, Rocky Falls, Rocky Dunes and Rocky Snow. Each is reached from the one before, for more
+than that took. A grass can be at home on several (`also` in `data.js`): the later ones have some of the best of the earlier ones together. New are
+**Glasswort** from the Exotic Stream and **Opalgrass** from the Exotic Beach.
 
 - **Bots** are built on the planet you are on, stay there and take 3 energy a second each. **Mowing bots** bring what they mow into the
   planet's store. **Sowing bots** sow the crop you set, or Wild while there is no seed of it, and with **fertilizing bots** researched put
@@ -97,6 +103,15 @@ Grass, elements and fertilizer take 1 room each, energy a tenth, seed and finds 
 - **Upgrades**, for all kinds: bigger holds (6 levels), faster engines (6: on as much fuel), thriftier thrusters (5), bigger tanks (4: a planet
   further), docking ports that take less time (3), and grass burners: with grass on board a ship burns some of that instead of energy.
 
+## The research tree
+
+In the **Research** tab each thing hangs from what it needs, which stands to the left of it. A dashed line leads across from anything else it needs, in
+another branch. What is done is solid, what you can pay for now is white, what costs more than you have is orange, and what needs something else
+first is faint. The ticks at the foot of a thing are its levels.
+
+Click one for what it does, its price and the way to it. Where it lets you build something, **Build it** then leads to that in the Build tab. Your
+ship's own extractor and composter are in the tree for what needs them, dashed until you have them: they are built, not researched.
+
 ## Building
 
 All that can be built is in the **Build** tab: what goes on your ship, the bots and buildings of the planet that the Utilities window shows, and
@@ -127,7 +142,7 @@ Keys: M mow, S (held) sow, space pause, 1 to 4 speed, ← and → the planets in
 
 ## Adding things
 
-A new grass, element, find, planet or upgrade is a line in `data.js` (a grass also needs a mark in `glyphs.js`). Research that does something
-new needs its rule in `sim.js`. A new building is a line in `BASE`, its rule, and its lot and look in `planet.js`; a new kind of conveyor
-ship a line in `SHIPS` and one in `BUILD`, and its look in `draw.js`. A test fails for anything that can be built or researched and changes
-none of the drawings.
+A new grass, element, find, planet or upgrade is a line in `data.js` (a grass also needs a mark in `glyphs.js`). Research that does
+something new needs its rule in `sim.js`; its place in the tree follows from what it `needs` and from the order of the list. A new building
+is a line in `BASE`, its rule, and its lot and look in `planet.js`; a new kind of conveyor ship a line in `SHIPS` and one in `BUILD`, and
+its look in `draw.js`. A test fails for anything that can be built or researched and changes none of the drawings.

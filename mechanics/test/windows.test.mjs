@@ -523,7 +523,7 @@ test('conveyor ships at the same place are drawn side by side, and one behind th
     for (const { box, part } of spots(Array.from({ length: 12 }, (_, i) => [x, loaded, to, KINDS[i % 4]]), size, { at: 5, research })) inside(box, size, `${part} at ${x}:`)
   }
   // with room between them they all keep to the first lane
-  assert.equal(new Set(spots([[0, true, 4], [1.5, true, 4], [3, true, 4]]).map((s) => s.at[1])).size, 1)
+  assert.equal(new Set(spots([[0, true, 12], [4, true, 12], [8, true, 12]]).map((s) => s.at[1])).size, 1)
 })
 
 test('the fewer conveyor ships there are, and the more room, the larger they are drawn', () => {

@@ -569,3 +569,24 @@ test('a saved run goes on exactly as it would have', () => {
   assert.deepEqual(a.S.planets[0].sp, b.S.planets[0].sp)
   assert.deepEqual(a.S.lab, b.S.lab)
 })
+
+test('a run saved when there were fewer planets and grasses goes on, with the new ones still to be reached', () => {
+  const old = createSim(), d = JSON.parse(old.pack())
+  d.planets.length = 6
+  for (const kind of ['grass', 'seeds']) for (const o of [d, d.planets[0]]) { delete o[kind].glasswort; delete o[kind].opalgrass }
+  const sim = createSim({ saved: JSON.stringify(d) }), { S } = sim
+  assert.equal(S.planets.length, PLANETS.length)
+  assert.ok(S.planets.slice(1).every((P) => P === null))
+  assert.deepEqual([S.grass.glasswort, S.planets[0].seeds.opalgrass], [0, 0])
+  Object.assign(S, { energy: 1e9 })
+  for (const kind of ['el', 'drops']) for (const k in S[kind]) S[kind][k] = 1e6
+  for (let p = 1; p < PLANETS.length; p++) { assert.ok(sim.travel(p), PLANETS[p].name); run(sim, RULES.trip + 1) }
+  assert.ok(S.planets.every(Boolean))
+})
+
+test('a grass grows at full speed on every planet that it is at home on, and at half elsewhere', () => {
+  const sim = createSim(), on = (key) => sim.growth('stormgrass', PLANETS.findIndex((p) => p.key === key))
+  assert.equal(on('beach'), on('snow'))
+  assert.equal(on('meadow'), on('snow') * RULES.away)
+  PLANETS.forEach((pl, p) => { assert.ok(sim.natives[p].length > 1, pl.name); for (const k of pl.also ?? []) assert.ok(SPECIES[k] && SPECIES[k].home !== pl.key, `${pl.name} ${k}`) })
+})

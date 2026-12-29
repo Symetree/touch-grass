@@ -31,6 +31,9 @@ export function filled(shape, share, up = false) {
 const LOOKS = {
   meadow: 'M-4.5 5.5V-1M0 6.5V-6M4.5 5.5V-2.5', stream: 'M-7 -2.5q3.5 -4 7 0t7 0M-7 3.5q3.5 -4 7 0t7 0', marsh: 'M-3.5 3V-5M2.5 3V-6.5M-7 5.5H7', snow: 'M0 -6.5V6.5M-5.6 -3.2L5.6 3.2M-5.6 3.2L5.6 -3.2',
   dunes: 'M-7.5 1q4 -6 7.5 0q3.5 -6 7.5 0M-4 5.5H4', volcano: 'M-7 5L-2 -4H2L7 5M-2 -4L0 -1L2 -4',
+  pink: 'M-7 3.5q3.5 -4 7 0t7 0M0 -7L3 -3.5L0 0L-3 -3.5Z', beach: 'M-7 4.5q3.5 -4 7 0t7 0M-4 -1a4 4 0 0 1 8 0', basalt: 'M-6 5.5V-1H-2V5.5M-2 -1V-6H2V5.5M2 -3H6V5.5',
+  crag: 'M-7 5.5L-2.5 -2L1 5.5M4.5 5.5V-4.5M1.5 5.5V1', scree: 'M-7.5 5.5L-2 -5.5L1.5 1L3.5 -2L7.5 5.5', falls: 'M-7 -4H-1Q2 -4 2 -1V5.5M-1.5 0V5.5M-7 0H-5M4.5 5.5H7',
+  mesa: 'M-7 5.5L-4.5 -3.5H4.5L7 5.5M-5.5 1H5.5', frost: 'M-7 5.5L0 -6L7 5.5M-3.5 0L-1 1.5L1 -0.5L3.5 0',
 }
 // its ring shows how full its energy store is. It is solid where you are, and faint before you have been there
 export function globe({ S, capacity }, p, r = 13) {

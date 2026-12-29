@@ -8,7 +8,7 @@ import { keeps } from './routes.js'
 import { line } from './icons.js'
 import { VIEW, drawing, there, glow, about as aboutShip } from './ship.js'
 import { PLAN, FIELD, plan, ground, things, about as aboutPlanet } from './planet.js'
-import { route, fleet, about as aboutMap } from './map.js'
+import { route, fleet, nameRoom, about as aboutMap } from './map.js'
 import { arranged, swap, heights, width, under } from './spots.js'
 import { game, S, shown, show, base, onIt, page, refresh, h, watch, button, choice } from './page.js'
 
@@ -236,7 +236,7 @@ export function drawWindows() {
   fitted()
   const { sim } = game, p = shown(), room = [MAP.clientWidth, MAP.clientHeight]
   // in a large window all of the map is larger, not only longer. In a very low one it is smaller, for the ships to stay inside
-  const zoom = room[1] < 129 ? Math.max(0.5, room[1] / 129) : Math.max(1, Math.min(room[0] / 480, room[1] / 150, 2.2)), size = room.map((v) => v / zoom), box = `0 0 ${size.map((v) => v.toFixed(1)).join(' ')}`
+  const least = 113 + nameRoom(room[0]), zoom = room[1] < least ? Math.max(0.5, room[1] / least) : Math.max(1, Math.min(room[0] / (62 * PLANETS.length), room[1] / (least + 21), 2.2)), size = room.map((v) => v / zoom), box = `0 0 ${size.map((v) => v.toFixed(1)).join(' ')}`
   if (size[0] && size[1] && MAP.getAttribute('viewBox') !== box) MAP.setAttribute('viewBox', box)
   if (run !== sim) { run = sim; runs++; lanes.length = 0; ports.clear() } // (started over)
   draw.ship(drawing(sim), runs)

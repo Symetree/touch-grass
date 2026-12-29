@@ -1,6 +1,6 @@
 // What all parts of the page share: the run and what is open, and a small way to build things that keep themselves up to date.
 import { createSim } from './sim.js'
-import { SPECIES, KEYS, PLANETS, DROPS } from './data.js'
+import { SPECIES, KEYS, PLANETS, GROWS, DROPS } from './data.js'
 import { num, rate, total } from './format.js'
 
 // sim: the run (another one after starting over); tab: the one that is open; planet: the one that you have paged to in the Utilities window,
@@ -82,5 +82,5 @@ export function price(cost) {
 }
 
 // a grass that you have come across
-export const seen = (k) => S().unlocked[k] || S().found[k] || S().grass[k] >= 1 || S().planets.some((P, p) => P && SPECIES[k].home === PLANETS[p].key)
+export const seen = (k) => S().unlocked[k] || S().found[k] || S().grass[k] >= 1 || S().planets.some((P, p) => P && GROWS[p].includes(k))
 export const grasses = () => KEYS.map((k) => [k, SPECIES[k].name, () => seen(k)]) // for a menu

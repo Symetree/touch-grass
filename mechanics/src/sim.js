@@ -13,7 +13,7 @@
 // At zero energy nothing is lost: life support is served first, so machines and conveyor ships only run on what is left over. A planet
 // has only its own energy, and your ship's while you are there. Mowing by hand and furnaces never need any, and where a utility bot feeds a
 // furnace, it and the mowing bots never quite stop. So there is always a way back.
-import { GRID, RULES as R, SPECIES, KEYS, PLANETS, DROPS, RESEARCH, BUILD, BASE, SHIPS, UNLOCK_SEEDS, STARTER } from './data.js'
+import { GRID, RULES as R, SPECIES, KEYS, PLANETS, GROWS as natives, DROPS, RESEARCH, BUILD, BASE, SHIPS, UNLOCK_SEEDS, STARTER } from './data.js'
 import { FIELD as N, GOODS, amount, put, landed, capacity as room, keeps } from './routes.js'
 import { craft, createFleet } from './fleet.js'
 import { fresh, colony, pack, unpack } from './state.js'
@@ -21,7 +21,6 @@ import { fresh, colony, pack, unpack } from './state.js'
 const LANES = Math.ceil(GRID.h / 3), PATH = LANES * GRID.w
 const WILD = 0
 const BARE = -1 // the growth (P.g) of a cell with nothing in it; P.sp is then what last stood there
-const natives = PLANETS.map((p) => KEYS.filter((k) => SPECIES[k].home === p.key))
 const STRAY = [8, 3, 1, 0.4] // how likely each rarity is among the strays
 const LUMPS = ['Conveyor ships', 'Energy shipped'] // what comes and goes in lumps is shown as an average of the last half minute
 
@@ -81,7 +80,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
   }
   // how much sun panels get on planet p, 0 to 1 and over; without one, where your ship is: in flight all of it
   const sunlight = (p) => (p === undefined && S.travel ? 1 : Math.max(clock(p ?? S.at).light, S.research.moonlight ? R.moonlight : 0) * weather(p ?? S.at).sun)
-  const growth = (k, p) => (SPECIES[k].home && SPECIES[k].home !== PLANETS[p].key ? R.away : 1) * S.tune.growth / SPECIES[k].grow
+  const growth = (k, p) => (SPECIES[k].home && !natives[p].includes(k) ? R.away : 1) * S.tune.growth / SPECIES[k].grow
 
   // ---- mowing and sowing ---------------------------------------------------------------------------------
   // cuts a cell of planet p. What comes off it goes to your ship, or with a bot into the planet's store (o)

@@ -127,4 +127,4 @@ const PARTS = {
 export const there = ({ S }) => Object.keys(PARTS).filter((id) => PARTS[id].there(S))
 // what is said about a part, or about the whole ship, and the tab and row that a click on it opens
 export const about = (sim, id) => (PARTS[id] ? { name: PARTS[id].name(sim), more: PARTS[id].more(sim), to: PARTS[id].to(sim) }
-  : { name: sim.S.travel ? `Flying to ${PLANETS[sim.S.at].name}` : 'Your ship', more: '' }) // (short: the wings are next to it)
+  : { name: sim.S.travel ? `To ${PLANETS[sim.S.at].name}` : 'Your ship', more: '' }) // (short: the wings are next to it)

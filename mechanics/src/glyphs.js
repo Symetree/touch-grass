@@ -27,6 +27,8 @@ const MARK = {
   ashgrass: (c) => { c.beginPath(); c.moveTo(0, -0.8); c.lineTo(0.85, 0.7); c.lineTo(-0.85, 0.7); c.fill() },
   stalwart: (c) => c.fillRect(-0.55, -0.55, 1.1, 1.1),
   halflight: (c) => { c.beginPath(); c.arc(0, 0, 0.7, -Math.PI / 2, Math.PI / 2); c.fill(); c.beginPath(); c.arc(0, 0, 0.6, 0, Math.PI * 2); c.save(); c.lineWidth *= 0.5; c.stroke(); c.restore() },
+  glasswort: (c) => { line(c, 0, 0.85, 0, -0.85); line(c, -0.6, -0.4, -0.6, 0.25, 0.6, 0.25, 0.6, -0.4) },
+  opalgrass: (c) => { c.beginPath(); c.moveTo(0, -0.85); c.lineTo(0.85, 0); c.lineTo(0, 0.85); c.lineTo(-0.85, 0); c.closePath(); c.stroke(); dot(c, 0, 0, 0.22) },
 }
 
 // one cell of size s at (x, y): grass k at a stage of growth, 0 (just sown) to STAGES - 1 (full-grown)

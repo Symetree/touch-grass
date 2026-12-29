@@ -9,19 +9,28 @@ import { things } from './planet.js'
 
 // ---- the drawing: it fills its window, w wide and h high -------------------------------------------------------------------------
 const planetX = (p, w) => Math.round((w * (p + 0.5)) / PLANETS.length)
-const GLOBE = 16, NAME = 16 // the room for a planet above and below the line, and for its name under that
-const middle = (h) => Math.round((h - NAME) / 2) // where the planets stand
+const GLOBE = 16 // the room for a planet above and below the line
+// names have a line for each word, as big as they can be beside each other. Where that is too small to read, only the planet you are on has one
+const type = (w) => Math.min(12.5, w / PLANETS.length / 4.9), roomy = (w) => type(w) >= 9.5
+export const nameRoom = (w) => (roomy(w) ? 28 : 16)
+const middle = (w, h) => Math.round((h - nameRoom(w)) / 2) // where the planets stand
+function named(S, p, w) {
+  const { name } = PLANETS[p], of = { class: S.planets[p] ? 'name' : 'name far' }
+  if (roomy(w)) return name.split(' ').map((word, i) => text(0, GLOBE + 12 + 12 * i, word, { ...of, style: `font-size: ${type(w).toFixed(1)}px` })).join('')
+  const half = 3.8 * name.length, x = planetX(p, w) // (all of it stays in the window)
+  return p === S.at ? text(Math.max(half - x, Math.min(w - half - x, 0)), GLOBE + 12, name, { ...of, style: 'font-size: 11.5px' }) : ''
+}
 export function route(sim, [w, h]) {
-  const { S } = sim, last = S.planets.findLastIndex(Boolean), x = (p) => planetX(p, w), mid = middle(h), small = Math.min(1, w / 330).toFixed(3) // (in a narrow window, so that the ports of the last planet are in it too)
+  const { S } = sim, last = S.planets.findLastIndex(Boolean), x = (p) => planetX(p, w), mid = middle(w, h), small = Math.min(1, w / PLANETS.length / 54).toFixed(3) // (in a narrow window, so that the ports of the last planet are in it too)
   return [
     { group: 'route', key: 'far', svg: path(`M${x(last)} ${mid}H${x(PLANETS.length - 1)}`, { ...line(2, FAINT), 'stroke-dasharray': '4 4' }) },
     { group: 'route', key: 'way', svg: path(`M${x(0)} ${mid}H${x(last)}`, line(3)) },
     // each planet has a square for each docking port, solid while that is taken
-    ...PLANETS.map((pl, p) => {
+    ...PLANETS.map((_, p) => {
       const ports = S.planets[p]?.built.port ?? 0, taken = S.ships.filter((s) => s.berth === 'port' && s.x === p).length
       return {
         group: 'planets', key: `planet${p}`, part: `planet-${p}`, at: [x(p), mid],
-        svg: rect(-w / PLANETS.length / 2 + 2, -GLOBE, w / PLANETS.length - 4, 2 * GLOBE + NAME - 2, { class: 'hit' }) + text(0, GLOBE + 12, pl.name, { class: S.planets[p] ? 'name' : 'name far' })
+        svg: rect(-w / PLANETS.length / 2 + 2, -GLOBE, w / PLANETS.length - 4, 2 * GLOBE + nameRoom(w) - 2, { class: 'hit' }) + named(S, p, w)
           + `<g transform="scale(${small})">${globe(sim, p)}${each(ports, (i) => rect(15.5 + 6.5 * (i % 2), -9.5 - 6.5 * Math.floor(i / 2), 4, 4, line(1, 'currentColor', i < taken ? 'currentColor' : GROUND)))}</g>`,
       }
     }),
@@ -31,13 +40,13 @@ export function route(sim, [w, h]) {
 // room to spare, even with all of them on one side (and with few lanes it takes more, as there are fewer ways to make room). long: how long they
 // are, one behind the other
 function lanesFor(w, h, long) {
-  const all = [1.5, 1.25, 1, 0.8, 0.6].map((big) => ({ big, lane: BEAM * big + 1, lanes: Math.max(1, Math.floor((h - 2 * GLOBE - NAME) / 2 / (BEAM * big + 1))) }))
+  const all = [1.5, 1.25, 1, 0.8, 0.6].map((big) => ({ big, lane: BEAM * big + 1, lanes: Math.max(1, Math.floor((h - 2 * GLOBE - nameRoom(w)) / 2 / (BEAM * big + 1))) }))
   return all.find(({ big, lanes }) => long * big < 0.4 * w * (lanes - 0.5)) ?? all.at(-1)
 }
 // every ship, with a load above the planets and without one below. They fly side by side in lanes, so that none covers another. kept: the lane
 // that each was in the last time
 export function fleet(sim, [w, h], kept = []) {
-  const { S } = sim, flights = sim.flights(), mid = middle(h), length = (f, up) => reach(f.kind, S.research, up)
+  const { S } = sim, flights = sim.flights(), mid = middle(w, h), length = (f, up) => reach(f.kind, S.research, up)
   const { big, lane, lanes } = lanesFor(w, h, flights.reduce((n, f) => { const [tail, nose] = length(f, true); return n + nose - tail + 2 }, 0))
   const all = flights.map((f) => {
     const [tail, nose] = length(f, f.up).map((v) => v * big), back = f.to !== null && f.to < f.x, [l, r] = back ? [-nose, -tail] : [tail, nose] // (how far it reaches to each side)
@@ -58,7 +67,7 @@ export function fleet(sim, [w, h], kept = []) {
   return all.map(({ f, x, at, l, r, back }) => {
     kept[f.i] = at
     return {
-      group: 'crafts', key: `ship${f.i}`, part: `flight-${f.i}`, at: [+x.toFixed(1), mid + (f.hold ? -GLOBE - lane * (at + 0.5) : GLOBE + NAME + lane * (at + 0.5))], back,
+      group: 'crafts', key: `ship${f.i}`, part: `flight-${f.i}`, at: [+x.toFixed(1), mid + (f.hold ? -GLOBE - lane * (at + 0.5) : GLOBE + nameRoom(w) + lane * (at + 0.5))], back,
       svg: rect(l, -lane / 2, r - l, lane, { class: 'hit' }) + `<g transform="scale(${back ? -big : big} ${big})">${craft(f.kind, S.research, { load: f.hold ? size(f.hold) / specs(S, f.kind).hold : 0, up: f.up, i: f.i })}</g>`,
     }
   })

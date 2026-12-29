@@ -104,10 +104,13 @@ export const SPECIES = {
   ashgrass: { name: 'Ashgrass', rarity: 2, home: 'volcano', grow: 120, fuel: 40, el: { Fe: 0.5, Nc: 0.1 } },
   stalwart: { name: 'Stalwart', rarity: 3, home: 'volcano', grow: 81, fuel: 150, el: { Ti: 0.6, Vd: 0.2 } },
   halflight: { name: 'Halflight', rarity: 3, home: 'volcano', grow: 111, fuel: 180, el: { Vd: 0.2, Nc: 0.25 } },
+  glasswort: { name: 'Glasswort', rarity: 2, home: 'pink', grow: 78, fuel: 44, el: { Si: 0.4, Nc: 0.08 } },
+  opalgrass: { name: 'Opalgrass', rarity: 3, home: 'basalt', grow: 84, fuel: 170, el: { Ti: 0.4, Nc: 0.25 } },
 }
 export const KEYS = Object.keys(SPECIES)
 
 // weather: [name, weight, growth x, sunlight x, tag for drops]
+// also: grasses that are at home there too, besides those whose `home` it is
 // open: what the first landing costs; after that a trip costs RULES.fare for each planet passed
 export const PLANETS = [
   { key: 'meadow', name: 'Meadow', open: {}, weather: [['Clear', 6, 1, 1], ['Drizzle', 3, 1.25, 0.6], ['Downpour', 1.5, 1.5, 0.25, 'storm']] },
@@ -116,7 +119,18 @@ export const PLANETS = [
   { key: 'snow', name: 'Snowfield', open: { energy: 15000, el: { Fe: 150, Ti: 40 } }, weather: [['Clear', 4, 0.9, 1], ['Snowfall', 4, 0.7, 0.5], ['Blizzard', 2, 0.4, 0.15, 'blizzard']] },
   { key: 'dunes', name: 'Dunes', open: { energy: 35000, el: { Ti: 150, C: 400 }, drops: { frost: 2 } }, weather: [['Calm', 5, 0.9, 1.3], ['Dust haze', 3, 0.8, 0.8], ['Sandstorm', 2, 0.5, 0.4, 'sandstorm']] },
   { key: 'volcano', name: 'Volcano', open: { energy: 80000, el: { Ti: 300, Vd: 40 }, drops: { bead: 3 } }, weather: [['Calm', 5, 1.1, 0.8], ['Ashfall', 3, 1.4, 0.4], ['Eruption', 2, 1.8, 0.2, 'eruption']] },
+  // (a run knows planets by their place in this list: new ones go at the end)
+  { key: 'pink', name: 'Exotic Stream', also: ['moonfescue', 'duskbloom'], open: { energy: 150000, el: { Ti: 400, Vd: 80 }, drops: { cinder: 2 } }, weather: [['Calm', 5, 1, 1.1], ['Pink haze', 3, 0.9, 0.7], ['Salt storm', 2, 0.5, 0.4, 'sandstorm']] },
+  { key: 'beach', name: 'Beach', also: ['stormgrass', 'duskbloom', 'barley'], open: { energy: 250000, el: { Si: 800, Vd: 120 }, drops: { storm: 5 } }, weather: [['Calm', 5, 1, 1.2], ['Passing shower', 3, 1.2, 0.7], ['Storm', 2, 1.4, 0.25, 'storm']] },
+  { key: 'basalt', name: 'Exotic Beach', also: ['fescue', 'stormgrass'], open: { energy: 400000, el: { Ti: 600, Nc: 60 }, drops: { moon: 6 } }, weather: [['Calm', 4, 1, 1.1], ['Passing shower', 4, 1.25, 0.6], ['Storm', 3, 1.5, 0.2, 'storm']] },
+  { key: 'crag', name: 'Rocky Meadow', also: ['clover', 'dawnbrome', 'sunwheat', 'caesia'], open: { energy: 600000, el: { Fe: 1500, Vd: 200 }, drops: { fourleaf: 8 } }, weather: [['Clear', 6, 1, 1], ['Light rain', 3, 1.3, 0.55], ['Downpour', 1.5, 1.5, 0.25, 'storm']] },
+  { key: 'scree', name: 'Rocky Highland', also: ['rye', 'moonfescue', 'stalwart'], open: { energy: 850000, el: { Ti: 1000, Nc: 120 }, drops: { dew: 10 } }, weather: [['Clear', 5, 1, 1.1], ['Steady rain', 3, 1.35, 0.4], ['Downpour', 2, 1.5, 0.25, 'storm']] },
+  { key: 'falls', name: 'Rocky Falls', also: ['bamboo', 'rainreed', 'caesia', 'glasswort'], open: { energy: 1200000, el: { Si: 2500, Vd: 350 }, drops: { storm: 10 } }, weather: [['After rain', 4, 1.15, 0.9], ['Steady rain', 4, 1.4, 0.45], ['Downpour', 2, 1.6, 0.2, 'storm']] },
+  { key: 'mesa', name: 'Rocky Dunes', also: ['barley', 'sandthorn', 'opalgrass'], open: { energy: 1700000, el: { Ti: 1500, Nc: 200 }, drops: { bead: 8 } }, weather: [['Calm', 5, 0.9, 1.4], ['Dust haze', 3, 0.8, 0.9], ['Sandstorm', 2, 0.5, 0.4, 'sandstorm']] },
+  { key: 'frost', name: 'Rocky Snow', also: ['snowbend', 'stormgrass', 'halflight'], open: { energy: 2400000, el: { Vd: 500, Nc: 300 }, drops: { frost: 4, cinder: 5 } }, weather: [['Clear', 4, 0.9, 1.1], ['Snowfall', 4, 0.7, 0.5], ['Blizzard', 2, 0.4, 0.15, 'blizzard']] },
 ]
+// the grasses at home on each planet
+export const GROWS = PLANETS.map((pl) => KEYS.filter((k) => SPECIES[k].home === pl.key || pl.also?.includes(k)))
 
 // Rare finds. chance: for each full-grown cell cut, while everything in `when` holds
 export const DROPS = {
@@ -126,21 +140,22 @@ export const DROPS = {
   moon: { name: 'Moon husk', chance: 0.0015, when: { phase: 'Night' }, hint: 'at night' },
   storm: { name: 'Storm glass', chance: 0.004, when: { weather: 'storm' }, hint: 'in a downpour' },
   frost: { name: 'Frost thread', chance: 0.006, when: { weather: 'blizzard' }, hint: 'in a blizzard' },
-  bead: { name: 'Sand bead', chance: 0.006, when: { weather: 'sandstorm' }, hint: 'in a sandstorm' },
+  bead: { name: 'Sand bead', chance: 0.006, when: { weather: 'sandstorm' }, hint: 'in a sandstorm or salt storm' },
   cinder: { name: 'Cinder', chance: 0.006, when: { weather: 'eruption' }, hint: 'in an eruption' },
 }
 
 // up: each further level costs this many times the one before
 // time: seconds the first level takes; the second takes twice that, the third three times, and so on
-// needs: other research, or something in BUILD that has to stand first; a list where it is more than one
+// needs: other research, or something in BUILD that has to stand first; a list where it is more than one. The research tree is made of these
+// (tree.js), and keeps to the order of this list
 const pct = (x) => `${Math.round(100 * x)}%`
 export const RESEARCH = {
+  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, desc: `Furnaces burn ${pct(RULES.furnaceUp)} faster, on your ship and on planets.`, cost: { energy: 400, el: { Fe: 15 } } },
   biofuel: { name: 'Biofuel', group: 'Mechanics', max: 1, time: 60, desc: 'Furnaces turn grass and a little carbon into biofuel, for 2.5 times the energy.', cost: { energy: 900, el: { C: 80 }, drops: { root: 2 } } },
   bots: { name: 'Mowing bots', group: 'Mechanics', max: 1, time: 90, desc: 'Lets you build bots that mow full-grown grass.', cost: { energy: 1500, el: { Fe: 40, Si: 30 }, drops: { root: 2, fourleaf: 1 } } },
   sowers: { name: 'Sowing bots', group: 'Mechanics', max: 1, time: 60, needs: 'bots', desc: 'Lets you build bots that sow the crop you set for a planet.', cost: { energy: 1300, el: { Fe: 30, C: 80 }, drops: { dew: 1 } } },
   utilities: { name: 'Utility bots', group: 'Mechanics', max: 1, time: 60, needs: 'furnaces', desc: 'Lets you build bots that carry grass to the machines of a planet, so that it runs without you.', cost: { energy: 1200, el: { Fe: 40, Si: 30 } } },
   botfeed: { name: 'Fertilizing bots', group: 'Mechanics', max: 1, time: 90, needs: ['sowers', 'composter'], desc: 'Sowing bots can put 1 fertilizer on each cell they sow. You switch it on for each planet, in the Utilities tab.', cost: { energy: 2500, el: { Fe: 40, C: 120 }, drops: { dew: 1 } } },
-  solar: { name: 'Solar panels', group: 'Mechanics', max: 1, time: 240, desc: 'Lets you build panels on the ship that turn sunlight into energy.', cost: { energy: 12000, el: { Si: 200, Vd: 20 }, drops: { dew: 3, moon: 3 } } },
 
   furnaces: { name: 'Planet furnaces', group: 'Planet buildings', max: 1, time: 45, needs: 'bots', desc: 'Lets you build furnaces on planets, which burn grass from the store there for the bots there.', cost: { energy: 800, el: { Fe: 30 } } },
   silos: { name: 'Fuel silos', group: 'Planet buildings', max: 1, time: 45, needs: 'furnaces', desc: `Lets you build silos on planets. Without any, a planet can only store ${RULES.store} energy.`, cost: { energy: 900, el: { Fe: 40 } } },
@@ -148,9 +163,7 @@ export const RESEARCH = {
   composters: { name: 'Planet composters', group: 'Planet buildings', max: 1, time: 60, needs: ['furnaces', 'composter'], desc: 'Lets you build composters on planets, which make fertilizer for the sowing bots there.', cost: { energy: 1500, el: { C: 80, Fe: 30 } } },
   seedbanks: { name: 'Seedbanks', group: 'Planet buildings', max: 1, time: 60, needs: 'sowers', desc: 'Lets you build a seedbank on each planet, which saves more of the seed when its grass is mown.', cost: { energy: 1500, el: { C: 100, Si: 30 }, drops: { dew: 1 } } },
   ports: { name: 'Docking ports', group: 'Planet buildings', max: 1, time: 60, needs: 'bots', desc: 'Lets you build ports on planets, where conveyor ships load, unload and refuel.', cost: { energy: 2000, el: { Fe: 50, Si: 30 } } },
-  arrays: { name: 'Solar arrays', group: 'Planet buildings', max: 1, time: 120, needs: 'solar', desc: 'Lets you build solar arrays on planets, for energy there without any grass.', cost: { energy: 8000, el: { Si: 200, Ti: 20 }, drops: { dew: 1 } } },
 
-  furnace: { name: 'Furnace upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, desc: `Furnaces burn ${pct(RULES.furnaceUp)} faster, on your ship and on planets.`, cost: { energy: 400, el: { Fe: 15 } } },
   extractspeed: { name: 'Extractor upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'extractor', desc: `Extractors work ${pct(RULES.extractorUp)} faster, on your ship and on planets.`, cost: { energy: 500, el: { Si: 20 } } },
   compostspeed: { name: 'Composter upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 30, needs: 'composter', desc: `Composters work ${pct(RULES.composterUp)} faster, on your ship and on planets.`, cost: { energy: 500, el: { C: 30 } } },
   compostyield: { name: 'Finer compost', group: 'Efficiencies', max: 2, up: 3, time: 60, needs: 'composter', desc: 'Each fertilizer takes 1 grass less, down from 5.', cost: { energy: 1500, el: { C: 100 }, drops: { moon: 1 } } },
@@ -160,6 +173,8 @@ export const RESEARCH = {
   siloroom: { name: 'Silo upgrade', group: 'Efficiencies', max: 5, up: 2.2, time: 45, needs: 'silos', desc: `Each silo holds ${RULES.silo * RULES.siloUp} energy more, up from ${RULES.silo}.`, cost: { energy: 1200, el: { Fe: 60 } } },
   seedluck: { name: 'Seedbank upgrade', group: 'Efficiencies', max: 4, up: 2.4, time: 60, needs: 'seedbanks', desc: `Seedbanks save a second seed more often: ${pct(RULES.seedChance * RULES.bankUp)} more of the time, up from ${pct(RULES.seedChance * (1 + RULES.bank))}.`, cost: { energy: 1500, el: { C: 100 }, drops: { dew: 1 } } },
   shipstop: { name: 'Docking port upgrade', group: 'Efficiencies', max: 3, up: 3, time: 90, needs: 'ports', desc: `Conveyor ships load, unload and refuel in ${pct(RULES.shipStopUp)} less time, so each port serves more of them.`, cost: { energy: 4000, el: { Fe: 80, Si: 100 }, drops: { storm: 1 } } },
+  solar: { name: 'Solar panels', group: 'Mechanics', max: 1, time: 240, desc: 'Lets you build panels on the ship that turn sunlight into energy.', cost: { energy: 12000, el: { Si: 200, Vd: 20 }, drops: { dew: 3, moon: 3 } } },
+  arrays: { name: 'Solar arrays', group: 'Planet buildings', max: 1, time: 120, needs: 'solar', desc: 'Lets you build solar arrays on planets, for energy there without any grass.', cost: { energy: 8000, el: { Si: 200, Ti: 20 }, drops: { dew: 1 } } },
   solarpower: { name: 'Solar upgrade', group: 'Efficiencies', max: 4, up: 2.2, time: 90, needs: 'solar', desc: `Solar panels and arrays make ${pct(RULES.solarUp)} more.`, cost: { energy: 8000, el: { Si: 200 }, drops: { dew: 1 } } },
   moonlight: { name: 'Moonlight panels', group: 'Efficiencies', max: 1, time: 240, needs: 'solar', desc: 'Solar panels and arrays work at 50% through the night too. Clouds still dim them.', cost: { energy: 15000, el: { Si: 150, Nc: 10 }, drops: { moon: 3 } } },
 

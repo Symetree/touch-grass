@@ -119,7 +119,7 @@ test('a conveyor ship lands when it said it would, whatever its kind and its upg
   const any = (n) => (seed = (seed * 16807) % 2147483647) % n
   const kinds = Object.keys(SHIPS), { sim, S } = away(kinds, 5, { ports: kinds.length }) // (none has to wait for a port)
   for (let i = 0; i < 80; i++) {
-    for (const P of S.planets) P.energy = 1e6
+    for (const P of S.planets) if (P) P.energy = 1e6
     for (const id of ['shipspeed', 'shipfuel', 'shiptank', 'shipstop']) S.research[id] = any(RESEARCH[id].max + 1)
     const s = i % kinds.length
     for (const _ of [1, 2]) { sim.order(s, { from: any(6), to: SHIP, mode: 'repeat' }); run(sim, _ < 2 ? any(20) : 0) } // under way, or there

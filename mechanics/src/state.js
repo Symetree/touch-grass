@@ -38,7 +38,8 @@ export function unpack(text) {
   const ships = d.ships ?? d.planets.flatMap((P, p) => (Array.isArray(P?.ships) ? P.ships.map((s) => ({ ...s, home: p })) : Array.from({ length: P?.ships ?? 0 }, () => ({ home: p, x: p, hold: null }))))
   d.auto ??= !ships.length // (there was no auto mode: ships that fly already keep their planets)
   d.ships = ships.map((s) => ('kind' in s ? { ...craft(s.kind, s.x, s.auto), ...s, range: s.range ?? Infinity } : hauler(s, d.auto)))
-  d.planets = d.planets.map((P, p) => {
+  d.planets = PLANETS.map((_, p) => { // (there may be more by now than when it was saved)
+    const P = d.planets[p]
     if (!P) return null
     if (P.sp.length !== FIELD) throw new Error('saved with another grid size')
     const { depot, mown, panels, ships: own, ...rest } = P, c = colony() // (panels stood on the planets once; d.built has them all)

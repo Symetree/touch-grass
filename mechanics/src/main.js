@@ -6,10 +6,11 @@ import { windows, drawWindows } from './windows.js'
 import { build } from './build.js'
 import { utilities } from './utilities.js'
 import { conveyors } from './conveyors.js'
+import { research, pick, studied } from './research.js'
 import { num, small, rate, clock, total, many } from './format.js'
 import { icon, feedIcon } from './glyphs.js'
 import { line } from './icons.js'
-import { KEYS, SPECIES, RARITY, ELEMENTS, PLANETS, DROPS, RESEARCH, BUILD, BASE, TUNE, RULES } from './data.js'
+import { KEYS, SPECIES, RARITY, ELEMENTS, PLANETS, GROWS, DROPS, BUILD, BASE, TUNE, RULES } from './data.js'
 import { game, S, shown, base, page, refresh, always, save, startOver, h, watch, button, section, row, price, ledger, seen } from './page.js'
 
 let sowOn = false, sowHeld = false, speed = 1
@@ -53,7 +54,7 @@ const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'What to s
     onclick: () => { S().armed = 'fertilizer'; sowOn = true; refresh() },
   }, feedIcon(22), h('span', {}, () => num(S().fertilizer))),
   KEYS.map((k) => {
-    const sp = SPECIES[k], home = PLANETS.find((p) => p.key === sp.home)?.name
+    const sp = SPECIES[k], home = sp.home && PLANETS.filter((_, p) => GROWS[p].includes(k)).map((pl) => pl.name).join(', ')
     return h('button', {
       type: 'button', hidden: () => !seen(k), disabled: () => !ripeFor(k), 'aria-label': sp.name, 'aria-pressed': () => String(!!S().unlocked[k] && S().armed === k),
       title: () => `${sp.name}. ${RARITY[sp.rarity]}${home ? `, at home on ${home}` : ''}${S().unlocked[k] ? '' : `. Unlocking takes ${sim().unlockCost(k).seeds[k]} of its seed`}`,
@@ -70,7 +71,7 @@ const cell = () => {
   const key = KEYS[P.sp[i]], sp = SPECIES[key], g = P.g[i], fed = P.fed[i], left = (1 - g) / (sim().growth(key, S().at) * sim().weather(S().at).grow * (fed ? RULES.feed : 1))
   const feeds = fed ? `, fertilized for ${fed} more growth${fed > 1 ? 's' : ''}` : ''
   if (g < 0) return `Bare ground${feeds}. Nothing grows here until it is sown`
-  return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && sp.home !== PLANETS[S().at].key ? ', slow away from home' : ''}${feeds}`
+  return `${sp.name}, ${g >= 1 ? 'full-grown' : `${Math.floor(g * 100)}% grown, ${Math.ceil(left)} s left`}${sp.home && !GROWS[S().at].includes(key) ? ', slow away from home' : ''}${feeds}`
 }
 
 // ---- tabs for what is on your ship. (build.js, utilities.js and conveyors.js have those for building, planets and conveyor ships) -----
@@ -121,15 +122,6 @@ const composter = [
   h('div', { hidden: () => !S().built.composter }, machine('composter', () => `Makes ${small(sim().composterRate())} fertilizer a second, from ${sim().compostUse()} grass each. You have ${num(S().fertilizer)}. Spread it with Sow.`)),
 ]
 
-const studied = () => `--done: ${(100 * sim().researched()).toFixed(1)}%`
-const named = (id) => (RESEARCH[id] ?? BUILD[id]).name.toLowerCase()
-const research = [h('p', { class: 'note' }, 'One thing at a time, paid for at the start. It goes on while you mow and travel.'), [...new Set(Object.values(RESEARCH).map((r) => r.group))].map((group) => section(group, Object.entries(RESEARCH).filter(([, r]) => r.group === group).map(([id, r]) => {
-  const done = () => S().research[id] >= r.max, now = () => S().lab?.id === id
-  return row(() => (r.max > 1 ? `${r.name}, ${S().research[id]} of ${r.max}` : r.name), r.desc,
-    h('div', { hidden: done }, h('div', { hidden: now }, price(() => sim().researchCost(id))), h('p', { class: 'takes' }, () => (now() ? `${clock(sim().researchTime(id))} left` : done() ? '' : `Takes ${clock(sim().researchTime(id))}`))),
-    button(() => (done() ? 'Done' : now() ? 'Researching' : sim().open(r.needs) ? 'Research' : `Needs ${named(sim().lacks(r.needs))}`), () => sim().research(id), { disabled: () => done() || !!S().lab || !sim().open(r.needs) || !sim().has(sim().researchCost(id)) }), { class: () => (done() ? 'row done' : now() ? 'row now' : 'row'), style: () => (now() ? studied() : ''), 'data-row': id })
-})))]
-
 const planets = [
   h('p', { class: 'note' }, 'Planets you have left go on growing, and their bots and machines go on working, on their own energy.'),
   PLANETS.map((pl, p) => {
@@ -176,11 +168,12 @@ const tabs = h('aside', {},
 // opens a tab, and shows one of its rows: where the thing pointed at is built or upgraded
 game.go = (to, id) => {
   game.tab = to
+  if (to === 'Research' && id) pick(id)
   refresh()
   const row = id === undefined ? null : document.querySelector(`#panel-${to} [data-row="${id}"]`)
   if (!row?.checkVisibility()) return innerWidth <= 1000 && tabs.scrollIntoView({ block: 'start' })
   row.scrollIntoView({ block: row.offsetHeight > 400 ? 'start' : 'center' })
-  row.animate([{ background: '#7a4126' }, { background: 'transparent' }], 1400)
+  row.animate([{ background: '#7a4126', offset: 0 }], 1400)
   ;[...row.querySelectorAll('button, select')].concat(row).find((el) => el.checkVisibility())?.focus({ preventScroll: true })
 }
 

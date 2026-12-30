@@ -166,7 +166,7 @@ test('a planet that runs low on energy is brought some from another that has it 
   Q.grass.halflight = lots // (there is nothing you could want more)
   run(sim, 1.1)
   assert.deepEqual(trips(sim), [[1, 0]])
-  until(sim, () => P.energy > 2000)
+  until(sim, () => P.energy > 1800)
   assert.ok(Q.energy < had[0] - 1500 && Q.energy > RULES.spare * capacity(S, Q) - 2 * FUEL)
   assert.deepEqual([S.energy, S.grass.halflight], [had[1], 0])
   until(sim, () => S.grass.halflight > 0) // and then it is your turn again

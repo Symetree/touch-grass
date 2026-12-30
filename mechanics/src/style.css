@@ -327,7 +327,7 @@ section > button { margin-top: 10px; }
   .plate .energy b { font-size: 32px; }
   .windows { grid-template: 'a' auto 'b' auto 'c' auto / minmax(0, 1fr); }
   .utilities { container-type: inline-size; }
-  .plan { aspect-ratio: 640 / 340; }
+  .plan { aspect-ratio: 640 / 353; }
   .store { grid-template-rows: auto auto; }
   .store .group, .steps { display: flex; }
   .store ul { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 46px; }

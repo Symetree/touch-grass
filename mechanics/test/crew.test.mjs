@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSim } from '../src/sim.js'
 import { KEYS, SPECIES, BUILD, RULES, GRID } from '../src/data.js'
-import { SHIP, capacity } from '../src/routes.js'
+import { SHIP, capacity, empty } from '../src/routes.js'
 import { hand, MACHINES } from '../src/crew.js'
-import { run, until, sum, near, HOLD, HAUL, DRIVE, LAP, FUEL, PUMP, away, rovers, HOME, there, flying } from './away.mjs'
+import { rest } from '../src/pods.js'
+import { run, until, sum, near, HOLD, HAUL, DRIVE, LAP, FUEL, PUMP, SUN, away, rovers, HOME, there, flying } from './away.mjs'
 
 // a planet that you have left, with some buildings, utility bots of your choice, and half the energy it can store
 const planet = (built, bots, change = () => {}) => {
@@ -18,15 +19,80 @@ const planet = (built, bots, change = () => {}) => {
 const autos = (n) => Array.from({ length: n }, () => hand(true))
 const ALL = { furnace: 1, extractor: 1, composter: 1 }
 
+// ---- their way -----------------------------------------------------------------------------------------------------------------
+
+// the places a bot comes to in a while, one after another
+const stops = (sim, b, s) => { const all = [b.at]; for (let i = 0; i < s * 10; i++) { sim.step(0.1); if (b.at !== all.at(-1)) all.push(b.at) } return all }
+
+test('a utility bot fetches each load where that is, and goes on from one to the next without going back to its pod', () => {
+  const { sim, P } = planet(ALL, autos(1), (P) => { P.grass.rye = 1e6 }), [b] = P.bots.utility
+  assert.equal(b.at, 'pod')
+  const all = stops(sim, b, 120)
+  assert.ok(all.length > 40 && all.filter((at) => at === 'pod').length === 1, `${all}`)
+  all.slice(1).forEach((at, i) => assert.equal(at === 'store', i % 2 === 0, `${all}`)) // (from the store to a machine, and from there to the store again)
+})
+
+test('energy it fetches from the fuel silos and seed from the seedbank, and there it brings them too. Without any of those all is in the store', () => {
+  const from = (what, built = {}) => {
+    const { sim, S, P } = away(1, 1, { bots: 1 }), [s] = S.ships, [b] = P.bots.utility
+    Object.assign(P.built, built); Object.assign(P.seeds, { rye: 900 }); Object.assign(P.grass, { rye: 900 })
+    if (what === 'fuel') s.fuel = 0; else sim.order(0, { ...HOME, what })
+    until(sim, () => b.load); const x = b.x
+    until(sim, () => b.x >= 0)
+    return [x < 0 && b.at, b.job.task]
+  }
+  assert.deepEqual([from('energy'), from('seeds', { seedbank: 1 }), from('grass'), from('fuel')], [['silo', 'load'], ['seedbank', 'load'], ['store', 'load'], ['silo', 'fuel']])
+  assert.deepEqual([from('energy', { silo: 0 }), from('seeds')], [['store', 'load'], ['store', 'load']])
+  const { sim, S, P } = away(1, 1, { bots: 1 })
+  S.ships[0].hold = { ...empty(), energy: 9000, from: SHIP, to: 0, what: 'any' }
+  const [b] = P.bots.utility
+  assert.deepEqual(stops(sim, b, 2 * LAP + 1), ['pod', 0, 'silo', 0, 'silo'])
+  until(sim, () => !S.ships[0].hold); S.ships[0].fuel = 0
+  until(sim, () => b.job?.task === 'fuel')
+  assert.ok(b.at === 'silo' && b.x >= 0) // (this it gets where it is)
+})
+
+test('only when there is nothing to do it goes into its pod, and it turns round on its way there as soon as there is', () => {
+  const { sim, P } = planet({ furnace: 1 }, autos(1), (P) => { P.grass.rye = HAUL }), [b] = P.bots.utility
+  until(sim, () => b.at === 'furnace')
+  assert.ok(!b.job)
+  run(sim, DRIVE / 4)
+  assert.ok(!b.job && b.at !== 'pod') // (halfway)
+  P.grass.rye = HAUL
+  run(sim, 0.1)
+  assert.ok(b.job)
+  until(sim, () => b.at === 'furnace' && !b.job)
+  run(sim, DRIVE / 2 + 0.1)
+  assert.equal(b.at, 'pod')
+  run(sim, 30)
+  assert.equal(b.at, 'pod')
+})
+
+test('it brings fuel to a ship as a load of energy, and what is left of that back', () => {
+  const { sim, S, P } = away(1, 1, { bots: 1 }), [s] = S.ships, [b] = P.bots.utility
+  s.fuel = 0
+  const all = () => P.energy + (b.load?.energy ?? 0) + s.fuel, had = all()
+  sim.step(0.1); const most = b.load.energy
+  assert.deepEqual([b.job.task, most], ['fuel', FUEL])
+  const time = until(sim, () => s.fuel > most / 2)
+  assert.ok(b.load.energy < 0.6 * most && b.load.energy > 0.4 * most)
+  S.energy = 0
+  sim.hand(0, 'fuel') // (you do the rest)
+  const rest = until(sim, () => !b.load)
+  assert.equal(b.at, 'silo')
+  near(all() - had, SUN * (time + rest), SUN * DRIVE) // (its own cells have made that)
+  assert.ok(P.rates['Conveyor ships'] < 0 && !P.rates['Energy shipped'], 'it is not counted as brought by a ship')
+})
+
 // ---- what you tell them ----------------------------------------------------------------------------------------------------
 
 test('a utility bot carries the grass you choose to the machine you choose, a load at a time, for as long as there is some', () => {
   const { sim, P } = planet(ALL, [{ ...hand(false, 'extractor'), grass: 'fescue' }]), [b] = P.bots.utility
   Object.assign(P.grass, { rye: 500, fescue: 400 })
-  run(sim, DRIVE / 2 - 0.2)
+  run(sim, DRIVE - 0.2) // (from its pod to the store, and on to the machine)
   assert.deepEqual([b.load.grass, P.grass.fescue, P.extractor.length], [{ fescue: HAUL }, 400 - HAUL, 0])
-  run(sim, 0.4)
-  assert.deepEqual([b.load, P.extractor[0].key], [null, 'fescue'])
+  until(sim, () => P.extractor.length, 0.5)
+  assert.equal(P.extractor[0].key, 'fescue')
   run(sim, 200)
   assert.deepEqual([P.grass.rye, P.grass.fescue, P.extractor.length], [500, 0, 0])
   near(P.el.Fe, 400 * SPECIES.fescue.el.Fe, 1e-6)
@@ -40,7 +106,7 @@ test('it brings no more than the machine can work through soon, and takes it bac
   const { sim, S, P } = planet(ALL, [{ ...hand(false, 'furnace'), grass: 'fescue' }]), [b] = P.bots.utility
   const all = () => sum(P.grass) + sum(P.furnace.map((q) => q.n - q.done)) + (b.load ? sum(b.load.grass) : 0)
   P.grass.fescue = 5000
-  for (let i = 0; i < 40; i++) { run(sim, 2); assert.ok(sim.busy('furnace', P) < RULES.ahead + HAUL / RULES.furnace + 0.1) }
+  for (let i = 0; i < 40; i++) { run(sim, 2); assert.ok(sim.busy('furnace', P) < 2 * RULES.ahead + 1.2 * RULES.haulTime + 0.1) }
   assert.ok(P.furnace.length)
   P.energy = capacity(S, P) // (now the furnace waits)
   run(sim, 30)
@@ -112,13 +178,27 @@ test('after that they keep furnaces, extractors and composters busy alike, but n
 
 test('they burn what has the most energy in it, take elements out of what has most of the one you want, and compost the poorest', () => {
   const { sim, S, P } = planet(ALL, autos(3), (P, S) => { Object.assign(P.grass, { wild: 9000, sunwheat: 5000, moonfescue: 4000, rye: 6000, halflight: 10 }); S.want = 'Ti' })
-  run(sim, 3)
+  run(sim, DRIVE + 1)
   assert.deepEqual(MACHINES.map((m) => P[m][0].key), ['sunwheat', 'moonfescue', 'wild'])
   assert.equal(P.grass.halflight, 10) // (that is not worth the way)
   S.want = 'Si'
   P.extractor.splice(0)
   until(sim, () => P.extractor.length)
   assert.equal(P.extractor[0].key, 'rye')
+})
+
+test('while there is work for all they never all stand still together, and hurry when a machine runs low', () => {
+  for (const [n, research] of [[1, {}], [3, {}], [10, { botspeed: 6, utilityload: 4, extractspeed: 6 }]]) {
+    const { sim, S, P } = planet({ furnace: Math.min(n, 3), extractor: Math.min(n, 3) }, autos(n), (P, S) => { Object.assign(S.research, research); P.grass.wild = 1e7 })
+    let still = 0, idle = 0, dry = 0
+    for (let i = 0; i < 3000; i++) { sim.step(0.1); P.energy = 0.5 * capacity(S, P); if (i < 600) continue; const rest = P.bots.utility.filter((b) => !b.job).length; idle += rest / n; still += rest === n; dry += !P.extractor.length }
+    assert.ok(still < 0.05 * 2400 && idle < 0.25 * 2400 && !dry, `${n}: ${still} ${idle} ${dry}`)
+  }
+  const { sim, P } = planet({ extractor: 1 }, [hand(false, 'extractor')], (P) => { P.grass.wild = 1e5 }), [b] = P.bots.utility
+  sim.step(0.1)
+  assert.equal(b.job.easy, false)
+  until(sim, () => b.job?.easy)
+  assert.ok(sim.busy('extractor', P) >= RULES.ahead - 0.2)
 })
 
 test('you can have them favour one kind of machine, or save the grass for conveyor ships', () => {
@@ -169,7 +249,7 @@ test('a planet with bots of each kind and a furnace goes on for hours without yo
     for (let i = 0; i < 2 * 3600; i++) { sim.step(0.5); sim.step(0.5); dark += P.energy <= 0 }
     assert.equal(dark, 0, crop)
     assert.ok(P.energy > 0.9 * RULES.spare * capacity(S, P), `${crop}: ${P.energy}`) // (what they need no more of goes to the extractor)
-    assert.ok(sum(P.el) > 5000 && P.g.reduce((n, g) => n + (g >= 0), 0) > 0.9 * GRID.w * GRID.h, `${crop}: ${sum(P.el)}`)
+    assert.ok(sum(P.el) > 5000 && P.g.reduce((n, g) => n + (g >= 0), 0) > 0.5 * GRID.w * GRID.h, `${crop}: ${sum(P.el)}`)
   }
 })
 
@@ -180,6 +260,49 @@ test('a planet that has run out of energy gets going again by itself, as long as
     run(sim, 40)
     assert.ok(P.energy > 0 && P.g.filter((g) => g < 0).length > 20, b.auto)
   }
+})
+
+// ---- their batteries -------------------------------------------------------------------------------------------------------
+
+test('a pod charges a battery from the energy there is, and half of it by itself where there is none', () => {
+  const b = { charge: 100, low: true }, asked = []
+  rest(b, 1, (n) => { asked.push(n); return 1 })
+  assert.deepEqual([b, asked], [{ charge: 100 + RULES.charger, low: true }, [RULES.charger]])
+  rest(b, 60, () => 1)
+  assert.deepEqual(b, { charge: RULES.battery, low: false })
+  rest(b, 60, () => assert.fail()) // (a full one takes nothing)
+  const none = { charge: 100, low: true }
+  rest(none, 10, () => 0)
+  assert.deepEqual(none, { charge: 100 + 10 * RULES.podSun, low: true })
+  rest(none, RULES.battery / 2 / RULES.podSun, () => 0)
+  assert.ok(!none.low && none.charge < 0.7 * RULES.battery)
+})
+
+test('a utility bot uses its battery up while it is out, goes to its pod with the last of it, and comes back once that is full', () => {
+  const { sim, S, P } = planet({ furnace: 1, extractor: 1 }, autos(1), (P, S) => { P.grass.rye = 1e6; S.tune.bots = 1 }), [b] = P.bots.utility
+  run(sim, 10)
+  near(RULES.battery - b.charge, 10 * RULES.botUse, 1e-6)
+  const out = until(sim, () => b.low, 600)
+  assert.ok(b.at !== 'pod' && out > 180, `${out} s`)
+  until(sim, () => b.at === 'pod', DRIVE)
+  assert.ok(b.charge > 0.1 * RULES.battery)
+  P.furnace = []; P.extractor = []; P.grass.rye = 0 // (now nothing else makes or takes any energy there)
+  const had = P.energy + b.charge, time = until(sim, () => !b.low, 60)
+  near(P.energy + b.charge, had, 1e-6); near(b.charge, RULES.battery, 1e-6)
+  assert.ok(time > 10 && time < 30, `${time} s`)
+  P.grass.rye = 1e6
+  until(sim, () => b.at === 'furnace', DRIVE + 0.2)
+})
+
+test('several of them do not all go to charge at once, and with thriftier bots they go less often', () => {
+  const go = (level) => {
+    const { sim, S, P } = planet({ furnace: 3, extractor: 3 }, autos(6), (P, S) => { P.grass.rye = 1e7; S.tune.bots = 1; S.research.botuse = level })
+    let most = 0, low = 0
+    for (let i = 0; i < 12000; i++) { sim.step(0.1); P.energy = 0.5 * capacity(S, P); const n = P.bots.utility.filter((b) => b.low).length; most = Math.max(most, n); low += n / 6 / 12000 }
+    return [most, low]
+  }
+  const [most, low] = go(0), [, less] = go(3)
+  assert.ok(most < 6 && low > 0.03 && low < 0.15 && less < 0.6 * low, `${most}, ${low}, ${less}`)
 })
 
 // ---- those of your ship ----------------------------------------------------------------------------------------------------
@@ -205,7 +328,9 @@ test('they use its energy, but refuel no conveyor ship with what you need yourse
   run(sim, 30)
   near(S.energy, RULES.keep.energy, 2 * PUMP)
   assert.ok(s.fuel < FUEL)
-  S.tune.bots = 1; S.energy = 5000; s.fuel = FUEL
+  S.energy = 5000; s.fuel = FUEL
+  until(sim, () => S.bots.utility.every((b) => b.at === 'pod'))
+  for (const b of S.bots.utility) b.charge = 0
   run(sim, 10)
-  near(5000 - S.energy, 3 * RULES.botUse * 10, 1)
+  near(5000 - S.energy, 3 * RULES.charger * 10, 1)
 })

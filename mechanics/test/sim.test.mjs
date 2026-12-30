@@ -215,10 +215,14 @@ test('life support, bots and conveyor ships each have a slider for the energy th
     Object.assign(S.planets[0], { energy: 1e6 })
     S.planets[0].grass.rye = 1e6
     while (!sim.flights()[0].up) run(sim, 1)
-    return { life: S.rates['Life support'], bots: S.planets[0].rates.Bots, ship: -sim.flights()[0].use }
+    const [bot] = S.planets[0].bots.mower
+    S.planets[0].g.fill(1) // (enough for it to do)
+    Object.assign(bot, { charge: RULES.battery, low: false, home: false })
+    run(sim, 10)
+    return { life: S.rates['Life support'], bots: (bot.charge - RULES.battery) / 10, ship: -sim.flights()[0].use }
   }
   const plain = spent({}), less = spent({ life: 0.5, bots: 0.1, ship: 2 })
-  assert.ok(Math.abs(plain.bots + 2 * RULES.botUse) < 0.1, `${plain.bots}`)
+  assert.ok(Math.abs(plain.bots + RULES.botUse) < 1e-6, `${plain.bots}`)
   for (const [source, x] of [['life', 0.5], ['bots', 0.1], ['ship', 2]]) assert.ok(plain[source] < -0.5 && Math.abs(less[source] / plain[source] - x) < 0.02, `${source}: ${less[source]} for ${plain[source]}`)
 })
 
@@ -229,20 +233,21 @@ test('at zero energy things stop, nothing is lost, and mowing brings it back', (
   S.energy = 0
   S.grass.fescue = 40
   assert.ok(sim.enqueue('extractor', 'fescue'))
-  const C = S.el.C, [bot] = S.planets[0].bots.mower, at = { ...bot }
+  const C = S.el.C, [bot] = S.planets[0].bots.mower
+  Object.assign(bot, { home: true, pod: 1, charge: 0, low: true })
   S.planets[0].g.fill(1) // (enough for it to do)
   run(sim, 30)
   assert.equal(S.energy, 0)
   assert.equal(S.el.C, C)
   assert.equal(S.extractor[0].n - S.extractor[0].done, 40)
-  assert.deepEqual({ ...bot }, at)
+  assert.ok(bot.home && bot.charge < 31 * RULES.podSun)
   mowAll(sim)
   S.planets[0].g.fill(1)
   sim.enqueue('furnace', 'wild')
-  run(sim, 20)
+  run(sim, 60)
   assert.ok(S.energy > 0)
   assert.ok(S.el.C > C)
-  assert.notDeepEqual({ ...bot }, at)
+  assert.ok(bot.charge > 60 * RULES.podSun, `${bot.charge}`)
 })
 
 test('planets left behind work on; only a conveyor ship brings the harvest home', () => {

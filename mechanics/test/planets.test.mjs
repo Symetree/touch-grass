@@ -91,20 +91,52 @@ test('a planet has room for so much of each thing, for twice as much with each u
   }
 })
 
-test('bots leave standing what there is no room for, machines wait, you leave no more there than fits, and nothing is lost', () => {
-  const { sim, S, P } = colony({ build: { extractor: 1, composter: 1, silo: 2 }, bots: { mower: 2 } })
+test('mowing bots leave a grass standing when neither the store nor the seedbank has room for it, and wait in their pods until there is some', () => {
+  const { sim, P } = colony({ build: { silo: 2 }, bots: { mower: 2 } }), [rye, clover] = ['rye', 'clover'].map((k) => KEYS.indexOf(k)), { heap, seedheap } = RULES
+  const left = (k) => P.sp.reduce((n, s, i) => n + (s === k && P.g[i] >= 0), 0), out = () => P.bots.mower.filter((b) => !b.home).length
   leave(sim)
-  P.energy = sim.capacity(0); P.sp.fill(KEYS.indexOf('rye')); P.g.fill(1)
-  for (let i = 0; i < N / 4; i++) P.sp[i] = KEYS.indexOf('clover')
-  run(sim, 300)
-  near(P.grass.rye, RULES.heap, RULES.yield) // (not a cell more than fits)
-  assert.equal(P.grass.clover, (N / 4) * RULES.yield) // (of this there is room for all)
-  assert.equal(P.g.reduce((n, g, i) => n + (g === 1 && KEYS[P.sp[i]] === 'rye'), 0), (3 * N) / 4 - P.grass.rye / RULES.yield)
-  // there is room again
-  P.grass.rye = 0; P.energy = sim.capacity(0)
-  run(sim, 60)
-  assert.ok(P.grass.rye > 300)
-  // an extractor and a composter wait with what is in them
+  P.energy = sim.capacity(0)
+  P.sp.fill(rye).fill(clover, 0, N / 4); P.g.fill(1)
+  Object.assign(P.grass, { rye: heap }); Object.assign(P.seeds, { rye: seedheap })
+  run(sim, 240)
+  assert.deepEqual([left(rye), left(clover), P.grass.rye, P.grass.clover, out()], [(3 * N) / 4, 0, heap, (N / 4) * RULES.yield, 0])
+  P.grass.rye = 0.95 * heap // (they do not come out for next to nothing)
+  run(sim, 20)
+  assert.equal(out(), 0)
+  P.grass.rye = 0.8 * heap
+  const stood = left(rye)
+  run(sim, 5)
+  assert.equal(out(), 2)
+  run(sim, 120)
+  assert.ok(P.grass.rye <= heap && P.grass.rye > heap - RULES.yield && !out(), `${P.grass.rye}`) // (as much as fits)
+  near((stood - left(rye)) * RULES.yield, P.grass.rye - 0.8 * heap, 1e-6) // (and nothing of it is lost)
+  // with room for seed they do go on, also when the store is full
+  const was = left(rye)
+  P.seeds.rye = 0.6 * seedheap
+  run(sim, 20)
+  assert.equal(out(), 0)
+  P.seeds.rye = 0
+  run(sim, 120)
+  assert.ok(P.seeds.rye >= seedheap && P.seeds.rye < seedheap + 5 && !out(), `${P.seeds.rye}`)
+  near(was - left(rye), seedheap / (1 + RULES.seedChance), 40)
+})
+
+test('with all full the whole field stands ripe and all bots are in their pods, and once something is taken they are all at it again', () => {
+  const { sim, P } = colony({ build: { silo: 2 }, bots: { mower: 3, sower: 2 } }), field = [...P.bots.mower, ...P.bots.sower]
+  leave(sim)
+  P.crop = 'rye'; P.sp.fill(KEYS.indexOf('rye')); P.g.fill(1)
+  const wait = () => { let t = 0; for (; !(field.every((b) => b.pod === 1 && !b.low) && P.g.every((g) => g >= RULES.ripe)); t += 1) { P.energy = sim.capacity(0); run(sim, 1); assert.ok(t < 1800) } }
+  wait()
+  assert.ok(P.grass.rye > RULES.heap - RULES.yield && P.seeds.rye > RULES.seedheap / 2)
+  P.grass.rye = 0
+  run(sim, 10)
+  assert.ok(P.grass.rye > 200 && field.every((b) => !b.home))
+  wait()
+})
+
+test('machines wait while there is no room for what they make, and you leave no more on a planet than fits', () => {
+  const { sim, S, P } = colony({ build: { extractor: 1, composter: 1, silo: 2 } })
+  leave(sim)
   Object.assign(P.el, { Si: RULES.heap - 5, C: RULES.heap }); P.fertilizer = RULES.heap - 5; P.g.fill(-1); P.energy = sim.capacity(0); P.grass.rye = 2000
   assert.ok(sim.enqueue('extractor', 'rye', 500, P) && sim.enqueue('composter', 'rye', 500, P))
   run(sim, 120)
@@ -146,25 +178,25 @@ test('loading all of the seed leaves the sowing bots what they need, unless you 
 
 // ---- energy ----------------------------------------------------------------------------------------------------------------
 
-test('a planet lives off its own energy; without any its bots stand still, and while you are there they use yours', () => {
-  const { sim, S, P } = colony({ bots: { mower: 2 } })
-  P.energy = 30; P.g.fill(1); Object.assign(P.built, { store: 1 }) // (enough for them to do)
+test('a planet lives off its own energy: its bots charge from that, while you are there from yours too, and slowly by themselves when it has none', () => {
+  const { sim, S, P } = colony({ bots: { mower: 2 } }), charge = () => sum(P.bots.mower.map((b) => b.charge))
+  for (const b of P.bots.mower) Object.assign(b, { home: true, pod: 1, charge: 0, low: true })
+  P.energy = 30
   let had = S.energy
-  run(sim, 10)
-  near(had - S.energy, 2 * RULES.botUse * 10 - 30, 0.01)
+  run(sim, 5)
+  near(charge(), 2 * RULES.charger * 5, 0.01)
+  near(had - S.energy, 2 * RULES.charger * 5 - 30, 0.01)
   assert.equal(P.energy, 0)
   leave(sim)
-  had = S.energy
-  const at = { ...P.bots.mower[0] }
+  had = [S.energy, charge()]
   run(sim, 20)
-  assert.deepEqual({ ...P.bots.mower[0] }, at)
-  assert.equal(S.energy, had)
-  P.energy = 60
-  P.g.fill(1)
-  run(sim, 5)
-  assert.notDeepEqual({ ...P.bots.mower[0] }, at)
-  near(P.energy, 60 - 2 * RULES.botUse * 5, 0.01)
-  assert.equal(S.energy, had)
+  near(charge() - had[1], 2 * RULES.podSun * 20, 0.01)
+  P.energy = 300
+  had[1] = charge()
+  run(sim, 4)
+  near(charge() - had[1], 2 * RULES.charger * 4, 0.01)
+  near(P.energy, 300 - 2 * RULES.charger * 4, 0.01)
+  assert.equal(S.energy, had[0])
 })
 
 test('a planet stores a little energy, and more with each silo and each upgrade of them', () => {
@@ -313,17 +345,17 @@ test('each upgrade of a machine makes it better at one thing, by as much as it s
     for (const x of [S, P]) { for (const m of ['furnace', 'extractor', 'composter']) x[m] = []; Object.assign(x, { energy: 5000, fertilizer: 0 }); x.el.Si = 0; x.grass.rye = 1e4 }
     if (set.day) { day(sim); Object.assign(P, { weather: PLANETS[0].weather.findIndex((w) => w[0] === set.day), spell: 1e6 }) } else P.built.array = 0
     if (set.m) assert.ok(sim.enqueue(set.m, 'rye', Infinity, o))
-    const had = { energy: o.energy, Si: o.el.Si, fertilizer: o.fertilizer }
+    const has = () => (set.kind === 'charge' ? sum(P.bots.mower.map((b) => b.charge)) : o[set.kind] ?? o.el[set.kind]), had = has()
     S.tune.life = 0
     run(sim, 10)
-    return (o[set.kind] ?? o.el[set.kind]) - (had[set.kind] ?? 0)
+    return has() - had
   }
   const sets = [
     ['furnace', { m: 'furnace', kind: 'energy' }, (n) => 1 + R.furnaceUp * n], ['furnaceheat', { m: 'furnace', kind: 'energy' }, (n) => 1 + R.heatUp * n],
     ['siloheat', { m: 'furnace', kind: 'energy' }, (n) => 1 + 3 * R.recover * n, 1], // (your ship has no silos)
     ['extractspeed', { m: 'extractor', kind: 'Si' }, (n) => 1 + R.extractorUp * n], ['extractyield', { m: 'extractor', kind: 'Si' }, (n) => 1 + R.fineUp * n], ['extractuse', { m: 'extractor', kind: 'energy' }, (n) => 1 - R.extractorSave * n],
     ['compostspeed', { m: 'composter', kind: 'fertilizer' }, (n) => 1 + R.composterUp * n], ['compostyield', { m: 'composter', kind: 'fertilizer' }, (n) => R.compost / (R.compost - R.compostUp * n)],
-    ['botuse', { bots: { mower: 2 }, kind: 'energy' }, (n) => 1 - R.botSave * n, 1],
+    ['botuse', { bots: { mower: 2 }, kind: 'charge' }, (n) => 1 - R.botSave * n, 1],
     ['solarpower', { day: 'Clear', kind: 'energy' }, (n) => 1 + R.solarUp * n, 1], ['cloudcells', { day: 'Downpour', kind: 'energy' }, (n) => (0.25 + 0.75 * R.cloudUp * n) / 0.25, 1], ['cloudcells', { day: 'Clear', kind: 'energy' }, () => 1, 1],
   ]
   for (const [up, set, by, only] of sets) for (const ship of only ? [false] : [false, true]) {

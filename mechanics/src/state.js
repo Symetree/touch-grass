@@ -25,8 +25,9 @@ export const fresh = (seed) => ({
 })
 // what there is on a planet besides its ground. For a mowing or sowing bot see roam.js, for a utility bot crew.js
 // crop: what the sowing bots sow; null: what grew there
+// full: the grasses that mowing bots leave standing, as there is no room for more of them nor of their seed
 // made: how much of everything its bots and machines make (or use up) a second, eased over a minute
-export const colony = () => ({ ...stock(), ...queues(), built: zeros(Object.keys(BASE)), bots: { mower: [], sower: [], utility: [] }, favour: null, crop: null, feeding: false, made: empty(), rates: {} })
+export const colony = () => ({ ...stock(), ...queues(), built: zeros(Object.keys(BASE)), bots: { mower: [], sower: [], utility: [] }, favour: null, crop: null, full: {}, feeding: false, made: empty(), rates: {} })
 
 export const pack = (S) => JSON.stringify({ ...S, planets: S.planets.map((P) => P && { ...P, sp: [...P.sp], fed: [...P.fed], g: Array.from(P.g, (v) => Math.floor(v * 1000)) }) })
 
@@ -55,18 +56,27 @@ export function unpack(text) {
     const now = { ...c, ...rest, sp: Uint8Array.from(P.sp), fed: Uint8Array.from(P.fed ?? { length: FIELD }), g: Float32Array.from(P.g, (v) => v / 1000) }
     for (const kind in depot) for (const k in depot[kind]) if (k in now[kind]) now[kind][k] += depot[kind][k]
     if (endless) now.built.store = 1
-    for (const kind of ['mower', 'sower']) now.bots[kind] = now.bots[kind].map((b) => (typeof b === 'number' ? lane(b) : b))
+    for (const kind of ['mower', 'sower']) now.bots[kind] = now.bots[kind].map((b) => (typeof b === 'number' ? lane(b) : b)).map(charged(bot()))
     now.bots.utility = now.bots.utility.map((b) => {
       if ('auto' in b) return b
       if (b.load) now.grass[b.load.key] += b.load.n
       return { ...hand(true, b.to), grass: b.grass } // (none of them found its own work, or saw to conveyor ships)
-    })
+    }).map(trip)
     return now
   })
+  if (d.bots) d.bots.utility = d.bots.utility.map(trip)
   if (before) settled(d, ships)
   const all = { ...base, ...d }
   if (all.ships.some((s) => !('dock' in s))) moored(all)
   return all
+}
+// a bot from when they had no batteries. They are not all empty at the same time
+const charged = (plain) => (b, i, all) => ('charge' in b ? b : { ...plain, ...b, charge: R.battery * (1 - i / (2 * all.length)) })
+// a utility bot from when they went back to their pods after every trip: one that has something with it finishes its trip
+function trip(b, i, all) {
+  if ('at' in b) return b
+  const goes = b.job && (b.job.task === 'unload' && b.x < 2 ? true : b.load)
+  return charged(hand())(goes ? { ...b, at: b.x < 1 ? 'store' : b.job.i ?? null } : { ...b, job: null, load: null, x: 0, at: b.job ? null : 'pod' }, i, all)
 }
 // a mowing or sowing bot from when they drove up and down lanes three cells wide, and only how far was known
 const lane = (s) => { const l = Math.floor(s / GRID.w) % (GRID.h / 3), a = s % GRID.w; return bot(l % 2 ? GRID.w - a : a, l * 3 + 1.5, l % 2 ? Math.PI : 0) }

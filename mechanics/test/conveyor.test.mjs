@@ -60,8 +60,9 @@ test('the fuel for its next flight runs into its tank from the energy where it i
   sim.order(0, HOME)
   let was = 0, most = 0
   const time = until(sim, () => { most = Math.max(most, s.fuel - was); was = s.fuel; return s.fuel >= FUEL - 1e-6 })
-  near(time, DRIVE / 2 + FUEL / (PUMP + SUN), 1.5) // (its own cells help a little)
+  near(time, DRIVE + FUEL / (PUMP + SUN), 1.5) // (its own cells help a little)
   near(most, (PUMP + SUN) * 0.1, 1e-6) // (never faster than that)
+  until(sim, () => P.bots.utility.every((b) => b.job?.task !== 'fuel')) // (what it had too much of is back in the silos)
   near(had - P.energy, FUEL - time * SUN, 0.5)
   until(sim, there(S, 0, SHIP))
   near(s.fuel, 0, 0.3)

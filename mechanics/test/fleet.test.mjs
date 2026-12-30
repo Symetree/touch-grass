@@ -272,6 +272,23 @@ test('a run from when every planet had a store without a limit keeps all it has,
   assert.equal(createSim().S.planets[0].built.store, 0)
 })
 
+test('a run from before bots had batteries opens with one for each, not all as full, and utility bots bring what they carry to where they were going', () => {
+  const { sim } = away(1, 1, { bots: 0 }), d = JSON.parse(sim.pack()), [P] = d.planets, rye = { ...empty(), grass: { rye: 90 } }
+  const old = (x = 0, job = null, load = null) => ({ auto: true, grass: 'any', to: 'furnace', x, job, load }), ship = (task) => ({ to: 'ships', i: 0, task }), drives = (x) => ({ x, y: 9, a: 0, to: null })
+  delete P.full
+  P.built.furnace = 1; P.g.fill(1000)
+  P.bots = { mower: [drives(10), drives(30)], sower: [drives(20)], utility: [old(), old(0.5, { to: 'furnace', easy: false }, rye), old(2.5, { to: 'furnace', easy: false }), old(1.5, ship('fuel')), old(2.5, ship('unload'), rye)] }
+  d.bots.utility = [{ ...old(1.2, ship('load'), rye), auto: false, to: 'ships' }]
+  const o = createSim({ saved: JSON.stringify(d) }), now = o.S.planets[0], { mower, sower, utility } = now.bots, all = [...mower, ...sower, ...utility, ...o.S.bots.utility], had = o.S.grass.rye
+  assert.ok(all.every((b) => b.charge > RULES.battery / 2 && b.charge <= RULES.battery && !b.low) && mower[0].charge > mower[1].charge)
+  assert.deepEqual(utility.map((b) => [b.at, !!b.job, !!b.load]), [['pod', false, false], ['store', true, true], [null, false, false], [null, false, false], [0, true, true]])
+  assert.ok([...mower, ...sower].every((b) => !b.home && b.pod === 0))
+  now.energy = o.capacity(0) // (none of it is needed)
+  run(o, 3)
+  assert.deepEqual([now.furnace.map((b) => b.n), now.grass.rye, o.S.grass.rye], [[90], P.grass.rye + 90, had + 90]) // (the last one's ship had left)
+  assert.deepEqual(createSim({ saved: o.pack() }).S.planets[0].bots, JSON.parse(JSON.stringify(now.bots))) // (only once)
+})
+
 // a run as it was saved when all conveyor ships were alike and belonged to a planet, and planets had a depot and lived off your energy
 const older = (sim, ships, change = () => {}) => {
   const d = JSON.parse(sim.pack())

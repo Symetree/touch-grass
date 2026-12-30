@@ -16,8 +16,9 @@ npm run pace     # a simulated player goes through the progression, and prints w
 | `src/data.js` | every number and name: grasses, elements, finds, planets, research, buildings, kinds of ships, costs. **Change the game here** |
 | `src/sim.js` | the rules, with no page in them: one plain state that `step()` moves on |
 | `src/routes.js`, `src/fleet.js` | conveyor ships: which trip is worth it and what they take along, and the flying and docking |
-| `src/crew.js` | utility bots: what each does next, and its trips between the store, the machines and the conveyor ships |
-| `src/roam.js` | how mowing and sowing bots find their way over the field |
+| `src/crew.js` | utility bots: what each does next, and its trips from where things are kept to the machines and the conveyor ships |
+| `src/roam.js` | how mowing and sowing bots find their way over the field, and between that and their pods |
+| `src/pods.js` | the batteries of all bots, and how they charge them in their pods |
 | `src/state.js` | what a run is made of, and how one is saved and opened again, also from older versions |
 | `src/tree.js` | where each thing stands in the research tree and what it hangs from, worked out from what it needs |
 | `src/planet.js`, `src/ship.js`, `src/map.js`, `src/draw.js` | what the three windows over the field show and say, as plain SVG, and the shapes they share |
@@ -62,22 +63,29 @@ Stream, Beach, Exotic Beach, Rocky Meadow, Rocky Highland, Rocky Falls, Rocky Du
 than that took. A grass can be at home on several (`also` in `data.js`): the later ones have some of the best of the earlier ones together. New are
 **Glasswort** from the Exotic Stream and **Opalgrass** from the Exotic Beach.
 
-- **Bots** are built on the planet you are on, stay there and take 3 energy a second each. They find their own way over the field, in smooth turns, to where
+- **Bots** are built on the planet you are on, and stay there. They find their own way over the field, in smooth turns, to where
   there is most to do near them, and keep out of each other's way. **Mowing bots** go to what is full-grown and bring it into the planet's store. **Sowing bots**
   go to bare ground and sow what grew there, or the crop you set, or Wild while there is no seed of it. With **fertilizing bots** researched they put
   1 fertilizer on each cell they sow, if you want them to.
+- **Batteries**: every bot has one, for 5 minutes of work (3 energy a second, out of 900). With 20% left it goes to its **charging pod**, or with 40% while no other of its
+  kind is away for that, so that they do not all go at once. There it charges from the planet's energy, in about 20 seconds. Apart from that bots only go to their pods while
+  there is nothing to do for them. Without any energy a pod makes 3 a second itself, and half a battery has to do, so that a planet gets itself going again.
 - **Room** in a store is limited: 2,000 of each grass and element, and of fertilizer, lie in a heap on a planet without one, and 10,000 fit into a **store**. Of each
   seed there is room for 500, and for 2,500 in a **seedbank**. Each level of **bigger stores** and **bigger seedbanks** doubles that, and the fifth and last one takes away
-  the limit. Nothing is ever lost: bots leave standing what there is no room for, machines wait, and conveyor ships bring no more than fits.
+  the limit. Once there is room for neither a grass nor its seed, mowing bots leave it standing, and wait in their pods if there is nothing else to mow. They mow it again when
+  a tenth of its room in the store is free, or half of that for its seed. With room for only one of the two they go on, and what is over the other limit is lost. Machines wait,
+  and conveyor ships bring no more than fits.
 - **Utility bots** carry grass from the store to the machines, 150 at a time, and unload, load and refuel the conveyor ships that are docked there.
+  Each load they get where it is, from the store, the seedbank or the fuel silos, and from where they bring it they go straight to the next.
   On **auto** they find their own work: first energy where it is low, then fertilizer for the sowing bots, then the conveyor ships. After that
-  they keep furnaces, extractors and composters busy alike, but make no more of anything than there is a use for. Under **Favour** you can put
+  they keep furnaces, extractors and composters busy alike, but make no more of anything than there is a use for. While no queue runs low they share the
+  topping up, in small loads at an easy pace, so they only wait in their pods when all queues are full or there is nothing to bring. Under **Favour** you can put
   energy, elements or fertilizer first on a planet, or have them save the grass there for conveyor ships. On **manual** you set for each one
   which grass it brings to which machine, or that it only sees to conveyor ships. You can also fill the queues by hand, from anywhere.
-- **Your ship has utility bots of its own**, 6 at most, which travel with you. They do the same for its machines and for the ships that dock there.
+- **Your ship has utility bots of its own**, 6 at most, which travel with you. They do the same for its machines and for the ships that dock there,
+  and charge from its energy.
 - **Energy** is the planet's own. It can store 1,000, and 5,000 more for each fuel silo. While you are there it gets what it lacks from your
-  ship. Without any, bots stand still; but where a utility bot feeds a furnace, that one and the mowing bots go on at half speed, so that
-  a planet gets itself going again.
+  ship.
 - **Buildings**, each after its research, built where you are and paid for from your ship:
 
 | | Most | |
@@ -101,7 +109,7 @@ They carry anything from planet to planet, to your ship and from it, wherever it
 one of the two berths of your ship, with which it then travels. It only takes off once a dock is free where it is going, and that one is kept for it,
 so none ever waits in space.
 
-Utility bots do all the carrying, a load at a time, and several can work on a ship at once: some load it while another refuels it from the energy there.
+Utility bots do all the carrying, a load at a time, and several can work on a ship at once: some load it while another brings it energy from the fuel silos.
 Where you are, you can do it yourself, bots or not: **Unload**, **Load** and **Refuel** in the Conveyors tab each do all of that at once. With no bot or no
 energy to refuel it a ship is not stuck: its own cells make 2 energy a second.
 
@@ -110,7 +118,7 @@ Each kind is best at something (`SHIPS` in `data.js`; a test fails if one is bet
 | | Room | A planet in | Fuel for that | Range | Bots at a time | Loaded in | For |
 |---|---|---|---|---|---|---|---|
 | Hauler | 4,000 | 2 min | 400 | 1 planet | 3 | 1:12 | most things. The cheapest |
-| Blitz ship | 1,200 | 30 s | 1,000 | 1 | 2 | 0:32 | planets in need, elements and finds |
+| Bullet ship | 1,200 | 30 s | 1,000 | 1 | 2 | 0:32 | planets in need, elements and finds |
 | Tanker | 20,000 | 5 min | 1,000 | 3 | 6 | 2:58 | grass and energy in bulk: the most, on the least fuel for each |
 | Solar sailer | 8,000 | 6 min | none | no limit | 3 | 2:23 | cheap goods from far away, planets with no energy to spare |
 
@@ -131,7 +139,7 @@ Grass, elements and fertilizer take 1 room each, energy a tenth, seed and finds 
 | | |
 |---|---|
 | Hauler | cargo pods: more room. Cargo hatches: more bots work on it at a time |
-| Blitz ship | afterburners: faster. Light frames: less fuel |
+| Bullet ship | afterburners: faster. Light frames: less fuel |
 | Tanker | tank trailers: more room. Cargo pumps: bots hand over faster |
 | Solar sailer | wider sails: faster. Sun catchers: it gathers energy on its way, for the place where it docks |
 
@@ -160,14 +168,15 @@ Three windows are always up over the field and never cover it, a large one and t
 Escape, or dropping it anywhere else, puts it back. The large one is only as wide as it needs, and the other two get the rest. Where they stand is kept in the
 browser, apart from the run. Point at a part for its name and what it is doing; click it to go to where it is built, upgraded or set.
 
-- **Utilities**, one planet at a time, seen from above: the store (or the heap, until there is one), whose door is shut while bots find no room in it, the landing pad with
-  your ship while you are there, and a lot for each building, dashed until it is built. Utility bots drive along the road from the store to the machines and to the docking ports, where the conveyor ships stand
+- **Utilities**, one planet at a time, seen from above: the store (or the heap, until there is one), whose door is shut while it is full of some grass, the landing pad with
+  your ship while you are there, and a lot for each building, dashed until it is built. Along the road every bot has its charging pod, with a bar for its battery: from the left on the
+  utility bots, and on the right the mowing and sowing bots, by the gate where those come in from the field. Utility bots drive from the store, the seedbank and the pipe of the fuel silos to the machines and to the docking ports, where the conveyor ships stand
   that are not flying. Each fills up as it is loaded, and the bar beside it is its tank. A port with a light on is kept for one on its way.
   ← and →, the arrows and the planets at the bottom go from one planet to another; the ring of each is how full of energy it is. **Store**, at the
   top, shows what is in its store instead, with what that gains a second, or while you are there the buttons to load and leave things. A click on
   the store in the plan opens it too. On a small screen those buttons are only there in the large spot.
 - **Your ship** starts bare, and gets a piece for everything built on it and for each level of its upgrades. The panels are as bright as the
-  sun they get. The conveyor ships at its two berths fill up and empty as in a port, and its own utility bots drive to them and to its machines.
+  sun they get. The conveyor ships at its two berths fill up and empty as in a port, and its own utility bots drive from the hold to them and to its machines, or stand in their charging pods.
 - **Navigation** has the row of planets and what is on its way. Your own ship, in white, flies on a line that is dotted ahead of it, to the planet where it will land, and
   solid behind it, as far as it has come. Conveyor ships fly to the right above the planets and to the left below them, always drawn at the same size. Each rises
   out of the planet that it leaves and sinks into the one where it lands. The squares by a planet are its docking ports, solid while a ship is docked

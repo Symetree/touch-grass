@@ -19,7 +19,7 @@ const time = (t) => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).p
 
 let trips = 0, zones = [], since = -1e9, at = -1
 let printed = 0, last = '', dark = 0
-const idle = PLANETS.map(() => 0) // the seconds that the bots of each planet had no energy
+const idle = PLANETS.map(() => 0) // the seconds that each planet had no energy for its bots
 // each tool goes up and down the field on its own; the sowing follows the mowing
 const path = () => ({ x: 0, y: 2, dir: 1 }), paths = { mow: path(), sow: path(), feed: path() }
 function hand(tool, p) {

@@ -8,7 +8,7 @@ import { game, S, shown, show, base, onIt, h, button, section, row, price } from
 
 const sim = () => game.sim
 const known = (o) => sim().open(o.needs) // (whether what building it takes has been researched)
-const uses = () => `Takes ${small(sim().botUse())} energy a second.` // (every bot does)
+const uses = () => `Takes ${small(sim().botUse())} energy a second from its battery, and charges that in its pod.` // (every bot does)
 
 // ---- on your ship -------------------------------------------------------------------------------------------------------------
 const own = (id, desc) => row(BUILD[id].name, desc, price(() => sim().buildCost(id)), button('Build', () => sim().build(id), { disabled: () => !sim().has(sim().buildCost(id)) }), { hidden: () => S().built[id] > 0, 'data-row': `own-${id}` })

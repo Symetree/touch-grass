@@ -2,9 +2,9 @@
 // into pieces, and windows.js puts those on the page. A piece is { group, key, svg }: the group it is drawn in, a name of its own there, and
 // how it looks. One that moves has its place too (at: [x, y], and big: how much larger), one with a gauge how full that is (full: 0 to 1), and one
 // that can be pointed at by itself the name of that part (part).
-import { PLANETS } from './data.js'
+import { PLANETS, RULES as R } from './data.js'
 import { GROUND } from './glyphs.js'
-import { landed, helpers, haul, size, specs } from './routes.js'
+import { landed, helpers, haul, size, specs, source } from './routes.js'
 
 export { GROUND }
 export const PALE = '#fff1e8', WARM = '#ffb08a', FAINT = '#6b4433', MUTED = '#b8714f', DIM = '#3a2a22'
@@ -119,7 +119,7 @@ export function craft(kind, r, { up = false, i = 0, from = 'left' } = {}) {
 // only the outline of one, dashed, where there is room for it
 export const berth = (r) => path(KINDS.ship(r).hull, { ...line(0.9), 'stroke-dasharray': '1.8 1.4', opacity: 0.6 })
 // how full its hold is, with what bots are just handing over, and its tank
-export const load = (S, s) => (!s.hold ? 0 : (size(s.hold) + helpers(S, s).reduce((n, b) => n + (b.load && b.x >= 1 ? size(b.load) * (b.job.task === 'load' ? b.x - 1 : 2 - b.x) : 0), 0)) / specs(S, s.kind).hold)
+export const load = (S, s) => (!s.hold ? 0 : (size(s.hold) + helpers(S, s).reduce((n, b) => n + (b.load && b.x >= 1 && b.job.task !== 'fuel' ? size(b.load) * (b.job.task === 'load' ? b.x - 1 : 2 - b.x) : 0), 0)) / specs(S, s.kind).hold)
 export const tank = (S, s) => Math.max(0, Math.min(1, s.fuel / specs(S, s.kind).tank))
 
 // ---- docks -------------------------------------------------------------------------------------------------------------------------
@@ -141,11 +141,40 @@ export function moored(sim, end, docks, kept) {
   })
 }
 
-// ---- utility bots --------------------------------------------------------------------------------------------------------------------
-// one going to the right, around its middle: its cab, and a car that is as full as its piece, longer with each time that they carry more
+// ---- bots ----------------------------------------------------------------------------------------------------------------------------
+// a charging pod, around its middle, with a bar for how full the battery of its bot is as far below it, which is pale once that has to charge. While it does, its
+// frame is pale too, and energy runs into the bar as fuel does into the tank of a ship. mark: whose it is, seen while that is out
+export function pod(x, y, b, home, mark = '', bar = 6.5) {
+  const on = home && b.charge < R.battery - 1
+  return rect(x - 13, y - 5, 26, 10, line(1, on ? PALE : FAINT, 'transparent')) + mark + rect(x - 13, y + bar, 26, 2, { fill: FAINT }) + (on ? flow(`M${x - 13} ${y + bar + 1}h26`, 'fuel') : '') + gauge((o) => rect(x - 13, y + bar, 26, 2, b.low ? { ...o, ...SOFT } : o))
+}
+// a mowing or a sowing bot off the field, as they look there: the blade before its cab, solid for mowing
+export const tug = (mows, left) => `<g transform="scale(${left ? -1 : 1} 1)">${rect(-9.5, -6.5, 17, 13, { fill: GROUND })}${rect(-8, -3.5, 7, 7)}${rect(0.5, -5, 4.5, 10, mows ? SOFT : line(1.3, PALE))}</g>`
+// a utility bot going to the right, around its middle: its cab, and a car that is as full as its piece, longer with each time that they carry more
 export const LONG = ({ utilityload: n }) => 17 + 2 * n
 export const cart = (r, back) => { const l = LONG(r) / 2, car = (o) => rect(-l + 0.75, -4, 2 * l - 10, 8, o); return `<g transform="scale(${back ? -1 : 1} 1)">${rect(-l - 1.5, -6.5, 2 * l + 3, 13, { fill: GROUND })}${car(line(1.5))}${gauge(car)}${rect(l - 8, -5, 8, 10, SOFT)}</g>` }
-export const carries = (S, b) => (b.load ? (size(b.load) / haul(S)) * (b.x < 1 || b.x > 2 ? 1 : b.job.task === 'load' ? 2 - b.x : b.x - 1) : 0)
+// (a quarter for any load at all, as most are small while the machines have enough to do)
+export const carries = (S, b) => (b.load && b.x >= 0 ? (0.25 + (0.75 * size(b.load)) / haul(S)) * (b.x < 1 || b.x >= 2 || b.job.task === 'fuel' ? 1 : b.job.task === 'load' ? 2 - b.x : b.x - 1) : 0)
+// where each utility bot at an end is seen, and whether it faces to the left. A trip is made of stretches from place to place, and each begins where the bot was seen
+// last. home(i): its pod; place(what, i): the store, a machine and so on; beside(ship, n, i): place n of those by a conveyor ship, which are taken in this order(task);
+// way(a, b): the points it goes along. kept: the stretch that each is on, as for ships
+export function driving({ ships }, o, kept, { home, place, beside, order, way }) {
+  const bots = o.bots.utility, there = ({ job }) => job?.to === 'ships'
+  return bots.map((b, i) => {
+    const { job, x, at } = b, part = job ? Math.floor(x) : +(at === 'pod'), still = part === 1
+    let now = kept.get(b)
+    if (now?.job !== job || now.part !== part) {
+      const was = now
+      now = { job, part, from: was?.at ?? (at === 'pod' || typeof at !== 'string' ? home(i) : place(at, i)) }
+      if (there(b)) now.spot = (was?.job === job || at === job.i ? was?.spot : null) ?? order(job.task).find((n) => !bots.some((c) => c !== b && there(c) && c.job.i === job.i && kept.get(c)?.job === c.job && kept.get(c).spot === n)) ?? 0
+      now.to = !job ? home(i) : part === -1 || part === 2 ? place(source(o, b.load), i) : there(b) ? beside(ships[job.i], now.spot, i) : place(job.to, i)
+      now.left = still ? !!job && !!was?.left : now.to[0] < now.from[0]
+      kept.set(b, now)
+    }
+    now.at = !still ? along(way(now.from, now.to), x - part) : job ? now.to : home(i)
+    return now
+  })
+}
 // where it is on a way from point to point, once it has gone so much of it (0 to 1)
 export function along(points, share) {
   const long = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]))

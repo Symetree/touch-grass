@@ -6,20 +6,21 @@
 // Nothing grows back by itself: a cell that was mown is bare until it is sown again, by hand or by bots that find their own way to it (roam.js).
 // Every cut gives back the seed the cell took, and sometimes one more, so there is always enough to sow all that was mown.
 //
-// A planet only has room for so much of each grass, element and seed, until its store and its seedbank have all their upgrades. Bots and machines
-// wait for that. What conveyor ships bring always finds room, and so does the seed that a cut gives back.
+// A planet only has room for so much of each grass, element and seed, until its store and its seedbank have all their upgrades. Machines wait for
+// that, and mowing bots leave a grass standing once there is no room for it nor for its seed, until there is a good deal of it again. What conveyor
+// ships bring always finds room, and so does the seed that a cut gives back.
 //
 // Your ship has a stock and machines (S), and so has each planet (S.planets[p]). What you mow by hand goes to your ship, and what bots
 // mow into the store of their planet. From one to the other things only move when you say so (move), or by conveyor ship (fleet.js).
 // Grass only burns or is extracted once it is queued, by you or by the utility bots there (crew.js).
 //
 // At zero energy nothing is lost: life support is served first, so machines and conveyor ships only run on what is left over. A planet
-// has only its own energy, and your ship's while you are there. Mowing by hand and furnaces never need any, and utility bots never quite stop, nor
-// do mowing bots where those feed a furnace. So there is always a way back.
+// has only its own energy, and your ship's while you are there. Mowing by hand and furnaces never need any, and the pods that bots charge in make a
+// little by themselves (pods.js). So there is always a way back.
 //
 // S.dev: for trying things out. Everything is free and done at once, any planet can be reached, and energy, seed and fertilizer are not used up.
 import { GRID, RULES as R, SPECIES, KEYS, PLANETS, GROWS as natives, DROPS, RESEARCH, BUILD, BASE, SHIPS, UNLOCK_SEEDS, STARTER } from './data.js'
-import { SHIP, FIELD as N, GOODS, amount, put, landed, capacity as room, limit, space, fuelOf, keeps, free, specs, botSpeed as speed, haul as load } from './routes.js'
+import { SHIP, FIELD as N, GOODS, amount, put, landed, capacity as room, limit, space, fuelOf, keeps, free, specs, way, botSpeed as speed, botUse as use, haul as load } from './routes.js'
 import { craft, createFleet } from './fleet.js'
 import { hand, createCrew } from './crew.js'
 import { bot, roam } from './roam.js'
@@ -28,7 +29,7 @@ import { fresh, colony, pack, unpack } from './state.js'
 const WILD = 0
 const BARE = -1 // the growth (P.g) of a cell with nothing in it; P.sp is then what last stood there
 const STRAY = [8, 3, 1, 0.4] // how likely each rarity is among the strays
-const LUMPS = ['Conveyor ships', 'Energy shipped', 'Sun catchers'] // what comes and goes in lumps is shown as an average of the last half minute
+const LUMPS = ['Bots', 'Conveyor ships', 'Energy shipped', 'Sun catchers'] // what comes and goes in lumps is shown as an average of the last half minute
 
 export function createSim({ seed = 1, saved = null } = {}) {
   const S = saved ? unpack(saved) : fresh(seed)
@@ -91,11 +92,13 @@ export function createSim({ seed = 1, saved = null } = {}) {
 
   // ---- mowing and sowing ---------------------------------------------------------------------------------
   const yields = () => R.yield + R.yieldUp * S.research.thickgrass // grass from a full-grown cell
+  // whether a planet has room for what a cut of this grass gives, or for its seed. up: how full its store and its seedbank may be for that
+  const roomy = (P, key, up = { grass: 1, seeds: 1 }) => P.grass[key] <= up.grass * limit(S, P, 'grass') - yields() || P.seeds[key] < up.seeds * limit(S, P, 'seeds')
   // cuts a cell of planet p. What comes off it goes to your ship, or with a bot into the planet's store (o)
   function cut(p, i, ctx, o) {
     const P = S.planets[p], k = P.sp[i], grown = Math.min(1, P.g[i]), key = KEYS[k]
     if (grown < 0.15) return
-    o.grass[key] += yields() * grown ** 1.4 // (cut early, it gives less than its height)
+    o.grass[key] = Math.max(o.grass[key], Math.min(o === S ? Infinity : limit(S, P, 'grass'), o.grass[key] + yields() * grown ** 1.4)) // (cut early, it gives less than its height)
     S.cutTotal++
     o.seeds[key] += R.seedBack
     if (random() < seedChance(P) * grown ** 3 && (o === S || o.seeds[key] < limit(S, P, 'seeds'))) o.seeds[key]++
@@ -164,7 +167,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
   const compostUse = () => R.compost - R.compostUp * S.research.compostyield // grass for each fertilizer
   const feeds = () => R.feeds + R.feedsUp * S.research.compostlast // growths it lasts
   const feedPower = () => R.feed + R.feedUp * S.research.compostpower // and how much faster those are
-  const botUse = () => R.botUse * (1 - R.botSave * S.research.botuse) * S.tune.bots // energy/s for each
+  const botUse = () => use(S)
   // the energy that a furnace makes of one grass. Without carbon it burns it as it is
   const heatOf = (k, o = S, rich = S.research.biofuel && o.el.C > 0) => fuelOf(S, k) * (o === S ? 1 : 1 + R.recover * S.research.siloheat * o.built.silo) * (rich ? R.biofuel : 1)
   const haul = () => load(S) // grass a utility bot carries at a time
@@ -240,8 +243,7 @@ export function createSim({ seed = 1, saved = null } = {}) {
     burn(dt, S)
     spend('Life support', lifeUse() * dt)
     S.planets.forEach((P, p) => { if (P) live(P, p, dt) })
-    const mates = S.bots.utility.length
-    if (mates) crew(SHIP, S, dt * Math.max(R.limp, spend('Bots', mates * botUse() * dt)))
+    crew(SHIP, S, dt)
     fleet.step(dt)
     extract(dt, S)
     compost(dt, S)
@@ -278,28 +280,28 @@ export function createSim({ seed = 1, saved = null } = {}) {
     GOODS.forEach(([kind, key], i) => { const was = amount(P.made, kind, key), n = (amount(P, kind, key) - had[i] - (moved ? amount(moved, kind, key) : 0)) / dt; if (n || was) put(P.made, kind, key, (n - was) * ease) })
   }
   function work(P, p, dt) {
-    const { mower, sower, utility } = P.bots, n = mower.length + sower.length + utility.length
-    if (!n) return
-    const share = spend('Bots', n * botUse() * dt, P), far = botSpeed() * dt, reach = R.reach + R.reachUp * S.research.botreach
-    const slow = Math.max(share, R.limp), limp = P.built.furnace && utility.some((b) => b.auto || b.to === 'furnace') ? slow : share // (for those that bring in energy)
-    // mowing bots cut what is full-grown, if the store has room for it
+    const { mower, sower, utility } = P.bots, how = { speed: botSpeed(), way: way(S), use: botUse(), reach: R.reach + R.reachUp * S.research.botreach, todo, draw: (n) => spend('Bots', n, P) }
+    // mowing bots cut what is full-grown, but for grass that there is no room for
     if (mower.length) {
-      const ctx = around(p), most = limit(S, P, 'grass') - yields(), fits = KEYS.map((k) => P.grass[k] <= most)
-      for (let i = 0; i < N; i++) todo[i] = P.g[i] >= R.ripe && fits[P.sp[i]] ? 1 : 0
-      roam(mower, limp * far, reach, todo, (i) => cut(p, i, ctx, P))
+      const ctx = around(p)
+      for (const k of KEYS) P.full[k] = !roomy(P, k, P.full[k] ? R.again : undefined)
+      let n = 0
+      for (let i = 0; i < N; i++) n += todo[i] = P.g[i] >= R.ripe && !P.full[KEYS[P.sp[i]]] ? 1 : 0
+      roam(mower, dt, { ...how, n, visit: (i) => { if (roomy(P, KEYS[P.sp[i]])) cut(p, i, ctx, P) } })
     }
     // sowing bots sow the crop, or without one what grew there. Where there is no seed of that Wild, or else what there is most seed of in the store. While
     // you are there they take yours too, once there is none in the store, of the grasses that you have unlocked
     if (sower.length) {
       const from = (k) => (S.dev || P.seeds[k] >= 1 ? P : here(p) && S.unlocked[k] && S.seeds[k] >= 1 ? S : null)
       const any = from('wild') || from(most(P.seeds)), can = KEYS.map((k) => any || from(P.crop ?? k))
-      for (let i = 0; i < N; i++) todo[i] = P.g[i] < 0 && can[P.sp[i]] ? 1 : 0
-      roam(sower, share * far, reach, todo, (i) => {
+      let n = 0
+      for (let i = 0; i < N; i++) n += todo[i] = P.g[i] < 0 && can[P.sp[i]] ? 1 : 0
+      roam(sower, dt, { ...how, n, visit: (i) => {
         const k = [P.crop ?? KEYS[P.sp[i]], 'wild', most(P.seeds)].find(from)
         if (k && plant(p, i, k, from(k)) && P.feeding && S.research.botfeed) feed(p, i, P) || (here(p) && feed(p, i, S))
-      })
+      } })
     }
-    return utility.length ? crew(p, P, dt * slow) : null
+    return utility.length ? crew(p, P, dt) : null
   }
   const todo = new Uint8Array(N) // (the cells of one field where there is something to do for its mowing or its sowing bots)
   const most = (o) => KEYS.reduce((a, b) => (o[b] > o[a] ? b : a))

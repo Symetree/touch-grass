@@ -1,8 +1,8 @@
 // The Utilities tab: everything about the planet that the window of that name shows. What its bots and machines do, which can be set from
 // anywhere, and all that is in its store, which takes being there to load. What there is to build there is in the Build tab. (mates is for the
 // Ship tab too: your ship has utility bots of its own)
-import { SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, BASE } from './data.js'
-import { num, many } from './format.js'
+import { RULES, SPECIES, KEYS, PLANETS, ELEMENTS, DROPS, BASE } from './data.js'
+import { num, many, clock } from './format.js'
 import { icon } from './glyphs.js'
 import { line } from './icons.js'
 import { doing, errand, label } from './planet.js'
@@ -46,6 +46,7 @@ export function mates(end, of) {
 const sown = at((P) => P.bots.sower.length > 0, false)
 const bots = section('Bots',
   h('p', { class: 'note' }, at(({ bots: { mower, sower, utility } }) => [[mower, 'mowing bot'], [sower, 'sowing bot'], [utility, 'utility bot']].filter(([all]) => all.length).map(([all, name]) => many(all.length, name)).join(', ') || 'None here yet.')),
+  h('p', { class: 'note', hidden: () => !Object.values(base()?.bots ?? {}).some((all) => all.length) }, () => `Each works for ${clock(RULES.battery / sim().botUse())} on a full battery, and then charges in its pod.`),
   h('label', { class: 'crop', 'data-row': 'sower', hidden: () => !sown() }, 'Sowing bots sow', menu('What sowing bots sow', [['', 'what grew there'], ...KEYS.map((k) => [k, SPECIES[k].name, () => S().unlocked[k]])], () => base()?.crop ?? '', (k) => { if (base()) base().crop = k || null })),
   h('label', { class: 'crop', hidden: () => !sown() || !S().research.botfeed, title: 'One for each cell they sow, while there is some. Cells that still have some are skipped.' },
     h('span', {}, 'Sowing bots spread fertilizer', h('small', {}, at((P) => `${num(P.fertilizer)} in the store here`))),
@@ -77,7 +78,7 @@ const some = (kind) => at((P) => Object.keys(P[kind]).some((k) => P[kind][k] >= 
 const shelf = (kind, title, all) => h('div', { hidden: () => !some(kind)() }, h('h3', { class: 'shelf' }, title), h('ul', { class: 'stock' }, all))
 const store = section('Store',
   h('div', { class: 'steer', hidden: () => !onIt() }, h('span', {}, 'Move'), choice('How much to move at a time', STEPS, () => game.step, (v) => { game.step = v })),
-  h('p', { class: 'note' }, () => `Room for ${room('grass')()} of each grass and element, and for ${room('seeds')()} of each seed. What there is no room for, bots leave standing.`),
+  h('p', { class: 'note' }, () => `Room for ${room('grass')()} of each grass and element, and for ${room('seeds')()} of each seed. What bots mow over that is lost. Once there is room for neither a grass nor its seed they leave it standing.`),
   button(() => (sim().open(BASE.store.needs) ? 'Build a store' : 'Research stores'), () => (sim().open(BASE.store.needs) ? game.go('Build', 'store') : game.go('Research', 'stores')), { hidden: () => !base() || base().built.store > 0 }),
   h('p', { class: 'note', hidden: () => ['grass', 'seeds', 'el', 'drops'].some((kind) => some(kind)()) }, 'Empty. Bots bring what they mow here.'),
   shelf('grass', 'Grass', KEYS.map((k) => item('grass', k, SPECIES[k].name, icon(k, 26)))), shelf('el', 'Elements', Object.keys(ELEMENTS).map((k) => item('el', k, ELEMENTS[k].name, h('b', { class: 'mark' }, k)))),

@@ -31,7 +31,7 @@ const lots = (id, ...hit) => part(id, groups(id), hit)
 const BASE = picture('The planet\'s base from above', [
   part('field', groups('field'), [6, 1, 90, 17]), part('store', groups('store'), [6, 20, 90, 138]), part('pad', groups('pad'), [6, 202, 92, 136]),
   lots('silo', 102, 4, 244, 62), lots('array', 354, 4, 280, 62), lots('furnace', 102, 67, 170, 91), lots('extractor', 278, 67, 170, 91), lots('composter', 454, 67, 114, 91), lots('seedbank', 574, 67, 62, 91),
-  lots('port', 102, 186, 532, 152), groups('road'), part('utility', groups('utility', 'bots'), [6, 160, 88, 41]), groups('ships'),
+  lots('port', 102, 186, 532, 152), groups('road'), part('pods', groups('pods', 'tugs')), part('utility', groups('utility', 'bots'), [6, 160, 88, 54]), groups('ships'),
 ].join(''), PLAN)
 const MAP = picture('The planets, and the ships on their way', groups('route', 'crafts', 'planets', 'own'))
 

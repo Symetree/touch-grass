@@ -1,11 +1,11 @@
 // Your ship, seen from above: a flat drawing with a piece for everything built on it and every upgrade that shows there, and the words for
 // its parts. What stands on planets is in planet.js, and conveyor ships under way in map.js.
 import { RULES as R, SPECIES, PLANETS, RESEARCH, BUILD } from './data.js'
-import { GROUND, PALE, WARM, FAINT, INK, SOFT, SHELL, list, each, line, rect, path, dot, leaf, move, lively, squares, dots, dashes, mill, gauge, craft, reach, berth, load, tank, moored, cart, carries, along, flow, flows } from './draw.js'
-import { rate, clock, and, many } from './format.js'
+import { GROUND, PALE, WARM, FAINT, INK, SOFT, SHELL, list, each, line, rect, path, dot, leaf, move, lively, squares, dots, dashes, mill, gauge, craft, reach, berth, load, tank, moored, cart, carries, flow, flows, pod, driving } from './draw.js'
+import { rate, clock, and, many, first } from './format.js'
 import { SHIP, specs } from './routes.js'
 import { needs } from './tree.js'
-import { crew } from './planet.js'
+import { crew, busy } from './planet.js'
 
 export const VIEW = [720, 268] // the size of the drawing
 
@@ -65,7 +65,7 @@ export function drawing(sim, kept = new Map()) {
     if (r.botfeed) put('control', 'pipe', rect(301, Y - 2, 53, 4))
     list(r.botspeed, (i) => put('control', `fast${i}`, path(`M${end + 11 + i * 9} ${Y - 5}l5 5l-5 5`, line(3))))
     if (r.botuse) put('control', 'thrift', dashes(r.botuse, 354, Y + 19.5))
-    if (r.thickgrass) put('control', 'tufts', each(r.thickgrass, (i) => path(`M${354 + i * 11.5} ${Y - 18.5}v-4M${357 + i * 11.5} ${Y - 18.5}v-6.5M${360 + i * 11.5} ${Y - 18.5}v-5`, line(1.6, PALE))))
+    if (r.thickgrass) put('control', 'tufts', each(r.thickgrass, (i) => path(`M${354 + i * 11.5} ${Y - 17}v-3.5M${357 + i * 11.5} ${Y - 17}v-5.5M${360 + i * 11.5} ${Y - 17}v-4`, line(1.6, PALE))))
   }
   if (b.extractor) {
     put('funnel', 'funnel', path(`M487 ${Y - 17}H521L504 ${Y + 4}Z`) + each(r.extractuse, (i) => rect(487, Y - 13 + i * 4.5, 34, 1.7, { fill: GROUND }))) // (a line across it for each time that it takes less energy)
@@ -77,31 +77,23 @@ export function drawing(sim, kept = new Map()) {
   if (r.blitzes) put('dock', 'blitz', path(`M548 ${Y - 17}l13 5l-13 5z`))
   if (r.tankers) put('dock', 'tanker', path(`M551 ${Y - 4}h7a4 4 0 0 1 0 8h-7a4 4 0 0 1 0 -8z`))
   if (r.sailers) put('dock', 'sailer', rect(547, Y + 8, 14, 3) + rect(547, Y + 14, 14, 3))
-  // the ship's own utility bots drive along the inside of the hull, on both sides of its machines
+  // the ship's own utility bots drive along the inside of the hull, on both sides of its machines, where their charging pods are and a hatch to the hold
   const { utility } = S.bots, home = (i) => [368 + 28 * (i % 3), Y + (i < 3 ? -SIDE : SIDE)]
-  if (r.utilities) list(BUILD.crew.max, (i) => { const [x, y] = home(i); put('crew', `spot${i}`, rect(x - 13, y - 5, 26, 10, { ...line(1, FAINT), ...(i < utility.length ? {} : { 'stroke-dasharray': '3 3' }) })) })
-  utility.forEach((b, i) => {
-    const to = b.job && goal(S, utility, b, kept, home(i)), at = !b.job ? home(i) : b.x < 1 ? along([home(i), [to[0], home(i)[1]], to], b.x) : b.x < 2 ? to : along([to, [to[0], home(i)[1]], home(i)], b.x - 2)
-    const back = !!b.job && (b.x < 2) === (to[0] < home(i)[0]) // (the furnace and the composter are behind them, the extractor and the docks before them)
-    put('crew', `bot${i}`, cart(r, back), { at, full: carries(S, b) })
-  })
+  if (r.utilities) {
+    both((side) => put('crew', `hatch${side}`, rect(PLACE.store - 10, Y + side * SIDE - 5, 20, 10, line(1.5, FAINT)) + rect(PLACE.store - 0.75, Y + side * SIDE - 5, 1.5, 10, { fill: FAINT })))
+    list(BUILD.crew.max, (i) => {
+      const [x, y] = home(i), b = utility[i]
+      put('crew', `spot${i}`, b ? pod(x, y, b, b.at === 'pod' && !b.job, '', i < 3 ? 6 : -8) : rect(x - 13, y - 5, 26, 10, { ...line(1, FAINT), 'stroke-dasharray': '3 3' }), b ? { full: b.charge / R.battery } : {})
+    })
+  }
+  driving(S, S, kept, {
+    home, order: () => list(BUILD.crew.max, (n) => n), way: (a, b) => [a, [b[0], a[1]], b], place: (what, i) => [PLACE[what], home(i)[1]],
+    beside: (s, n, i) => { const dock = kept.get(s); return dock?.end === SHIP ? [592 - 26 * n, Y + (dock.n ? SIDE : -SIDE)] : [566, home(i)[1]] },
+  }).forEach(({ at, left }, i) => put('crew', `bot${i}`, cart(r, left), { at, full: carries(S, utility[i]) }))
   return out
 }
 const SIDE = 31 // how far from the middle line bots drive
-const PLACE = { furnace: 163, composter: 288, extractor: 504 }
-// where a bot goes: to its machine, or to a place of its own by the conveyor ship. (kept for as long as it is on that)
-function goal(S, utility, b, kept, [, y]) {
-  const was = kept.get(b)
-  if (was?.job === b.job) return was.to
-  const { to, i } = b.job, dock = kept.get(S.ships[i]), now = { job: b.job, to: [PLACE[to] ?? 566, y], spot: 0 }
-  if (to === 'ships' && dock?.end === SHIP) {
-    const taken = utility.flatMap((o) => (o !== b && o.job?.to === 'ships' && o.job.i === i && kept.get(o)?.job === o.job ? [kept.get(o).spot] : []))
-    now.spot = list(BUILD.crew.max, (k) => k).find((k) => !taken.includes(k)) ?? 0
-    now.to = [592 - 26 * now.spot, Y + (dock.n ? SIDE : -SIDE)]
-  }
-  kept.set(b, now)
-  return now.to
-}
+const PLACE = { furnace: 163, composter: 288, store: 330, extractor: 504 }
 // a berth on each side of the hull, for the conveyor ships that dock here: dashed while there is none. Loading arms and, by the fuel line, pumps
 const BERTH = 74, LARGE = 2 // how far from the middle line they lie, and how large they are drawn
 const amidships = (kind, r) => { const [tail, nose] = reach(kind, r, false); return [(-LARGE * (tail + nose)) / 2, nose - tail] } // (what puts the middle of one into the middle of the dock, and how long it is)
@@ -150,7 +142,7 @@ const PARTS = {
     more: (sim) => queue(sim, 'furnace', 'Burning') + (sim.S.furnace.length && sim.S.research.biofuel && sim.S.el.C > 0 ? ' as biofuel' : ''), to: (sim) => next(sim, ['Furnace'], 'furnace', 'biofuel', 'furnaceheat'),
   },
   crew: {
-    there: (S) => S.research.utilities, name: ({ S }) => `Your ship's utility bots, ${S.bots.utility.length} of ${BUILD.crew.max}`, more: ({ S }) => (S.bots.utility.length ? crew(S, SHIP) : 'None built yet. They run the machines here, and see to the conveyor ships that dock'),
+    there: (S) => S.research.utilities, name: ({ S }) => `Your ship's utility bots, ${S.bots.utility.length} of ${BUILD.crew.max}`, more: ({ S }) => (S.bots.utility.length ? `${busy(S.bots.utility)}. ${first(crew(S, SHIP))}` : 'None built yet. They run the machines here, and see to the conveyor ships that dock'),
     to: ({ S }) => (S.bots.utility.length ? ['Ship', 'crew'] : ['Build', 'crew']),
   },
   composter: { there: (S) => S.built.composter, name: ({ S }) => `Composter, ${levels(S, ...COMPOST)}`, more: (sim) => queue(sim, 'composter', 'Composting'), to: (sim) => next(sim, ['Composter'], ...COMPOST) },

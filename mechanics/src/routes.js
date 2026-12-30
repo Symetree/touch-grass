@@ -38,6 +38,13 @@ export function grab(o, room) {
   return all.length ? load : null
 }
 
+// where a planet keeps a load, going by what takes up most of it: energy in the fuel silos and seed in the seedbank, if there are any, and all else in the store.
+// (Your ship has one hold for everything)
+export function source(o, load) {
+  const [kind] = items(load).sort((a, b) => b[2] * SIZE[b[0]] - a[2] * SIZE[a[0]])[0] ?? []
+  return kind === 'energy' && o.built.silo ? 'silo' : kind === 'seeds' && o.built.seedbank ? 'seedbank' : 'store'
+}
+
 export const landed = (S, p) => S.at === p && !S.travel // whether your ship is there
 export const mine = (S) => (S.travel ? S.at + ((S.travel.from - S.at) * S.travel.left) / S.travel.time : S.at) // where it is along the row of planets, also between two
 export const place = (S, end) => (end === SHIP ? S : S.planets[end])
@@ -56,13 +63,14 @@ export const free = (S, end) => docks(S, end) - S.ships.reduce((n, s) => n + (s.
 
 // ---- the utility bots, as far as ships depend on them (crew.js has what they do) ---------------------------------------------
 export const botSpeed = (S) => R.bot * (1 + R.botUp * S.research.botspeed)
+export const botUse = (S) => R.botUse * (1 - R.botSave * S.research.botuse) * S.tune.bots // energy/s that any bot takes from its battery while it is out of its pod
 export const haul = (S) => R.haul * (1 + R.haulUp * S.research.utilityload) // the room there is on one
-export const way = (S) => (R.haulTime * R.bot) / botSpeed(S) / 2 // seconds it drives from the store to a machine or a ship
+export const way = (S) => (R.haulTime * R.bot) / botSpeed(S) / 2 // seconds it drives from one place to another: its pod, the store, a machine, a ship
 export const hands = (S, kind) => R.hand / (1 + R.handUp * S.research.shipstop) / (1 + own(S.research, kind, 'hands')) // seconds it takes to hand over what it carries at a ship
 export const pump = (S) => R.pump * (1 + R.handUp * S.research.shipstop) * (1 + R.pumpUp * S.research.portpump) // energy/s it refuels one with
 const lap = (S, kind) => 2 * way(S) + hands(S, kind)
 export const serving = (S, end) => place(S, end).bots.utility.reduce((n, b) => n + (b.auto || b.to === 'ships'), 0) // how many load and unload ships there
-export const helpers = (S, s) => (s.up ? [] : place(S, s.dock).bots.utility.filter((b) => b.x < 2 && b.job?.to === 'ships' && S.ships[b.job.i] === s)) // those busy with a ship
+export const helpers = (S, s) => (s.up ? [] : place(S, s.dock).bots.utility.filter((b) => b.x < 2 && b.job?.to === 'ships' && S.ships[b.job.i] === s)) // those busy with a ship, also while they fetch something for it
 
 // what ships leave where it is: on a planet what its own bots and machines use up, and on your ship a little of most things.
 // told: you have said to take just this. Then they take more of the energy there is

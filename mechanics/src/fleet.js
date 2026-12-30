@@ -73,10 +73,7 @@ export function createFleet(S, tell, draw) {
     else s.hold = null
   }
 
-  function leave(s, to) {
-    for (const b of helpers(S, s)) b.x = 2 // (those that refuel it let go)
-    Object.assign(s, { up: true, start: s.x, dock: to })
-  }
+  const leave = (s, to) => Object.assign(s, { up: true, start: s.x, dock: to })
   // seconds until ship s in the air has docked. Your own may be under way too: then it is caught up with, or lands first
   function left(s) {
     const { hop } = specs(S, s.kind), gap = mine(S) - s.x

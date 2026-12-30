@@ -46,10 +46,13 @@ export const RULES = {
   feed: 2, feedUp: 0.25, feeds: 3, feedsUp: 1, // how much faster a fertilized cell grows, for how many growths, and what each upgrade adds to both
   bot: 4, botUp: 0.35, botUse: 3, botSave: 0.15, // cells/s, what each upgrade adds, energy/s each, and the share less with each upgrade
   reach: 1.7, reachUp: 0.25,   // cells: how far around it a mowing or sowing bot reaches, and what each upgrade adds
-  haul: 150, haulUp: 0.5, haulTime: 4, // grass a utility bot carries at a time, how much more with each upgrade, and the seconds it drives to a machine or a ship and back
+  battery: 900, charger: 36, podSun: 3, // energy in a bot's battery, the energy/s it is charged with in its pod, and what a pod makes by itself where there is none, so that no bot is ever stuck
+  flat: 0.2,                   // how much of that is left when a bot goes to charge, or twice that if no other is away for it
+  again: { grass: 0.9, seeds: 0.5 }, // how full a store and a seedbank that were both full are at most when mowing bots cut more of that grass
+  haul: 150, haulUp: 0.5, haulTime: 4, // grass a utility bot carries at a time, how much more with each upgrade, and the seconds it drives from a machine or a ship to the store and back
   hand: 4, pump: 15, handUp: 0.5, // seconds it takes to load or unload that at a conveyor ship, the energy/s it refuels one with, and how much faster each upgrade makes both
   pumpUp: 0.75,                // and how much faster fuel pumps make that
-  ahead: 15, limp: 0.5,        // seconds of work it keeps in a machine's queue, and how fast it goes on without energy, as mowing bots do where there is a furnace
+  ahead: 15,                   // seconds of work in a machine's queue under which it hurries there (it tops it up to twice that at its ease)
   plenty: 3000,                // fertilizer in store from which on bots that find their own work make no more
   // planets, which live off what they have themselves:
   store: 1000, silo: 5000, siloUp: 0.4, // energy one can store, how much more with each silo, and what each upgrade adds to that
@@ -161,7 +164,7 @@ export const DROPS = {
 // it burns, crew: how many more bots can work on it, hands: how much faster they load and unload it, sun: energy that it gathers from planet to planet
 export const SHIPS = {
   ship: { hold: 1, hop: 1, fuel: 1, far: 0, crew: 3, own: { hold: ['haulpods', 0.2], crew: ['haulhatch', 1] } },
-  blitz: { hold: 0.3, hop: 1 / 4, fuel: 2.5, far: 0, crew: 2, own: { speed: ['blitzburn', 0.25], fuel: ['blitzlight', 0.15] } },
+  blitz: { hold: 0.3, /* (the bullet ship: runs are saved with the name it had at first) */ hop: 1 / 4, fuel: 2.5, far: 0, crew: 2, own: { speed: ['blitzburn', 0.25], fuel: ['blitzlight', 0.15] } },
   tanker: { hold: 5, hop: 2.5, fuel: 2.5, far: 2, crew: 6, own: { hold: ['tanktrail', 0.25], hands: ['tankpump', 0.5] } },
   sailer: { hold: 2, hop: 3, fuel: 0, far: Infinity, crew: 3, own: { speed: ['sailwide', 0.25], sun: ['sailcells', 400] } },
 }
@@ -180,7 +183,7 @@ export const RESEARCH = {
   utilities: { name: 'Utility bots', group: 'Mechanics', max: 1, time: 60, needs: 'furnaces', desc: 'Lets you build bots for planets and for your ship. They carry grass to the machines there, and load, unload and refuel conveyor ships.', cost: { energy: 1200, el: { Fe: 40, Si: 30 } } },
   botfeed: { name: 'Fertilizing bots', group: 'Mechanics', max: 1, time: 90, needs: ['sowers', 'composter'], desc: 'Sowing bots can put 1 fertilizer on each cell they sow. You switch it on for each planet, in the Utilities tab.', cost: { energy: 2500, el: { Fe: 40, C: 120 }, drops: { dew: 1 } } },
 
-  stores: { name: 'Stores', group: 'Planet buildings', max: 1, time: 45, needs: 'bots', desc: `Lets you build a store on each planet, with room for ${long(RULES.room)} of each grass and element. Without one bots heap up ${long(RULES.heap)}, and then wait.`, cost: { energy: 600, el: { C: 30, Fe: 10 } } },
+  stores: { name: 'Stores', group: 'Planet buildings', max: 1, time: 45, needs: 'bots', desc: `Lets you build a store on each planet, with room for ${long(RULES.room)} of each grass and element. Without one there is room for ${long(RULES.heap)}.`, cost: { energy: 600, el: { C: 30, Fe: 10 } } },
   furnaces: { name: 'Planet furnaces', group: 'Planet buildings', max: 1, time: 45, needs: 'bots', desc: 'Lets you build furnaces on planets, which burn grass from the store there for the bots there.', cost: { energy: 800, el: { Fe: 30 } } },
   silos: { name: 'Fuel silos', group: 'Planet buildings', max: 1, time: 45, needs: 'furnaces', desc: `Lets you build silos on planets. Without any, a planet can only store ${RULES.store} energy.`, cost: { energy: 900, el: { Fe: 40 } } },
   extractors: { name: 'Planet extractors', group: 'Planet buildings', max: 1, time: 60, needs: ['furnaces', 'extractor'], desc: 'Lets you build extractors on planets, which take elements out of grass from the store there.', cost: { energy: 1500, el: { Fe: 40, Si: 30 } } },
@@ -199,7 +202,7 @@ export const RESEARCH = {
   thickgrass: { name: 'Thicker grass', group: 'Efficiencies', max: 4, up: 2.6, time: 45, needs: 'sowers', desc: `Every full-grown cell gives ${RULES.yieldUp} grass more, up from ${RULES.yield}, whoever mows it.`, cost: { energy: 2500, el: { C: 70 }, drops: { dew: 1 } } },
   botspeed: { name: 'Bot upgrade', group: 'Efficiencies', max: 6, up: 2.4, time: 60, needs: 'bots', desc: `All bots work ${pct(RULES.botUp)} faster.`, cost: { energy: 2000, el: { Fe: 60, Si: 60 }, drops: { root: 1 } } },
   botreach: { name: 'Wider blades', group: 'Efficiencies', max: 3, up: 3, time: 45, needs: 'bots', desc: `Mowing and sowing bots reach ${RULES.reachUp} cells further to each side, up from ${RULES.reach}.`, cost: { energy: 3000, el: { Fe: 40 }, drops: { root: 1 } } },
-  botuse: { name: 'Thriftier bots', group: 'Efficiencies', max: 3, up: 2.6, time: 30, needs: 'bots', desc: `All bots take ${pct(RULES.botSave)} less energy.`, cost: { energy: 2000, el: { Si: 35 } } },
+  botuse: { name: 'Thriftier bots', group: 'Efficiencies', max: 3, up: 2.6, time: 30, needs: 'bots', desc: `All bots take ${pct(RULES.botSave)} less energy, so their batteries last longer.`, cost: { energy: 2000, el: { Si: 35 } } },
   utilityload: { name: 'Utility bot upgrade', group: 'Efficiencies', max: 4, up: 2.4, time: 45, needs: 'utilities', desc: `Utility bots carry ${RULES.haul * RULES.haulUp} grass more at a time, up from ${RULES.haul}.`, cost: { energy: 1200, el: { Fe: 40, Si: 30 } } },
   siloroom: { name: 'Silo upgrade', group: 'Efficiencies', max: 5, up: 2.2, time: 45, needs: 'silos', desc: `Each silo holds ${RULES.silo * RULES.siloUp} energy more, up from ${RULES.silo}.`, cost: { energy: 1200, el: { Fe: 60 } } },
   siloheat: { name: 'Heat recovery', group: 'Efficiencies', max: 3, up: 2.6, time: 45, needs: 'silos', desc: `Silos keep the heat of the furnaces beside them: those make ${pct(RULES.recover)} more energy for each silo on their planet.`, cost: { energy: 2500, el: { Fe: 40, Si: 25 } } },
@@ -215,7 +218,7 @@ export const RESEARCH = {
   moonlight: { name: 'Moonlight panels', group: 'Efficiencies', max: 1, time: 240, needs: 'solar', desc: 'Solar panels and arrays work at 50% through the night too. Clouds still dim them.', cost: { energy: 15000, el: { Si: 150, Nc: 10 }, drops: { moon: 3 } } },
 
   conveyor: { name: 'Conveyor ships', group: 'Conveyor ships', max: 1, time: 150, needs: 'ports', desc: 'Lets you build haulers, ships that carry things from planet to planet and to you.', cost: { energy: 6000, el: { Fe: 100, Ti: 40 }, drops: { storm: 2 } } },
-  blitzes: { name: 'Blitz ships', group: 'Conveyor ships', max: 1, time: 120, needs: 'conveyor', desc: 'Lets you build ships that are four times as fast as haulers, for what is needed at once.', cost: { energy: 8000, el: { Ti: 60, Vd: 10 }, drops: { storm: 2 } } },
+  blitzes: { name: 'Bullet ships', group: 'Conveyor ships', max: 1, time: 120, needs: 'conveyor', desc: 'Lets you build ships that are four times as fast as haulers, for what is needed at once.', cost: { energy: 8000, el: { Ti: 60, Vd: 10 }, drops: { storm: 2 } } },
   tankers: { name: 'Tankers', group: 'Conveyor ships', max: 1, time: 120, needs: 'conveyor', desc: 'Lets you build ships with five times the room of haulers, for grass and energy in bulk.', cost: { energy: 9000, el: { Fe: 250, Ti: 40 }, drops: { root: 3 } } },
   sailers: { name: 'Solar sailers', group: 'Conveyor ships', max: 1, time: 120, needs: ['conveyor', 'solar'], desc: 'Lets you build ships that need no fuel at all and never stop on the way.', cost: { energy: 10000, el: { Si: 250, Ti: 50 }, drops: { dew: 2 } } },
   shiphold: { name: 'Bigger holds', group: 'Conveyor ships', max: 6, up: 2.2, time: 60, needs: 'conveyor', desc: `All conveyor ships have ${pct(RULES.shipUp)} more room.`, cost: { energy: 4000, el: { Fe: 100, Si: 60 }, drops: { fourleaf: 1 } } },
@@ -226,8 +229,8 @@ export const RESEARCH = {
 
   haulpods: { name: 'Cargo pods', group: 'Haulers', max: 4, up: 2.2, time: 45, needs: 'conveyor', desc: `Haulers carry pods on their sides, for ${pct(own('ship', 'hold'))} more room.`, cost: { energy: 6000, el: { Fe: 70, Ti: 15 } } },
   haulhatch: { name: 'Cargo hatches', group: 'Haulers', max: 3, up: 2.4, time: 45, needs: 'conveyor', desc: `${own('ship', 'crew')} more utility bot can load or unload a hauler at a time, up from ${SHIPS.ship.crew}.`, cost: { energy: 5000, el: { Fe: 50, Si: 40 } } },
-  blitzburn: { name: 'Afterburners', group: 'Blitz ships', max: 4, up: 2.2, time: 45, needs: 'blitzes', desc: `Blitz ships fly ${pct(own('blitz', 'speed'))} faster, on the same fuel from planet to planet.`, cost: { energy: 8000, el: { Ti: 40, Vd: 5 }, drops: { storm: 1 } } },
-  blitzlight: { name: 'Light frames', group: 'Blitz ships', max: 4, up: 2.2, time: 45, needs: 'blitzes', desc: `Blitz ships burn ${pct(own('blitz', 'fuel'))} less fuel.`, cost: { energy: 7000, el: { Ti: 30, C: 100 } } },
+  blitzburn: { name: 'Afterburners', group: 'Bullet ships', max: 4, up: 2.2, time: 45, needs: 'blitzes', desc: `Bullet ships fly ${pct(own('blitz', 'speed'))} faster, on the same fuel from planet to planet.`, cost: { energy: 8000, el: { Ti: 40, Vd: 5 }, drops: { storm: 1 } } },
+  blitzlight: { name: 'Light frames', group: 'Bullet ships', max: 4, up: 2.2, time: 45, needs: 'blitzes', desc: `Bullet ships burn ${pct(own('blitz', 'fuel'))} less fuel.`, cost: { energy: 7000, el: { Ti: 30, C: 100 } } },
   tanktrail: { name: 'Tank trailers', group: 'Tankers', max: 4, up: 2.2, time: 45, needs: 'tankers', desc: `Tankers pull one more tank, for ${pct(own('tanker', 'hold'))} more room.`, cost: { energy: 10000, el: { Fe: 150, Ti: 20 } } },
   tankpump: { name: 'Cargo pumps', group: 'Tankers', max: 3, up: 2.4, time: 45, needs: 'tankers', desc: `Utility bots hand over what they carry ${pct(own('tanker', 'hands'))} faster at tankers.`, cost: { energy: 7000, el: { Fe: 70, C: 80 } } },
   sailwide: { name: 'Wider sails', group: 'Solar sailers', max: 4, up: 2.2, time: 45, needs: 'sailers', desc: `Solar sailers fly ${pct(own('sailer', 'speed'))} faster.`, cost: { energy: 10000, el: { Si: 120, Ti: 25 } } },
@@ -241,11 +244,11 @@ export const BUILD = {
   composter: { name: 'Composter', max: 1, desc: 'Turns grass into fertilizer.', cost: { energy: 1000, el: { C: 60, Fe: 20 } } },
   panel: { name: 'Solar panel', max: 100, needs: 'solar', up: 1.02, desc: `Stands on the ship and makes energy from the sunlight where you are: ${RULES.solar} a second in full sun, and nothing at night without moonlight panels.`, cost: { energy: 800, el: { Si: 40 } } },
   crew: { name: 'Ship utility bot', max: 6, needs: 'utilities', up: 1.5, desc: 'Travels with you. It keeps the furnace, the extractor and the composter on your ship going, and unloads, loads and refuels the conveyor ships that dock there.', cost: { energy: 500, el: { Fe: 25, Si: 20 } } },
-  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Finds its own way to full-grown grass, and mows it into the store here. The ground stays bare until it is sown.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
+  mower: { name: 'Mowing bot', here: true, needs: 'bots', up: 1.35, desc: 'Finds its own way to full-grown grass, and mows it into the store here, until that and the seedbank are full. The ground stays bare until it is sown.', cost: { energy: 500, el: { Fe: 25, Si: 15 } } },
   sower: { name: 'Sowing bot', here: true, needs: 'sowers', up: 1.35, desc: 'Finds its own way to bare ground, and sows what grew there, or the crop you set. One seed a cell, and Wild while there is none of it.', cost: { energy: 600, el: { Fe: 25, C: 40 } } },
   utility: { name: 'Utility bot', here: true, needs: 'utilities', up: 1.25, desc: 'Carries grass from the store to the machines here, and loads, unloads and refuels conveyor ships. It finds its own work, or does what you say.', cost: { energy: 500, el: { Fe: 25, Si: 20 } } },
   ship: { name: 'Hauler', needs: 'conveyor', up: 1.5, desc: 'The cheapest, and good at most things.', cost: { energy: 2500, el: { Ti: 40, Fe: 60 } } },
-  blitz: { name: 'Blitz ship', needs: 'blitzes', up: 1.5, desc: 'By far the fastest, but with little room, and it burns a lot of fuel. For planets in need, elements and finds.', cost: { energy: 4000, el: { Ti: 60, Vd: 4 } } },
+  blitz: { name: 'Bullet ship', needs: 'blitzes', up: 1.5, desc: 'By far the fastest, but with little room, and it burns a lot of fuel. For planets in need, elements and finds.', cost: { energy: 4000, el: { Ti: 60, Vd: 4 } } },
   tanker: { name: 'Tanker', needs: 'tankers', up: 1.5, desc: 'Slow, but it brings the most, on the least fuel for each. It refuels less often. For grass and energy in bulk.', cost: { energy: 7500, el: { Fe: 250, Ti: 60 } } },
   sailer: { name: 'Solar sailer', needs: 'sailers', up: 1.5, desc: 'Needs no fuel and no stops, but is the slowest. For cheap goods from far away, and planets with no energy to spare.', cost: { energy: 5000, el: { Si: 220, Ti: 40 } } },
 }

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { createSim } from '../src/sim.js'
 import { craft as built } from '../src/fleet.js'
 import { hand } from '../src/crew.js'
+import { bot } from '../src/roam.js'
 import { SHIP, empty, items, specs, helpers } from '../src/routes.js'
 import { VIEW, drawing, there as parts, glow, about as aboutShip } from '../src/ship.js'
 import { PLAN, FAVOURS, plan, doing, errand, crew, label, about as aboutPlanet } from '../src/planet.js'
 import { route, fleet, voyage, task, figures, about as aboutMap } from '../src/map.js'
 import { needs } from '../src/tree.js'
-import { LIFT, WARM, reach, craft } from '../src/draw.js'
+import { LIFT, WARM, PALE, reach, craft } from '../src/draw.js'
 import { WINDOWS, arranged, swap, heights, width, under } from '../src/spots.js'
 import { RULES, RESEARCH, BUILD, BASE, SHIPS, PLANETS, KEYS, SPECIES } from '../src/data.js'
 import { run, until, away, there, flying, HOME, HOLD, HOP, FUEL, SUN, HAUL, PUMP, LAP } from './away.mjs'
@@ -216,10 +217,10 @@ test('a part of the ship says what it is and how far it has come', () => {
   assert.match(say('dock'), /1 of 2 berths taken. Without utility bots you unload, load and refuel them, in the Conveyors tab$/)
   assert.match(say('crew'), new RegExp(`^Your ship's utility bots, 0 of ${BUILD.crew.max} | None built yet`))
   sim.build('crew'); sim.build('crew')
-  assert.equal(say('crew'), `Your ship's utility bots, 2 of ${BUILD.crew.max} | 2 on auto`)
+  assert.equal(say('crew'), `Your ship's utility bots, 2 of ${BUILD.crew.max} | 2 waiting. 2 on auto`)
   assert.match(say('dock'), /1 of 2 berths taken$/)
   Object.assign(S.bots.utility[0], { auto: false, to: 'ships' }); S.favour = 'composter'
-  assert.match(say('crew'), /\| 1 on auto, fertilizer first; 1 for conveyor ships$/)
+  assert.match(say('crew'), /\| 2 waiting. 1 on auto, fertilizer first; 1 for conveyor ships$/)
   assert.match(say('panels'), /^Solar panels, 46 of 100 \|/)
   assert.equal(say('furnace'), `Furnace, 2 of ${RESEARCH.furnace.max + RESEARCH.furnaceheat.max} upgrades | Nothing queued`)
   assert.equal(aboutShip(sim, 'control').more, 'Steers mowing, sowing and utility bots on every planet')
@@ -285,6 +286,31 @@ test('your ship\'s own utility bots drive inside its hull, each to a place of it
   assert.ok(at('load').length && at('load').every((x) => x > 450) && at('fuel').every((x) => x > 450), [...seen].join('; ')) // (by the dock)
 })
 
+test('on your ship they fetch what they carry at the hatches of its hold, work beside the ship that they are at, and have charging pods too', () => {
+  const { sim, S } = away(2, 1, { bots: 6 }), kept = new Map(), all = () => drawing(sim, kept), middle = VIEW[1] / 2
+  learnAll(sim)
+  S.ships.forEach((s, n) => Object.assign(s, { dock: SHIP, x: 1, up: false, since: n }))
+  const six = (state) => { S.bots.utility.forEach((b, i) => Object.assign(b, state(i))); const pieces = all(); return S.bots.utility.map((_, i) => find(pieces, `bot${i}`).at) }
+  const pods = S.bots.utility.map((_, i) => { const [x0, y0, x1, y1] = boxes(find(all(), `spot${i}`).svg)[0]; return [(x0 + x1) / 2, (y0 + y1) / 2] })
+  assert.deepEqual(six(() => ({})), pods)
+  const load = { ...empty(), grass: { rye: 40 } }
+  six(() => ({ job: { to: 'extractor', easy: false }, load, x: -1 }))
+  six(() => ({ x: -1e-9 })).forEach(([x, y], i) => { // (each at the one on its own side)
+    const [x0, y0, x1, y1] = boxes(find(all(), `hatch${i < 3 ? -1 : 1}`).svg)[0]
+    assert.ok(Math.abs(x - (x0 + x1) / 2) < 0.1 && y > y0 && y < y1, `${i}: ${x} ${y}`)
+  })
+  for (const i of [0, 1]) {
+    const ship = all().find((p) => p.group === 'moored' && p.part === `flight-${i}`), at = six((k) => ({ job: { to: 'ships', i, task: 'load' }, load, x: 1.5, at: i, ...(k ? {} : { load: null, job: { to: 'ships', i, task: 'unload' } }) }))
+    for (const [x, y] of at) assert.ok(x > 450 && Math.sign(y - middle) === Math.sign(ship.at[1] - middle), `${i}: ${x} ${y}`)
+    assert.equal(new Set(at.map(String)).size, 6)
+  }
+  const [a, b] = S.bots.utility, pod = (i) => { const p = find(all(), `spot${i}`); return [p.full, p.svg.slice(0, p.svg.indexOf('/>')).includes(PALE)] }
+  Object.assign(a, { job: null, load: null, at: 'pod', x: 0, charge: RULES.battery / 4, low: true }); Object.assign(b, { charge: RULES.battery / 2 })
+  assert.deepEqual([pod(0), pod(1)], [[0.25, true], [0.5, false]])
+  S.bots.utility.length = 1
+  assert.ok(find(all(), 'spot1').svg.includes('stroke-dasharray')) // (there is none for this one yet)
+})
+
 test('the composter has a notch that turns with it, clear of its blades', () => {
   const sim = createSim(), { S } = sim
   S.built.composter = 1
@@ -314,11 +340,12 @@ test('a planet shows how many bots its field has, its store and the landing pad,
   assert.deepEqual(plan(sim, 3), []) // (you have not been there)
   rich(sim)
   learn(sim, 'silos')
-  assert.deepEqual(groups(), ['field', 'furnace', 'pad', 'road', 'silo', 'store'])
+  assert.deepEqual(groups(), ['field', 'furnace', 'pad', 'pods', 'road', 'silo', 'store'])
+  assert.match(aboutPlanet(sim, 0, 'pods').more, /^No bots yet/) // (the one dashed pod)
   learnAll(sim)
   for (const id in BASE) assert.equal(lots(id).length, BASE[id].max, id)
   // all inside the plan, and none over another, over the pad or the road
-  const all = [[8, 204, 92, 322], ...boxes(find(plan(sim, 0), 'road').svg), ...Object.keys(BASE).flatMap((id) => lots(id).flatMap((p) => boxes(p.svg)))]
+  const all = [[8, 217, 92, 335], ...boxes(find(plan(sim, 0), 'road').svg), ...Object.keys(BASE).flatMap((id) => lots(id).flatMap((p) => boxes(p.svg)))]
   for (const b of all) inside(b, PLAN)
   apart(all)
   // what is built takes the place of the first lots, and stays within its own whatever upgrades it has
@@ -370,7 +397,7 @@ test('buildings show what they are doing: fire, drops and blades while they work
   assert.equal(bright(), dusk) // (half of what they make by day)
 })
 
-test('the store shows how much grass there is and how much of it is rare: a heap at first, then walls around it with a mark for each time it grew, and its door shut while bots have to wait', () => {
+test('the store shows how much grass there is and how much of it is rare: a heap at first, then walls around it with a mark for each time it grew, and its door shut while it is full', () => {
   const sim = createSim(), { S } = sim, P = S.planets[0], tiles = () => plan(sim, 0).filter((p) => p.key.startsWith('tile')), pale = () => tiles().filter((p) => !p.svg.includes('currentColor')).length
   assert.equal(tiles().length, 0)
   let was = 0
@@ -417,30 +444,90 @@ test('the plan says how many bots there are, and your ship is on the pad while y
 
 // how far the bots and their cars reach, all upgrades included
 const LEN = 17 + 2 * RESEARCH.utilityload.max + 2
-test('a utility bot goes along the road to its machine or up to a conveyor ship and back, and has a place of its own to wait', () => {
-  const { sim, P } = away(2), kept = new Map(), bots = () => plan(sim, 0, kept).filter((p) => p.group === 'bots'), bot = (x, to, more) => ({ ...hand(false, to), x, job: { to, ...more }, load: x > 0 && x < 1 ? { ...empty(), grass: { rye: 40 } } : null })
+const rye = { ...empty(), grass: { rye: 40 } }
+test('a utility bot drives along the road from its pod to where its load is, on to a machine or up to a conveyor ship, straight to the next, and to its pod in the end', () => {
+  const { sim, P } = away(2), kept = new Map(), all = () => plan(sim, 0, kept), b = hand(false), pod = [22, 190.5]
   learnAll(sim)
-  for (const id of MACHINES) P.built[id] = 1
-  const [first] = [(P.bots.utility = [hand(false)]), bots()[0].at].slice(1)
-  for (const [to, more] of [...MACHINES.map((m) => [m]), ['ships', { i: 1, task: 'load' }]]) {
-    const b = bot(0, to, more), at = (x) => { Object.assign(b, { x }); P.bots.utility = [b]; const [{ at: [bx, by] }] = bots(); inside([bx - LEN, by - 5, bx + LEN, by + 5].map((v, n) => (n ? v : Math.max(0, v))), PLAN, to); return [bx, by] }
-    const out = [0, 0.2, 0.4, 0.6, 0.8, 1].map(at), back = [2, 2.2, 2.4, 2.6, 2.8, 3].map(at)
-    assert.ok(out.every(([x], i) => !i || x > out[i - 1][0]) && back.every(([x], i) => !i || x <= back[i - 1][0] + 1e-9), `${to}: ${out} | ${back}`)
-    assert.deepEqual([out[0], out.at(-1), back.at(-1)], [first, back[0], first], to)
-    const lane = (way) => new Set(way.slice(1, -1).filter(([x, y]) => x > 96 && y < 184).map(([, y]) => y))
-    assert.ok([...lane(out)].every((y) => y === 166) && [...lane(back)].every((y) => y === 178), `${to}: ${out} | ${back}`) // (one lane each way)
-    const goal = boxes(find(plan(sim, 0, kept), to === 'ships' ? 'port1' : `${to}0`).svg), l = Math.min(...goal.map((g) => g[0])), r = Math.max(...goal.map((g) => g[2]))
-    if (goal.length) assert.ok(back[0][0] > l - 30 && back[0][0] < r + 30, `${to}: ${back[0]} at ${l} to ${r}`)
-    assert.equal(back[0][1] > 184, to === 'ships', to) // (up to a ship it turns off the road)
+  for (const id of [...MACHINES, 'seedbank']) P.built[id] = 1
+  P.bots.utility = [b]
+  const go = (state) => { Object.assign(b, state); const { at: [x, y], svg, full } = all().find((p) => p.key === 'bot0'); inside([Math.max(0, x - LEN), y - 5, x + LEN, y + 5], PLAN); return { x, y, left: svg.includes('scale(-1 1)'), full } }
+  // drives a stretch, always on to the same side, on the lane for that, and returns where that led. x: where it is on its trip once it is there
+  const drive = (state, x) => {
+    const way = [0.98, 0.8, 0.6, 0.4, 0.2, 0.02, 0.001].map((d) => go({ ...state, x: x - d })), [a, z] = [way[0], way.at(-1)], left = z.x < a.x
+    way.forEach((at, i) => { assert.equal(at.left, left); if (i) assert.ok(left ? at.x <= way[i - 1].x + 1e-9 : at.x >= way[i - 1].x - 1e-9, `${way.map((w) => w.x)}`); if (Math.abs(at.x - a.x) > 5 && Math.abs(at.x - z.x) > 5) assert.equal(at.y, left ? 178 : 166) })
+    return z
   }
-  // those that wait stand apart, and any more than there is room for are only counted
-  P.bots.utility = Array.from({ length: 9 }, () => hand(false))
-  assert.equal(bots().length, 6)
-  apart(bots().map(({ at: [x, y] }) => [x - 13, y - 5, x + 13, y + 5]))
-  assert.ok(look(plan(sim, 0)).includes('>9 utility bots<'))
+  const near = ({ x, y }, [gx, gy]) => assert.ok(Math.hypot(x - gx, y - gy) < 1.5, `${x} ${y}, not ${gx} ${gy}`), middle = (key) => { const own = boxes(find(all(), key).svg); return (Math.min(...own.map((r) => r[0])) + Math.max(...own.map((r) => r[2]))) / 2 }
+  near(go({}), pod)
+  const grass = { ...rye }, job = { to: 'furnace', easy: false }
+  near(drive({ job, load: grass }, 0), [50, 166]) // (at the door of the store)
+  assert.equal(go({ x: -0.5 }).full, 0)
+  const furnace = drive({ at: 'store' }, 1)
+  assert.ok(Math.abs(furnace.x - middle('furnace0')) < 5 && furnace.y === 166 && furnace.full > 0)
+  near(drive({ job: { to: 'composter', easy: false }, load: { ...rye }, at: 'furnace' }, 0), [50, 166]) // (and on to the next, without a look at its pod)
+  assert.ok(Math.abs(drive({ at: 'store' }, 1).x - middle('composter0')) < 5)
+  // energy it gets from the fuel silos, by the pipe that leads down from them, and seed from the seedbank
+  const fuel = drive({ job: { to: 'ships', i: 1, task: 'fuel' }, load: { ...empty(), energy: 400 }, at: 'composter' }, 0), [, , pipe] = find(all(), 'pipe').svg.match(/M(\d+) \d+H(\d+)/)
+  near(fuel, [+pipe, 166])
+  const dock = drive({ at: 'silo' }, 1), port = boxes(find(all(), 'tank1').svg)[0]
+  assert.ok(dock.y > 200 && dock.x > port[0] - 10 && dock.x < port[0] + 88, `${dock.x} ${dock.y}`)
+  near(go({ x: 1.5, at: 1 }), [dock.x, dock.y])
+  near(drive({}, 3), [+pipe, 166]) // (what was left of it)
+  near(drive({ job: { to: 'ships', i: 0, task: 'load' }, load: { ...empty(), seeds: { rye: 40 } }, at: 'silo' }, 0), [604, 166])
+  near(drive({ job: { to: 'ships', i: 0, task: 'unload' }, load: null, at: 'seedbank' }, 1), Object.values(go({ x: 1.2, load: { ...rye } })).slice(0, 2))
+  near(drive({ load: { ...rye } }, 3), [50, 166])
+  near(drive({ job: null, load: null, at: 'store' }, 1), pod)
+  near(go({ x: 0, at: 'pod' }), pod)
+  // halfway there it turns round, from where it is
+  drive({ job: { to: 'composter', easy: false }, load: { ...rye }, at: 'pod' }, 0); drive({ at: 'store' }, 1)
+  const turn = go({ job: null, load: null, at: 'composter', x: 0.5 })
+  near(go({ job: { to: 'ships', i: 0, task: 'unload' }, at: null, x: 0 }), [turn.x, turn.y])
+  // one that a page sees for the first time while it is on its way is somewhere along that
+  for (const state of [{ x: -0.5, at: 'pod', load: rye }, { x: 0.5, at: 'store', load: rye }, { x: 1.5, at: 1, load: rye }, { x: 2.5, at: 1, load: rye }, { x: 0.5, at: null, job: null, load: null }]) { kept.clear(); go({ job: { to: 'ships', i: 1, task: 'load' }, ...state }) }
   // as many as can work on a ship at a time each have a place of their own there
-  P.bots.utility = Array.from({ length: SHIPS.tanker.crew }, (_, i) => bot(1.5, 'ships', { i: 0, task: i ? 'load' : 'fuel' }))
-  assert.equal(new Set(bots().map((b) => `${b.at}`)).size, SHIPS.tanker.crew)
+  P.bots.utility = Array.from({ length: SHIPS.tanker.crew }, (_, i) => ({ ...hand(false, 'ships'), x: 1.5, at: 0, job: { to: 'ships', i: 0, task: i ? 'load' : 'fuel' }, load: rye }))
+  assert.equal(new Set(all().filter((p) => p.key.startsWith('bot')).map((p) => `${p.at}`)).size, SHIPS.tanker.crew)
+})
+
+test('every bot has a charging pod along the road that shows how full its battery is: utility bots from the left on, and mowing and sowing bots by the gate to the field', () => {
+  const { sim, P } = away(2)
+  learnAll(sim)
+  const pods = () => plan(sim, 0).filter((p) => /^(spot|pod-)/.test(p.key)), frame = (p) => boxes(p.svg)[0], [, y0, , y1] = boxes(find(plan(sim, 0), 'road').svg)[0]
+  const field = (n) => Array.from({ length: n }, () => bot(20, 20)), ports = Math.min(...boxes(plan(sim, 0).filter((p) => p.group === 'port' && p.key.startsWith('lot')).map((p) => p.svg).join('')).map((b) => b[1]))
+  for (const [m, s, u] of [[0, 0, 1], [1, 0, 0], [1, 1, 1], [3, 3, 3], [9, 6, 7], [4, 4, 14], [20, 20, 20]]) {
+    P.bots = { mower: field(m), sower: field(s), utility: Array.from({ length: u }, () => hand(false)) }
+    const all = pods(), n = m + s + u, at = all.map((p) => { const own = boxes(p.svg); return [frame(p)[0], frame(p)[1], frame(p)[2], Math.max(...own.map((b) => b[3]))] })
+    assert.deepEqual([all.length, new Set(at.map(String)).size], [n, n]) // (however many there are, all are in view)
+    at.forEach((b) => { inside(b, PLAN); assert.ok(b[1] >= y1 && b[3] <= Math.min(201, ports), `${b}`) })
+    if (n <= 22) apart(at)
+    if (u && m + s) assert.ok(Math.max(...all.filter((p) => p.group === 'utility').map((p) => frame(p)[0])) < Math.min(...all.filter((p) => p.group === 'pods').map((p) => frame(p)[0])))
+  }
+  P.bots = { mower: field(2), sower: field(1), utility: [hand(false), hand(false)] }
+  const [a, b] = P.bots.mower, [c] = P.bots.sower, [u, v] = P.bots.utility, one = (key) => find(plan(sim, 0), key), pale = (p) => p.svg.slice(0, p.svg.indexOf('/>')).includes(PALE)
+  Object.assign(b, { charge: RULES.battery / 2, home: true, pod: 1 }); Object.assign(u, { charge: RULES.battery / 10, low: true }); Object.assign(v, { charge: RULES.battery / 5, at: 'store' })
+  assert.deepEqual(['pod-mower0', 'pod-mower1', 'pod-sower0', 'spot0', 'spot1'].map((k) => [one(k).full, pale(one(k))]), [[1, false], [0.5, true], [1, false], [0.1, true], [0.2, false]]) // (pale while one charges in it)
+  const bar = (key) => { const { svg } = one(key); return svg.slice(svg.lastIndexOf('<rect')).includes(PALE) }
+  assert.deepEqual([bar('spot0'), bar('pod-mower1')], [true, false]) // (and so is the bar of one that has to)
+  Object.assign(v, { charge: RULES.battery, at: 'pod' })
+  assert.equal(pale(one('spot1')), false) // (this one only waits)
+  Object.assign(v, { charge: RULES.battery / 5, at: 'store' })
+  // those that are on the field are not on the plan. On their way they are on the road, between the gate and their pod
+  const tug = (key) => plan(sim, 0).find((p) => p.group === 'tugs' && p.key === key), mid = (key) => { const [x0, , x1] = frame(one(key)); return (x0 + x1) / 2 }
+  assert.deepEqual([tug('mower0'), tug('sower0'), tug('mower1').at], [undefined, undefined, [mid('pod-mower1'), 190.5]])
+  for (const home of [true, false]) {
+    const way = [0.01, 0.3, 0.6, 0.9].map((pod) => { Object.assign(a, { home, pod }); return tug('mower0') })
+    way.forEach(({ at: [x, y], svg, big }, i) => { assert.ok(x <= 632 && x > mid('pod-mower0') - 1 && y >= y0 && y <= 191 && big > 0 && big <= 1 && svg.includes('scale(-1 1)') === home, `${x} ${y} ${big}`); if (i) assert.ok(x <= way[i - 1].at[0]) })
+  }
+  Object.assign(a, { home: true, pod: 0 })
+  assert.equal(tug('mower0'), undefined)
+  assert.notEqual((Object.assign(c, { home: true, pod: 1 }), tug('sower0').svg), tug('mower1').svg)
+  assert.equal(aboutPlanet(sim, 0, 'pods').name, 'Pods of the mowing and sowing bots')
+  Object.assign(b, { low: true }); sim.S.tune.bots = 1; sim.S.research.botuse = 0
+  assert.equal(aboutPlanet(sim, 0, 'pods').more, '1 charging and 2 waiting. A full battery lasts for 5 min of work')
+  P.energy = 0
+  assert.match(aboutPlanet(sim, 0, 'pods').more, / There is no energy here, so the pods only make a little themselves$/)
+  P.energy = 500
+  assert.match(aboutPlanet(sim, 0, 'utility').more, /^1 charging and 1 waiting. 2 for the furnaces$/)
 })
 
 test('a utility bot says what it is at', () => {
@@ -455,13 +542,16 @@ test('a utility bot says what it is at', () => {
   assert.equal(say({ to: 'ships' }), 'Waiting for a conveyor ship that needs it')
   P.favour = 'save'
   assert.equal(say({ auto: true }), 'Waiting for a conveyor ship that needs it')
-  assert.deepEqual([[0.2, load], [2.7, null]].map(([x, load]) => say({ x, load, job: { to: 'furnace' } })), ['Taking 40 Ryegrass to the furnace', 'On its way back'])
-  assert.deepEqual([say(ship('load', 0.2, load)), say(ship('load', 1.2, load)), say(ship('load', 2.2))], ['Taking 40 Ryegrass to hauler 1', 'Loading hauler 1', 'On its way back'])
+  assert.deepEqual([-0.2, 0.2].map((x) => say({ x, load, job: { to: 'furnace' } })), ['Fetching 40 Ryegrass for the furnace', 'Taking 40 Ryegrass to the furnace'])
+  assert.deepEqual([-0.2, 0.2, 1.2, 2.2].map((x) => say(ship('load', x, load))), ['Fetching 40 Ryegrass for hauler 1', 'Taking 40 Ryegrass to hauler 1', 'Loading hauler 1', 'Bringing 40 Ryegrass back'])
   assert.deepEqual([say(ship('unload', 0.2)), say(ship('unload', 1.2, load)), say(ship('unload', 2.2, load))], ['On its way to hauler 1', 'Unloading hauler 1', 'Bringing 40 Ryegrass from hauler 1'])
-  assert.equal(say(ship('fuel', 1.2)), 'Refuelling hauler 1')
+  assert.deepEqual([-0.2, 1.2, 2.2].map((x) => say(ship('fuel', x, { ...empty(), energy: 300 }))), ['Fetching 300 energy for hauler 1', 'Refuelling hauler 1', 'Bringing 300 energy back'])
+  assert.deepEqual(['store', 'pod'].map((at) => say({ at, low: true, charge: RULES.battery / 4 })), ['On its way to its pod to charge', 'Charging, 25% so far'])
+  P.energy = 0
+  assert.equal(say({ low: true, charge: 0 }), 'Charging, 0% so far. There is no energy, so its pod makes a little itself')
   P.bots.utility = [hand(true), hand(true), hand(false, 'extractor'), hand(false, 'ships')]
   P.favour = 'furnace'
-  assert.equal(aboutPlanet(sim, 0, 'utility').more, '2 on auto, energy first; 1 for the extractors; 1 for conveyor ships')
+  assert.equal(aboutPlanet(sim, 0, 'utility').more, '4 waiting. 2 on auto, energy first; 1 for the extractors; 1 for conveyor ships')
 })
 
 test('a conveyor ship that is not flying stands in a port of its own, leaves it downwards when it takes off, and the next one backs in there', () => {

@@ -564,6 +564,7 @@ export function createFields(renderer, rock) {
     frothed = true
     for (let i = 0; i < 96; i++) { frothMat.uniforms.uZ.value = (i + 0.5) / 96; bake(frothMat, frothRT, null, i) }
   }
+  let topsOf = null // (whose tops are drawn: the Exotic Beach's or the Exotic Ice's)
   // move to another map's stretch of country: its own hills (kind 0) or dunes (1) and painted masses
   function setLand(x, z, P, kind = 0) {
     land.x = x; land.z = z; land.kind = kind; land.bare = [-100, -99]
@@ -584,7 +585,7 @@ export function createFields(renderer, rock) {
       const b = basalt.open()
       COLU.uShoreP.value = b.planTex
       COLU.uSwT.value = b.wayTex
-      if (topsRT.width < COL.TOPN) { topsRT.setSize(COL.TOPN, COL.TOPN); bakeColumns(1, topsRT) }
+      if (topsRT.width < COL.TOPN || topsOf !== b) { topsOf = b; topsRT.setSize(COL.TOPN, COL.TOPN); bakeColumns(1, topsRT) }
       for (const r of swashRT) { r.setSize(SWASHN, SWASHN); clearRT(r) }
       bakeFroth()
     } else if (topsRT.width > 4) for (const r of [topsRT, ...swashRT]) r.setSize(4, 4)

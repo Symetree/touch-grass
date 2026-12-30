@@ -19,7 +19,7 @@ const ramp = (key, name, more = {}) => ({ type: 'ramp', key, name, redo: 'live',
 const section = (name, rows, more = {}) => ({ name, rows, ...more })
 
 const PAINT = { redo: 'paint' }, BLADES = { redo: 'blades' }
-const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach', 'basalt'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach', 'basalt'], RAINS = ['meadow', 'desert', ...WATER, 'beach', 'basalt']
+const DUSTY = ['desert', 'volcano', 'exotic', 'pink', 'beach', 'basalt', 'ice'], WATER = ['marsh', 'stream'], WATERS = [...WATER, 'pink'], SEAS = [...WATERS, 'beach', 'basalt', 'ice'], RAINS = ['meadow', 'desert', ...WATER, 'beach', 'basalt']
 const leaves = (P, map) => map === 'meadow' && P.clouds.mode === 'leaves', clouds = (P, map) => !leaves(P, map)
 const grasses = Object.fromEntries(SPECIES.filter(built).map((s) => [s.name, s.key]))
 const LOOKS = { natural: 'natural', painted: 'painted' }
@@ -234,6 +234,18 @@ export const TABS = [
       num('basalt.dries', 'Dries after a wave', 5, 200, 1, 's', { tip: 'in clear sun' }),
       num('basalt.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
     ], { maps: ['basalt'] }),
+    // the Exotic Ice
+    section('Ice and sea', [
+      num('ice.surf', 'Waves', 0, 1.6, 0.01, '×', { tip: 'how high the swell stands, beside what the weather makes of it' }),
+      num('ice.foam', 'Foam', 0, 1.6, 0.01, '×'),
+      num('ice.absorb', 'Murkiness', 0.2, 3, 0.01, '×', { tip: 'how soon the foot of the ice is lost in the deep' }),
+      num('ice.shafts', 'Light shafts', 0, 1.6, 0.01, '×', { tip: 'the sun standing in the deep in beams' }),
+      num('ice.fish', 'Fish', 0, 3, 0.05, '×', { tip: 'how often a few come by; 0 keeps them away' }),
+      num('ice.glow', 'Glow by night', 0, 2, 0.01, '×', { tip: 'the light the sea gives off after dark where it is stirred' }),
+      num('ice.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how far it closes over the snow' }),
+      num('ice.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
+      num('ice.sunAz', 'Noon direction', 0, 360, 1, '°', { tip: 'where its sun stands at midday' }),
+    ], { maps: ['ice'] }),
     // the Stream, and the water it shares with the Marsh (and, some of it, with the Exotic Stream)
     section('Current', [
       num('stream.flow', 'Speed', 0, 2.5, 0.01, '×'),
@@ -377,7 +389,7 @@ export const TABS = [
     section('Sun and moon', [
       flip('tod.on', 'Time of day', { redo: 'lut', tip: 'off: always midday, in the colours above' }),
       num('tod.speed', 'Hours a minute', 0, 12, 0.1, '', { tip: 'how fast the day runs; 0 holds the hour' }),
-      num('light.sunAz', 'Noon direction', 0, 360, 1, '°', { when: (P, map) => map !== 'exotic' }), // (the Exotic Dunes have one of their own)
+      num('light.sunAz', 'Noon direction', 0, 360, 1, '°', { when: (P, map) => map !== 'exotic' && map !== 'ice' }), // (the Exotic Dunes have one of their own)
       num('light.sunEl', 'Noon height', 5, 85, 1, '°'),
       num('light.moonEl', 'Moon height', 10, 60, 1, '°', { tip: 'at midnight' }),
     ]),

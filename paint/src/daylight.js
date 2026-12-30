@@ -523,6 +523,14 @@ export const SURF = [
   { key: 'storm', name: 'storm', sun: 0.26, haze: 0.65, wind: 2.2, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0.3, bury: 0.3, rain: 1, surf: 1 },
 ]
 
+// The Exotic Ice's weather: the Exotic Beach's, with a slower sea and snow for its rain (fall, skim: as the Snowfield's)
+export const FROST = [
+  { key: 'calm', name: 'calm', sun: 1, haze: 0, wind: 0.35, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.15, rain: 0, surf: 0, fall: 0, skim: 0 },
+  { key: 'breezy', name: 'breezy', sun: 1, haze: 0.03, wind: 0.9, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.2, rain: 0, surf: 0.12, fall: 0, skim: 0.06 },
+  { key: 'snowfall', name: 'snowfall', sun: 0.5, haze: 0.3, wind: 0.8, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.25, rain: 0, surf: 0.18, fall: 0.5, skim: 0.1 },
+  { key: 'blizzard', name: 'blizzard', sun: 0.22, haze: 0.8, wind: 2.2, drift: 0, grains: 0, lift: 0, shimmer: 0, fill: 0, bury: 0.3, rain: 0, surf: 0.55, fall: 1.2, skim: 0.5 },
+]
+
 // ---- colour in OKLab, so blends between keys stay clean instead of going muddy ----------------------
 const hexRgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255) }
 const rgbHex = (c) => '#' + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')
@@ -785,3 +793,20 @@ export const clock = (hour) => {
   const m = Math.floor((((hour % 24) + 24) % 24) * 60 + 1e-6)
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
+
+// The Exotic Ice (P.ice): in the Beach's light and air. cover is its snow, cobalt in the shade up to white; hot the ice itself, from a cobalt through turquoise to
+// pale aqua; rose what of it lies under water; water the sea's, navy to turquoise. (A first layout: midday's are set by hand, from the references, and the other
+// hours' made from them: how light, how strong, and how far toward which hue.)
+const ICE_NOON = {
+  cover: ['#2c4f86', '#4470a6', '#6592c2', '#8db4d8', '#b3d0e6', '#d5e6f0', '#eff6f8', '#ffffff'], hot: ['#0b3f70', '#0f5f92', '#1a86ad', '#35abc0', '#66c9cf', '#9ddfdf', '#cdf0ed', '#f0fcfa'],
+  rose: ['#06304e', '#0a4a68', '#0f6f86', '#1b9aa4', '#3fc0bd', '#76dbd0', '#aeeee2', '#dcfbf2'], water: ['#053350', '#074a68', '#0a637e', '#0f7e92', '#1f9da5', '#4bbfbc', '#93dad0', '#e6f8f3'],
+}
+const HOURS = { night: [0.5, 0.75, -0.005, -0.03], 'first light': [0.8, 0.7, 0.014, -0.012], 'morning gold': [0.97, 0.85, 0.012, 0.026], midday: [1, 1, 0, 0], 'evening gold': [0.96, 0.85, 0.018, 0.034], sunset: [0.88, 0.85, 0.034, 0.014], afterglow: [0.76, 0.8, 0.03, -0.014], 'blue hour': [0.62, 0.85, 0.002, -0.03] }
+export const ICE = COAST.map((k) => {
+  // (the light's hue on what it falls on: hardly any in the shade)
+  const [l, c, a, b] = HOURS[k.name], at = (row) => ICE_NOON[row].map((hex, i) => { const o = oklab(hex), w = 0.25 + (0.75 * i) / 7; return fromOklab([o[0] * l, o[1] * c + a * w, o[2] * c + b * w]) })
+  return { ...k, cover: at('cover'), hot: at('hot'), rose: at('rose'), water: at('water'), ownGrass: true }
+})
+// its grass: the hour's, under hoarfrost: slate-teal at the foot, pale straw and white at the tips
+const HOAR = ['#26434c', '#3d5f65', '#5c7f7f', '#86a3a2', '#aec3bf', '#cfdcd6', '#e8efec', '#fbfdfc'].map((c) => oklab(c))
+export const frosted = (palette) => palette.map((c, i) => { const [L, a, b] = oklab(c), h = HOAR[i], dark = Math.min(1, oklab(palette[7])[0] / 0.95); return fromOklab([0.25 * L + 0.75 * h[0] * dark, 0.12 * a + 0.88 * h[1], 0.12 * b + 0.88 * h[2]]) })

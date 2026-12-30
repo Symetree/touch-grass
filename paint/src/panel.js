@@ -8,7 +8,7 @@ import { createPlayer } from './player.js'
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {} } catch { return {} } }
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
 const LOOKS = 'paint-presets-v1', PLACE = 'paint-panel-v1' // the saved looks; the tab and the sections left open
-const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream', beach: 'Beach', basalt: 'Exotic Beach', crag: 'Rocky Meadow', scree: 'Rocky Highland', falls: 'Rocky Falls', mesa: 'Rocky Dunes', frost: 'Rocky Snow' }
+const MAP_NAMES = { meadow: 'Meadow', snow: 'Snowfield', desert: 'Dunes', marsh: 'Marsh', stream: 'Stream', volcano: 'Volcano', exotic: 'Exotic Dunes', pink: 'Exotic Stream', beach: 'Beach', basalt: 'Exotic Beach', ice: 'Exotic Ice', crag: 'Rocky Meadow', scree: 'Rocky Highland', falls: 'Rocky Falls', mesa: 'Rocky Dunes', frost: 'Rocky Snow' }
 const named = (maps) => maps.filter((m) => !SHELVED.includes(m)).map((m) => MAP_NAMES[m])
 
 function make(tag, cls = '', html = '') {

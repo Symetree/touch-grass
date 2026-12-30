@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { ihash, tnoise, tfbm } from './fields.js'
 import { HEADLAND } from './shaders.js'
+import { buildIce } from './ice.js'
 
 // The Exotic Beach: a headland of basalt columns standing in deep water. A mound of them to one side of the middle steps down
 // into the sea all round, and a low causeway runs out from it the other way with the deep on both sides. (The plan as it is
@@ -84,10 +85,12 @@ export function lieAt(x, z) {
 }
 
 // ---- what is built from it, once ------------------------------------------------------------------------
+// (B: the one that is open. The Exotic Ice stands in the same sea: its ice is worked out in ice.js, and how the swell runs round it here)
 let B = null
+const made = {}
 export const basalt = {
   get built() { return B },
-  open() { return (B ??= build()) },
+  open(which = B?.name ?? 'basalt') { return (B = made[which] ??= Object.assign(which === 'ice' ? iced() : build(), { name: which })) },
 }
 
 // ---- the columns ---------------------------------------------------------------------------------------
@@ -299,9 +302,15 @@ function blur(a, n, r) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let s = 0; for (let k = -r; k <= r; k++) s += t[clamp(y + k, 0, n - 1) * n + x]; a[y * n + x] = s * w }
 }
 
+function iced() {
+  const t0 = performance.now(), n = COL.N, m = buildIce(n, COL.SIZE, blur), b = seaRound(m.plan, m.h, m.step, m)
+  b.hits = hitsOf(b)
+  b.ms = performance.now() - t0
+  return b
+}
 function build() {
   const t0 = performance.now(), n = COL.N, cellM = COL.SIZE / n
-  const plan = new Float32Array(n * n * 4), way = new Float32Array(n * n * 4), h = new Float32Array(n * n)
+  const plan = new Float32Array(n * n * 4), h = new Float32Array(n * n)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const k = j * n + i, l = lieAt((i + 0.5) * cellM - COL.SIZE / 2, (j + 0.5) * cellM - COL.SIZE / 2)
     h[k] = l[0]
@@ -313,8 +322,16 @@ function build() {
     const x = ((k % n) + 0.5) * cellM - COL.SIZE / 2, z = (Math.floor(k / n) + 0.5) * cellM - COL.SIZE / 2
     step[k] = h[k] < COL.LOW + 0.5 || Math.hypot(x, z) > COL.R - 1 ? h[k] : s.top[nearest(s, x, z)]
   }
+  const b = seaRound(plan, h, step, { sites: s, ...mesh(s) })
+  b.hits = hitsOf(b)
+  b.ms = performance.now() - t0
+  return b
+}
+// h: how high what stands in the sea lies, over the plan; step: the same, as a wave feels it; m: the rest of what is known of it
+function seaRound(plan, h, step, m) {
+  const n = COL.N, way = new Float32Array(n * n * 4)
   SWELL_WAYS.forEach((D, c) => {
-    const { off, left } = travel(D, step, n, cellM)
+    const { off, left } = travel(D, step, n, COL.SIZE / n)
     for (let k = 0; k < n * n; k++) {
       // (it stands up as it comes over the shelf)
       way[k * 4 + 2 * c] = off[k]
@@ -322,11 +339,7 @@ function build() {
     }
   })
   const tex = (data) => { const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t }
-  const m = mesh(s)
-  const b = { plan, way, planTex: tex(plan), wayTex: tex(way), sites: s, ...m, ms: 0 }
-  b.hits = hitsOf(b)
-  b.ms = performance.now() - t0
-  return b
+  return { ...m, plan, way, planTex: tex(plan), wayTex: tex(way), ms: 0 }
 }
 
 // ---- asked by the game ---------------------------------------------------------------------------------
@@ -340,6 +353,7 @@ export const planAt = (x, z, ch) => (B ? read(B.plan, x, z, ch) : 0)
 // how high the stone stands at (x, z): the top of the column there
 export function basaltH(x, z) {
   if (!B) return 0
+  if (B.heightAt) return B.heightAt(x, z)
   const k = nearest(B.sites, x, z)
   return k < 0 || B.sites.base[k] < COL.LOW || Math.hypot(B.sites.x[k], B.sites.z[k]) > COL.R ? COL.LOW - 2.5 : faceAt(B.sites, k, x, z)
 }

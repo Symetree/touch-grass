@@ -9650,6 +9650,102 @@ void main() {
 }
 `
 
+// The Exotic Ice's blocks (ice.js), as the Exotic Beach's stone is drawn (stoneVert). A floe bobs
+export const iceVert = /* glsl */ `
+in vec4 aCol;
+in vec2 aRim;
+in vec4 aIce;
+uniform float uTime;
+out vec3 vWP;
+out vec3 vN;
+out vec2 vRim;
+out vec2 vIce;
+flat out float vOwn;
+void main() {
+  vWP = position + vec3(0.0, aIce.z * sin(uTime * 1.1 + aIce.w), 0.0);
+  vN = normal;
+  vRim = aRim;
+  vIce = aIce.xy;
+  vOwn = aCol.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWP, 1.0);
+}
+`
+// Snow on whatever is level; on the sides ice, white where the light and the frost have it, and turquoise in its hollows, where the light comes through it, and toward
+// the water; under that it glows, and is lost in the deep. (A first layout: no shadow falls from it on the water yet, and nothing lies loose on it)
+export const iceFrag = FIELDS + SWELLS + TOPPED + /* glsl */ `
+uniform sampler2D uLut;
+uniform vec3 uBg;
+uniform vec4 uShade;
+uniform float uStoneRow, uTime;
+uniform vec2 uGroundOrigin;
+uniform float uGroundR;
+in vec3 vWP;
+in vec3 vN;
+in vec2 vRim; // x how far from the rim (m); y 1 on a side
+in vec2 vIce; // x how deep in a hollow, y how clear
+flat in float vOwn;
+out vec4 o;
+vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
+// how much of the sun gets to p, past the blocks that stand toward it
+float sunOn(vec3 p) {
+  vec2 d = normalize(uSunDir.xz + vec2(1e-5));
+  float rise = max(uSunDir.y / max(length(uSunDir.xz), 1e-3), 0.2), far = min(5.5 / rise, 11.0), s = 1.0;
+  int n = LOOP_N(uColT, 16);
+  for (int i = 0; i < n; i++) {
+    float f = (float(i) + 0.5) / 16.0, t = 0.05 + far * f * f;
+    s = min(s, 1.0 - smoothstep(-0.01, 0.04 + 0.08 * t, topAt(p.xz + d * t, log2(1.0 + t * 3.0)).r - p.y - rise * t));
+  }
+  return s;
+}
+float iceHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// hairline cracks: the sides of cells some 4 m wide, only some of them
+float cracksAt(vec2 p) {
+  p = p / 4.2 + 0.05 * (texture(uSandN, p * 0.12).rg - 0.5);
+  vec2 g = floor(p), a = vec2(0.0), ia = vec2(0.0);
+  float d1 = 9.0, e = 9.0, k = 0.0;
+  int n = LOOP_N(uColT, 9);
+  for (int i = 0; i < n; i++) { vec2 c = g + vec2(float(i % 3 - 1), float(i / 3 - 1)), q = c + 0.15 + 0.7 * vec2(iceHash(c), iceHash(c + 31.7)); float d = distance(p, q); if (d < d1) { d1 = d; a = q; ia = c; } }
+  for (int i = 0; i < n; i++) { vec2 c = g + vec2(float(i % 3 - 1), float(i / 3 - 1)), q = c + 0.15 + 0.7 * vec2(iceHash(c), iceHash(c + 31.7)); if (c == ia) continue; float d = dot(p - 0.5 * (a + q), normalize(a - q)); if (d < e) { e = d; k = iceHash(c + ia); } }
+  return (1.0 - smoothstep(0.003, 0.003 + 0.8 * fwidth(p.x) + 0.002, abs(e))) * step(0.62, k);
+}
+void main() {
+  vec2 xz = vWP.xz;
+  vec3 n = normalize(vN);
+  float y = vWP.y - uSwK.x, side = 1.0 - smoothstep(0.5, 0.8, n.y);
+  vec2 at = vec2(dot(xz, normalize(vec2(-n.z, n.x) + 1e-4)), vWP.y);
+  float big = texture(uSandN, xz * 0.043 + 0.67).g - 0.5, mid = texture(uSandN, mix(xz * 0.23, at * vec2(0.3, 0.09), side) + vOwn * 3.1).g - 0.5, fine = texture(uSandN, mix(xz, at * vec2(1.1, 0.4), side) * 0.7 + vOwn).r - 0.5;
+  float beds = texture(uSandN, vec2(at.x * 0.02 + vOwn, vWP.y * 0.42 + 0.03 * mid)).g - 0.5;
+  // ---- the light ----
+  float lit = dynAt(xz).g * sunOn(vWP + n * 0.05) * (1.0 - 0.75 * castShade(xz, 0.0) * uCastK.x * (1.0 - side)), sun = uSandW.x * uKey.x, nl = max(dot(n, uSunDir), 0.0), on = nl * mix(0.08, 1.0, lit * sun);
+  float pit = smoothstep(0.0, 1.6, topAt(xz + n.xz * 0.5, 5.0).r - vWP.y) * (1.0 - side) + 0.5 * side * smoothstep(1.5, 0.0, vWP.y) * smoothstep(0.5, 3.0, topAt(xz + n.xz * 1.6, 5.0).r - vWP.y);
+  float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos))) - brushRing(xz) * 0.2;
+  // (the wind has ribbed it, and here and there it has cracked without coming apart)
+  float drift = (texture(uSandN, vec2(dot(xz, vec2(0.906, 0.423)) * 0.05, dot(xz, vec2(-0.423, 0.906)) * 0.2) + 0.03 * mid).g - 0.5) * (1.0 - side), crack = 0.0;
+  if (side < 0.5 && y > 0.3) crack = cracksAt(xz) * (1.0 - side);
+  // ---- snow, and the ice under it ----
+  vec3 snow = rampAt(0.3 + 0.76 * on + 0.05 * n.y * uSandW.x + 0.1 * drift + 0.05 * mid + 0.12 * big - 0.16 * pit - 0.3 * crack - dim, uSnowC.y);
+  float hollow = clamp(vIce.x + 0.5 * mid, 0.0, 1.0), low = smoothstep(1.1, 0.1, y);
+  vec3 ice = rampAt(0.3 + 0.62 * on - 0.2 * hollow * (1.0 - 0.5 * on) + 0.2 * beds + 0.1 * mid + 0.05 * fine + 0.14 * low - 0.14 * pit - dim, uStoneRow);
+  float crust = clamp(0.42 + 1.0 * on - 0.72 * hollow + 0.7 * mid + 0.5 * beds - 0.55 * low, 0.0, 0.92);
+  // (drifts of snow hang on a little way down from the rim)
+  crust = max(crust, smoothstep(0.32, 0.05, vRim.x + 0.5 * mid + 0.2 * fine) * vRim.y * 0.9);
+  float bare = max(side, 0.0);
+  vec3 c = mix(snow, mix(ice, snow, crust * (1.0 - vIce.y)), max(bare, 0.85 * vIce.y));
+  // ---- the waterline: wet, and bright just over it, where the water throws the light back ----
+  float now = swellAt(xz), under = smoothstep(0.02, -0.02, vWP.y - now), wet = smoothstep(0.3, 0.02, vWP.y - now + 0.12 * mid) * side;
+  c = mix(c, rampAt(0.62 + 0.3 * on + 0.1 * mid - dim, uStoneRow), 0.6 * wet);
+  vec3 deep = rampAt(0.86 + 0.16 * mid + 0.14 * big - 0.95 * smoothstep(-0.05, -1.5, y) + 0.12 * on, uOasisK.y);
+  c = mix(c, deep, max(under, smoothstep(0.03, -0.05, y)));
+  // ---- where grass grows: the ground about its feet ----
+  vec4 cv = coverAt(xz, vec3(0.0, 1.0, 0.0));
+  float close = smoothstep(uSandK.x - 0.12, uSandK.x + 0.3, cv.r) * (1.0 - side) * smoothstep(0.1, 0.3, y);
+  c = mix(c, rampAt(0.34 + 0.2 * lit * sun + 0.2 * mid - dim, 0.0), 0.55 * close);
+  c *= mix(vec3(1.0), skyLit(n, lit), 0.4);
+  float edge = smoothstep(0.9, 1.0, length(xz - uGroundOrigin) / uGroundR), fog = max(fogAt(vWP), edge);
+  o = vec4(mix(c, uBg, fog), 0.0); // (0: as stoneFrag's)
+}
+`
+
 // The deep sea (P.basalt). It is a surface that really stands up and sinks, so where a ray meets it is found along the ray; under it the columns go down out of
 // sight, their weed bright just below the surface, then green, then lost in the dark. Its foam and its milk are where the swell has beaten it (swashFrag)
 // Its fish (fish.js): dark shapes under the water, a shade below the deep's own dark at every hour. One that leans over in a turn shows its flank, which is pale.

@@ -109,6 +109,8 @@ PLACES.basalt = {
   air: (s) => ({ basalt: (1 - 0.4 * smooth(0.5, 1, s.surf)) * (1 - 0.35 * s.wet), surf: 0.1 + 0.95 * smooth(0.12, 1, s.surf), wind: 0.4 * s.breeze * (1 - s.storm) * (1 - 0.5 * s.wet), gale: 0.3 * s.storm }),
   calls: (s) => ({ gull: 0.7 * (1 - s.night) * s.dry * (1 - s.storm) }),
 }
+// (the Exotic Ice: the same sea, with more wind over it. A stand-in: it has no recordings of its own yet)
+PLACES.ice = { air: (s) => ({ ...PLACES.basalt.air(s), wind: 0.6 * s.breeze * (1 - s.storm) }), calls: PLACES.basalt.calls }
 const placeOf = (map) => PLACES[map] ?? PLACES.meadow
 
 // what is to be heard now: { layer: how loud (0 .. 1 of its full, less where there would be too much of everything) }

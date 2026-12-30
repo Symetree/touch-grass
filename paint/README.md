@@ -25,7 +25,7 @@ npm run dev          # http://localhost:5190   (or preview "paint" from .claude/
 | hover | blades part around the cursor and spring back once it passes; the cursor lifts off the grass while the view turns or zooms, and settles back once it stops |
 | time slider, `T` | set the hour; `T` (or ▶) lets the day run, a day in 12 minutes (6 at 2× speed, 3 at 4×, 1.5 at 8×) |
 | `F` (or **Speed**) | world speed 1× → 2× → 4× → 8× → 1×: wind, cloud shadows, godrays, regrowth, growth, clippings and a running day all speed up; the camera, the cursor and its push, and the frame pacing stay real-time |
-| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Rocky Meadow → the Rocky Highland → the Rocky Falls → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=crag`, `?map=scree`, `?map=falls`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
+| `M` (or the **Map** list) | the summer Meadow → the winter Snowfield → the Dunes → the Marsh → the Stream → the Volcano → the Exotic Stream → the Beach → the Exotic Beach → the Exotic Ice → the Rocky Meadow → the Rocky Highland → the Rocky Falls → the Rocky Dunes → the Rocky Snow → back (`?map=snow`, `?map=desert`, `?map=marsh`, `?map=stream`, `?map=volcano`, `?map=pink`, `?map=beach`, `?map=basalt`, `?map=ice`, `?map=crag`, `?map=scree`, `?map=falls`, `?map=mesa` or `?map=frost` opens straight into one); each visit starts the field afresh |
 | the **Weather** list | Meadow: clear → drizzle → light rain → steady rain → downpour, the grass drying after. Snowfield: clear → flurries → snowfall → blizzard, the snow cover easing toward what each leaves. Dunes: calm → breezy → dust haze → sandstorm → drizzle → rain → downpour (the rains fill puddles in the low ground, more and larger the heavier it falls; they dry after). Marsh and Stream: after rain → drizzle → steady rain → downpour, the water rising and falling with it (and the Stream running faster). Volcano: calm → drifting ash → ashfall → eruption. Exotic Stream: calm → breezy → pink haze → salt storm. Beach and Exotic Beach: calm → breezy → passing shower → storm, the waves rising with it. The four rocky maps: those of the Meadow, the Snowfield or the Dunes, whichever they are like |
 | left-drag on the Dunes | rakes: cuts the dune grass and presses a groove the wind fills back in |
 | left-drag on the Volcano | rakes its ash in the same way; over the magma it tears the crust, which closes again within a minute |
@@ -1993,6 +1993,21 @@ For stills: `__paint.setMap('basalt')` and `__paint.weather(key, settle)`; `__pa
 lies there, smoothly (0), how far out from its edge that is (1), and how well grass grows (2);
 `__paint.swellAt(x, z, dt)`: how high the sea stands there, `dt` s from now; `__paint.fish`: its `shoals` and `list`, and
 `clear()`.
+
+## The Exotic Ice (an eleventh map, a first layout)
+**Map** (`M`), or `?map=ice`: a shelf of ice broken up in deep turquoise water, with great walls of it behind. **It is laid out and can be played; it is not polished**, and its layout is to
+be judged first.
+
+- *How it lies* (`SLABS` in `ice.js`: one line of numbers to a block): one large shelf with bays, which the middle stands on the right end of; plates that have broken off it, smaller the further
+  out; two walls in tiers behind, 4 to 6 m high, with a cove between them; a peaked berg to the right, a shard of old clear ice, blocks heaved up along the shelf's edge, more bergs round
+  the other sides, and up to 58 small floes that bob. What is higher stands further out, so the middle is seen over it from every side.
+- *Each block is one skin* (`skin`): its top, its side with hollows and ledges in it, the notch the waves have eaten at the waterline, and its foot under water.
+- *The sea* is the Exotic Beach's, slower: `basalt.js` opens either map, and works out how the swell runs round it (`seaRound`). So is all that goes with it: foam, fish, light shafts, the glow by night.
+- *Its look* is `iceFrag`, on ramps of its own (`ICE` in daylight.js: midday's are set by hand, the other hours' made from them). Its grass is Fescue under hoarfrost (`frosted`).
+- *Weather* (`FROST`): calm, breezy, snowfall, blizzard. The camera stands half as far back again as on the other maps (`farther`).
+
+**Not done:** the snow can't be brushed off, and doesn't deepen as it falls; the blocks throw no shadow on the water; its sounds are the Exotic Beach's, for now; the hours besides midday are not
+tuned by eye; its frame time has not been measured. `icetest.mjs` tests what there is.
 
 ## The rocky maps
 Five stretches of rocky, hilly country, last in the map list (`M`). The Rocky Falls and the Rocky Dunes are polished; the others are laid out and can be played, and their

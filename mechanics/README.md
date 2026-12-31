@@ -1,8 +1,8 @@
 # Mechanics
 
-A small, flat tool for trying the game's economy, mechanics and research, without the look. It shares no code with `paint/` or
-`proto/`; the grasses' names, energy and relative growth times are those of `paint/src/species.js` (energy from the
-`game-mechanics` branch).
+A small, flat tool for trying the game's economy, mechanics and research, without the look. The songs, the sounds and what plays them are
+the files of `paint/` themselves; apart from that it shares no code with `paint/` or `proto/`. The grasses' names, energy and relative
+growth times are those of `paint/src/species.js` (energy from the `game-mechanics` branch).
 
 ```
 npm install
@@ -24,8 +24,33 @@ npm run pace     # a simulated player goes through the progression, and prints w
 | `src/planet.js`, `src/ship.js`, `src/map.js`, `src/draw.js` | what the three windows over the field show and say, as plain SVG, and the shapes they share |
 | `src/spots.js` | which window stands where |
 | `src/main.js`, `src/windows.js`, `src/build.js`, `src/research.js`, `src/utilities.js`, `src/conveyors.js`, `src/page.js` | the page: the header and the tabs, the windows, the four large tabs (with the research window), and what all of them share |
+| `src/menu.js`, `src/orb.js`, `src/town.js`, `src/beat.js` | the main menu, the turning planets in it, what stands on them, and the beat that its stars pulse to |
+| `src/audio.js`, `src/air.js`, `src/player.js` | what is heard and how loud, what the ambience is told of a planet's hour and weather, and the Sound tab. `vite.config.js` lets the page have the files in `paint/` |
 | `src/field.js`, `src/glyphs.js`, `src/icons.js`, `src/format.js`, `src/style.css` | the grid, each grass's mark, the line icons, how numbers are written, the look |
 | `scripts/pace.mjs` | the simulated player: `npm run pace -- --hours 2 --seed 3 --hands 0.3 --tune cost=2,growth=0.5` |
+
+## The main menu
+
+The page opens with it: the planet you are on, with its own mark all over it, two more behind it, your ship as far as you have built it, and conveyor ships on their way. On the
+edges of all three stand a few plain silos, docking ports, domes, solar panels and bots (`src/town.js`: what each looks like; `FAR` and `NEAREST` in `src/menu.js`: which, and how many).
+**Start** (or Enter) goes down to the field. The run stands still while the menu is open. **Menu**, beside the tabs, goes back to it.
+
+## Music and sound
+
+The menu has a song of its own, the one with "Main Theme" in its name, round and round, twice as loud as songs are in the game (`LOUDER` in `src/audio.js`). As you start it dies
+away, and after the usual quiet the others follow, shuffled. Browsers keep a page silent until the first click or key, so on some the theme only begins with that; if that was the
+click on Start, it plays on once in the game.
+
+The stars of the menu are its light show: all of them swell with each kick drum, and with each snare one bank of them flares up, by turns. Where the song has no drums they only
+rise and fall a little with how loud it is. `src/beat.js` finds the drums in the file itself as the page opens, so another theme needs nothing but its file. If your system asks for
+less motion, they stand still.
+
+On a planet you hear its air, its weather and its hour, as on the same map in `paint/`, and in flight the ship's engine. Mowing and sowing have each grass's own sound, and the
+buttons theirs. The bar on top shows the song that is playing, or in the quiet the one to come; a click on it opens the **Sound** tab. That has the player with all songs, and
+how loud everything is, which is kept in this browser apart from the run.
+
+Songs are the files in `paint/music`, and sounds those in `paint/sounds` (its README says what each is for): put one there, take one away or put another in its place, and the
+tool follows.
 
 ## The loop
 
@@ -187,7 +212,7 @@ In a narrow window they stand one over the other, and the page scrolls.
 **Mow** and **Sow** are at the top left, as in `paint/`; the grasses to sow are in a bar under the field while sowing, and a grass is unlocked
 there.
 
-Keys: M mow, S (held) sow, space pause, 1 to 4 speed, ← and → the planets in the Utilities window, Escape closes the research window.
+Keys: Enter starts from the menu, M mow, S (held) sow, space pause, 1 to 4 speed, ← and → the planets in the Utilities window, Escape closes the research window.
 
 ## Dev mode
 
@@ -200,6 +225,6 @@ long as ever; the speeds at the top go up to 60×. The **Shortcuts** below it sk
 
 A new grass, element, find, planet or upgrade is a line in `data.js` (a grass also needs a mark in `glyphs.js`). Research that does
 something new needs its rule in `sim.js`; its place in the tree follows from what it `needs` and from the order of the list, and a new main branch is named in
-`COLUMNS` in `tree.js`. A new building is a line in `BASE`, its rule, and its lot and look in `planet.js`; a new kind of conveyor ship a line in `SHIPS`, with its
+`COLUMNS` in `tree.js`. A new weather needs its wind and rain in `WEATHERS` in `air.js`, and a planet that is no map of `paint/` the one that it sounds like, in `PLACE` there. A new building is a line in `BASE`, its rule, and its lot and look in `planet.js`; a new kind of conveyor ship a line in `SHIPS`, with its
 own upgrades, and one in `BUILD`, and its look in `draw.js`. A test fails for anything that can be built or researched and changes
 none of the drawings.

@@ -7,6 +7,9 @@ import { build } from './build.js'
 import { utilities, mates } from './utilities.js'
 import { conveyors } from './conveyors.js'
 import { research, lab, pick, studied } from './research.js'
+import { player, playing } from './player.js'
+import { hand, hear, keys, lights, menuSong, music, sound } from './audio.js'
+import { createMenu } from './menu.js'
 import { num, small, rate, clock, total, many } from './format.js'
 import { icon, feedIcon } from './glyphs.js'
 import { line } from './icons.js'
@@ -24,19 +27,21 @@ const setSpeed = (x) => { speed = x; game.paused = false; refresh() }
 const MACHINES = { furnace: 'Furnace', extractor: 'Extractor' }
 const share = (b) => (b ? `${((100 * b.done) / b.n).toFixed(1)}%` : '0%')
 const stalled = (m) => m === 'extractor' && S().extractor.length > 0 && S().energy < 0.05 && !S().dev
+// (data-act and data-sp: which sound a button has, ../../paint/src/uisounds.js)
 const header = h('header', { class: 'plate' },
   h('div', { class: 'tools', role: 'group', 'aria-label': 'Tool' },
-    h('button', { type: 'button', title: 'Mow by dragging over the field (M)', 'aria-pressed': () => String(!sowing()), onclick: () => setSow(false) }, line('scissors', 26), 'Mow'),
-    h('button', { type: 'button', title: 'Sow by dragging over the field (hold S)', 'aria-pressed': () => String(sowing()), 'aria-expanded': () => String(sowing()), onclick: () => setSow(!sowOn) }, line('sprout', 26), 'Sow')),
+    h('button', { type: 'button', title: 'Mow by dragging over the field (M)', 'data-act': 'mow', 'aria-pressed': () => String(!sowing()), onclick: () => setSow(false) }, line('scissors', 26), 'Mow'),
+    h('button', { type: 'button', title: 'Sow by dragging over the field (hold S)', 'data-act': 'sow', class: () => (sowing() ? 'on' : ''), 'aria-pressed': () => String(sowing()), 'aria-expanded': () => String(sowing()), onclick: () => setSow(!sowOn) }, line('sprout', 26), 'Sow')),
   h('div', { class: 'where' },
     h('div', {}, h('h1', {}, () => PLANETS[S().at].name),
       h('p', {}, () => (S().travel ? `In flight, landing in ${clock(S().travel.left)}` : `${sim().clock(S().at).phase}, ${sim().weather(S().at).name.toLowerCase()}`))),
     h('button', { type: 'button', class: 'dev', hidden: () => !S().dev, title: 'Everything is free and done at once. Switch it off in the Tuning tab', onclick: () => game.go('Tuning', 'dev') }, 'Dev mode'),
+    playing,
     h('span', { class: 'badge', title: 'Planet number' }, () => S().at + 1)),
   h('div', { class: 'time' },
     h('div', { class: 'group', role: 'group', 'aria-label': 'Speed' },
-      h('button', { type: 'button', title: 'Pause (space)', 'aria-label': 'Pause', 'aria-pressed': () => String(game.paused), onclick: () => { game.paused = !game.paused; refresh() } }, line('pause', 15)),
-      [1, 4, 16, 60].map((x, i) => button(`${x}×`, () => setSpeed(x), { 'aria-pressed': () => String(!game.paused && speed === x), title: `Speed (${i + 1})` }))),
+      h('button', { type: 'button', title: 'Pause (space)', 'aria-label': 'Pause', 'data-act': 'play', 'data-icon': () => String(!game.paused), 'aria-pressed': () => String(game.paused), onclick: () => { game.paused = !game.paused; refresh() } }, line('pause', 15)),
+      [1, 4, 16, 60].map((x, i) => button(`${x}×`, () => setSpeed(x), { 'aria-pressed': () => String(!game.paused && speed === x), title: `Speed (${i + 1})`, 'data-act': 'speed' }))),
     h('p', {}, () => `${game.paused ? 'Paused at' : 'Run time'} ${time(S().t)}`)),
   h('div', { class: 'energy' }, h('b', {}, () => stocked(S().energy)), h('span', {}, () => (S().energy < 0.05 && !S().dev ? 'No energy, machines wait' : `energy, ${rate(sim().net())} a second`))),
   h('div', { class: 'strip' }, Object.entries(ELEMENTS).map(([k, e]) => h('span', { title: `${e.name}, ${e.kind}` }, h('b', {}, k), ' ', () => num(S().el[k]))),
@@ -48,18 +53,18 @@ const header = h('header', { class: 'plate' },
 // ---- the field, and under it the grasses to sow while you do, or what you point at -------------------------------------------------
 const box = h('div', { class: 'box' }, h('div', { class: 'flight', hidden: () => !S().travel, style: () => (S().travel ? `--done: ${(100 * (1 - S().travel.left / S().travel.time)).toFixed(1)}%` : '') },
   h('h2', {}, () => (S().travel ? `On the way to ${PLANETS[S().at].name}` : '')), h('p', {}, () => (S().travel ? `Landing in ${clock(S().travel.left)}` : ''))))
-const field = createField(box, sim, tool)
+const field = createField(box, sim, tool, hand)
 const ripeFor = (k) => S().unlocked[k] || sim().has(sim().unlockCost(k))
 const seeds = h('div', { class: 'seeds', role: 'group', 'aria-label': 'What to sow', hidden: () => !sowing() },
   h('button', {
-    type: 'button', hidden: () => !S().built.composter && S().fertilizer < 1, 'aria-label': 'Fertilizer', 'aria-pressed': () => String(S().armed === 'fertilizer'),
+    type: 'button', hidden: () => !S().built.composter && S().fertilizer < 1, 'aria-label': 'Fertilizer', 'data-sp': 'fertilizer', 'aria-pressed': () => String(S().armed === 'fertilizer'),
     title: () => `Fertilizer. One for each cell, which then grows ${sim().feedPower()} times as fast for ${sim().feeds()} growths`,
     onclick: () => { S().armed = 'fertilizer'; sowOn = true; refresh() },
   }, feedIcon(22), h('span', {}, () => stocked(S().fertilizer))),
   KEYS.map((k) => {
     const sp = SPECIES[k], home = sp.home && PLANETS.filter((_, p) => GROWS[p].includes(k)).map((pl) => pl.name).join(', ')
     return h('button', {
-      type: 'button', hidden: () => !seen(k), disabled: () => !ripeFor(k), 'aria-label': sp.name, 'aria-pressed': () => String(!!S().unlocked[k] && S().armed === k),
+      type: 'button', hidden: () => !seen(k), disabled: () => !ripeFor(k), 'aria-label': sp.name, 'data-sp': k, 'aria-pressed': () => String(!!S().unlocked[k] && S().armed === k),
       title: () => `${sp.name}. ${RARITY[sp.rarity]}${home ? `, at home on ${home}` : ''}${S().unlocked[k] ? '' : `. Unlocking takes ${sim().unlockCost(k).seeds[k]} of its seed`}`,
       onclick: () => { if (S().unlocked[k] || sim().unlock(k)) { S().armed = k; sowOn = true } refresh() },
     }, icon(k, 22), h('span', {}, () => (S().unlocked[k] ? stocked(S().seeds[k]) : ripeFor(k) ? 'Unlock' : `${num(S().seeds[k])}/${sim().unlockCost(k).seeds[k]}`)))
@@ -170,9 +175,9 @@ const tuning = [
 ]
 
 const left = (t, s = Math.ceil(t)) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` // (short, for the tab)
-const TABS = { Build: build, Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Utilities: utilities, Conveyors: conveyors, Research: research, Planets: planets, Tuning: tuning }
+const TABS = { Build: build, Furnace: furnace, Extractor: extractor, Composter: composter, Ship: ship, Utilities: utilities, Conveyors: conveyors, Research: research, Planets: planets, Tuning: tuning, Sound: player }
 const tabs = h('aside', {},
-  h('nav', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(game.tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => game.go(t) }, t, t === 'Research' ? h('small', { hidden: () => !S().lab }, () => (S().lab ? left(sim().researchTime(S().lab.id)) : '')) : null))),
+  h('nav', {}, h('div', { role: 'tablist' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t}`, 'aria-controls': `panel-${t}`, 'aria-selected': () => String(game.tab === t), style: () => (t === 'Research' ? studied() : t === 'Composter' ? `--done: ${share(S().composter[0])}` : ''), onclick: () => game.go(t) }, t, t === 'Research' ? h('small', { hidden: () => !S().lab }, () => (S().lab ? left(sim().researchTime(S().lab.id)) : '')) : null))), h('button', { type: 'button', title: 'Back to the main menu. The run waits until you start again', onclick: () => toMenu() }, 'Menu')),
   Object.entries(TABS).map(([t, kids]) => h('div', { class: 'panel', role: 'tabpanel', id: `panel-${t}`, 'aria-labelledby': `tab-${t}`, hidden: () => game.tab !== t }, kids)))
 
 // opens a tab, and shows one of its rows: where the thing pointed at is built or upgraded
@@ -189,19 +194,31 @@ game.go = (to, id) => {
 
 game.close = () => { game.go(game.was); document.getElementById(`tab-${game.tab}`).focus({ preventScroll: true }) }
 
-document.getElementById('app').append(header, h('main', {}, h('div', { class: 'stage' }, windows, box), h('div', { class: 'foot' }, seeds, h('p', { class: 'cell' }, cell))), tabs, lab)
+const app = document.getElementById('app')
+app.append(header, h('main', {}, h('div', { class: 'stage' }, windows, box), h('div', { class: 'foot' }, seeds, h('p', { class: 'cell' }, cell))), tabs, lab)
 always(drawWindows)
+
+// the main menu, which the page begins with. The run waits while it is open
+const menu = (game.menu = createMenu(sim, () => { app.inert = false; menuSong(false); refresh() }))
+document.body.append(menu.el)
+function toMenu() {
+  save()
+  letGo()
+  app.inert = true
+  menuSong(true)
+  menu.show()
+}
 
 // ---- keys, clock and saving -------------------------------------------------------------------------------
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select')) return
-  const key = e.key.toLowerCase()
-  if (key === 'm') setSow(false)
-  else if (key === 's') { if (!sowHeld) { sowHeld = true; refresh() } }
-  else if (key === ' ' && !e.target.closest('button')) { e.preventDefault(); game.paused = !game.paused; refresh() }
-  else if (key === 'escape' && game.tab === 'Research') game.close()
-  else if (key === 'arrowleft' || key === 'arrowright') page(key === 'arrowleft' ? -1 : 1)
-  else if ('1234'.includes(key)) setSpeed([1, 4, 16, 60][key - 1])
+  if (menu.open || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select')) return
+  const key = e.key.toLowerCase(), sounds = (act, i = 0) => keys.press(header.querySelectorAll(`[data-act="${act}"]`)[i])
+  if (key === 'm') { setSow(false); sounds('mow') }
+  else if (key === 's') { if (!sowHeld) { sowHeld = true; refresh(); sounds('sow') } }
+  else if (key === ' ' && !e.target.closest('button')) { e.preventDefault(); game.paused = !game.paused; refresh(); sounds('play') }
+  else if (key === 'escape' && game.tab === 'Research') { game.close(); keys.play('click') }
+  else if (key === 'arrowleft' || key === 'arrowright') { page(key === 'arrowleft' ? -1 : 1); keys.play('click') }
+  else if ('1234'.includes(key)) { setSpeed([1, 4, 16, 60][key - 1]); sounds('speed', key - 1) }
 })
 // (S sows for as long as it is held, as in paint)
 const letGo = () => { if (sowHeld) { sowHeld = false; refresh() } }
@@ -213,11 +230,16 @@ addEventListener('pagehide', save)
 let last = performance.now(), owed = 0, drawn = 0
 function frame(now) {
   requestAnimationFrame(frame) // (first, so that the run goes on whatever fails below)
-  owed += game.paused ? 0 : (Math.min(now - last, 250) / 1000) * speed
+  const dt = Math.min(now - last, 250) / 1000
   last = now
+  if (menu.seen) menu.draw(now, lights())
+  hear(dt, sim(), menu.open, game.paused ? 0 : speed, field.moving(dt))
+  if (menu.open) return
+  owed += game.paused ? 0 : dt * speed
   for (; owed >= 0.1; owed -= 0.1) sim().step(0.1)
   field.draw(now, owed / 0.1)
   if (now - drawn > 120) { drawn = now; refresh() }
 }
+toMenu()
 requestAnimationFrame(frame)
-if (import.meta.env?.DEV) window.mech = { get sim() { return game.sim }, game, refresh }
+if (import.meta.env?.DEV) window.mech = { get sim() { return game.sim }, game, refresh, music, sound }

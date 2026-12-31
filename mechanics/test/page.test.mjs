@@ -10,16 +10,24 @@ const frames = [], give = ({ S }) => { S.energy = 1e9; for (const kind of ['el',
 const saved = createSim({ seed: 3 })
 give(saved)
 saved.travel(1)
-registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) })
-const browser = { document: any(), ResizeObserver: any(), matchMedia: any(), addEventListener: any(), setInterval: any(), devicePixelRatio: 1, requestAnimationFrame: (f) => frames.push(f), localStorage: { getItem: (k) => (k.endsWith('windows') ? null : saved.pack()), setItem() {} } }
+const STUBS = [[/\.css$/, ''], [/\/songs\.js$/, 'export const SONGS = [{ title: "Grass Main Theme", url: "" }]'], [/\/sounds\.js$/, 'export const SOUNDS = {}']] // (what Vite makes of files)
+registerHooks({ load: (url, context, next) => { const stub = STUBS.find(([is]) => is.test(url)); return stub ? { format: 'module', source: stub[1], shortCircuit: true } : next(url, context) } })
+const nothing = Object.fromEntries(['window', 'document', 'ResizeObserver', 'addEventListener', 'setInterval', 'Path2D', 'Image', 'Audio', 'AudioContext', 'OfflineAudioContext', 'fetch'].map((name) => [name, any()]))
+const browser = { ...nothing, matchMedia: () => ({ matches: false }), devicePixelRatio: 1, requestAnimationFrame: (f) => frames.push(f), localStorage: { getItem: (k) => (k.endsWith('windows') ? null : saved.pack()), setItem() {} } }
 for (const [name, value] of Object.entries(browser)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
 
-test('the page opens and goes on wherever your ship is, also on its first flight to a planet', async () => {
+test('the page opens with the menu, where the run waits, and goes on wherever your ship is, also on its first flight to a planet', async () => {
   await import('../src/main.js')
   const { game } = await import('../src/page.js'), { sim } = game, { S } = sim
   let now = performance.now()
   const go = (s) => { for (const end = S.t + s; S.t < end;) { const was = S.t; for (let i = 0; i < 4; i++) frames.shift()((now += 250)); assert.ok(S.t > was) } }
   assert.ok(S.travel && !S.planets[1]) // (as it was saved)
+  const { t } = S
+  for (let i = 0; i < 20; i++) frames.shift()((now += 250))
+  assert.equal(S.t, t)
+  game.menu.leave()
+  for (let i = 0; i < 8; i++) frames.shift()((now += 250))
+  assert.ok(!game.menu.seen)
   go(S.travel.time + 5)
   assert.ok(!S.travel && S.planets[1])
   for (const id in RESEARCH) S.research[id] = RESEARCH[id].max

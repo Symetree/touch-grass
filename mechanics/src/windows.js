@@ -13,10 +13,10 @@ import { arranged, swap, heights, width, under } from './spots.js'
 import { game, S, shown, show, base, onIt, page, refresh, h, watch, button, choice } from './page.js'
 
 const NS = 'http://www.w3.org/2000/svg'
-const groups = (...names) => names.map((n) => `<g data-group="${n}"></g>`).join('')
+export const groups = (...names) => names.map((n) => `<g data-group="${n}"></g>`).join('')
 // a part that can be pointed at: hit is where, as [x, y, width, height], for what is not solid
 const part = (id, inside, ...hit) => `<g class="part" role="button" tabindex="0" data-part="${id}">${hit.map(([x, y, w, h]) => `<rect class="hit" x="${x}" y="${y}" width="${w}" height="${h}"/>`).join('')}${inside}</g>`
-function picture(name, inside, size) {
+export function picture(name, inside, size) {
   const t = document.createElement('template')
   t.innerHTML = `<svg role="group" aria-label="${name}" ${size ? `viewBox="0 0 ${size.join(' ')}"` : ''}>${inside}</svg>`
   return t.content.firstChild
@@ -36,7 +36,7 @@ const BASE = picture('The planet\'s base from above', [
 const MAP = picture('The planets, and the ships on their way', groups('route', 'crafts', 'planets', 'own'))
 
 // draws pieces into their groups: touches only what has changed. What is new since the last time pops in, unless all of it is (of: what is shown)
-function drawn(svg) {
+export function drawn(svg) {
   const had = new Map()
   let was
   return (pieces, of) => {

@@ -1,13 +1,15 @@
-// The planet as a grid of cells: draws it, and turns strokes on it into mowing and sowing.
+// The planet as a grid of cells: draws it, and turns strokes on it into mowing and sowing, and those into sound.
 import { GRID, KEYS, SPECIES, RULES } from './data.js'
 import { INK, GROUND, STAGES, drawCell, drawFed } from './glyphs.js'
 
-export function createField(box, sim, tool) {
+const M = 0.22 // how wide a cell is by ear (m), as the sounds of the hand go by paint's field (../../paint/src/handsounds.js)
+
+export function createField(box, sim, tool, hand) {
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d'), sheet = document.createElement('canvas')
   canvas.className = 'field'
   canvas.setAttribute('aria-label', 'The planet\'s grid of grass. Drag to mow or sow.')
   box.append(canvas)
-  let s = 0, pointer = null, down = false
+  let s = 0, pointer = null, down = false, moved = 0, speed = 0, pan = 0 // (moved: how far the pointer has, in cells, since the last frame)
   const flash = new Map() // cell → [when, whether it was cut]
   const trail = new WeakMap() // bot → [when it got there, where it was a step before, where it is], to draw it on its way between the two
   function between(b, t, u) {
@@ -35,16 +37,23 @@ export function createField(box, sim, tool) {
   fit()
 
   const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * GRID.w, y: ((e.clientY - r.top) / r.height) * GRID.h } }
-  const use = (a, b) => sim()[tool()](a.x, a.y, b.x, b.y)
+  function use(a, b) {
+    const { S, fx } = sim(), before = fx.length
+    sim()[tool()](a.x, a.y, b.x, b.y)
+    for (const { i, cut } of fx.slice(before)) hand[cut ? 'cut' : 'sow'](cut ? KEYS[S.planets[S.at].sp[i]] : S.armed, M * M)
+  }
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button) return
     canvas.setPointerCapture(e.pointerId)
     down = true
     pointer = at(e)
+    if (!sim().S.travel) hand.press(tool(), sim().S.armed)
     use(pointer, pointer)
   })
   canvas.addEventListener('pointermove', (e) => {
     const to = at(e)
+    if (pointer) moved += Math.hypot(to.x - pointer.x, to.y - pointer.y)
+    pan = 1.2 * (e.clientX / innerWidth - 0.5)
     if (down) use(pointer, to)
     pointer = to
   })
@@ -52,6 +61,13 @@ export function createField(box, sim, tool) {
   canvas.addEventListener('pointerleave', () => { if (!down) pointer = null })
 
   return {
+    // how the hand moves, for its sounds: how fast (m/s), on which side, and how high what it moves through stands (m)
+    moving(dt) {
+      speed += ((moved * M) / Math.max(dt, 0.001) - speed) * Math.min(1, dt * 12)
+      moved = 0
+      const { S } = sim(), i = this.over(), g = i < 0 || S.travel ? 0 : S.planets[S.at].g[i]
+      return { speed, pan, grass: 0.5 * Math.max(0, g), water: false }
+    },
     // the cell under the pointer
     over() {
       if (!pointer || pointer.x < 0 || pointer.y < 0 || pointer.x >= GRID.w || pointer.y >= GRID.h) return -1

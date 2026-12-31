@@ -5,8 +5,8 @@ import { num, rate, total } from './format.js'
 
 // sim: the run (another one after starting over); tab: the one that is open, and was: the one before it; planet: the one that you have paged to in the Utilities window,
 // or null for the one you are on; view: whether that shows the 'base' or the 'store'; step: how much the buttons there move at a time; go: opens a tab, at one of its rows, and
-// close: the research window, and goes back to the tab before
-export const game = { sim: null, tab: 'Furnace', was: 'Build', planet: null, view: 'base', step: 1000, paused: false, go: null, close: null }
+// close: the research window, and goes back to the tab before; menu: the main menu (menu.js)
+export const game = { sim: null, tab: 'Furnace', was: 'Build', planet: null, view: 'base', step: 1000, paused: false, go: null, close: null, menu: null }
 const SAVE = 'touch-grass-mechanics' // (the run is kept in this browser)
 try { game.sim = createSim({ saved: localStorage.getItem(SAVE) }) } catch (e) { console.warn('The saved run could not be read; starting afresh.', e); game.sim = createSim({ seed: Date.now() }) }
 export function save() { try { localStorage.setItem(SAVE, game.sim.pack()) } catch (e) { console.warn('The run could not be saved.', e) } }

@@ -32,7 +32,7 @@ export const gauge = (shape, from = 'left') => shape({ ...INK, class: `full ${fr
 
 // ---- planets, from afar --------------------------------------------------------------------------------------------------------
 // what is seen on each: blades, waves, reeds, a flake, dunes, a crater. One without a look of its own has its number
-const LOOKS = {
+export const LOOKS = {
   meadow: 'M-4.5 5.5V-1M0 6.5V-6M4.5 5.5V-2.5', stream: 'M-7 -2.5q3.5 -4 7 0t7 0M-7 3.5q3.5 -4 7 0t7 0', marsh: 'M-3.5 3V-5M2.5 3V-6.5M-7 5.5H7', snow: 'M0 -6.5V6.5M-5.6 -3.2L5.6 3.2M-5.6 3.2L5.6 -3.2',
   dunes: 'M-7.5 1q4 -6 7.5 0q3.5 -6 7.5 0M-4 5.5H4', volcano: 'M-7 5L-2 -4H2L7 5M-2 -4L0 -1L2 -4',
   pink: 'M-7 3.5q3.5 -4 7 0t7 0M0 -7L3 -3.5L0 0L-3 -3.5Z', beach: 'M-7 4.5q3.5 -4 7 0t7 0M-4 -1a4 4 0 0 1 8 0', basalt: 'M-6 5.5V-1H-2V5.5M-2 -1V-6H2V5.5M2 -3H6V5.5',
@@ -101,6 +101,7 @@ const bars = (n, x, half) => each(n, (i) => rect(x - 1.2 - i * 2.5, -half, 1.2, 
 export const BEAM = 23 // how high the highest of them is
 const flame = (x, y, half, tip) => `M${round(x)} ${round(y - half)}L${round(tip)} ${round(y)}L${round(x)} ${round(y + half)}Z`
 const fires = ({ nozzles, fires = [] }, { shipspeed }) => [...nozzles.map(([x, y, long, end]) => [x - long, y, end - 0.6, (nozzles.length > 1 ? 6 : 8) + shipspeed]), ...fires]
+export const flames = (kind, r) => fires(KINDS[kind](r), r)
 // how far one reaches back and to the front, with its flame while it flies
 export function reach(kind, r, up) {
   const k = KINDS[kind](r), back = Math.min(k.back ?? 0, ...k.nozzles.map(([x, , long]) => x - long))

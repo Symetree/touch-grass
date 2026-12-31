@@ -9724,9 +9724,9 @@ float sunOn(vec3 p) {
 // Ice has no blue in it: it takes the red out of what light goes through it, some of the green and hardly any blue (ICE_K, for a metre: after Warren & Brandt 2008, with
 // a little more taken of the blue, as by ice that isn't pure). What it looks like is a matter of how far the light has come. Bubbles throw it back: near a weathered
 // face, full of them, it is out again within a few cm, and that ice is white; in old clear ice it goes metres, and that is blue
-const vec3 ICE_K = vec3(0.36, 0.053, 0.024);
+const vec3 ICE_K = vec3(0.5, 0.048, 0.025);
 // how much of the light that falls on a deep body of it comes back (Kubelka and Munk). white: 0 clear .. 1 a crust full of bubbles
-vec3 iceBack(float white) { vec3 k = ICE_K / exp(mix(-1.2, 3.1, clamp(white, 0.0, 1.0))); return 1.0 + k - sqrt(k * k + 2.0 * k); }
+vec3 iceBack(float white) { vec3 k = ICE_K / exp(mix(-2.1, 3.1, clamp(white, 0.0, 1.0))); return 1.0 + k - sqrt(k * k + 2.0 * k); }
 // and how much of it comes through d metres (a diffuse light's: sqrt(K (K + 2 S)), S 0.8 in a block's body)
 vec3 iceThrough(float d) { return exp(-sqrt(ICE_K * (ICE_K + 1.6)) * d); }
 // how many metres of ice the sun's light comes through to p. It is bent down as it goes in, so even a low sun's comes in steeply; under a ledge, or on the side away from
@@ -9799,12 +9799,12 @@ void main() {
   float body = max(max(side, vIce.y), swept);
   if (body > 0.0) {
     // (how weathered: whitest where it stands out, clear in the hollows, where it has broken off, and where the sea washes it; in faint beds, as it was laid down)
-    float white = 0.78 + 0.5 * mid + 0.3 * big + 0.22 * beds + 0.16 * runs + 0.1 * fine - 1.0 * hollow * side - 0.3 * low * side + 0.2 * laid;
+    float white = 0.72 + 0.55 * mid + 0.3 * big + 0.22 * beds + 0.16 * runs + 0.1 * fine - 1.3 * hollow * side - 0.3 * low * side + 0.2 * laid;
     white = mix(white, 0.1 + 0.35 * mid + 0.3 * big, max(vIce.y, swept));
     float cave = clamp(0.75 * hollow * side + pit, 0.0, 1.0);
     vec3 back = iceBack(white + 0.35 * crack);
     // (in a hollow what comes back falls on the ice again, and again: the deeper, the bluer)
-    vec3 deepened = pow(back, vec3(1.0 + 1.6 * cave));
+    vec3 deepened = pow(back, vec3(1.0 + 2.2 * cave));
     // the sun on it. In clear ice the light spreads under the surface, the blue the furthest, so its shadows have soft, blue edges
     vec3 wrap = vec3(0.04, 0.16, 0.26) * (1.0 - 0.6 * clamp(white, 0.0, 1.0));
     vec3 E = max((dot(n, uSunDir) + wrap) / (1.0 + wrap), 0.0) * lit;

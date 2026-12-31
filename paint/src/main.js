@@ -1309,11 +1309,11 @@ function applyDay() {
   }
   if (world.map === 'ice') k.palette = frosted(k.palette)
   // (and so is all of the Exotic Beach's)
-  if (deep && sand.wx.sun < 1) for (const [row, by] of [['palette', 0.85], ['cover', 0.6], ['water', 0.8], ['rose', 0.85], ['hot', 0.6]]) k[row] = overcast(k[row], by * (1 - sand.wx.sun))
+  if (deep && sand.wx.sun < 1) for (const [row, by] of [['palette', 0.85], ['cover', 0.6], ['water', 0.8], ['rose', 0.85], ['hot', 0.6]]) if (k[row]) k[row] = overcast(k[row], by * (1 - sand.wx.sun))
   // (and the rows of its own: its grass's, its rocks')
   const own = salt ? { glasswort: k.tuft, samphire: k.red } : coast ? { stormgrass: turn(k.palette, MARRAM) } : exo ? { opalgrass: k.tuft, opal: turn(k.violet, [6, 1.1, 0.92]) } : craggy ? cragRamps(P, world.map, hour, clearNow(), k.palette) : k.tuft ? { ashgrass: k.tuft, ashPlume: turn(k.tuft, [-14, 0.8, 1.06]) } : {}
   if (STREWN[world.map]) Object.assign(own, rockRamps(P, world.map, hour, k, clearNow()))
-  lut.set(k.palette, rk ? dropLight(rk.cover) : k.cover, P.steps, wk ? wk.cover : wet ? k.cover : k.water ?? k.rock, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : k.rose ?? k.cyan, desert || coast ? DUNE_STRAW : null, hot ? MAGMA : k.hot ?? k.violet, own)
+  lut.set(k.palette, rk ? dropLight(rk.cover) : k.cover, P.steps, wk ? wk.cover : wet ? k.cover : k.water ?? k.rock, wk ? lush(keyAt(P, hour, 0, 0, MARSH, 'marsh').palette, k.palette) : k.rose ?? k.cyan, desert || coast ? DUNE_STRAW : null, hot ? MAGMA : k.hot ?? k.violet ?? k.cover, own)
   setSun(hour, dry || wet ? 1 : 1 + (P.snow.sunLow - 1) * snow.w)
   U.uLight.value.x *= k.shade
   U.uLight.value.y *= k.shade

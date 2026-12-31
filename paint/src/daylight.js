@@ -794,37 +794,37 @@ export const clock = (hour) => {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
-// The Exotic Ice (P.ice): in the Beach's light and air. cover is its snow, cobalt in the shade up to white; hot the ice itself, from a cobalt through turquoise to
-// pale aqua; rose what of it lies under water; water the sea's, navy to turquoise. (All are set by hand, from the references, but the blue hour's, which is
+// The Exotic Ice (P.ice): in the Beach's light and air. cover is its snow, cobalt in the shade up to white (the ice itself has none: iceFrag works its colour out from the
+// snow's light); rose what of it lies under water; water the sea's, navy to turquoise. (All are set by hand, from the references, but the blue hour's, which is
 // made from midday's: how light, how strong, and how far toward which hue.)
 const ICE_NOON = {
-  cover: ['#2c4f86', '#4470a6', '#6592c2', '#8db4d8', '#b3d0e6', '#d5e6f0', '#eff6f8', '#ffffff'], hot: ['#0b3f70', '#0f5f92', '#1a86ad', '#35abc0', '#66c9cf', '#9ddfdf', '#cdf0ed', '#f0fcfa'],
+  cover: ['#2c4f86', '#4470a6', '#6592c2', '#8db4d8', '#b3d0e6', '#d5e6f0', '#eff6f8', '#ffffff'],
   rose: ['#07304a', '#0c4059', '#15536b', '#23697f', '#3a8294', '#5b9ca9', '#86b8c0', '#b5d3d6'], water: ['#053350', '#074a68', '#0a637e', '#0f7e92', '#1f9da5', '#4bbfbc', '#93dad0', '#e6f8f3'],
 }
 // (the hours that turn it, by hand too: the shade stays cold and the light goes warm, and the two meet in lavender and never in brown)
 const ICE_TURNS = {
   night: {
-    cover: ['#0d1a3c', '#152750', '#213a67', '#325280', '#4a6d96', '#6a8dad', '#92afc4', '#c0d2dc'], hot: ['#061a3a', '#0a2c50', '#114263', '#1c5a78', '#33778a', '#5897a2', '#89b8bd', '#bcd8d8'],
+    cover: ['#0d1a3c', '#152750', '#213a67', '#325280', '#4a6d96', '#6a8dad', '#92afc4', '#c0d2dc'],
     rose: ['#041428', '#071d35', '#0b2942', '#14374f', '#22495f', '#375e70', '#547786', '#7a949e'], water: ['#030f2c', '#051c3e', '#08304f', '#0e4460', '#1d5e70', '#417c87', '#76a3a6', '#b2cdce'],
   },
   'first light': {
-    cover: ['#232f63', '#374580', '#53649d', '#7885b4', '#a29fc2', '#cbb7cb', '#e8cfcf', '#f8e6dc'], hot: ['#0f2c5c', '#174774', '#286685', '#458596', '#71a1a7', '#a1b9b7', '#cfc9c6', '#eedcd2'],
+    cover: ['#232f63', '#374580', '#53649d', '#7885b4', '#a29fc2', '#cbb7cb', '#e8cfcf', '#f8e6dc'],
     rose: ['#0b2446', '#123556', '#1d4a66', '#306277', '#4e7a8a', '#77929c', '#a0a9ae', '#c1bdc0'], water: ['#081e46', '#0e325b', '#17496c', '#28637d', '#498090', '#7e9ba4', '#b7b0b4', '#e6cdc8'],
   },
   'morning gold': {
-    cover: ['#2e4983', '#4a68a2', '#7090c1', '#a0b3d4', '#d2d1da', '#f3e3d3', '#fdf1de', '#fffaee'], hot: ['#0e3c70', '#17598e', '#2b7fa4', '#50a2b3', '#88c0c1', '#c3dbcf', '#efe9d6', '#fff8e8'],
+    cover: ['#2e4983', '#4a68a2', '#7090c1', '#a0b3d4', '#d2d1da', '#f3e3d3', '#fdf1de', '#fffaee'],
     rose: ['#092d4c', '#103c5a', '#1c5069', '#2e677b', '#4a7f8f', '#6f9aa3', '#9cb5b6', '#c8cfc7'], water: ['#07305a', '#0b466c', '#156080', '#237c91', '#4499a2', '#84b9b4', '#cfd6c4', '#fbecd4'],
   },
   'evening gold': {
-    bg: '#cfcbc8', sky: '#9fb8cc', bed: '#33434c', cover: ['#33508a', '#5170a5', '#7a95c2', '#aab7d3', '#d8d3d6', '#f6e2cd', '#fef0d8', '#fffaea'], hot: ['#10396c', '#19568a', '#2f7a9e', '#569eae', '#8fbebd', '#cad9ca', '#f3e8d0', '#fff7e4'],
+    bg: '#cfcbc8', sky: '#9fb8cc', bed: '#33434c', cover: ['#33508a', '#5170a5', '#7a95c2', '#aab7d3', '#d8d3d6', '#f6e2cd', '#fef0d8', '#fffaea'],
     rose: ['#0a2b4b', '#113a59', '#1e4f68', '#31667a', '#4e7e8d', '#7399a1', '#a0b3b3', '#cbccc3'], water: ['#082c56', '#0d4268', '#185b7b', '#28778d', '#4b949e', '#8ab2b1', '#d3d3c0', '#fce9ce'],
   },
   sunset: {
-    bg: '#b7a1b5', sky: '#8a90b8', bed: '#26384c', cover: ['#33456f', '#52638d', '#7b84a8', '#a69fb9', '#d0b8c0', '#efcfc0', '#fbe2cb', '#fff3e1'], hot: ['#153468', '#1f507e', '#35748f', '#5994a3', '#8db3b4', '#c6ccc1', '#f0dbc6', '#fff0dc'],
+    bg: '#b7a1b5', sky: '#8a90b8', bed: '#26384c', cover: ['#33456f', '#52638d', '#7b84a8', '#a69fb9', '#d0b8c0', '#efcfc0', '#fbe2cb', '#fff3e1'],
     rose: ['#112b52', '#193e63', '#275773', '#3e7284', '#628c98', '#91a7ab', '#bebdba', '#dbc1c2'], water: ['#0c2450', '#133a67', '#1e5579', '#327289', '#5a9099', '#9aaaac', '#dbbcb1', '#fbdcc6'],
   },
   afterglow: {
-    bg: '#9089ab', sky: '#7f86b2', bed: '#1f3046', cover: ['#2a3862', '#42527d', '#626e98', '#878aab', '#ada2b7', '#cfb9be', '#e6cec9', '#f5e2d9'], hot: ['#122b5a', '#1a4470', '#2c6381', '#4a8093', '#759ca4', '#a3b3b5', '#ccc7c4', '#e9d8d1'],
+    bg: '#9089ab', sky: '#7f86b2', bed: '#1f3046', cover: ['#2a3862', '#42527d', '#626e98', '#878aab', '#ada2b7', '#cfb9be', '#e6cec9', '#f5e2d9'],
     rose: ['#0d2346', '#143454', '#1f4a64', '#336175', '#527a89', '#7b929d', '#a2a8b0', '#c1bbc0'], water: ['#0a1c44', '#102f59', '#19476b', '#2b627c', '#4d7c8c', '#82929f', '#b8a5ad', '#dfc0be'],
   },
 }
@@ -832,7 +832,7 @@ const HOURS = { night: [0.5, 0.75, -0.005, -0.03], 'first light': [0.8, 0.7, 0.0
 export const ICE = COAST.map((k) => {
   // (the light's hue on what it falls on: hardly any in the shade)
   const [l, c, a, b] = HOURS[k.name], at = (row) => ICE_NOON[row].map((hex, i) => { const o = oklab(hex), w = 0.25 + (0.75 * i) / 7; return fromOklab([o[0] * l, o[1] * c + a * w, o[2] * c + b * w]) })
-  return { ...k, cover: at('cover'), hot: at('hot'), rose: at('rose'), water: at('water'), ...ICE_TURNS[k.name], ownGrass: true }
+  return { ...k, cover: at('cover'), rose: at('rose'), water: at('water'), ...ICE_TURNS[k.name], ownGrass: true }
 })
 // its grass: the hour's, under hoarfrost: slate-teal at the foot, pale straw and white at the tips
 const HOAR = ['#26434c', '#3d5f65', '#5c7f7f', '#86a3a2', '#aec3bf', '#cfdcd6', '#e8efec', '#fbfdfc'].map((c) => oklab(c))

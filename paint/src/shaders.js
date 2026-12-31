@@ -9692,14 +9692,13 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(vWP, 1.0);
 }
 `
-// Snow on whatever is level; on the sides ice, white where the light and the frost have it, and turquoise in its hollows, where the light comes through it, and toward
-// the water; under that it is dim, and soon lost in the deep. A stroke brushes the snow off, down to the ice, till more has
+// Snow on whatever is level; on the sides ice, whose colour is worked out from how far the light has come through it (iceBack, iceThrough); under water it is dim, and soon lost in the deep. A stroke brushes the snow off, down to the ice, till more has
 // fallen (uMow's b); what shadow the blocks throw on level snow, on the grass and on the sea is baked (bergShade)
 export const iceFrag = FIELDS + SWELLS + TOPPED + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
 uniform vec4 uShade;
-uniform float uStoneRow, uTime;
+uniform float uTime;
 uniform vec4 uIce; // x how much snow has lately fallen on it (0 .. 1), y 1: some of it has been brushed off
 uniform vec2 uGroundOrigin;
 uniform float uGroundR;
@@ -9720,6 +9719,28 @@ float sunOn(vec3 p) {
     s = min(s, 1.0 - smoothstep(0.0, 0.9 + 0.12 * t, topAt(p.xz + d * t, 1.5 + log2(1.0 + t * 3.0)).r - p.y - rise * t));
   }
   return s;
+}
+// ---- light in the ice ----
+// Ice has no blue in it: it takes the red out of what light goes through it, some of the green and hardly any blue (ICE_K, for a metre: after Warren & Brandt 2008, with
+// a little more taken of the blue, as by ice that isn't pure). What it looks like is a matter of how far the light has come. Bubbles throw it back: near a weathered
+// face, full of them, it is out again within a few cm, and that ice is white; in old clear ice it goes metres, and that is blue
+const vec3 ICE_K = vec3(0.36, 0.053, 0.024);
+// how much of the light that falls on a deep body of it comes back (Kubelka and Munk). white: 0 clear .. 1 a crust full of bubbles
+vec3 iceBack(float white) { vec3 k = ICE_K / exp(mix(-1.2, 3.1, clamp(white, 0.0, 1.0))); return 1.0 + k - sqrt(k * k + 2.0 * k); }
+// and how much of it comes through d metres (a diffuse light's: sqrt(K (K + 2 S)), S 0.8 in a block's body)
+vec3 iceThrough(float d) { return exp(-sqrt(ICE_K * (ICE_K + 1.6)) * d); }
+// how many metres of ice the sun's light comes through to p. It is bent down as it goes in, so even a low sun's comes in steeply; under a ledge, or on the side away from
+// the sun, it is what stands over and before p
+float iceTo(vec3 p) {
+  float c = length(uSunDir.xz) / 1.31, up = sqrt(1.0 - c * c), T = 0.0;
+  vec2 d = uSunDir.xz / 1.31;
+  int n = LOOP_N(uColT, 11);
+  for (int i = 0; i < n; i++) {
+    float a = float(i) / 11.0, b = float(i + 1) / 11.0, s0 = 6.5 * a * a, s1 = 6.5 * b * b, m = 0.5 * (s0 + s1);
+    float over = topAt(p.xz + d * m, 1.0 + 2.5 * b).r - p.y - up * m, in_ = smoothstep(-0.05, 0.12 + 0.3 * b, over);
+    T += (s1 - s0) * in_;
+  }
+  return T;
 }
 // the grain on a side: from the two ways it can face, blended (by its own normal alone it ran in rings, as wood does). s: how fine along it and up it
 float grained(vec3 n, vec2 s, vec2 off) {
@@ -9771,24 +9792,49 @@ void main() {
   // ---- snow, and the ice under it ----
   vec3 snow = rampAt(0.3 + 0.76 * on + 0.05 * n.y * uSandW.x + 0.1 * drift + 0.05 * mid + 0.12 * big - 0.16 * pit - 0.3 * crack - dim, uSnowC.y);
   float hollow = clamp(vIce.x + 0.5 * mid, 0.0, 1.0), low = smoothstep(1.1, 0.1, y);
-  vec3 ice = rampAt(0.3 + 0.5 * on - 0.2 * hollow * (1.0 - 0.5 * on) + 0.2 * beds + 0.1 * mid + 0.05 * fine + 0.14 * low - 0.14 * pit - dim, uStoneRow);
-  ice = mix(ice, rampAt(0.62 + 0.4 * on + 0.1 * mid - dim, uStoneRow), 0.5 * smoothstep(0.02, 0.26, runs + 0.3 * fine));
-  float crust = 0.86 * smoothstep(0.0, 1.25, 0.34 + 0.56 * on - 0.66 * hollow + 0.6 * mid + 0.9 * runs + 0.35 * beds - 0.55 * low + 0.3 * laid);
-  // (drifts of snow hang on a little way down from the rim)
-  crust = max(crust, smoothstep(0.32, 0.05, vRim.x + 0.5 * mid + 0.2 * fine) * vRim.y * 0.9);
+  // The sun's light and the sky's are the snow's own, lit and in the shade (in linear light, as they are added up here)
+  vec3 skyE = pow(rampAt(0.36 - 0.5 * dim, uSnowC.y), vec3(2.2)), sunE = max(pow(rampAt(0.99 - 0.5 * dim, uSnowC.y), vec3(2.2)) - skyE, 0.0) * sun;
+  skyE = mix(skyE, vec3(dot(skyE, vec3(0.25, 0.6, 0.15))), 0.22); // (on a side less of it is the blue overhead, and more the pale low sky and the snow about)
+  vec3 ice = vec3(0.0);
+  float body = max(max(side, vIce.y), swept);
+  if (body > 0.0) {
+    // (how weathered: whitest where it stands out, clear in the hollows, where it has broken off, and where the sea washes it; in faint beds, as it was laid down)
+    float white = 0.78 + 0.5 * mid + 0.3 * big + 0.22 * beds + 0.16 * runs + 0.1 * fine - 1.0 * hollow * side - 0.3 * low * side + 0.2 * laid;
+    white = mix(white, 0.1 + 0.35 * mid + 0.3 * big, max(vIce.y, swept));
+    float cave = clamp(0.75 * hollow * side + pit, 0.0, 1.0);
+    vec3 back = iceBack(white + 0.35 * crack);
+    // (in a hollow what comes back falls on the ice again, and again: the deeper, the bluer)
+    vec3 deepened = pow(back, vec3(1.0 + 1.6 * cave));
+    // the sun on it. In clear ice the light spreads under the surface, the blue the furthest, so its shadows have soft, blue edges
+    vec3 wrap = vec3(0.04, 0.16, 0.26) * (1.0 - 0.6 * clamp(white, 0.0, 1.0));
+    vec3 E = max((dot(n, uSunDir) + wrap) / (1.0 + wrap), 0.0) * lit;
+    // and through it (whiter than it went in: a yellow light came out green, and looked like a lamp in it): the thinner, the brighter and the paler; through metres of it a dim blue
+    float way = max(side, vIce.y) > 0.01 ? iceTo(vWP - n * 0.04) : 0.0;
+    vec3 toEye = normalize(uCamPos - vWP);
+    float ahead = 0.55 + 0.3 * max(-dot(n, uSunDir), 0.0) + 0.5 * pow(max(dot(toEye, -normalize(uSunDir + 0.4 * n)), 0.0), 3.0);
+    vec3 through = iceThrough(way + 0.25) * smoothstep(0.02, 0.5, way) * dyn.a * ahead;
+    // (the sky's, too, comes down through the rim)
+    vec3 rim = 0.4 * iceThrough(0.3 + 1.3 * vRim.x) * side * (1.0 - 0.8 * vIce.y);
+    ice = deepened * (skyE * ((1.0 - 0.5 * cave) * (0.62 + 0.38 * n.y) + rim) + sunE * (min(E * 1.4, 1.0) + mix(vec3(dot(sunE, vec3(0.3, 0.55, 0.15))) / max(sunE, 0.05), vec3(1.0), 0.35) * 0.62 * through));
+    ice *= mix(1.0, 0.72, max(swept, vIce.y * (1.0 - side))); // (a plate is thin: some of the light goes out through its foot, into the sea)
+    // (clear ice is smooth: it has a sheen)
+    float gloss = pow(max(dot(n, normalize(uSunDir + toEye)), 0.0), 60.0) * lit * (1.0 - clamp(white, 0.0, 1.0));
+    ice = pow(ice + sunE * 0.35 * gloss, vec3(1.0 / 2.2));
+  }
+  // (drifts of snow hang on a little way down from the rim, and what falls gathers on the ledges)
+  float crust = smoothstep(0.3, 0.02, vRim.x + 0.5 * mid + 0.2 * fine) * vRim.y;
+  crust = max(crust, laid * smoothstep(0.15, 0.45, n.y + 0.3 * mid) * side);
   // (snow against a side takes the light as the side does, but never as bright as what lies level)
   vec3 c = mix(snow, mix(ice, snow, crust * (1.0 - vIce.y)), max(side, 0.85 * vIce.y * (1.0 - 0.7 * laid)));
   if (swept > 0.0 || bank != 0.0) {
-    // (the ice under it: clear, with paler clouds and cracks in it, and a little snow left in the brush's streaks)
-    float cloud = smoothstep(-0.12, 0.2, 0.7 * mid + 0.8 * big), left = smoothstep(0.12, 0.3, fine + 0.4 * mid);
-    vec3 glass = rampAt(0.3 + 0.26 * on + 0.16 * cloud + 0.08 * mid - 0.12 * pit + 0.3 * crack - dim, uStoneRow);
-    c = mix(c, mix(glass, snow, 0.3 * left), 0.9 * swept);
+    float left = smoothstep(0.12, 0.3, fine + 0.4 * mid); // (a little snow left in the brush's streaks)
+    c = mix(c, mix(ice, snow, 0.3 * left), 0.92 * swept);
     c = mix(c, rampAt(0.24 + 0.3 * on - dim, uSnowC.y), 0.6 * lit * smoothstep(0.1, 0.55, bank));
     c = mix(c, rampAt(0.6 + 0.45 * on - dim, uSnowC.y), 0.7 * lit * smoothstep(0.1, 0.55, -bank));
   }
   // ---- the waterline: wet, and a shade darker ----
   float now = swellAt(xz), under = smoothstep(0.02, -0.02, vWP.y - now), wet = smoothstep(0.3, 0.02, vWP.y - now + 0.12 * mid) * side;
-  c = mix(c, rampAt(0.34 + 0.3 * on + 0.12 * mid - dim, uStoneRow), 0.55 * wet);
+  c *= mix(vec3(1.0), vec3(0.66, 0.8, 0.86), wet);
   // (under water it is the same ice, only lit by what light gets down to it: a shade darker than its side at once, and soon lost)
   vec3 deep = rampAt(0.2 + 0.26 * on + 0.14 * mid + 0.12 * big - 0.3 * smoothstep(0.0, -1.3, y) - dim, uOasisK.y);
   c = mix(c, deep, max(under, smoothstep(0.03, -0.05, y)));

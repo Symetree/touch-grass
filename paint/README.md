@@ -2002,7 +2002,7 @@ be judged first.
   out; two walls in tiers behind, 4 to 6 m high, with a cove between them; a peaked berg to the right, a shard of old clear ice, blocks heaved up along the shelf's edge, more bergs round
   the other sides, and up to 58 small floes that bob. What is higher stands further out, so the middle is seen over it from every side.
 - *Each block is one skin* (`skin`): its top, its side with hollows and ledges in it, the notch the waves have eaten at the waterline, and its foot under water.
-- *The sea* is the Exotic Beach's, slower: `basalt.js` opens either map, and works out how the swell runs round it (`seaRound`). So is all that goes with it: foam, fish, light shafts, the glow by night.
+- *The sea* is the Exotic Beach's, slower: `basalt.js` opens either map, and works out how the swell runs round it (`seaRound`). So is all that goes with it: foam, fish, light shafts.
 - *Its look* is `iceFrag`, on ramps of its own (`ICE` in daylight.js: midday's are set by hand, the other hours' made from them). Its grass is Fescue under hoarfrost (`frosted`).
 - *Weather* (`FROST`): calm, breezy, snowfall, blizzard. The camera stands half as far back again as on the other maps (`farther`).
 

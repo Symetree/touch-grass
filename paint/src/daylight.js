@@ -799,7 +799,7 @@ export const clock = (hour) => {
 // hours' made from them: how light, how strong, and how far toward which hue.)
 const ICE_NOON = {
   cover: ['#2c4f86', '#4470a6', '#6592c2', '#8db4d8', '#b3d0e6', '#d5e6f0', '#eff6f8', '#ffffff'], hot: ['#0b3f70', '#0f5f92', '#1a86ad', '#35abc0', '#66c9cf', '#9ddfdf', '#cdf0ed', '#f0fcfa'],
-  rose: ['#06304e', '#0a4a68', '#0f6f86', '#1b9aa4', '#3fc0bd', '#76dbd0', '#aeeee2', '#dcfbf2'], water: ['#053350', '#074a68', '#0a637e', '#0f7e92', '#1f9da5', '#4bbfbc', '#93dad0', '#e6f8f3'],
+  rose: ['#07304a', '#0c4059', '#15536b', '#23697f', '#3a8294', '#5b9ca9', '#86b8c0', '#b5d3d6'], water: ['#053350', '#074a68', '#0a637e', '#0f7e92', '#1f9da5', '#4bbfbc', '#93dad0', '#e6f8f3'],
 }
 const HOURS = { night: [0.5, 0.75, -0.005, -0.03], 'first light': [0.8, 0.7, 0.014, -0.012], 'morning gold': [0.97, 0.85, 0.012, 0.026], midday: [1, 1, 0, 0], 'evening gold': [0.96, 0.85, 0.018, 0.034], sunset: [0.88, 0.85, 0.034, 0.014], afterglow: [0.76, 0.8, 0.03, -0.014], 'blue hour': [0.62, 0.85, 0.002, -0.03] }
 export const ICE = COAST.map((k) => {

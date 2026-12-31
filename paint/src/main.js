@@ -3384,7 +3384,7 @@ function frameUniforms() {
     if (rainy()) bed.build(U.uLook.value > 0.5) // (once each: the other look's when it is first chosen)
     // (the Dunes' puddles are too shallow and still for much of the light patterns: a soft trace of them)
     const thin = desert ? 0.2 : 1
-    WATERU.uClear.value.set(M.caustics * (salt ? 0.3 : coast ? 0.5 : deep ? 0.8 : thin), M.patches * (salt ? 0.75 : coast ? 0.7 : thin), 0, M.broken) // (over the Exotic Stream's smooth sand the light's web would be a scribble)
+    WATERU.uClear.value.set(M.caustics * (salt ? 0.3 : coast ? 0.5 : world.map === 'ice' ? 0.15 : deep ? 0.8 : thin), M.patches * (salt ? 0.75 : coast ? 0.7 : thin), 0, M.broken) // (over the Exotic Stream's smooth sand the light's web would be a scribble)
     // (the Dunes' rain puddles gather little foam)
     WATERU.uReflK.value.set(1, desert || salt || coast || deep ? 0 : M.foam, P.sky.glade * (desert ? 0.25 : coast ? 0.55 : deep ? 0.8 : 1), sky.night)
     U.uEdgeK.value.set(M.edge * (desert ? 0.3 : 1), M.wetBank, desert ? 1 : 0, M.lap)

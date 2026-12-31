@@ -195,7 +195,7 @@ export const DEFAULTS = {
   // the Exotic Ice map (Map list, M): a shelf of ice broken up in the same sea (ICE and FROST in daylight.js; ice.js). What it has is as the Exotic Beach's; sunAz: where its
   // sun stands at noon, before the walls and to their left, so their faces are lit aslant
   ice: { weather: 'breezy', grass: 0.7, base: 0.3, slope: 0, shade: 0, ripples: 0, groove: 0, stubble: { height: 1.4, foot: 0.1, tuft: 0.6 }, spray: 0, hold: 0.4, refill: 45, dries: 14,
-    surf: 1, foam: 0.8, absorb: 0.7, shafts: 0.8, fish: 0.6, glow: 0.5, sunAz: 148 },
+    surf: 1, foam: 0.35, absorb: 0.9, shafts: 0.4, fish: 0.6, glow: 0, sunAz: 148 },
   // the Marsh map (Map list, M): open pools among wet grass (MARSH keys in daylight.js). weather (Weather
   // list): after rain / drizzle / steady rain / downpour (RAIN in daylight.js); the water rises over
   // the grass in heavier rain and drains back after, `change` times as fast. The water (shaders: waterFrag):

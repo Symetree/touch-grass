@@ -9671,7 +9671,7 @@ void main() {
 }
 `
 // Snow on whatever is level; on the sides ice, white where the light and the frost have it, and turquoise in its hollows, where the light comes through it, and toward
-// the water; under that it glows, and is lost in the deep. (A first layout: no shadow falls from it on the water yet, and nothing lies loose on it)
+// the water; under that it is dim, and soon lost in the deep. (A first layout: no shadow falls from it on the water yet, and nothing lies loose on it)
 export const iceFrag = FIELDS + SWELLS + TOPPED + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
@@ -9731,10 +9731,11 @@ void main() {
   crust = max(crust, smoothstep(0.32, 0.05, vRim.x + 0.5 * mid + 0.2 * fine) * vRim.y * 0.9);
   float bare = max(side, 0.0);
   vec3 c = mix(snow, mix(ice, snow, crust * (1.0 - vIce.y)), max(bare, 0.85 * vIce.y));
-  // ---- the waterline: wet, and bright just over it, where the water throws the light back ----
+  // ---- the waterline: wet, and a shade darker ----
   float now = swellAt(xz), under = smoothstep(0.02, -0.02, vWP.y - now), wet = smoothstep(0.3, 0.02, vWP.y - now + 0.12 * mid) * side;
-  c = mix(c, rampAt(0.62 + 0.3 * on + 0.1 * mid - dim, uStoneRow), 0.6 * wet);
-  vec3 deep = rampAt(0.86 + 0.16 * mid + 0.14 * big - 0.95 * smoothstep(-0.05, -1.5, y) + 0.12 * on, uOasisK.y);
+  c = mix(c, rampAt(0.34 + 0.3 * on + 0.12 * mid - dim, uStoneRow), 0.55 * wet);
+  // (under water it is the same ice, only lit by what light gets down to it: a shade darker than its side at once, and soon lost)
+  vec3 deep = rampAt(0.42 + 0.3 * on + 0.14 * mid + 0.12 * big - 0.42 * smoothstep(0.0, -1.3, y) - dim, uOasisK.y);
   c = mix(c, deep, max(under, smoothstep(0.03, -0.05, y)));
   // ---- where grass grows: the ground about its feet ----
   vec4 cv = coverAt(xz, vec3(0.0, 1.0, 0.0));

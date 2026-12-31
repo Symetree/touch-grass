@@ -31,7 +31,7 @@ import { rideOver } from './ride.js'
 import { createEmbers, GLOWING, SMOKY } from './embers.js'
 import { createFires, FIREU } from './fires.js'
 import { createFish } from './fish.js'
-import { createGrain, createRipple, createPits, createLace, PIT_TILE } from './grain.js'
+import { createGrain, createRipple, createPits, createLace, createIce, PIT_TILE } from './grain.js'
 import { tideAt, edgeAt, surf, setSurf, beachAt, seaward, surfPhase, surfSize, washAt, washTop, waterOver, runs } from './beach.js'
 import { basalt, planAt, sea, setSea, swellAt, seaOver, meets as meetsShore } from './basalt.js'
 import { skyAt, skyKeyAt, skyLight, keyAt, lush, overcast, dropLight, firefliesAt, snowSparkle, clock, WEATHER, WINTER, DESERT, DUST, VOLCANO, MAGMA, SMOKE, EXOTIC, SHIMMER, PINK, BRINE, COAST, SURF, FROST, ICE, frosted, BASALT, wornStone, MARSH, STREAM, RAIN, SHOWERS } from './daylight.js'
@@ -168,7 +168,7 @@ const U = {
   uSparkCol: { value: new THREE.Vector3(1, 1, 1) },
   // the Marsh's water (see stepMarsh): on, level, the pools' lowest level; the silt under it
   uAbyss: { value: new THREE.Vector4(-1e3, 1, 0, 0) }, uAbyss2: { value: new THREE.Vector4() }, uDeepA: { value: new THREE.Vector3() }, uDeepB: { value: new THREE.Vector3() }, uBrink: { value: -1e3 }, uUnder: { value: -1e3 }, uRim: { value: null }, uRimTop: { value: null }, uRimTopR: { value: new THREE.Vector4(-1, -1, 2, 2) }, // (what a headland looks down on: valley.js)
-  uMarsh: { value: new THREE.Vector4() }, uRoots: { value: -100 }, uSod: { value: null }, uSodK: { value: 0 }, // (and the lowest land anything takes root on: ROOTS)
+  uMarsh: { value: new THREE.Vector4() }, uRoots: { value: -100 }, uSod: { value: null }, uSodK: { value: 0 }, // (and the lowest land anything takes root on: roots)
   uOasisK: { value: new THREE.Vector4() },
   uDug: { value: new THREE.Vector4() }, // sand dug out by the Dunes' pools, as their water sees it (DUG in shaders.js)
   uDamp: { value: new THREE.Vector4() }, uDrop: { value: new THREE.Vector4(0, 0, 0, PIT_TILE) },
@@ -218,7 +218,7 @@ const wetGround = groundWith({ COVER: 3 })
 const groundMats = { meadow: groundWith({ COVER: 0 }), desert: groundWith({ COVER: 1 }), snow: groundWith({ COVER: 2 }), marsh: wetGround, stream: wetGround, volcano: groundWith({ COVER: 4 }), exotic: groundWith({ COVER: 5 }), pink: groundWith({ COVER: 6 }), beach: groundWith({ COVER: 7 }) }
 Object.assign(groundMats, { crag: groundWith({ COVER: 0, STONY: 1, SOIL: 1 }), falls: groundWith({ COVER: 3, STONY: 1, SOIL: 1, ABYSS: 1, RIM: 1, FALLS: 1 }), mesa: groundWith({ COVER: 1, STONY: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1 }) })
 groundMats.scree = groundMats.crag
-groundMats.ice = mat(S.iceVert, S.iceFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }, { uSeaRow: { value: ROW.water } }) // (the Exotic Ice's: ice.js)
+groundMats.ice = mat(S.iceVert, S.iceFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }, { uSeaRow: { value: ROW.water }, uIceN: { value: null } }) // (the Exotic Ice's: ice.js)
 groundMats.basalt = mat(S.stoneVert, S.stoneFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }) // (the Exotic Beach's columns: a mesh of its own, basalt.js)
 const cutMats = { desert: groundWith({ COVER: 1, SNOW_DIP: 1 }), snow: groundWith({ COVER: 2, SNOW_DIP: 1 }), volcano: groundWith({ COVER: 4, SNOW_DIP: 1 }), exotic: groundWith({ COVER: 5, SNOW_DIP: 1 }), pink: groundWith({ COVER: 6, SNOW_DIP: 1 }), beach: groundWith({ COVER: 7, SNOW_DIP: 1 }), mesa: groundWith({ COVER: 1, STONY: 1, SNOW_DIP: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1, SNOW_DIP: 1 }) }
 const cutReady = new Set() // the maps whose trench shader has compiled
@@ -593,6 +593,29 @@ function drawCast() {
   renderer.render(castScene, castCam)
   renderer.setClearColor(_mClear, alpha)
 }
+// ---- the shadows on the Exotic Ice's sides -------------------------------------------------------------------------
+// The ice as the sun sees it, looking at the middle from uBergM's side: how far off the nearest of it is (iceFrag's sunOn, which also takes from it how much ice the light has come
+// through). Drawn again only when the sun has moved a sixth of a degree
+const BERG = 2048, BERG_R = 33, BERG_Z = 90 // (its texels, how far from the middle it reaches to every side, how deep it is, m)
+const bergRT = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) })
+const bergCam = new THREE.OrthographicCamera(-BERG_R, BERG_R, BERG_R, -BERG_R, 0, BERG_Z), bergScene = new THREE.Scene(), bergMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), bergSun = new THREE.Vector3()
+bergMesh.frustumCulled = false
+bergScene.add(bergMesh)
+Object.assign(groundMats.ice.uniforms, { uBergT: { value: bergRT.depthTexture }, uBergM: { value: new THREE.Matrix4() }, uBergZ: { value: BERG_Z } })
+function drawBergs() {
+  if (world.map !== 'ice') { if (bergRT.width > 4) { bergRT.setSize(4, 4); bergSun.set(0, 0, 0) } return }
+  if (bergSun.distanceToSquared(U.uSunDir.value) < 9e-6) return
+  bergSun.copy(U.uSunDir.value)
+  if (bergRT.width < BERG) bergRT.setSize(BERG, BERG)
+  bergMesh.geometry = ground.geometry
+  bergCam.position.copy(bergSun).multiplyScalar(BERG_Z / 2)
+  bergCam.lookAt(0, 0, 0)
+  bergCam.updateMatrixWorld()
+  renderer.setRenderTarget(bergRT)
+  renderer.clear()
+  renderer.render(bergScene, bergCam)
+  groundMats.ice.uniforms.uBergM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(bergCam.projectionMatrix).multiply(bergCam.matrixWorldInverse)
+}
 function rebuildBlades() {
   const B = P.blades, L = P.lod
   for (const g of mirrored.values()) g.dispose()
@@ -658,6 +681,7 @@ const SKYU = {
   uSkyGlow: { value: new THREE.Vector3() }, uSkyAnti: { value: new THREE.Vector3() }, uSkyK: { value: new THREE.Vector4() }, uSkyC: { value: new THREE.Vector4() },
 }
 const uNight = { value: 0 }
+groundMats.ice.uniforms.uNight = uNight
 const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3, vertexShader: S.skyVert, fragmentShader: S.skyFrag, side: THREE.BackSide, depthWrite: false,
   uniforms: { ...SKYU, uNight, uSunDir: U.uSunDir, uKey: U.uKey, uBg: U.uBg, uWindDir: U.uWindDir, uTime: U.uTime },
@@ -1553,6 +1577,7 @@ function dunesFinish(k) {
 // (and on the Beach the foam's)
 function sandTiles() {
   if (world.map === 'beach' || deepSea()) WATERU.uLace.value ??= createLace()
+  if (world.map === 'ice') groundMats.ice.uniforms.uIceN.value ??= createIce()
   U.uSandN.value ??= createGrain()
   U.uRip.value ??= createRipple()
   U.uPit.value ??= createPits()
@@ -2200,7 +2225,7 @@ function setMap(name) {
   const stands = wet || hot || world.oasis || name === 'pink' || name === 'beach' || deepSea(name)
   U.uMarsh.value.set(stands ? 1 : 0, stands ? marsh.level : -100, // (no water: far under the land)
     marsh.lowest, 0)
-  U.uRoots.value = deepSea(name) ? ROOTS : -100
+  U.uRoots.value = deepSea(name) ? roots(name) : -100
   U.uSodK.value = name === 'falls' ? 1 : 0
   U.uUnder.value = name === 'falls' ? -1.05 : -1e3
   if (name === 'pink') U.uOasisK.value.set(0, ROW.samphire, -100, ROW.glasswort) // (what its grass turns to by the salt, and which that is: saltedAt in shaders.js)
@@ -2617,8 +2642,8 @@ function seedAt(key) {
   return { age: Math.max(0, age - S.jitter * 0.5) / (SPECIES[c.id].growT / S.speed), share: Math.min(1, Math.max(0, age / Math.max(S.jitter, 0.01))) }
 }
 // (on the Exotic Beach nothing takes in the sea, only on what stands over it at rest, by so much (m); on the other maps: everywhere)
-const ROOTS = 0.03
-const takesRoot = (x, z) => !deepSea() || terrainHeight(x, z) >= ROOTS
+const roots = (map = world.map) => (map === 'ice' ? 0.25 : 0.03) // (over the small floes, which ride the swell and would leave it standing in the air)
+const takesRoot = (x, z) => !deepSea() || terrainHeight(x, z) >= roots()
 function sowStamp(x, z, R, dx = 0, dz = 0) {
   const S = P.species, id = SP[S.sow]
   if (id === undefined || magmaAt(x, z) < 0) return // (nothing takes on the magma)
@@ -3461,6 +3486,7 @@ function frameUniforms() {
   compMat.uniforms.uStars.value.set(hasWater() && like() !== 'desert' && world.map !== 'beach' && !deepSea() ? P.marsh.sparkle : 0, state.time, 0, 0) // (none at the Dunes' puddles, nor on the Beach's sea: the foam is its white)
   drawGrassShade()
   drawCast()
+  drawBergs()
   updateRays(state.time) // after the cloud bake: new beams pick their spot from this frame's light
   stepFireflies()
   AIRU.uAir2.value.set(_f.y, state.time * P.air.drift, P.air.banks, P.air.sky)

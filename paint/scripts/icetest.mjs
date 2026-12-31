@@ -52,13 +52,13 @@ test('the middle is seen over what stands round it, from every side', async () =
   assert.deepEqual(hidden, [])
 })
 
-test('its grass is cut and sown on the ice, and nothing takes root in the sea', async () => {
+test('its grass is cut and sown on the ice, and nothing takes root in the sea or on the small floes that ride it', async () => {
   const r = await page.evaluate(() => {
     const g = window.__paint, veg = g.lie.vegAt, h = g.lie.terrainHeight, out = {}
     const flown = () => { let n = 0; for (let i = 0; i < g.clippings.max; i++) if (g.clippings.at(i).st >= 1) n++; return n }
     const find = (ok) => { for (let r = 0.5; r < 24; r += 0.25) for (let a = 0; a < 6.28; a += 0.2) { const x = r * Math.cos(a), z = r * Math.sin(a); if (ok(x, z) && ok(x + 0.5, z) && ok(x - 0.5, z)) return [x, z] } }
     const round = (x, z, ok) => [...Array(16)].every((_, i) => ok(x + (0.8 + 1.1 * (i & 1)) * Math.cos(i * 0.3927), z + (0.8 + 1.1 * (i & 1)) * Math.sin(i * 0.3927))) // (clear of the edge by more than a stroke is wide)
-    const at = { grass: find((x, z) => veg(x, z) > 0.8), snow: find((x, z) => round(x, z, (x, z) => h(x, z) > 0.4 && veg(x, z) < 0.01)), sea: find((x, z) => round(x, z, (x, z) => h(x, z) < -1)) }
+    const at = { grass: find((x, z) => veg(x, z) > 0.8), snow: find((x, z) => round(x, z, (x, z) => h(x, z) > 0.4 && veg(x, z) < 0.01)), sea: find((x, z) => round(x, z, (x, z) => h(x, z) < -1)), floe: find((x, z) => h(x, z) > 0.05 && h(x, z) < 0.24 && round(x, z, (x, z) => h(x, z) < 0.24)) }
     for (const k in at) {
       const [x, z] = at[k], path = [[x - 0.5, z], [x + 0.5, z]]
       g.clear(); g.clippings.clear(); g.mow(path); g.step(1, 1 / 60)
@@ -70,7 +70,7 @@ test('its grass is cut and sown on the ice, and nothing takes root in the sea', 
     g.clear()
     return out
   })
-  assert.ok(r.grass.cut > 5 && r.snow.cut === 0 && r.snow.sown > 5 && r.sea.cut === 0 && r.sea.sown === 0, JSON.stringify(r))
+  assert.ok(r.grass.cut > 5 && r.snow.cut === 0 && r.snow.sown > 5 && r.sea.cut === 0 && r.sea.sown === 0 && r.floe.cut === 0 && r.floe.sown === 0, JSON.stringify(r))
 })
 
 test('its blocks throw shadows: a little behind them at noon, far over the sea before the walls late in the day, none by the light of the sky alone', async () => {

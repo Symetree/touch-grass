@@ -13,7 +13,8 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t)
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
 
 // at: its outline (it has to be seen whole from its own middle); h: how high it stands over the sea; tilt: how much it rises to the right and toward the
-// viewer (m for each m); peak: [x, z, how much higher, how far that reaches]; grass: how much of it grass can take; blue: 1 for old, clear ice with no snow on it
+// viewer (m for each m); peak: [x, z, how much higher, how far that reaches]; grass: how much of it grass can take; blue: 1 for old, clear ice with no snow on it; caves: where the sea has
+// worn in under a wall, [x, z, half as wide as it is, how high, how deep]
 const SLABS = [
   // ---- the shelf: the largest piece, with bays in it; one stands on its right end ----
   { mid: [-6.5, 0.5], at: [[3.6, -1.9], [4.3, 0.4], [2.9, 2.2], [0.2, 2.6], [-1.6, 3.9], [-4.4, 3.4], [-6.6, 4.9], [-9.6, 4.6], [-12.4, 6.8], [-16.5, 6], [-19.8, 1.6], [-17.4, -4.6], [-12.6, -6.2], [-8.6, -4.6], [-6.6, -5.2], [-2.8, -3.8], [0.2, -4.2], [2, -3.4]], h: 0.8, tilt: [-0.014, 0], grass: 1 },
@@ -27,9 +28,9 @@ const SLABS = [
   { at: [[12.2, -2.6], [15.9, -3.5], [17.2, -1.6], [13.4, -0.2]], h: 0.4 },
   { at: [[15.8, 1.2], [18.4, 0.2], [19.6, 3.2], [17, 4.6]], h: 0.42 },
   // ---- the great walls behind, in two tiers, and the cove between them ----
-  { at: [[-21, -9.6], [-15, -8.7], [-9.5, -8.5], [-6.2, -9.7], [-5.4, -12.6], [-7, -17], [-20, -18]], h: 3.3, tilt: [-0.02, 0] },
+  { at: [[-21, -9.6], [-15, -8.7], [-9.5, -8.5], [-6.2, -9.7], [-5.4, -12.6], [-7, -17], [-20, -18]], h: 3.3, tilt: [-0.02, 0], caves: [[-8.6, -8.9, 1.2, 1.15, 0.95]] },
   { at: [[-22, -12.4], [-14, -11.4], [-9.4, -12.2], [-8.2, -17], [-12, -21], [-21, -20]], h: 5.3 },
-  { at: [[-2.4, -10.2], [1.5, -8.9], [6.2, -9.4], [10.2, -11], [12, -14.5], [8, -19], [-1, -19.5], [-3.2, -14.5]], h: 3.9, tilt: [-0.07, 0] },
+  { at: [[-2.4, -10.2], [1.5, -8.9], [6.2, -9.4], [10.2, -11], [12, -14.5], [8, -19], [-1, -19.5], [-3.2, -14.5]], h: 3.9, tilt: [-0.07, 0], caves: [[2.3, -9, 1.9, 1.75, 1.5]] },
   { at: [[-1.4, -13], [3.5, -12.3], [7.6, -13.8], [7.5, -18.5], [0, -21.5]], h: 5.9, tilt: [-0.06, 0] },
   { at: [[-9.5, -18.4], [1, -18], [2.5, -25], [-8, -25.5]], h: 5 },
   // (snow that has come down at their feet)
@@ -65,66 +66,278 @@ function floes() {
     const free = (d) => ![...Array(8)].some((_, i) => SLABS.some((s) => inside(s.at, x + d * Math.cos(i * 0.785), z + d * Math.sin(i * 0.785))))
     if (!free(R + 0.3) || out.some((o) => Math.hypot(o.x - x, o.z - z) < o.R + R + 0.15)) continue
     const n = 4 + Math.floor(3 * ihash(k, 31)), turn = 6.2832 * ihash(k, 37)
-    out.push({ x, z, R, at: [...Array(n)].map((_, i) => { const b = turn + ((i + 0.5 * (ihash(k, 41 + i) - 0.5)) * 6.2832) / n, l = R * (0.75 + 0.35 * ihash(k, 61 + i)); return [x + l * Math.cos(b), z + l * Math.sin(b)] }), h: 0.07 + 0.09 * R, small: true, bob: 0.012 + 0.014 * ihash(k, 71), beat: 6.2832 * ihash(k, 73), blue: ihash(k, 79) < 0.12 ? 0.8 : 0 })
+    out.push({ x, z, R, at: [...Array(n)].map((_, i) => { const b = turn + ((i + 0.5 * (ihash(k, 41 + i) - 0.5)) * 6.2832) / n, l = R * (0.75 + 0.35 * ihash(k, 61 + i)); return [x + l * Math.cos(b), z + l * Math.sin(b)] }), h: 0.1 + 0.1 * R, small: true, blue: ihash(k, 79) < 0.12 ? 0.8 : 0 })
   }
   return out
 }
 
 // how high slab s is at (x, z)
+const PEAK = (i) => [i * 1.0472 + 0.5 * ihash(i, 7), 0.75 + 0.6 * ihash(i, 13)] // (a peak's six flat faces: which way each looks, and how steep it is)
 function topOf(s, x, z) {
   const [cx, cz] = s.mid
   let y = s.h + (s.tilt ? s.tilt[0] * (x - cx) + s.tilt[1] * (z - cz) : 0)
   if (s.small) return y + 0.03 * (tnoise(x * 1.9, z * 1.9) - 0.5)
   const tall = sstep(1, 3.2, s.h)
-  y += lerp(0.26, 0.85, tall) * (tfbm(x * lerp(0.26, 0.4, tall) + 31, z * lerp(0.26, 0.4, tall) + 7) - 0.5)
+  y += lerp(0.24, 0.6, tall) * (tfbm(x * lerp(0.26, 0.34, tall) + 31, z * lerp(0.26, 0.34, tall) + 7) - 0.5)
   if (s.peak) {
-    // (a few flat faces that meet in ridges, not a cone)
     const [px, pz, up, wide] = s.peak, dx = x - px, dz = z - pz
     let d = 0
-    for (let i = 0; i < 6; i++) { const a = i * 1.0472 + 0.5 * ihash(i, 7), k = 0.75 + 0.6 * ihash(i, 13); d = Math.max(d, (dx * Math.cos(a) + dz * Math.sin(a)) * k) }
-    y += up * Math.max(0, 1 - d / wide) ** 1.15
+    for (let i = 0; i < 6; i++) { const [a, k] = PEAK(i); d = Math.max(d, (dx * Math.cos(a) + dz * Math.sin(a)) * k) }
+    y += up * Math.max(0, 1 - d / wide)
   }
   return Math.max(y, 0.12)
 }
 
-// Each block is one skin: rings from the middle of its top out to its rim, over that and down its side, in under it a little where the water has eaten at it, and
-// out again under water, where most of it is. aCol: its middle, how high, a number of its own; aRim: how far from its rim, 1 on a side; aIce: how deep in a hollow
-// of its face (0 .. 1), how clear, how far it bobs (m) and when
+// ---- how a block is made ----
+// Ice breaks along flat faces that meet in hard corners. So a side is a row of panels, each flat but for a fold or two, turned a little this way and that; some have lost a slab
+// from their upper part, which leaves a ledge; here and there a slot runs in between two of them; their corners are chipped; and at the waterline the sea has worn all of it back,
+// smoothly. On top lies the snow, a little over the rim. It is made of upright lines (posts), each a list of points from the rim down, two at every corner (the end of one panel
+// and the start of the next), with a strip of flat triangles between each and the next.
+//   aCol: its middle, how high, a number of its own. aRim: how far from its rim (m), 1 on a side. aIce: how deep in a slot or a hollow (0 .. 1; -1 snow), how clear, 1 if it rides on the swell
+//   aEdge: how far to each of the triangle's three edges (m); aCrease: how sharp a corner each of those is (+ standing out, - folded in); aFace: how far along the side (m),
+//   how light its panel is (-1 .. 1), how freshly broken (0 .. 1: the fresher the clearer)
+const area = (at) => at.reduce((a, p, i) => { const q = at[(i + 1) % at.length]; return a + p[0] * q[1] - q[0] * p[1] }, 0)
+const TILE = 4 // (m: createIce's, grain.js)
 function skin(s, id, out) {
-  const { pos, col, rim, ice, idx, of } = out, at = s.at, [cx, cz] = s.mid, tall = sstep(1, 3, s.h)
-  // its outline, a point every so often, a little ragged
-  const line = [], ds = s.small ? 0.16 : s.h > 1.3 ? 0.2 : 0.18
-  at.forEach((p, i) => { const q = at[(i + 1) % at.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(l / ds)); for (let k = 0; k < n; k++) line.push([lerp(p[0], q[0], k / n), lerp(p[1], q[1], k / n)]) })
-  const n = line.length, sign = at.reduce((a, p, i) => { const q = at[(i + 1) % at.length]; return a + p[0] * q[1] - q[0] * p[1] }, 0) > 0 ? 1 : -1, wide = s.small ? 1 : 5
-  const way = line.map((_, i) => { const a = line[(i + n - wide) % n], b = line[(i + wide) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [(sign * dz) / l, (-sign * dx) / l] })
-  const rag = s.small ? 0.05 : lerp(0.85, 1.7, tall)
-  line.forEach((p, i) => { const g = rag * (tfbm(p[0] * 0.6 + 12, p[1] * 0.6 + 45) - 0.5) + 0.22 * rag * (tnoise(p[0] * 2.6, p[1] * 2.6) - 0.5); p[0] += way[i][0] * g; p[1] += way[i][1] * g })
-  const first = pos.length / 3, own = ihash(id, 401), reach = Math.max(...line.map((p) => Math.hypot(p[0] - cx, p[1] - cz)))
-  const put = (x, y, z, r, side, hollow) => { pos.push(x, y, z); col.push(cx, cz, s.h, own); rim.push(r, side); ice.push(hollow, s.blue ?? 0, s.bob ?? 0, s.beat ?? 0); of.push(id) }
-  // how far its face stands out (m) y over the sea, and how deep in a hollow that is
-  const face = (i, y, H) => {
-    const [x, z] = line[i], f = clamp((H - y) / Math.max(H, 0.2)), big = tnoise(x * 0.42 + 77, z * 0.42 + 19), u = x * 0.8 + 0.3 * y, w = z * 0.8 - 0.24 * y, m = tnoise(u + 3, w + 58), ridge = 1 - Math.abs(2 * m - 1), fine = tnoise(u * 2.7, w * 2.7 + y * 0.35)
-    let d = tall * (0.95 * f ** 1.6 + 2.6 * (big - 0.5) * (0.4 + 0.6 * f) - 0.5 * ridge ** 3 * sstep(0, 0.2, f) - 0.2 * (fine - 0.5)) + (1 - tall) * (s.small ? 0.02 : 0.12) * (big + fine - 1) * sstep(0, 0.3, f)
-    // (ledges: beds of it that have worn back)
-    d += 0.13 * tall * (sstep(0.4, 0.6, tnoise(y * 1.5 + 9 * own, x * 0.09 + z * 0.09)) - 0.5)
-    // (what the waves have eaten out, along the waterline)
-    d -= (s.small ? 0.03 : lerp(0.2, 0.42, tall)) * Math.exp(-(((y - 0.1) / lerp(0.24, 0.4, tall)) ** 2)) * (0.4 + 0.9 * tnoise(x * 0.5 + 8, z * 0.5))
-    return [d, clamp(0.8 * tall * ridge ** 2 + 0.35 * (0.5 - fine) + 0.4 * tall * (0.55 - big))]
+  const tall = sstep(1, 3, s.h), small = Boolean(s.small), [cx, cz] = s.mid, own = ihash(id, 401)
+  let dice = 0
+  const R = (a = 0, b = 1) => a + (b - a) * ihash(id * 977 + 13, 7919 + 31 * dice++)
+  const first = out.pos.length / 3
+  const put = (p, n, rim, side, hol, e = FAR, c = FLAT, f = PLAIN) => {
+    out.pos.push(p[0], p[1], p[2]); out.nor.push(n[0], n[1], n[2]); out.col.push(cx, cz, s.h, own); out.rim.push(rim, side); out.ice.push(hol, s.blue ?? 0, small ? 1 : 0)
+    out.edge.push(e[0], e[1], e[2]); out.crease.push(c[0], c[1], c[2]); out.face.push(f[0], f[1], f[2]); out.of.push(id)
+    return out.pos.length / 3 - 1
   }
-  const rings = clamp(Math.ceil(reach / 0.55), 3, 24), rows = []
-  // the top
-  for (let k = 0; k <= rings; k++) rows.push(line.map((p, i) => { const t = k / rings, inn = 1 - t, x = cx + (p[0] - cx) * t, z = cz + (p[1] - cz) * t, bevel = (s.small ? 0.02 : 0.05) * (k === rings); return [x, topOf(s, x, z) - bevel, z, inn * Math.hypot(p[0] - cx, p[1] - cz), 0, 0] }))
-  // its side, and what is under water
-  const edge = rows[rings], down = s.small ? 2 : Math.max(4, Math.round(s.h / 0.26)), lip = s.small ? 0.03 : 0.07
-  for (let k = 0; k <= down; k++) rows.push(edge.map(([x, H, z], i) => { const y = lerp(H - lip, 0.02, k / down), [d, hol] = face(i, y, H), o = d + (s.small ? 0.02 : 0.05); return [x + way[i][0] * o, y, z + way[i][1] * o, H - y, 1, hol] }))
-  const foot = s.small ? [[-0.06, 0.03], [-0.15, 0], [-0.24, -0.15]] : [[-0.16, 0.04], [-0.42, 0.16], [-0.85, 0.34], [-1.5, 0.45], [-2.6, 0.4], [-5.6, 0.1]]
-  for (const [y, o] of foot) rows.push(edge.map(([x, H, z], i) => { const d = face(i, 0, H)[0], k = s.small ? 1 : 0.55 + 0.9 * tnoise(x * 0.33 + 21, z * 0.33 + 40); return [x + way[i][0] * (d + o * k), y, z + way[i][1] * (d + o * k), H - y, 1, 0] }))
-  rows.forEach((r) => r.forEach((v) => put(...v)))
-  for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < n; i++) {
-    const a = first + k * n + i, b = first + k * n + ((i + 1) % n), c = a + n, d = b + n
-    if (sign > 0) { if (k) idx.push(a, b, d); idx.push(a, d, c) } else { if (k) idx.push(a, d, b); idx.push(a, c, d) }
+
+  // ---- its outline: broken into straight pieces ----
+  const at = area(s.at) < 0 ? [...s.at].reverse() : s.at, N = at.length, legs = at.map((p, i) => { const q = at[(i + 1) % N], l = Math.hypot(q[0] - p[0], q[1] - p[1]); return { p, l, tx: (q[0] - p[0]) / l, tz: (q[1] - p[1]) / l } })
+  let U = 0
+  for (const g of legs) { g.u = U; U += g.l }
+  const legAt = (u) => { u = ((u % U) + U) % U; let i = N - 1; while (i > 0 && legs[i].u > u) i--; return [legs[i], u - legs[i].u] }
+  const baseAt = (u) => { const [g, a] = legAt(u); return [g.p[0] + g.tx * a, g.p[1] + g.tz * a] }
+  const round = small ? 0.12 : lerp(0.5, 1.1, tall), wayAt = (u) => { const a = baseAt(u - round), b = baseAt(u + round), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l] }
+  const rag = small ? 0 : lerp(0.7, 1.3, tall), bayAt = (x, z) => rag * (tfbm(x * 0.6 + 12, z * 0.6 + 45) - 0.5) + 1.1 * tall * (tnoise(x * 0.24 + 60, z * 0.24 + 17) - 0.55), wmin = small ? 9 : lerp(0.55, 0.9, tall), wmax = small ? 9 : lerp(1.7, 2.7, tall)
+  const ks = [] // (its corners)
+  let flip = 1
+  legs.forEach((g, i) => {
+    const prev = legs[(i + N - 1) % N], turn = g.tx * prev.tz - g.tz * prev.tx, cut = !small && Math.abs(turn) > 0.5 && R() < 0.6 ? Math.min(R(0.2, 0.55) * lerp(0.6, 1.3, tall), 0.3 * g.l, 0.3 * prev.l) : 0
+    if (cut) ks.push({ u: g.u - cut }, { u: g.u + cut })
+    else ks.push({ u: g.u })
+    let a = cut
+    while (g.l - a > wmax * 1.2) { a += R(wmin, wmax); ks.push({ u: g.u + a, mid: true }) }
+  })
+  if (ks[0].u < 0) { ks[0].u += U; ks.push(ks.shift()) }
+  for (const k of ks) {
+    const [x, z] = baseAt(k.u), w = wayAt(k.u), g = bayAt(x, z) + (k.mid ? (flip = -flip) * R(0.2, 1) * lerp(0.12, 0.6, tall) : 0)
+    k.x = x + w[0] * g; k.z = z + w[1] * g
+  }
+  const M = ks.length
+  ks.forEach((k, j) => { const q = ks[(j + 1) % M], l = Math.hypot(q.x - k.x, q.z - k.z) || 1; k.l = l; k.tx = (q.x - k.x) / l; k.tz = (q.z - k.z) / l; k.nx = k.tz; k.nz = -k.tx }) // (and the panel from it to the next)
+
+  // ---- its panels: how far each stands out (m), [y, that] from its rim down ----
+  const eaten = (x, z) => { // (by the sea: how high, how deep, and how much of a cave it is there)
+    if (small) return [0.045, 0.025, 0]
+    const up = lerp(0.15, 0.46, tall) * (0.25 + 0.7 * tnoise(x * 0.4 + 3, z * 0.4 + 9) + 0.8 * tnoise(x * 2.1 + 5, z * 2.1)), deep = lerp(0.09, 0.42, tall) * Math.max(0.05, 1.7 * tnoise(x * 0.35 + 28, z * 0.35) + 0.4 * tnoise(x * 1.7, z * 1.7) - 0.35)
+    let g = 0, a = 0, d = 0
+    for (const [cx, cz, half, high, in_] of s.caves ?? []) { const t = 1 - (Math.hypot(x - cx, z - cz) / half) ** 2; if (t > 0) { g = Math.max(g, t); a = Math.max(a, high * Math.sqrt(t) * (0.85 + 0.3 * tnoise(x * 1.7, z * 1.7))); d = Math.max(d, in_ * t ** 0.7) } }
+    return [Math.max(up, a), Math.max(deep, d), g]
+  }
+  for (const k of ks) {
+    const H = topOf(s, k.x, k.z), lean = small ? 0 : R(-0.03, lerp(0.12, 0.1, tall))
+    k.tone = R(-1, 1); k.fresh = R() < 0.24 ? R(0.35, 0.95) : R(0, 0.12)
+    k.prof = [[H + 1, 0], [0, lean * H]]
+    k.slant = R(-0.45, 0.45) * lerp(0.35, 1, tall)
+    const p = R()
+    if (tall > 0.4 && p < 0.1) { // (a whole block of it has gone from the top: a step, and snow on that)
+      const d = R(0.7, 1.3), y = H * (1 - R(0.16, 0.4))
+      k.prof = [[H + 1, -d], [y + 0.1 * d, -d], [y, 0], [0, lean * y]]
+      k.slant *= 0.3
+    } else if (tall > 0.4 && p < 0.36) { // (a slab has come off its upper part, and left a scar aslant)
+      const d = R(0.14, 0.5), y = H * (1 - R(0.15, 0.6)), o = lean * (H - y)
+      k.prof = [[H + 1, -d], [y, o - d], [y - d * (R() < 0.25 ? 0.25 : R(0.7, 2.4)), o], [0, lean * H]]
+    } else if (tall > 0.4 && p < 0.52) { // (or off its foot)
+      const d = R(0.1, 0.34), y = H * (1 - R(0.4, 0.75)), o = lean * (H - y)
+      k.prof = [[H + 1, 0], [y, o], [y - d * R(0.2, 1.4), o - d], [0, o - d]]
+    } else if (!small && tall <= 0.4 && p < 0.2) { // (a plate's edge has broken down)
+      const d = R(0.06, 0.2), y = H * (1 - R(0.3, 0.5))
+      k.prof = [[H + 1, -d], [y, -d], [y - d * R(0.4, 1.3), 0], [0, 0]]
+    }
+  }
+  // (a panel's profile a share t of the way across it: what has broken off runs aslant)
+  const profAt = (k, t) => { const e = k.slant * k.l * (t - 0.5), n = k.prof.length; return e ? k.prof.map(([y, o], i) => [i && i < n - 1 ? Math.max(y + e, 0.05 * (n - 1 - i)) : y, o]) : k.prof }
+  const outAt = (prof, y) => { let i = 0; while (i < prof.length - 2 && prof[i + 1][0] >= y) i++; const [a, oa] = prof[i], [b, ob] = prof[i + 1]; return lerp(oa, ob, clamp((a - y) / Math.max(a - b, 1e-6))) }
+
+  // (does a panel stand over a cave? No slots by it then, only small chips, and a post every foot, for the arch)
+  for (const k of ks) k.over = (s.caves ?? []).some(([x, z, half]) => { const t = clamp((x - k.x) * k.tx + (z - k.z) * k.tz, 0, k.l); return Math.hypot(k.x + k.tx * t - x, k.z + k.tz * t - z) < half + 0.3 })
+
+  // ---- its posts ----
+  const posts = [], bare = s.blue === 1, lipAt = (x, z) => (bare ? 0 : small ? 0.025 : lerp(0.07, 0.17, tall) * (0.6 + 0.8 * tnoise(x * 0.9, z * 0.9)))
+  const post = (u, where, prof, levels, strip) => {
+    const [x0, z0] = where(9), H = topOf(s, x0, z0), y0 = H - lipAt(x0, z0), y1 = Math.min(eaten(x0, z0)[0], 0.6 * H)
+    const ys = [...new Set([y0, y1, ...levels, ...prof.map((q) => q[0])].filter((y) => y <= y0 && y >= y1).map((y) => +y.toFixed(3)))].sort((a, b) => b - a)
+    posts.push({ u, H, pts: ys.map((y) => { const [x, z, hol = 0] = where(y); return [x, y, z, hol] }), strip })
+  }
+  let since = 9
+  ks.forEach((k, j) => {
+    const a = ks[(j + M - 1) % M], pa = profAt(a, 1), pk = profAt(k, 0), out_ = k.tx * a.nx + k.tz * a.nz < -0.03 // (a: the panel before it; whether they meet in a corner that stands out)
+    let mx = a.nx + k.nx, mz = a.nz + k.nz, ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml
+    const half = Math.max(mx * k.nx + mz * k.nz, 0.45), H = topOf(s, k.x, k.z), wob = small ? 0.012 : lerp(0.05, 0.13, tall), seed = 7 * j + 100 * own
+    const levels = []
+    if (!small) for (let y = H - R(0.25, 0.9) * lerp(0.6, 1, tall); y > 0.15; y -= R(0.35, 1.25) * lerp(0.6, 1, tall)) levels.push(y)
+    // (chips off the corner: where, how far they reach up and down it, how deep)
+    const chips = out_ && !small ? [...Array(Math.round(R(0, 1.2 + 0.45 * H)))].map(() => [R(0.12, 1) * H, R(0.12, 0.4) * lerp(0.6, 1.2, tall), R(0.05, 0.24) * lerp(0.6, 1.1, tall)]) : []
+    for (const [y, r] of chips) levels.push(y + r, y, y - r)
+    since += a.l
+    const by = a.over || k.over, slot = !small && !by && since > lerp(3.5, 3, tall) && R() < lerp(0.16, 0.42, tall) ? [R(0.5, 1) * lerp(0.4, 1.7, tall), R(0.55, 1.15) * lerp(0.14, 0.42, tall)] : null
+    if (slot) since = 0
+    const lim = by ? 0.09 : 0.32 * Math.min(a.l, k.l)
+    const corner = (y) => {
+      const oa = outAt(pa, y), ok = outAt(pk, y), oc = Math.min(oa, ok), f = clamp(y / H)
+      let c = out_ ? (small ? 0.012 : 0.022) : 0.004
+      for (const [yc, r, d] of chips) c = Math.max(c, d * (1 - Math.abs(y - yc) / r))
+      if (slot) c = Math.max(c, slot[1] * (0.35 + 0.65 * f))
+      c = Math.min(c, lim)
+      const x = k.x + (mx * oc) / half + wob * (tnoise(seed, y * 1.4) - 0.5) * 2 * mz + wob * (tnoise(seed + 40, y * 1.1) - 0.5) * 2 * mx, z = k.z + (mz * oc) / half - wob * (tnoise(seed, y * 1.4) - 0.5) * 2 * mx + wob * (tnoise(seed + 40, y * 1.1) - 0.5) * 2 * mz
+      return { x, z, c, oa: oa - oc, ok: ok - oc, f }
+    }
+    const L = (y) => { const q = corner(y); return [q.x + a.nx * q.oa - a.tx * q.c, q.z + a.nz * q.oa - a.tz * q.c, slot ? 0.12 : 0] }
+    const Q = (y) => { const q = corner(y); return [q.x + k.nx * q.ok + k.tx * q.c, q.z + k.nz * q.ok + k.tz * q.c, slot ? 0.12 : 0] }
+    const seam = { tone: 0.5 * (a.tone + k.tone) + R(-0.4, 0.4), fresh: slot ? 0.5 : 0.5 * Math.max(a.fresh, k.fresh) }
+    post(k.u - 0.03, L, pa, levels, seam)
+    if (slot) {
+      const tx = -mz, tz = mx, S = (way) => (y) => { const q = corner(y), d = slot[0] * (0.5 + 0.5 * q.f), w = 0.22 * slot[1] * (0.4 + 0.6 * q.f) * way; return [q.x - mx * d + tx * w, q.z - mz * d + tz * w, 1] }
+      post(k.u - 0.01, S(-1), pa, levels, seam)
+      post(k.u + 0.01, S(1), pk, levels, seam)
+    }
+    post(k.u + 0.03, Q, pk, levels, k)
+    // (a wide panel is folded a little, somewhere across it)
+    const q = ks[(j + 1) % M], wide = (((q.u - k.u) % U) + U) % U, n = Math.max(1, Math.round((k.l - 0.4) / 0.34))
+    const folds = k.over ? [...Array(n)].map((_, i) => lerp(0.2 / k.l, 1 - 0.2 / k.l, n > 1 ? i / (n - 1) : 0.5)) : !small && k.l > lerp(0.9, 1.2, tall) && R() < 0.75 ? [R(0.3, 0.7)] : [], g = R(-1, 1) * lerp(0.05, 0.2, tall), fold = R(0.3, 0.7), more = []
+    if (folds.length) for (let y = topOf(s, k.x, k.z) - R(0.3, 1.2); y > 0.2; y -= R(0.5, 1.6)) more.push(y)
+    for (const t of folds) {
+      const pm = profAt(k, t), e = k.over ? 0 : 0.16, f = k.over ? g * (t < fold ? t / fold : (1 - t) / (1 - fold)) : g
+      post(k.u + t * wide, (y) => { const o = outAt(pm, y) + f * (0.4 + 1.2 * tnoise(seed + 71, y * 0.9)), w = e * (tnoise(seed + 90, y * 1.2) - 0.5); return [lerp(k.x, q.x, t) + k.nx * o + k.tx * w, lerp(k.z, q.z, t) + k.nz * o + k.tz * w, 0] }, pm, more, k)
+    }
+  })
+  const K = posts.length, tops = posts.map((p) => p.pts[0])
+  // (which way each looks, along the rim, and how far along the side it is: a whole number of tiles round)
+  posts.forEach((p, i) => {
+    const a = tops[(i + K - 1) % K], b = tops[(i + 1) % K], q = tops[i], l1 = Math.hypot(q[0] - a[0], q[2] - a[2]) || 1, l2 = Math.hypot(b[0] - q[0], b[2] - q[2]) || 1
+    const dx = (q[0] - a[0]) / l1 + (b[0] - q[0]) / l2, dz = (q[2] - a[2]) / l1 + (b[2] - q[2]) / l2, l = Math.hypot(dx, dz) || 1
+    p.out = [dz / l, -dx / l]
+    const e = p.pts[p.pts.length - 1], f = posts[(i + 1) % K].pts, g = f[f.length - 1]
+    p.run = 0.5 * (Math.hypot(b[0] - q[0], b[2] - q[2]) + Math.hypot(g[0] - e[0], g[2] - e[2]))
+  })
+  let run = 0
+  for (const p of posts) { p.at = run; run += p.run }
+  const fit = (Math.max(1, Math.round(run / TILE)) * TILE) / run
+
+  // ---- flat triangles, and how sharp a corner each makes with those beside it ----
+  const tris = [], key = (p) => `${p[0].toFixed(3)},${p[1].toFixed(3)},${p[2].toFixed(3)}`
+  const tri = (a, b, c, face, rim, side = 1) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], l = Math.hypot(...n)
+    if (l < 1e-6) return
+    tris.push({ p: [a, b, c], n: n.map((v) => v / l), A: l, face, rim, side })
+  }
+  for (let i = 0; i < K; i++) {
+    const p = posts[i], q = posts[(i + 1) % K], A = p.pts, B = q.pts, ua = p.at * fit, ub = (i + 1 < K ? q.at : run) * fit, f = p.strip
+    for (let a = 0, b = 0; a < A.length - 1 || b < B.length - 1;) {
+      const left = b === B.length - 1 || (a < A.length - 1 && A[a + 1][1] >= B[b + 1][1])
+      tri(A[a], B[b], left ? A[a + 1] : B[b + 1], [[ua, f.tone, f.fresh], [ub, f.tone, f.fresh], [left ? ua : ub, f.tone, f.fresh]], [p.H, q.H, left ? p.H : q.H])
+      if (left) a++; else b++
+    }
+  }
+
+  // ---- the snow over its rim, and the top ----
+  const idx = out.idx, up = (x, z) => { const e = 0.1, gx = (topOf(s, x + e, z) - topOf(s, x - e, z)) / (2 * e), gz = (topOf(s, x, z + e) - topOf(s, x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); return [-gx / l, 1 / l, -gz / l] }
+  const loop = (rows) => rows.forEach((r, k) => { if (!k) return; const w = rows[k - 1]; for (let i = 0; i < K; i++) { const b = (i + 1) % K; idx.push(w[i], w[b], r[b], w[i], r[b], r[i]) } })
+  const inset = bare ? 0 : small ? 0.03 : lerp(0.08, 0.13, tall)
+  const brim = posts.map((p, i) => { const q = tops[i], x = q[0] - p.out[0] * inset, z = q[2] - p.out[1] * inset, y = topOf(s, x, z); return { x, z, y: bare ? q[1] : Math.min(y, p.H + 0.04), u: p.u } })
+  brim.forEach((a, i) => { // (the two at a sharp corner cross over as they draw in: they become one)
+    const j = (i + 1) % K, b = brim[j]
+    if ((b.x - a.x) * (tops[j][0] - tops[i][0]) + (b.z - a.z) * (tops[j][2] - tops[i][2]) < 0) { a.x = b.x = 0.5 * (a.x + b.x); a.y = b.y = 0.5 * (a.y + b.y); a.z = b.z = 0.5 * (a.z + b.z) }
+  })
+  const rows = [brim.map((b) => put([b.x, b.y, b.z], up(b.x, b.z), inset, 0, bare ? 0 : -1))] // (-1: snow, on a side too)
+  if (!bare) for (const [o, d, ny] of [[0.2, 0.22, 0.85], [0.75, 0.5, 0.35], [0.9, 1.02, -0.25]]) rows.push(posts.map((p, i) => { const q = tops[i], h = p.H - q[1], l = Math.hypot(1, ny), e = 0.028 * (small ? 0.3 : 1) * o; return put([q[0] + p.out[0] * e, p.H - h * d, q[2] + p.out[1] * e], [p.out[0] / l, ny / l, p.out[1] / l], h * d, 1, -1, FAR, FLAT, [p.at * fit, 0, 0]) }))
+  loop(rows)
+  const band = (outer, inner, lay) => { // (what lies between two outlines, [x, z] each: triangles that look up)
+    const at = [...outer, ...inner], V = (l) => l.map((p) => new THREE.Vector2(p[0], p[1]))
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(V(outer), [V(inner)])) (at[b][1] - at[a][1]) * (at[c][0] - at[a][0]) > (at[b][0] - at[a][0]) * (at[c][1] - at[a][1]) ? lay(a, b, c) : lay(a, c, b)
+  }
+  if (s.peak) {
+    // a peak: flat faces that meet in ridges, folded and chipped as the sides are
+    const [px, pz, , wide] = s.peak, far = (f) => { let m = 0; for (let i = 0; i < 6; i++) { const [a, k] = PEAK(i); m = Math.max(m, k * Math.cos(f - a)) } return wide / Math.max(m, 0.05) }
+    const rimAt = (f) => { // (how far off the rim is that way)
+      const c = Math.cos(f), d = Math.sin(f)
+      let r = 1e9
+      for (let i = 0; i < K; i++) { const a = brim[i], b = brim[(i + 1) % K], ex = b.x - a.x, ez = b.z - a.z, D = c * ez - d * ex; if (Math.abs(D) < 1e-9) continue; const t = ((a.x - px) * ez - (a.z - pz) * ex) / D, w = ((a.x - px) * d - (a.z - pz) * c) / D; if (t > 0 && w >= -1e-6 && w <= 1 + 1e-6) r = Math.min(r, t) }
+      return r
+    }, clear = (f) => Math.min(...[-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45].map((d) => rimAt(f + d)))
+    const ways = []
+    for (let i = 0; i < 6; i++) {
+      const [a, k] = PEAK(i), [b, m] = PEAK((i + 1) % 6), t = i === 5 ? b + 6.2832 : b
+      let f = Math.atan2(-(k * Math.cos(a) - m * Math.cos(b)), k * Math.sin(a) - m * Math.sin(b))
+      while (Math.cos(f - 0.5 * (a + t)) < 0) f += Math.PI
+      ways.push([f, 1, i], [0.5 * (a + t) + 0.52 + R(-0.12, 0.12), 0, i])
+    }
+    const turnOf = (f) => ((f % 6.2832) + 6.2832) % 6.2832
+    ways.forEach((w) => (w[0] = turnOf(w[0])))
+    ways.sort((a, b) => a[0] - b[0])
+    const ringAt = (t) => ways.map(([f, ridge]) => { const r = Math.min(far(f), 0.9 * clear(f) - 0.1) * t * R(0.92, 1.05), g = f + R(-0.07, 0.07), x = px + r * Math.cos(g), z = pz + r * Math.sin(g); return [x, topOf(s, x, z) + s.peak[2] * (ridge ? R(-0.01, 0.03) : R(-0.075, 0.0)) * Math.sin(3.1416 * t), z, 0] })
+    const tip = [px + R(-0.05, 0.05) * wide, topOf(s, px, pz) - 0.02, pz + R(-0.05, 0.05) * wide, 0], rings = [ringAt(0.24), ringAt(0.55), ringAt(0.93)], n = ways.length
+    const look = ways.map(() => [R(-1, 1), R() < 0.3 ? R(0.3, 0.8) : R(0, 0.15)]), face = (i, ps) => ps.map((p) => [Math.hypot(p[0] - px, p[2] - pz) * 1.2 + i * 0.7, look[i % n][0], look[i % n][1]])
+    const lay = (i, a, b, c) => tri(a, b, c, face(i, [a, b, c]), [3 + a[1], 3 + b[1], 3 + c[1]], 2)
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n
+      lay(i, tip, rings[0][j], rings[0][i])
+      for (let k = 0; k < 2; k++) { const a = rings[k][i], b = rings[k][j], c = rings[k + 1][i], d = rings[k + 1][j]; if (R() < 0.5) { lay(i, a, b, d); lay(i, a, d, c) } else { lay(i, a, b, c); lay(i, b, d, c) } }
+    }
+    // (and from there out to the rim)
+    const I = rings[2], V = [...brim.map((b) => [b.x, b.y, b.z, 0]), ...I], way = (p) => { const f = turnOf(Math.atan2(p[2] - pz, p[0] - px)); let i = n - 1; while (i > 0 && ways[i][0] > f) i--; return i }
+    band(brim.map((b) => [b.x, b.z]), I.map((p) => [p[0], p[2]]), (a, b, c) => lay(way([(V[a][0] + V[b][0] + V[c][0]) / 3, 0, (V[a][2] + V[b][2] + V[c][2]) / 3]), V[a], V[b], V[c]))
+  } else {
+    // (rings of points from the middle out, evenly spaced, to well inside the rim, the further inside the deeper it is cut there; and what lies between them and it)
+    const cuts = brim.map((b) => { const [x, z] = baseAt(b.u), w = wayAt(b.u); return [b.u, Math.max(0, (x - b.x) * w[0] + (z - b.z) * w[1])] }), n = Math.max(small ? 6 : 16, Math.round(U / (small ? 0.5 : 0.42)))
+    const deepAt = (u) => { let d = 0; for (const [v, c] of cuts) { const far = Math.abs(((v - u + 1.5 * U) % U) - 0.5 * U); d = Math.max(d, c - 0.7 * Math.max(0, far - 0.6)) } return d + 0.35 }
+    const line = [...Array(n)].map((_, i) => { const u = (i * U) / n, [x, z] = baseAt(u), d = Math.hypot(x - cx, z - cz), f = small ? 0.4 * d : deepAt(u), t = Math.max(1 - f / d, 0.3); return [cx + (x - cx) * t, cz + (z - cz) * t, f] })
+    const reach = Math.max(...line.map((p) => Math.hypot(p[0] - cx, p[1] - cz))), rings = small ? 1 : clamp(Math.ceil(reach / 0.55), 2, 24), rows = []
+    for (let k = 0; k <= rings; k++) rows.push(line.map((p) => { const t = k / rings, x = cx + (p[0] - cx) * t, z = cz + (p[1] - cz) * t; return put([x, topOf(s, x, z), z], up(x, z), p[2] + (1 - t) * Math.hypot(p[0] - cx, p[1] - cz), 0, 0) }))
+    for (let k = 1; k <= rings; k++) for (let i = 0; i < n; i++) { const w = rows[k - 1], r = rows[k], b = (i + 1) % n; if (k > 1) idx.push(w[i], w[b], r[b]); idx.push(w[i], r[b], r[i]) }
+    const V = [...brim.map((_, i) => first + i), ...rows[rings]]
+    band(brim.map((b) => [b.x, b.z]), line, (a, b, c) => idx.push(V[a], V[b], V[c]))
+  }
+
+  // ---- what the sea has worn, and what is under it ----
+  const from = out.pos.length / 3, foot = small ? [[-0.06, 0.03], [-0.15, 0], [-0.24, -0.15]] : [[-0.16, 0.05], [-0.42, 0.18], [-0.85, 0.36], [-1.5, 0.45], [-2.6, 0.4], [-5.6, 0.1]], worn = small ? [[1, 0], [0.4, 1], [0, 0.9]] : [[1, 0], [0.94, 0.2], [0.84, 0.45], [0.68, 0.74], [0.48, 0.93], [0.26, 1], [0, 0.98]]
+  const low = posts.map((p) => { const q = p.pts[p.pts.length - 1], b = baseAt(p.u), w = wayAt(p.u), [, d, cave] = eaten(q[0], q[2]), g = bayAt(b[0], b[1]); return { q, w, d, cave, H: p.H, at: p.at * fit, hol: q[3], sx: b[0] + w[0] * g, sz: b[1] + w[1] * g, k: small ? 1 : 0.55 + 0.9 * tnoise(b[0] * 0.33 + 21, b[1] * 0.33 + 40) } })
+  const wet = worn.map(([t, g]) => low.map((l) => put([l.q[0] - l.w[0] * l.d * g, l.q[1] * t, l.q[2] - l.w[1] * l.d * g], [0, 0, 0], l.H - l.q[1] * t, 1, Math.max((lerp(0.3, 0.55, tall) + 0.45 * l.cave) * g, l.hol), FAR, FLAT, [l.at, 0, 0.6 * g])))
+  foot.forEach(([y, o], r) => wet.push(low.map((l) => { const x = l.q[0] - l.w[0] * l.d * 0.98, z = l.q[2] - l.w[1] * l.d * 0.98, t = small ? 0 : Math.min(1, (r + 1) / 3); return put([lerp(x, l.sx, t) + l.w[0] * o * l.k, y - 1.3 * l.cave * Math.min(1, 0.4 + 0.3 * r), lerp(z, l.sz, t) + l.w[1] * o * l.k], [0, 0, 0], l.H - y, 1, Math.max(0.3, l.cave), FAR, FLAT, [l.at, 0, 0.5]) })))
+  const start = idx.length
+  loop(wet)
+  // (these are smooth)
+  const { pos, nor } = out
+  for (let t = start; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2], n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) nor[v + k] += n[k]
+  }
+  for (let v = from * 3; v < nor.length; v += 3) { const l = Math.hypot(nor[v], nor[v + 1], nor[v + 2]) || 1; nor[v] /= l; nor[v + 1] /= l; nor[v + 2] /= l }
+
+  // ---- and now the flat ones ----
+  const by = new Map()
+  tris.forEach((t, i) => { t.k = t.p.map(key); for (let e = 0; e < 3; e++) { const a = t.k[(e + 1) % 3], b = t.k[(e + 2) % 3], m = a < b ? a + b : b + a; by.has(m) ? by.get(m).push([i, e]) : by.set(m, [[i, e]]) } })
+  for (const t of tris) t.c = [0, 0, 0]
+  for (const [, l] of by) {
+    if (l.length !== 2) continue
+    const [[i, e], [j, f]] = l, a = tris[i], b = tris[j], cos = a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2], o = b.p[f], q = a.p[(e + 1) % 3], away = (o[0] - q[0]) * a.n[0] + (o[1] - q[1]) * a.n[1] + (o[2] - q[2]) * a.n[2]
+    a.c[e] = b.c[f] = (away < 0 ? 1 : -1) * sstep(0.004, 0.16, 1 - cos)
+  }
+  for (const t of tris) {
+    const [a, b, c] = t.p, side = t.side === 2 ? +(t.n[1] < 0.8) : 1, L = [Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]), Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]), Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])]
+    const v = t.p.map((p, i) => { const e = [0, 0, 0]; e[i] = t.A / Math.max(L[i], 1e-6); return put(p, t.n, t.rim[i] - (t.side === 2 ? 0 : p[1]), side, p[3], e, t.c, t.face[i]) })
+    idx.push(v[0], v[1], v[2])
   }
 }
+const FAR = [9, 9, 9], FLAT = [0, 0, 0], PLAIN = [0, 0, 0]
 
 // the highest thing at each point, from above: how high, and whose it is
 export const RASTER = { SIZE: 64, N: 1024 }
@@ -157,18 +370,21 @@ function farFrom(on, n) {
 // All of it. n, size: the plan's points across and its width (m); blur: basalt.js's. plan: r how high the ice lies, smoothly, g how far out from its edge, b how well
 // grass grows, a the same as r, over a stride or two (what the camera rides over)
 export function buildIce(n, size, blur) {
-  const list = [...SLABS, ...floes()].map((s) => ({ ...s, mid: s.mid ?? middle(s.at) })), out = { pos: [], col: [], rim: [], ice: [], idx: [], of: [] }
+  const list = [...SLABS, ...floes()].map((s) => ({ ...s, mid: s.mid ?? middle(s.at) })), out = { pos: [], nor: [], col: [], rim: [], ice: [], edge: [], crease: [], face: [], idx: [], of: [] }
   list.forEach((s, i) => skin(s, i, out))
   const { pos, idx } = out, g = new THREE.BufferGeometry(), attr = (a, k) => new THREE.BufferAttribute(new Float32Array(a), k)
   // (from the lowest to the highest: seen from above, as fields.js draws it, the higher then lies over the lower)
   const mid = new Float32Array(idx.length / 3).map((_, t) => pos[idx[3 * t] * 3 + 1] + pos[idx[3 * t + 1] * 3 + 1] + pos[idx[3 * t + 2] * 3 + 1]), order = Array.from(mid.keys()).sort((a, b) => mid[a] - mid[b]), sorted = new Uint32Array(idx.length)
   order.forEach((t, i) => { for (let k = 0; k < 3; k++) sorted[3 * i + k] = idx[3 * t + k] })
   g.setAttribute('position', attr(pos, 3))
+  g.setAttribute('normal', attr(out.nor, 3))
   g.setAttribute('aCol', attr(out.col, 4))
   g.setAttribute('aRim', attr(out.rim, 2))
-  g.setAttribute('aIce', attr(out.ice, 4))
+  g.setAttribute('aIce', attr(out.ice, 3))
+  g.setAttribute('aEdge', attr(out.edge, 3))
+  g.setAttribute('aCrease', attr(out.crease, 3))
+  g.setAttribute('aFace', attr(out.face, 3))
   g.setIndex(new THREE.BufferAttribute(sorted, 1))
-  g.computeVertexNormals()
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 80)
 
   const { H, who } = raster(pos, idx, out.of), N = RASTER.N, S = RASTER.SIZE, cell = size / n

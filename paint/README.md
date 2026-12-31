@@ -1999,19 +1999,25 @@ lies there, smoothly (0), how far out from its edge that is (1), and how well gr
 
 - *How it lies* (`SLABS` in `ice.js`: one line of numbers to a block): one large shelf with bays, which the middle stands on the right end of; plates that have broken off it, smaller the further
   out; two walls in tiers behind, 4 to 6 m high, with a cove between them; a peaked berg to the right, a shard of old clear ice, blocks heaved up along the shelf's edge, more bergs round
-  the other sides, and up to 58 small floes that bob. What is higher stands further out, so the middle is seen over it from every side.
-- *Each block is one skin* (`skin`): its top, its side with hollows and ledges in it, the notch the waves have eaten at the waterline, and its foot under water.
+  the other sides, and up to 58 small floes that ride the swell and tip with it (nothing takes root on those). What is higher stands further out, so the middle is seen over it from every side.
+- *Each block is one skin* (`skin`), and it is **broken, not modelled soft**: ice breaks along flat faces that meet in hard corners. So a side is a row of flat panels, 1 to 3 m wide, each turned a
+  little its own way. Some have lost a slab from their upper part, which leaves a slanting ledge; here and there a deep slot runs in between two of them; corners are chipped; and a plate's edge
+  has crumbled in steps. Only what the sea has worn is smooth: the undercut at the waterline, and the caves under the two walls (`caves`). The snow on top hangs a little over the rim.
 - *Its look* is `iceFrag`: snow on what is level, ice on the sides. **The ice has no blue painted on it: its colour is worked out from how far the light has come through it.** Ice takes the red
   out of light, some of the green and hardly any blue (`ICE_K`, for a metre, after Warren & Brandt 2008, a little adjusted). What a face sends back (`iceBack`, by Kubelka and Munk) goes by its
-  bubbles: weathered ice is full of them, and white; clear ice, in the hollows and where the sea washes it, lets light in for metres, and is turquoise to blue. In a hollow the light goes round
-  more than once, so it is bluer still, not only darker. The sun also comes through (`iceTo`, `iceThrough`): bent down as it goes in, through as many metres as stand before the point, so
-  thin rims are pale and bright and the foot of a wall away from the sun a deep, dim blue. It is lit by the same sun and sky as the snow, taken from the snow's ramp, so it fits every hour. *The sea lights it too*: its own turquoise
-  comes back up onto the ice, strongest low down, with a web of light off its ripples (`webAt`), and smooth ice mirrors it. *Its texture is carved, not painted*: `scoops` hollows a side out in
-  tall flutes and smaller dishes in them, which turn its normal and are what the blue follows (dark blotches laid on without a shape read as smears of paint). The grain on a side is laid on from the two ways it can face and blended (`grained`): laid along
-  the side by its own normal it ran in rings, as wood does. **What lies under the water must not glow**: it is a shade darker than the side over it and soon lost in the deep, and the sea's milk,
-  its web of light and its glow by night are down or off here.
-- *Its shadows* are baked with the rest of the light (`bergShade`, in the `BERGS` kind of `dynBakeFrag`), so snow, grass and sea all have them for one march toward the sun. Its own sides are at no
-  one height, so they look for themselves, softly (`sunOn`), and take the clouds' shade from the bake's alpha.
+  bubbles. *A weathered face is full of them, and nearly white*, cream where the sun stands on it and slate to teal in its own shade: that contrast, face against face, is most of what makes it look
+  like ice. It is clear, and turquoise to blue, only where something has made it so: down in slots and pits, freshly broken, washed by the sea, or in a **vein** (`veinsAt`: a sheet of clear ice
+  right through a block, where it cracked long ago and froze again, so its blue band runs on round the corners). In a hollow the light goes round more than once, so it is bluer still, not only
+  darker. Light spreads under the surface, blue the furthest, so small relief is shaded blue and not grey.
+- *Its detail* is one tile (`createIce` in grain.js, 4 m): small tall facets, the flutes meltwater wears, a few pits, hairline cracks. It turns the normal, so light and shade make it: dark blotches
+  laid on without a shape read as smears of paint. Every edge knows how sharp it is, so what stands out is worn pale and what folds in is blue. Into old clear ice one sees some way: cracks lie at
+  two depths in it and shift as the camera turns.
+- *It is lit* by the same sun and sky as the snow, taken from the snow's ramp, so it fits every hour. The sea lights it too: its own turquoise comes up onto the ice, strongest low down, with a web of
+  light off its ripples (`webAt`), smooth ice mirrors it, and the water mirrors the ice (its picture's alpha is 1 where it stands over the water). A low sun is thrown back by the crust: from any
+  deeper, orange came out green. **What lies under the water must not glow**: it is a shade darker than the side over it and soon lost in the deep, and the sea's milk, its web of light and its glow
+  by night are down or off here.
+- *Its shadows* on snow, grass and sea are baked with the rest of the light (`bergShade`, in the `BERGS` kind of `dynBakeFrag`), for one march toward the sun. Its own sides are at no one height, so they
+  have a shadow map (`drawBergs`, 2048 x 2048, 3 cm to a texel, drawn again only when the sun has moved a sixth of a degree). That also tells how much ice the light has come through (`sunOn`).
 - *The snow* is brushed off by a stroke, down to clear ice (`uMow`'s b, on the weather's clock, as a groove in the Dunes' sand), and flies up. It comes back over `P.ice.refill` s of steady snowfall,
   sooner in a blizzard, and hardly at all in clear weather. While it snows it also gathers on the ledges and hides the cracks (`sand.snowed`), and settles again after.
 - *Its colours* (`ICE` in daylight.js) are set by hand for every hour but the blue one. Its grass is Fescue under hoarfrost (`frosted`).

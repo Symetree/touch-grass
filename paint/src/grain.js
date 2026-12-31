@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // Small tiles of detail read per pixel, drawn once when a map that needs them is first opened and repeated over the
-// land: three of the sand's, and the foam on the Beach's sea.
+// land: three of the sand's, the foam on the Beach's sea, and the sides of the Exotic Ice.
 const GRAIN = 256, RIPPLE = 512 // (texels)
 
 function rng(seed) {
@@ -171,6 +171,73 @@ export function createLace() {
   const broad = drawn(web(8, 1.5, 0.34), 0.26), fine = drawn(web(21, 2.4, 0.3), 0.2), patch = even(slow.map((v, i) => v + 0.55 * slower[i]))
   const data = new Uint8Array(M * 4), byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)
   for (let i = 0; i < M; i++) { data[i * 4] = byte(1 - broad[i]); data[i * 4 + 1] = byte(1 - fine[i]); data[i * 4 + 2] = byte(patch[i]); data[i * 4 + 3] = 255 }
+  return tile(data, N, 8)
+}
+
+// What the breaking and the weather have left on the sides of the Exotic Ice, ICE_TILE m along them and up (y is up): faces of a hand's or an arm's length, tall and
+// straight-edged, each turned a little its own way, in patches; the thin flutes meltwater wears, straight down; pits, taller than they are wide, a few together; and hairline
+// cracks. rg the slope (along, up; 0.5 is level, 0 and 1 are 1 in 1), b how deep in a pit it is (0 .. 1), a how much of a crack is there
+export const ICE_TILE = 4
+export function createIce() {
+  const N = 512, M = N * N, rand = rng(20261231), R = (a, b) => a + (b - a) * rand(), W = (v) => ((v % N) + N) % N, step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+  const gu = new Float32Array(M), gv = new Float32Array(M), h = new Float32Array(M), cut = new Float32Array(M), crack = new Float32Array(M)
+  const noise = (nx, ny) => { // (as lattice, nx across and ny up)
+    const g = Float32Array.from({ length: nx * ny }, rand)
+    return (u, v) => { const x = u * nx, y = v * ny, i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), at = (a, b) => g[(((b % ny) + ny) % ny) * nx + (((a % nx) + nx) % nx)], p = at(i, j), q = at(i, j + 1); return p + (at(i + 1, j) - p) * sx + (q + (at(i + 1, j + 1) - q) * sx - p - (at(i + 1, j) - p) * sx) * sy }
+  }
+  // ---- the faces: the cells of points scattered nx across and ny up ----
+  const wild = noise(5, 3), wander = noise(7, 5), wander2 = noise(9, 6)
+  const faces = (nx, ny, steep, where) => {
+    const px = [], py = [], sx = [], sy = []
+    for (let i = 0; i < nx * ny; i++) { px.push(R(0.05, 0.95)); py.push(R(0.05, 0.95)); const k = steep * R(0.35, 1); sx.push(k * (rand() < 0.5 ? -1 : 1)); sy.push(0.45 * steep * R(-1, 1)) }
+    for (let y = 0, o = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+      const k = where(x / N, y / N)
+      if (k <= 0) continue
+      const u = (x / N) * nx + 0.25 * (wander(x / N, y / N) - 0.5), v = (y / N) * ny + 0.25 * (wander2(x / N, y / N) - 0.5), i = Math.floor(u), j = Math.floor(v)
+      let d1 = 99, c1 = 0
+      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) {
+        const c = (((j + q) % ny) + ny) % ny * nx + ((((i + p) % nx) + nx) % nx), dx = i + p + px[c] - u, dy = j + q + py[c] - v, d = dx * dx + dy * dy
+        if (d < d1) { d1 = d; c1 = c }
+      }
+      gu[o] += k * sx[c1]; gv[o] += k * sy[c1]
+    }
+  }
+  faces(8, 3, 0.2, (u, v) => step(0.25, 0.6, wild(u, v)))
+  faces(17, 8, 0.2, (u, v) => step(0.5, 0.75, wild(u + 0.37, v + 0.21)))
+  // ---- the flutes: broad ones, and finer ones in them, none of them quite alike ----
+  const f0 = noise(13, 2), f1 = noise(37, 4), f2 = noise(83, 9), some = noise(5, 3), some1 = noise(9, 5), ridge = (v) => { const a = 1 - Math.abs(2 * v - 1); return a * a }
+  for (let y = 0, o = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+    const v = y / N, u = x / N + 0.035 * (wander(x / N, v) - 0.5) + 0.012 * (wander2(x / N, 2 * v) - 0.5)
+    h[o] += 0.05 * ridge(f0(u, v)) * step(0.35, 0.8, some(u + 0.5, v)) + 0.016 * ridge(f1(u, v)) * step(0.4, 0.85, some1(u, v)) + 0.004 * f2(u, v) * step(0.3, 0.7, some(u, v + 0.4))
+  }
+  // ---- the pits: each with a sharp upper rim, running out below ----
+  for (let c = 0; c < 5; c++) {
+    const cx = R(0, N), cy = R(0, N), n = 1 + Math.floor(R(0, 4))
+    for (let i = 0; i < n; i++) {
+      const x0 = cx + R(-60, 60), y0 = cy + R(-60, 60), w = R(2, 5.5), l = w * R(3, 8), lean = R(-0.12, 0.12), deep = R(0.5, 1)
+      for (let y = -Math.ceil(l + 2); y <= l + 2; y++) for (let x = -Math.ceil(2 * w + 2); x <= 2 * w + 2; x++) {
+        const t = y / l, wide = w * Math.sqrt(Math.max(0, 1 - t * t)) * (t > 0 ? 1 : 0.55 + 0.45 * (1 + t)), a = Math.abs(x - lean * y)
+        if (wide <= 0.3) continue
+        const k = deep * (1 - step(0.45, 1.05, a / wide)) * (1 - step(0.55, 1, t)) * step(-1, -0.2, t), at = W(Math.floor(y0) + y) * N + W(Math.floor(x0) + x)
+        h[at] -= 0.03 * k; cut[at] = Math.max(cut[at], k)
+      }
+    }
+  }
+  // ---- the cracks: they run on nearly straight, turn sharply now and then, and fork ----
+  const dab = (x, y, k) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const px = Math.floor(x) + i, py = Math.floor(y) + j, d = Math.hypot(px + 0.5 - x, py + 0.5 - y), at = W(py) * N + W(px); crack[at] = Math.max(crack[at], k * (1 - step(0.35, 1.5, d))) } }
+  const run = (x, y, a, long, k, forks) => {
+    for (let s = 0, turn = R(20, 90); s < long; s += 0.6) {
+      if (s > turn) { a += R(0.12, 0.5) * (rand() < 0.5 ? -1 : 1); turn = s + R(20, 110); if (forks && rand() < 0.4) run(x, y, a + R(0.35, 0.8) * (rand() < 0.5 ? -1 : 1), long * R(0.12, 0.4), 0.75 * k, 0) }
+      x += 0.6 * Math.cos(a); y += 0.6 * Math.sin(a)
+      dab(x, y, k * Math.min(1, (long - s) / 40))
+    }
+  }
+  for (const a of [1.45, 1.75, 1.3, 0.35, -0.3, 1.9]) run(R(0, N), R(0, N), a + R(-0.15, 0.15), R(130, 420), R(0.6, 1), 1)
+  const data = new Uint8Array(M * 4), k = N / ICE_TILE / 2, byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, dx = (h[y * N + W(x + 1)] - h[y * N + W(x - 1)]) * k, dy = (h[W(y + 1) * N + x] - h[W(y - 1) * N + x]) * k
+    data[i * 4] = byte(0.5 + 0.5 * (gu[i] + dx)); data[i * 4 + 1] = byte(0.5 + 0.5 * (gv[i] + dy)); data[i * 4 + 2] = byte(cut[i]); data[i * 4 + 3] = byte(crack[i])
+  }
   return tile(data, N, 8)
 }
 

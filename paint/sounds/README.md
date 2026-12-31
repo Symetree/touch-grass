@@ -39,7 +39,7 @@ free recordings, to be replaced one by one or all at once. (How the game plays t
 | `ui/on`, `ui/off` | a switch; the day let run and held; the wind paused (space) | " |
 | `ui/tick` | a slider, as it goes | " |
 | `ui/mow`, `ui/sow` | the two tools (`sow` also for a grass picked); `mow` faintly, too, for a click that cuts nothing | " |
-| **`ambience/`** (long) `meadow` `snowfield` `dunes` `marsh` `stream` `volcano` `beach` `basalt` (the Exotic Beach) | the air of that map, always | `LAYERS` in `src/ambience.js` |
+| **`ambience/`** (long) `meadow` `snowfield` `dunes` `marsh` `stream` `volcano` `beach` `basalt` (the Exotic Beach) `floes` (the Exotic Ice) | the air of that map, always | `LAYERS` in `src/ambience.js` |
 | `ambience/wind`, `ambience/gale` | a breeze; a blizzard or a sandstorm | " |
 | `ambience/rain`, `ambience/downpour` | rain, on any map that has it; the weight of it when it pours | " |
 | `ambience/birds`, `ambience/marsh-birds`, `ambience/crickets`, `ambience/frogs` | the morning and the day; after dusk; the Marsh's nights, and its rain | " |
@@ -47,6 +47,7 @@ free recordings, to be replaced one by one or all at once. (How the game plays t
 | `ambience/surf` | the weight of the Beach's sea, and of the Exotic Beach's, under its air: faint on a calm day, most in a storm | " |
 | `ambience/rumble`, `ambience/eruption`, `ambience/fire` | under the Volcano, always; its eruption; tufts on fire | " |
 | **`calls/`** `songbird` `blackbird` `snipe` `owl` `poorwill` `raven` `frog` `ice` `thunder` `gull` | now and then, one at a time, near or far | `CALLS` in `src/ambience.js` |
+| `calls/groan` | a wall of the Exotic Ice settling, now and then | " |
 | `calls/wave` | one wave breaking and running up the Beach's sand, as it is seen to: louder the higher it is | " |
 | `calls/surge` | a swell striking the Exotic Beach's stone, as it is seen to, and running off it again: louder the higher it goes up | " |
 
@@ -66,6 +67,9 @@ but `wave` and `surge`, the gulls from [western gull](https://www.nps.gov/subjec
 the ambience but for `gale`, `sand`, `rain`, `downpour`, `crickets`, `rumble` and `basalt`, and of `beach` and `surf` a part, from
 [ocean](https://www.nps.gov/subjects/sound/sounds-ocean.htm); and parts of `touch/magma`, `touch/pop` and
 `touch/sizzle`.
+
+**Made from others here:** `calls/groan` is `calls/ice` played three times slower, in an echo; `ambience/floes` is `ambience/basalt` slowed, with a little of
+`ambience/marsh`'s water and short knocks cut from `calls/ice`.
 
 **[OpenGameArt](https://opengameart.org)** (CC0):
 

@@ -243,6 +243,8 @@ export const TABS = [
       num('ice.fish', 'Fish', 0, 3, 0.05, '×', { tip: 'how often a few come by; 0 keeps them away' }),
       num('ice.glow', 'Glow by night', 0, 2, 0.01, '×', { tip: 'the light the sea gives off after dark where it is stirred' }),
       num('ice.grass', 'Grass', 0, 1, 0.01, '', { tip: 'how far it closes over the snow' }),
+      num('ice.spray', 'Snow thrown up', 0, 2, 0.01, '×', { tip: 'by a stroke, or a click' }),
+      num('ice.refill', 'Snows over in', 5, 200, 1, 's', { tip: 'of steady snowfall; hardly at all while none falls' }),
       num('ice.stubble.height', 'Cut height', 0.5, 3, 0.05, '×', { tip: '× the one under Grass, Mowing' }),
       num('ice.sunAz', 'Noon direction', 0, 360, 1, '°', { tip: 'where its sun stands at midday' }),
     ], { maps: ['ice'] }),

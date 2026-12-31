@@ -1490,6 +1490,24 @@ float treeShade(vec2 p) {
   }
   return s;
 }
+#ifdef BERGS
+uniform sampler2D uTops; // (how high the Exotic Ice stands: fields.js, topsRT)
+uniform vec4 uTopsR;
+// its blocks' shadows, on whatever lies at p: on each other, or on the sea at uTopsLevel. A shadow's edge is the softer the further off what throws it
+float bergShade(vec2 p) {
+  if (max(abs(p.x), abs(p.y)) > 30.0) return 0.0;
+  vec2 d = normalize(uSunDir.xz + vec2(1e-5));
+  float px = uTopsR.z / float(textureSize(uTops, 0).x), h0 = max(textureLod(uTops, (p - uTopsR.xy) / uTopsR.zw, 0.0).r, 0.0);
+  float rise = max(uSunDir.y / max(length(uSunDir.xz), 1e-3), 0.16), far = min(7.0 / rise, 26.0), s = 0.0;
+  int n = LOOP_N(uTops, 20);
+  for (int i = 0; i < n; i++) {
+    float f = (float(i) + 0.5) / 20.0, t = 0.08 + far * f * f, step = far * f * 0.1;
+    float h = textureLod(uTops, (p + d * t - uTopsR.xy) / uTopsR.zw, max(log2(step / px), 0.0)).r;
+    s = max(s, smoothstep(-0.02 - 0.03 * t, 0.05 + 0.05 * t, h - h0 - rise * t));
+  }
+  return s * mix(0.5, 1.0, smoothstep(0.1, 0.36, uSunDir.y)); // (a low sun's light comes from half the sky)
+}
+#endif
 float sq(float x) { return x * x; }
 float wrapDeg(float d) { return d - 360.0 * floor(d / 360.0 + 0.5); }
 // the mountains' skyline seen from the clearing: degrees above the horizon at azimuth az (degrees, as
@@ -1676,6 +1694,10 @@ void main() {
   if (uDesert.w > 0.0) light *= 1.0 - wallShade(p) * uDesert.w;
 #endif
   o = vec4(g, 1.0 - (1.0 - light) * uDirect, over, 1.0);
+#ifdef BERGS
+  o.a = o.g; // (a: without the ice's shadows, for the ice's own sides, which are at no one height)
+  o.g *= 1.0 - bergShade(p) * uDirect;
+#endif
 }
 `
 
@@ -9671,12 +9693,14 @@ void main() {
 }
 `
 // Snow on whatever is level; on the sides ice, white where the light and the frost have it, and turquoise in its hollows, where the light comes through it, and toward
-// the water; under that it is dim, and soon lost in the deep. (A first layout: no shadow falls from it on the water yet, and nothing lies loose on it)
+// the water; under that it is dim, and soon lost in the deep. A stroke brushes the snow off, down to the ice, till more has
+// fallen (uMow's b); what shadow the blocks throw on level snow, on the grass and on the sea is baked (bergShade)
 export const iceFrag = FIELDS + SWELLS + TOPPED + /* glsl */ `
 uniform sampler2D uLut;
 uniform vec3 uBg;
 uniform vec4 uShade;
 uniform float uStoneRow, uTime;
+uniform vec4 uIce; // x how much snow has lately fallen on it (0 .. 1), y 1: some of it has been brushed off
 uniform vec2 uGroundOrigin;
 uniform float uGroundR;
 in vec3 vWP;
@@ -9686,16 +9710,22 @@ in vec2 vIce; // x how deep in a hollow, y how clear
 flat in float vOwn;
 out vec4 o;
 vec3 rampAt(float t, float row) { return textureLod(uLut, vec2(clamp(t, 0.002, 0.998), lutY(row)), 0.0).rgb; }
-// how much of the sun gets to p, past the blocks that stand toward it
+// how much of the sun gets to p, on a side, past the blocks that stand toward it (softly: its own ledges cut it into shreds)
 float sunOn(vec3 p) {
   vec2 d = normalize(uSunDir.xz + vec2(1e-5));
   float rise = max(uSunDir.y / max(length(uSunDir.xz), 1e-3), 0.2), far = min(5.5 / rise, 11.0), s = 1.0;
-  int n = LOOP_N(uColT, 16);
+  int n = LOOP_N(uColT, 12);
   for (int i = 0; i < n; i++) {
-    float f = (float(i) + 0.5) / 16.0, t = 0.05 + far * f * f;
-    s = min(s, 1.0 - smoothstep(-0.01, 0.04 + 0.08 * t, topAt(p.xz + d * t, log2(1.0 + t * 3.0)).r - p.y - rise * t));
+    float f = (float(i) + 0.5) / 12.0, t = 0.35 + far * f * f;
+    s = min(s, 1.0 - smoothstep(0.0, 0.9 + 0.12 * t, topAt(p.xz + d * t, 1.5 + log2(1.0 + t * 3.0)).r - p.y - rise * t));
   }
   return s;
+}
+// the grain on a side: from the two ways it can face, blended (by its own normal alone it ran in rings, as wood does). s: how fine along it and up it
+float grained(vec3 n, vec2 s, vec2 off) {
+  vec2 w = n.xz * n.xz + 0.02;
+  w *= w;
+  return (texture(uSandN, vWP.zy * s + off).g * w.x + texture(uSandN, vWP.xy * s + off + 0.37).g * w.y) / (w.x + w.y) - 0.5;
 }
 float iceHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 // hairline cracks: the sides of cells some 4 m wide, only some of them
@@ -9712,30 +9742,55 @@ void main() {
   vec2 xz = vWP.xz;
   vec3 n = normalize(vN);
   float y = vWP.y - uSwK.x, side = 1.0 - smoothstep(0.5, 0.8, n.y);
-  vec2 at = vec2(dot(xz, normalize(vec2(-n.z, n.x) + 1e-4)), vWP.y);
-  float big = texture(uSandN, xz * 0.043 + 0.67).g - 0.5, mid = texture(uSandN, mix(xz * 0.23, at * vec2(0.3, 0.09), side) + vOwn * 3.1).g - 0.5, fine = texture(uSandN, mix(xz, at * vec2(1.1, 0.4), side) * 0.7 + vOwn).r - 0.5;
-  float beds = texture(uSandN, vec2(at.x * 0.02 + vOwn, vWP.y * 0.42 + 0.03 * mid)).g - 0.5;
+  float big = texture(uSandN, xz * 0.043 + 0.67).g - 0.5, mid = texture(uSandN, xz * 0.23 + vOwn * 3.1).g - 0.5, fine = texture(uSandN, xz * 0.7 + vOwn).r - 0.5, beds = 0.0, runs = 0.0;
+  if (side > 0.0) {
+    mid = mix(mid, grained(n, vec2(0.3, 0.09), vec2(vOwn * 3.1)), side);
+    fine = mix(fine, grained(n, vec2(0.77, 0.28), vec2(vOwn)), side);
+    beds = grained(n, vec2(0.02, 0.42), vec2(vOwn, 0.03 * mid));
+    runs = grained(n, vec2(0.36, 0.035), vec2(vOwn, 0.6)); // (streaks down its face, broad and fine, where water has run and frozen)
+  }
   // ---- the light ----
-  float lit = dynAt(xz).g * sunOn(vWP + n * 0.05) * (1.0 - 0.75 * castShade(xz, 0.0) * uCastK.x * (1.0 - side)), sun = uSandW.x * uKey.x, nl = max(dot(n, uSunDir), 0.0), on = nl * mix(0.08, 1.0, lit * sun);
+  vec4 dyn = dynAt(xz);
+  float lit = (side < 0.01 ? dyn.g : mix(dyn.g, dyn.a * sunOn(vWP + n * 0.05), side)) * (1.0 - 0.75 * castShade(xz, 0.0) * uCastK.x * (1.0 - side)), sun = uSandW.x * uKey.x, nl = max(dot(n, uSunDir), 0.0), on = nl * mix(0.08, 1.0, lit * sun);
   float pit = smoothstep(0.0, 1.6, topAt(xz + n.xz * 0.5, 5.0).r - vWP.y) * (1.0 - side) + 0.5 * side * smoothstep(1.5, 0.0, vWP.y) * smoothstep(0.5, 3.0, topAt(xz + n.xz * 1.6, 5.0).r - vWP.y);
   float dim = 0.5 * uShade.z * (1.0 - smoothstep(uShade.w * 0.4, uShade.w, length(vWP - uCamPos))) - brushRing(xz) * 0.2;
   // (the wind has ribbed it, and here and there it has cracked without coming apart)
   float drift = (texture(uSandN, vec2(dot(xz, vec2(0.906, 0.423)) * 0.05, dot(xz, vec2(-0.423, 0.906)) * 0.2) + 0.03 * mid).g - 0.5) * (1.0 - side), crack = 0.0;
   if (side < 0.5 && y > 0.3) crack = cracksAt(xz) * (1.0 - side);
+  // (where the snow has been brushed off, ragged along its edge; the edge is a low bank, in shade on the side toward the sun and bright on the other)
+  float swept = 0.0, bank = 0.0;
+  if (uIce.y > 0.5 && side < 0.5 && y > 0.0) {
+    swept = clearedSoft(xz);
+    vec2 sd = normalize(uSunDir.xz + vec2(1e-5));
+    float to = clearedSoft(xz + sd * 0.13), rough = 0.22 * mid + 0.3 * fine;
+    bank = swept - to;
+    swept = smoothstep(0.1, 0.34, swept + 0.6 * rough * smoothstep(0.0, 0.1, swept)) * (1.0 - side);
+  }
+  float laid = uIce.x * (1.0 - swept); // (what has fallen lies on the ledges too, and hides the cracks)
+  crack *= mix(1.0 - 0.85 * laid, 0.35, swept);
   // ---- snow, and the ice under it ----
   vec3 snow = rampAt(0.3 + 0.76 * on + 0.05 * n.y * uSandW.x + 0.1 * drift + 0.05 * mid + 0.12 * big - 0.16 * pit - 0.3 * crack - dim, uSnowC.y);
   float hollow = clamp(vIce.x + 0.5 * mid, 0.0, 1.0), low = smoothstep(1.1, 0.1, y);
-  vec3 ice = rampAt(0.3 + 0.62 * on - 0.2 * hollow * (1.0 - 0.5 * on) + 0.2 * beds + 0.1 * mid + 0.05 * fine + 0.14 * low - 0.14 * pit - dim, uStoneRow);
-  float crust = clamp(0.42 + 1.0 * on - 0.72 * hollow + 0.7 * mid + 0.5 * beds - 0.55 * low, 0.0, 0.92);
+  vec3 ice = rampAt(0.3 + 0.5 * on - 0.2 * hollow * (1.0 - 0.5 * on) + 0.2 * beds + 0.1 * mid + 0.05 * fine + 0.14 * low - 0.14 * pit - dim, uStoneRow);
+  ice = mix(ice, rampAt(0.62 + 0.4 * on + 0.1 * mid - dim, uStoneRow), 0.5 * smoothstep(0.02, 0.26, runs + 0.3 * fine));
+  float crust = 0.86 * smoothstep(0.0, 1.25, 0.34 + 0.56 * on - 0.66 * hollow + 0.6 * mid + 0.9 * runs + 0.35 * beds - 0.55 * low + 0.3 * laid);
   // (drifts of snow hang on a little way down from the rim)
   crust = max(crust, smoothstep(0.32, 0.05, vRim.x + 0.5 * mid + 0.2 * fine) * vRim.y * 0.9);
-  float bare = max(side, 0.0);
-  vec3 c = mix(snow, mix(ice, snow, crust * (1.0 - vIce.y)), max(bare, 0.85 * vIce.y));
+  // (snow against a side takes the light as the side does, but never as bright as what lies level)
+  vec3 c = mix(snow, mix(ice, snow, crust * (1.0 - vIce.y)), max(side, 0.85 * vIce.y * (1.0 - 0.7 * laid)));
+  if (swept > 0.0 || bank != 0.0) {
+    // (the ice under it: clear, with paler clouds and cracks in it, and a little snow left in the brush's streaks)
+    float cloud = smoothstep(-0.12, 0.2, 0.7 * mid + 0.8 * big), left = smoothstep(0.12, 0.3, fine + 0.4 * mid);
+    vec3 glass = rampAt(0.3 + 0.26 * on + 0.16 * cloud + 0.08 * mid - 0.12 * pit + 0.3 * crack - dim, uStoneRow);
+    c = mix(c, mix(glass, snow, 0.3 * left), 0.9 * swept);
+    c = mix(c, rampAt(0.24 + 0.3 * on - dim, uSnowC.y), 0.6 * lit * smoothstep(0.1, 0.55, bank));
+    c = mix(c, rampAt(0.6 + 0.45 * on - dim, uSnowC.y), 0.7 * lit * smoothstep(0.1, 0.55, -bank));
+  }
   // ---- the waterline: wet, and a shade darker ----
   float now = swellAt(xz), under = smoothstep(0.02, -0.02, vWP.y - now), wet = smoothstep(0.3, 0.02, vWP.y - now + 0.12 * mid) * side;
   c = mix(c, rampAt(0.34 + 0.3 * on + 0.12 * mid - dim, uStoneRow), 0.55 * wet);
   // (under water it is the same ice, only lit by what light gets down to it: a shade darker than its side at once, and soon lost)
-  vec3 deep = rampAt(0.42 + 0.3 * on + 0.14 * mid + 0.12 * big - 0.42 * smoothstep(0.0, -1.3, y) - dim, uOasisK.y);
+  vec3 deep = rampAt(0.2 + 0.26 * on + 0.14 * mid + 0.12 * big - 0.3 * smoothstep(0.0, -1.3, y) - dim, uOasisK.y);
   c = mix(c, deep, max(under, smoothstep(0.03, -0.05, y)));
   // ---- where grass grows: the ground about its feet ----
   vec4 cv = coverAt(xz, vec3(0.0, 1.0, 0.0));
@@ -9785,7 +9840,7 @@ void main() {
 export const deepFrag = WATER + SWELLS + TOPPED + /* glsl */ `
 uniform sampler2D uLace;  // (createLace)
 uniform sampler2D uSandN; // (grain.js)
-uniform vec4 uDeep; // how fast it takes the light (x), how much of the light it holds up a crest lets through, how strong the sun's shafts in it are, -
+uniform vec4 uDeep; // how fast it takes the light (x), how much of the light it holds up a crest lets through, how strong the sun's shafts in it are, how much less it brightens over what is shallow and where air is beaten into it (0 .. 1)
 uniform vec4 uGlow; // the light it gives off by night where it is stirred, and how much
 const float LACE = 4.0, FISH = ${FISH};
 // The sun's shafts in the deep: its light comes in here and there, where the swell gathers it, and goes down aslant from there. Seen from S, along the bent way
@@ -9954,7 +10009,7 @@ void main() {
   // darker; and where air has been beaten into it, it is pale and milky
   float rise = (S.y - L) / max(uSwK.y, 0.08), eff = mix(under, path, 0.4) * uDeep.x * (1.0 - 0.8 * fishy);
   vec3 trans = exp(-eff * vec3(1.15, 0.7, 0.86));
-  float tA = dot(trans, vec3(0.3333)), tone = 0.05 + 0.5 * exp(-deep * 1.05);
+  float tA = dot(trans, vec3(0.3333)), tone = 0.05 + (0.5 - 0.35 * uDeep.w) * exp(-deep * 1.05);
   tone += (0.05 + 0.16 * smoothstep(0.03, 0.25, uSwK.y)) * rise * uDeep.y * mix(0.4, 1.0, sunLit) + 0.05 * (slick - 0.5);
   float beams = uDeep.z * sun * lit * uKey.x * smoothstep(0.06, 0.3, uSunDir.y) * smoothstep(0.5, 1.6, deep) * smoothstep(26.0, 13.0, tw) * (1.0 - 0.7 * st.a);
   if (beams > 0.01) {
@@ -9963,7 +10018,7 @@ void main() {
   } else beams = 0.0;
   vec3 scat = ramp(tone) * mix(0.42, 1.0, sunLit);
   vec3 col = bedc * trans + scat * (1.0 - tA) * (1.0 + 0.22 * beams);
-  float milk = st.a * (1.0 - 0.25 * steel) * smoothstep(0.0, 0.15, under);
+  float milk = st.a * (1.0 - uDeep.w) * (1.0 - 0.25 * steel) * smoothstep(0.0, 0.15, under);
   col = mix(col, mix(ramp(0.52), ramp(0.9), 0.35) * mix(0.5, 1.0, sunLit), 0.62 * milk);
 
   // ---- what it mirrors ----

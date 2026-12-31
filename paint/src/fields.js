@@ -446,8 +446,9 @@ export function createFields(renderer, rock) {
     uSpField: { value: null },
     uSpTab: { value: null },
     uEditRect: { value: W.edit.rect },
+    uTops: COLU.uColT, uTopsR: COLU.uColTR,
   }
-  const dynMats = [mat(dynBakeFrag, dynU), mat(dynBakeFrag, dynU, bakeVert, { defines: { TUFTS: 1 } })] // (1: the Dunes')
+  const dynMats = [mat(dynBakeFrag, dynU), mat(dynBakeFrag, dynU, bakeVert, { defines: { TUFTS: 1 } }), mat(dynBakeFrag, dynU, bakeVert, { defines: { TUFTS: 1, BERGS: 1 } })] // (1: the Dunes'; 2: the Exotic Ice's, whose blocks throw shadows)
   const stamp = new THREE.Vector4()
   // rgb replaced (latest stroke's lean), alpha MAX (the latest regrow time wins)
   const mowStamp = mat(mowStampFrag, { uStamp: { value: stamp }, uVal: { value: new THREE.Vector4() } }, stampVert, {
@@ -522,9 +523,9 @@ export function createFields(renderer, rock) {
 
   // start compiling what a kind of land is baked with, and the passes drawn only at an edit or a long move (so the
   // first of those doesn't hold up a frame), without waiting for any of it (compileAhead in main.js)
-  function compileAhead(kind) {
+  function compileAhead(kind, bergs = false) {
     const prev = renderer.getRenderTarget()
-    const all = [[dynMats[loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
+    const all = [[dynMats[bergs ? 2 : loose(kind) ? 1 : 0], dynRT], [terrainMats[kind], terrainRT], [paintMat(kind), paintRT]]
     if (loose(kind)) all.push([coverMats[kind], coverRT])
     if (kind === 7) all.push([shoreMat, shoreRT], [washMat, mowRT[0]], [wetMat, wetRT[0]], [frothMat, frothRT])
     if (kind === 8) all.push([columnMats[1], topsRT], [swashMat, swashRT[0]], [frothMat, frothRT])
@@ -659,6 +660,7 @@ export function createFields(renderer, rock) {
     u.uWoods.value.set(woods ? woods.trees : 0, woods ? woods.mountains : 0, 0, 0)
     u.uDesert.value.set(woods?.dunes ?? 0, woods?.mesa ?? 0, woods?.range ?? 0, woods?.wall ?? 0)
     if (woods) u.uSunDir.value.copy(woods.sun)
+    else if (stand?.bergs) u.uSunDir.value.copy(sun)
     u.uTime.value = time
     u.uCloudT.value = cloudTime
     u.uWindDir.value.copy(windDir)
@@ -691,7 +693,7 @@ export function createFields(renderer, rock) {
       const sm = (reach * d) / Math.max(k.size, 0.5)
       u.uCanGain.value = 1 + CAN_GAIN * sm * sm
     }
-    bake(dynMats[stand ? 1 : 0], dynRT)
+    bake(dynMats[stand?.bergs ? 2 : stand ? 1 : 0], dynRT)
   }
 
   // One step of the push spring around (x, z). c = { ax, az, bx, bz (this frame's cursor segment),

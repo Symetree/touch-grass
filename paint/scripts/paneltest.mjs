@@ -46,7 +46,7 @@ test('every setting is in the panel once, but for those the HUD has', async () =
   // (nor what the Exotic Beach's stone has no use for: it takes no rake, no wind and no ripples)
   own.push('basalt.stubble.foot', 'basalt.stubble.tuft', ...['base', 'groove', 'hold', 'refill', 'ripples', 'shade', 'slope', 'spray'].map((k) => `basalt.${k}`))
   // (nor the Exotic Ice's)
-  own.push('ice.stubble.foot', 'ice.stubble.tuft', ...['base', 'dries', 'groove', 'hold', 'refill', 'ripples', 'shade', 'slope', 'spray'].map((k) => `ice.${k}`))
+  own.push('ice.stubble.foot', 'ice.stubble.tuft', ...['base', 'dries', 'groove', 'hold', 'ripples', 'shade', 'slope'].map((k) => `ice.${k}`))
   // (nor the Beach's palms, which were taken out: none stand)
   own.push('beach.palms')
   assert.deepEqual(missing.sort(), ['basalt.weather', 'beach.weather', 'cam.dist', 'exotic.weather', 'ice.weather', 'marsh.weather', 'meadow.weather', 'pink.weather', 'sand.weather', 'snow.weather', 'species.sow', 'tod.hour', 'view.camera', 'volcano.weather', ...own].sort())

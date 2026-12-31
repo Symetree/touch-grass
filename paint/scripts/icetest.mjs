@@ -1,5 +1,5 @@
-// The Exotic Ice, as far as it is laid out: its ice is as high to the code as on the screen; the middle can be seen over what stands round it, from every side; its grass is
-// cut and sown, on the ice alone; and the Exotic Beach is itself again after it. Needs the dev server.
+// The Exotic Ice: its ice is as high to the code as on the screen; the middle can be seen over what stands round it, from every side; its grass is
+// cut and sown, on the ice alone; its blocks throw shadows; its snow is brushed off, and comes back only as it snows; and the Exotic Beach is itself again after it. Needs the dev server.
 //   node scripts/icetest.mjs
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -71,6 +71,37 @@ test('its grass is cut and sown on the ice, and nothing takes root in the sea', 
     return out
   })
   assert.ok(r.grass.cut > 5 && r.snow.cut === 0 && r.snow.sown > 5 && r.sea.cut === 0 && r.sea.sown === 0, JSON.stringify(r))
+})
+
+test('its blocks throw shadows: a little behind them at noon, far over the sea before the walls late in the day, none by the light of the sky alone', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, half = (h) => { const e = (h >> 10) & 31, m = h & 1023; return e ? 2 ** (e - 15) * (1 + m / 1024) : m * 2 ** -24 }, was = g.P.tod.hour, out = {}
+    for (const hour of [12, 16.8, 19.6]) {
+      g.P.tod.hour = hour; g.sync(); g.step(1, 1 / 30)
+      const rt = g.fields.dynRT, n = rt.width, a = new Uint16Array(n * n * 4)
+      g.renderer.readRenderTargetPixels(rt, 0, 0, n, n, a)
+      let dark = 0, all = 0
+      for (let x = -4; x <= 10; x += 0.2) for (let z = -8; z <= -5.5; z += 0.2) { const k = 4 * (Math.floor(((z + 40) / 80) * n) * n + Math.floor(((x + 40) / 80) * n)); all++; dark += 1 - half(a[k + 1]) / Math.max(half(a[k + 3]), 0.01) }
+      out[hour] = dark / all
+    }
+    g.P.tod.hour = was; g.sync()
+    return out
+  })
+  assert.ok(r[12] < 0.25 && r[16.8] > 0.6 && r[19.6] < 0.02, JSON.stringify(r))
+})
+
+test('its snow is brushed off, and comes back only as it snows', async () => {
+  const r = await page.evaluate(() => {
+    const g = window.__paint, out = {}, open = () => +(g.sand.clock - g.sand.cutAt < g.P.ice.refill)
+    const pass = (s) => { for (let i = 0; i < s; i++) g.advance(1) }
+    g.weather('calm', true); g.clear(); g.step(1, 1 / 30); out.before = open()
+    g.mow([[-8, 2], [-6.5, 0.6]]); g.step(1, 1 / 30); out.brushed = open()
+    pass(60); out.calm = open(); out.bare = +g.sand.snowed.toFixed(2)
+    g.weather('snowfall'); pass(80); out.snowed = open(); out.lies = g.sand.snowed > 0.3
+    g.weather('calm', true); g.clear()
+    return out
+  })
+  assert.deepEqual(r, { before: 0, brushed: 1, calm: 1, bare: 0, snowed: 0, lies: true })
 })
 
 test('the Exotic Beach is itself again after it, and so is this', async () => {

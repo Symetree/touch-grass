@@ -39,6 +39,7 @@ export const LAYERS = {
   beach: { dB: -8, low: 260, high: 9000, sway: 0.1 },
   surf: { dB: -5, low: 70, high: 3200, sway: 0.15 },
   basalt: { dB: -7, low: 320, high: 7000, sway: 0.12 },
+  floes: { dB: -10, low: 240, high: 5200, sway: 0.2 },
 }
 const MOST = -2.5 // dB, all of them together
 
@@ -109,8 +110,12 @@ PLACES.basalt = {
   air: (s) => ({ basalt: (1 - 0.4 * smooth(0.5, 1, s.surf)) * (1 - 0.35 * s.wet), surf: 0.1 + 0.95 * smooth(0.12, 1, s.surf), wind: 0.4 * s.breeze * (1 - s.storm) * (1 - 0.5 * s.wet), gale: 0.3 * s.storm }),
   calls: (s) => ({ gull: 0.7 * (1 - s.night) * s.dry * (1 - s.storm) }),
 }
-// (the Exotic Ice: the same sea, with more wind over it. A stand-in: it has no recordings of its own yet)
-PLACES.ice = { air: (s) => ({ ...PLACES.basalt.air(s), wind: 0.6 * s.breeze * (1 - s.storm) }), calls: PLACES.basalt.calls }
+// (the Exotic Ice: small water among the floes, which knock on each other, and the wind over the snow; now and then the ice cracks, or a wall of it groans. In a blizzard
+// there is little but the blizzard)
+PLACES.ice = {
+  air: (s) => ({ floes: (1 - 0.6 * s.storm) * (1 - 0.3 * smooth(0.05, 0.6, s.snow)), surf: 0.7 * smooth(0.12, 0.8, s.surf), wind: 0.5 * s.breeze * (1 - s.storm), gale: s.storm }),
+  calls: (s) => ({ groan: 1 - 0.6 * s.storm, ice: 0.8 * (1 - s.storm), gull: 0.35 * (1 - s.night) * (1 - s.storm) * (1 - smooth(0.05, 0.4, s.snow)) }),
+}
 const placeOf = (map) => PLACES[map] ?? PLACES.meadow
 
 // what is to be heard now: { layer: how loud (0 .. 1 of its full, less where there would be too much of everything) }
@@ -136,6 +141,7 @@ export const CALLS = {
   poorwill: { dB: -12, gap: [16, 45], far: 8, run: [3, 7], every: 1.42 },
   raven: { dB: -11, gap: [28, 75], far: 10 },
   ice: { dB: -11, gap: [24, 65], far: 6 },
+  groan: { dB: -9, gap: [26, 70], far: 7 },
   gull: { dB: -14, gap: [15, 48], far: 9 },
   wave: { dB: -8 }, // (no gap: it comes when the wave does)
   surge: { dB: -9 }, // (and this when a swell strikes the stone)

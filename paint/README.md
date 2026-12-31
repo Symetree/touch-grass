@@ -1994,20 +1994,26 @@ lies there, smoothly (0), how far out from its edge that is (1), and how well gr
 `__paint.swellAt(x, z, dt)`: how high the sea stands there, `dt` s from now; `__paint.fish`: its `shoals` and `list`, and
 `clear()`.
 
-## The Exotic Ice (an eleventh map, a first layout)
-**Map** (`M`), or `?map=ice`: a shelf of ice broken up in deep turquoise water, with great walls of it behind. **It is laid out and can be played; it is not polished**, and its layout is to
-be judged first.
+## The Exotic Ice (an eleventh map)
+**Map** (`M`), or `?map=ice`: a shelf of ice broken up in deep turquoise water, with great walls of it behind.
 
 - *How it lies* (`SLABS` in `ice.js`: one line of numbers to a block): one large shelf with bays, which the middle stands on the right end of; plates that have broken off it, smaller the further
   out; two walls in tiers behind, 4 to 6 m high, with a cove between them; a peaked berg to the right, a shard of old clear ice, blocks heaved up along the shelf's edge, more bergs round
   the other sides, and up to 58 small floes that bob. What is higher stands further out, so the middle is seen over it from every side.
 - *Each block is one skin* (`skin`): its top, its side with hollows and ledges in it, the notch the waves have eaten at the waterline, and its foot under water.
-- *The sea* is the Exotic Beach's, slower: `basalt.js` opens either map, and works out how the swell runs round it (`seaRound`). So is all that goes with it: foam, fish, light shafts.
-- *Its look* is `iceFrag`, on ramps of its own (`ICE` in daylight.js: midday's are set by hand, the other hours' made from them). Its grass is Fescue under hoarfrost (`frosted`).
+- *Its look* is `iceFrag`: snow on what is level; on the sides ice, with frozen runs down it. The grain on a side is laid on from the two ways it can face and blended (`grained`): laid along
+  the side by its own normal it ran in rings, as wood does. **What lies under the water must not glow**: it is a shade darker than the side over it and soon lost in the deep, and the sea's milk,
+  its web of light and its glow by night are down or off here.
+- *Its shadows* are baked with the rest of the light (`bergShade`, in the `BERGS` kind of `dynBakeFrag`), so snow, grass and sea all have them for one march toward the sun. Its own sides are at no
+  one height, so they look for themselves, softly (`sunOn`), and take the clouds' shade from the bake's alpha.
+- *The snow* is brushed off by a stroke, down to clear ice (`uMow`'s b, on the weather's clock, as a groove in the Dunes' sand), and flies up. It comes back over `P.ice.refill` s of steady snowfall,
+  sooner in a blizzard, and hardly at all in clear weather. While it snows it also gathers on the ledges and hides the cracks (`sand.snowed`), and settles again after.
+- *Its colours* (`ICE` in daylight.js) are set by hand for every hour but the blue one. Its grass is Fescue under hoarfrost (`frosted`).
+- *The sea* is the Exotic Beach's, slower: `basalt.js` opens either map, and works out how the swell runs round it (`seaRound`).
+- *Its sounds* (`PLACES.ice`): small water among floes that knock together, wind over the snow, now and then a crack or a long groan from the walls, and in a blizzard little but the blizzard.
 - *Weather* (`FROST`): calm, breezy, snowfall, blizzard. The camera stands half as far back again as on the other maps (`farther`).
 
-**Not done:** the snow can't be brushed off, and doesn't deepen as it falls; the blocks throw no shadow on the water; its sounds are the Exotic Beach's, for now; the hours besides midday are not
-tuned by eye; its frame time has not been measured. `icetest.mjs` tests what there is.
+Its frame time has not been measured on a graphics card. `icetest.mjs` tests it.
 
 ## The rocky maps
 Five stretches of rocky, hilly country, last in the map list (`M`). The Rocky Falls and the Rocky Dunes are polished; the others are laid out and can be played, and their

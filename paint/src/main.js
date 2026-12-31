@@ -199,7 +199,7 @@ const U = {
   uShore: { value: fields.shoreTex }, uShoreRect: { value: fields.shoreRect }, uSeaWet: { value: null }, uSurf: { value: new THREE.Vector4(0, 5, 0, 0) }, uDusk: { value: 0 }, uOneShade: { value: 0 }, uSurf2: { value: new THREE.Vector4(0, 0, 0, 0) },
   // the Exotic Beach's columns, its swell and what that leaves (SWELLS and TOPPED in shaders.js; stepDeep); the light it gives off by night, and how
   // clear its deep water is (deepLight)
-  ...fields.COLU, uGlow: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Vector4(1, 1, 0, 0) }, uSkyUp: { value: new THREE.Vector3() },
+  ...fields.COLU, uGlow: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Vector4(1, 1, 0, 0) }, uIce: { value: new THREE.Vector4() }, uSkyUp: { value: new THREE.Vector3() },
   ...ROCKU,
   ...LAVAU,
 }
@@ -242,7 +242,7 @@ function readyCut(map) {
 // ready by then, instead of holding up the frame it first shows in
 function compileAhead(map) {
   const wet = rainy(map), sandy = like(map) === 'desert', hot = map === 'volcano', exo = map === 'exotic', salt = map === 'pink', coast = map === 'beach', deep = deepSea(map), rt = renderer.getRenderTarget(), was = ground.material
-  for (const m of fields.compileAhead(MAPS[map].kind ?? 0)) asked.add(m)
+  for (const m of fields.compileAhead(MAPS[map].kind ?? 0, map === 'ice')) asked.add(m)
   const ask = (o, target, cam = camera(), sc = scene) => { renderer.setRenderTarget(target); renderer.compile(o, cam, sc).forEach((m) => asked.add(m)) }
   const askPass = (m, target) => { postQuad.material = m; ask(postQuad, target, postCam, postScene) }
   if (wet || sandy || salt || coast || deep) askPass(waterOf(map), waterRT) // (the slowest first)
@@ -267,6 +267,7 @@ function compileAhead(map) {
   if (coast || deep) askPass(behindMat, behindRT)
   if (deep) drawn.push(fish.mesh)
   if (like(map) === 'snow' || (dusty(map) && !deep)) drawn.push(sandSplash.mesh)
+  if (map === 'ice') drawn.push(sandOver)
   if (exo || rocky(map) || STREWN[map]) for (const [o, target, cam, sc] of exo ? forms.ahead() : stones.ahead(rocky(map) ? cragLook(map, ROW) : STREWN[map].look)) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
   if (rocky(map)) { askPass(compThinMat, null); askPass(thinBlurMat, thinBlurRT) }
   if (CRAGS[map]?.edge) for (const [o, target, cam, sc] of [...cliff.ahead(map), ...valley.ahead(map, CRAGS[map].edge.pool?.at)]) ask(o, target ?? sceneRT, cam ?? camera(), sc ?? scene)
@@ -1516,12 +1517,13 @@ function deepLight(k) {
   U.uSandW.value.w = 0
   hexVec(k.bed, U.uBed.value)
   hexVec(k.sky, WATERU.uSky.value).lerp(U.uBg.value, Math.min(1, 1.1 * (1 - x.sun) + 0.5 * x.haze))
-  const low = smooth(30, 10, sky.sunEl) * smooth(-14, -4, sky.sunEl), mirror = 1 - 0.3 * low // (as the Beach's: with the sun low it keeps more of its own colour)
+  const low = smooth(30, 10, sky.sunEl) * smooth(-14, -4, sky.sunEl), mirror = 1 - (world.map === 'ice' ? 0.6 : 0.3) * low // (as the Beach's: with the sun low it keeps more of its own colour)
   WATERU.uWater.value.set(0, M.ripples, M.near * mirror, M.far * mirror)
   WATERU.uWater2.value.set(x.wind, 0, Math.min(1, (1 - x.sun) * 0.9), x.sun)
   WATERU.uDrops.value.set(M.rings, M.veils, 0, 0)
   U.uSkyUp.value.copy(WATERU.uSky.value) // (as the sea mirrors it, so does wet stone)
-  U.uDeep.value.set(D.absorb, 1, D.shafts, 0)
+  U.uDeep.value.set(D.absorb, 1, D.shafts, world.map === 'ice' ? 0.8 : 0) // (round the ice the milk looked like a light under it)
+  if (world.map === 'ice') SKYU.uSkyK.value.x *= 0.4 // (a low sun's orange in the turquoise came out brown)
   // (it comes on through the dusk, as the eye would find it)
   U.uGlow.value.set(0.04, 0.44, 0.42, D.glow * smooth(1.5, -10, sky.sunEl))
 }
@@ -1632,7 +1634,7 @@ const CALM = { sun: 1, haze: 0, wind: 1, drift: 0, grains: 0, lift: 0, shimmer: 
 // over; heights, the level that leaves each share under water (measured on arrival, as the Marsh's);
 // damp, the line they stood at not long ago (the sand under it still wet); green, how lush the grass by
 // them has grown; wet, how wet the rain has left the sand
-const sand = { wx: { ...CALM }, clock: 1000, stream: 0, cutAt: -Infinity, applied: '', share: 0, heights: null, damp: -100, green: 0, struck: 0, wet: 0, soaked: 0, pitted: 0, pits: 0 }
+const sand = { wx: { ...CALM }, clock: 1000, stream: 0, cutAt: -Infinity, applied: '', share: 0, heights: null, damp: -100, green: 0, struck: 0, wet: 0, soaked: 0, pitted: 0, pits: 0, snowed: 0 }
 // (the Volcano's have a few more: SMOKE in daylight.js)
 const STILL = { ...CALM, ash: 0, embers: 0, heat: 0, flow: 1 }
 // (and the Exotic Dunes': SHIMMER; and the Exotic Stream's: BRINE)
@@ -1833,6 +1835,7 @@ function dampUniforms() {
 function settleDamp() {
   sand.struck = sand.wet = sand.pitted = sand.pits = sand.wx.rain > 0.05 ? 1 : 0
   soaked = false
+  sand.snowed = Math.min(1, 1.4 * (sand.wx.fall ?? 0))
   dampUniforms()
 }
 function stepSand(dt) {
@@ -1855,6 +1858,7 @@ function stepSand(dt) {
   } else if (deepSea()) {
     stepDeep()
     stepDamp(dt)
+    if (world.map === 'ice') sand.snowed = Math.min(1, Math.max(0, sand.snowed + dt * (sand.wx.fall / 45 - (sand.wx.fall > 0.02 ? 0 : 1 / 240)))) // (it lies thicker while it falls, and settles after)
   } else if (world.map === 'volcano') stepLava(dt)
   else AIRU.uDust.value.set(dustP().mist * sand.wx.mist, sand.stream)
   const key = Object.values(sand.wx).map((v) => v.toFixed(3)).join()
@@ -2049,6 +2053,7 @@ function snowUniforms() {
     // a raked groove's depth while one is open: deeper in the loose sand the wind has heaped up
     U.uSnowC.value.w = sand.clock - sand.cutAt < D.refill ? D.groove * (0.75 + 0.5 * sand.wx.bury) : 0
     U.uSandW.value.z = sand.stream
+    U.uIce.value.set(sand.snowed, sand.clock - sand.cutAt < D.refill ? 1 : 0, 0, 0)
     U.uDug.value.set(U.uSnowC.value.w * poolFill(), D.refill, sand.clock, state.now + digR)
     return
   }
@@ -2159,7 +2164,7 @@ function setMap(name) {
   }
   clearField()
   const winter = like(name) === 'snow'
-  uSnowy.value = winter ? 1 : 0
+  uSnowy.value = winter || name === 'ice' ? 1 : 0
   const c = weatherOf(P.snow.weather)
   snow.w = winter ? 1 : 0
   setCover(winter ? c.cover : 0)
@@ -2802,8 +2807,8 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   // while ago, so less)
   // (on the Dunes it rakes a groove, stamped with the wind's clock, that the wind fills back in)
   // (and in the Volcano's ash as in sand)
-  const desert = dusty(), D = dustP(), stone = deepSea()
-  const clk = stone ? 0 : desert ? sand.clock - (1 - k) * (1 - k) * D.refill : snow.clock - (1 - k) * (1 - k) * P.snow.refill
+  const desert = dusty(), D = dustP(), stone = deepSea(), icy = world.map === 'ice' && terrainHeight(x, z) > 0.03
+  const clk = stone && !icy ? 0 : desert ? sand.clock - (1 - k) * (1 - k) * D.refill : snow.clock - (1 - k) * (1 - k) * P.snow.refill
   const loose = (desert && !stone) || like() === 'snow' // what it cuts through gives way: a hollow, not only a cut (the Exotic Beach's stone doesn't)
   const bank = magmaAt(x, z), molten = bank < 0
   if (sowId < 0 && bank < R) {
@@ -2826,7 +2831,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     const L = fieldLast, d = L ? Math.hypot(x - L[0], z - L[1]) : Infinity
     // (in sand a bowl, its sides sloping out past the brush; in snow a packed floor with steep sides: rakeStampFrag)
     const rise = loose ? landRise(x, z) : null
-    const cut = loose ? (px, pz) => fields.rakeAt(px, pz, R * (desert ? 1.2 : 1.12), R, state.now, RG * k, clk, desert ? D.refill : P.snow.refill, rise[0], rise[1], !desert) : (px, pz) => fields.mowAt(px, pz, R, state.now, dx * k, dz * k, RG * k, clk)
+    const cut = loose ? (px, pz) => fields.rakeAt(px, pz, R * (desert ? 1.2 : 1.12), R, state.now, RG * k, clk, desert ? D.refill : P.snow.refill, rise[0], rise[1], !desert) : icy ? (px, pz) => fields.rakeAt(px, pz, R * 1.12, R, state.now, RG * k, clk, D.refill, 0, 0, false) : (px, pz) => fields.mowAt(px, pz, R, state.now, dx * k, dz * k, RG * k, clk)
     if (d < R) for (let s = 0.04; s < d; s += 0.04) cut(L[0] + ((x - L[0]) * s) / d, L[1] + ((z - L[1]) * s) / d)
     cut(x, z)
     if (world.map === 'beach' && rise) washes = sand.clock + P.beach.refill // (till the wind has filled it: the tide or a storm may yet come this far. washAway)
@@ -2834,6 +2839,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
     cutUntil = Math.max(cutUntil, state.now + RG * k)
     digR = Math.max(digR, RG)
   }
+  if (icy && sowId < 0) sand.cutAt = sand.clock
   if (sowId < 0 && loose && !molten) {
     if (desert) sand.cutAt = sand.clock
     else snow.cutAt = snow.clock
@@ -2881,7 +2887,7 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
   // the snow or the sand it cuts through splashes (sandsplash.js): the sand not where the rain stands, and lower and in
   // crumbs where it has wetted it; the snow by how much of it lies there
   const land = terrainHeight(x, z), level = levelAt(x, z, land), depth = hasWater() ? level - land : -1
-  const spray = desert ? D.spray : loose ? P.snow.spray * smooth(0.05, 0.5, snow.s) : 0
+  const spray = stone && !icy ? 0 : desert ? D.spray : loose ? P.snow.spray * smooth(0.05, 0.5, snow.s) : 0
   if (sowId < 0 && spray > 0 && !molten) {
     // (by how far it has come since it last did, as the water's splash below)
     const far = sandAt ? Math.hypot(x - sandAt[0], z - sandAt[1]) : Infinity, tap = far === Infinity
@@ -2895,8 +2901,8 @@ function mowStamp(x, z, R, dx, dz, k, sowId = -1) {
         // (sand where it lies bare; the mineral in its own colours, and its finest rises as a haze that hangs and drifts off)
         sandSplash.emit(x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, 0, state.time, lies)
         embers.puff(x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, 0.7 * n, state.time, lies)
-      } else if (n > 0.02) sandSplash[desert ? 'emit' : 'emitSnow'](x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, desert ? Math.max(dampNow(), washedAt(x, z, land)) : 0, state.time)
-      handSound.touch(world.map === 'volcano' ? 'ash' : desert ? 'sand' : 'snow', hard * Math.min(1, n))
+      } else if (n > 0.02) sandSplash[desert && !icy ? 'emit' : 'emitSnow'](x, z, R, tap ? 0 : dx, tap ? 0 : dz, hard, n, desert ? Math.max(dampNow(), washedAt(x, z, land)) : 0, state.time)
+      handSound.touch(world.map === 'volcano' ? 'ash' : desert && !icy ? 'sand' : 'snow', hard * Math.min(1, n))
       sandAt = [x, z]
     }
   }
@@ -3254,6 +3260,7 @@ function tussocks() {
   stand.sown[0] = SOW_CUT + P.species.jitter * 0.5
   stand.sown[1] = P.blades.height / stand.h
   stand.sown[2] = sown.size ? 1 : 0
+  stand.bergs = world.map === 'ice'
   return stand
 }
 function frameUniforms() {
@@ -3386,7 +3393,7 @@ function frameUniforms() {
     const thin = desert ? 0.2 : 1
     WATERU.uClear.value.set(M.caustics * (salt ? 0.3 : coast ? 0.5 : world.map === 'ice' ? 0.15 : deep ? 0.8 : thin), M.patches * (salt ? 0.75 : coast ? 0.7 : thin), 0, M.broken) // (over the Exotic Stream's smooth sand the light's web would be a scribble)
     // (the Dunes' rain puddles gather little foam)
-    WATERU.uReflK.value.set(1, desert || salt || coast || deep ? 0 : M.foam, P.sky.glade * (desert ? 0.25 : coast ? 0.55 : deep ? 0.8 : 1), sky.night)
+    WATERU.uReflK.value.set(1, desert || salt || coast || deep ? 0 : M.foam, P.sky.glade * (desert ? 0.25 : coast ? 0.55 : world.map === 'ice' ? 0.3 : deep ? 0.8 : 1), sky.night)
     U.uEdgeK.value.set(M.edge * (desert ? 0.3 : 1), M.wetBank, desert ? 1 : 0, M.lap)
     U.uTurf.value.set(M.margin, M.under, M.moss, 0)
     WATERU.uFlow.value.set(running() ? 1 : 0, streamFlow(), salt ? 0 : P.stream.riffles, salt ? 0 : P.stream.foam) // (the Exotic Stream runs smooth: it has no rocks)
@@ -3706,6 +3713,8 @@ requestAnimationFrame(frame)
 window.__paint = {
   P, U, G, state, renderer, fields, cliff, massif, canyon, crags, falls, drift, pools, lowGround, topRT, shadeRT, castRT, casters, drawCast, sky, sync: syncUniforms, SKYU, dome, VIEWS, scene, near, far, stalks, sceneRT, clippings, splash, plumes, pointer, SP, pace, trefoils, flowers, fireflies, AIRU, GRADEU, snow, sand, marsh, meadow, flakes, rain, reeds, lilies, rocks, palms, forms, stones, exotic, mineralAt: mineralLies, saltAt, surf, washAt, waterOver, beachAt, basalt, sea, setSea, swellAt, planAt, fish, lie: { streamC, streamDC, streamHW, terrainHeight, vegAt }, lava, embers, fires, ashes, waterMat, waterRT, world, camera, current, floats, drawCurrent, music, sound, ambience, handSound, listen,
   setMap,
+  sand, // (the weather's clock, and what it has laid: the Dunes' and their like)
+  advance(dt) { stepSand(dt) }, // (its weather goes on by dt s, with nothing drawn)
   clear: clearField,
   // the map's weather by key; settle: jump the cover and the look straight to it
   weather(key, settle = false) {

@@ -5,7 +5,7 @@ import { tnoise, tfbm, ihash } from './fields.js'
 // cove between them, a peaked berg to the right, and more blocks round the other sides. It is laid out here in numbers, as seen from above with the camera
 // at yaw 0: x to the right, z toward the viewer, m from the middle.
 //
-// (A first layout, for its shapes and where they stand. The sea, its swell and foam are the Exotic Beach's: basalt.js opens either of the two.)
+// (The sea, its swell and foam are the Exotic Beach's: basalt.js opens either of the two.)
 //
 // The camera sees over what is lower than about 0.36 of its distance from the middle, so the higher a block is the further out it stands.
 

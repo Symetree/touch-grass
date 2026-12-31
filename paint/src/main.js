@@ -218,7 +218,7 @@ const wetGround = groundWith({ COVER: 3 })
 const groundMats = { meadow: groundWith({ COVER: 0 }), desert: groundWith({ COVER: 1 }), snow: groundWith({ COVER: 2 }), marsh: wetGround, stream: wetGround, volcano: groundWith({ COVER: 4 }), exotic: groundWith({ COVER: 5 }), pink: groundWith({ COVER: 6 }), beach: groundWith({ COVER: 7 }) }
 Object.assign(groundMats, { crag: groundWith({ COVER: 0, STONY: 1, SOIL: 1 }), falls: groundWith({ COVER: 3, STONY: 1, SOIL: 1, ABYSS: 1, RIM: 1, FALLS: 1 }), mesa: groundWith({ COVER: 1, STONY: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1 }) })
 groundMats.scree = groundMats.crag
-groundMats.ice = mat(S.iceVert, S.iceFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }) // (the Exotic Ice's: ice.js)
+groundMats.ice = mat(S.iceVert, S.iceFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }, { uSeaRow: { value: ROW.water } }) // (the Exotic Ice's: ice.js)
 groundMats.basalt = mat(S.stoneVert, S.stoneFrag, { side: THREE.DoubleSide, defines: { COVER: 8 } }) // (the Exotic Beach's columns: a mesh of its own, basalt.js)
 const cutMats = { desert: groundWith({ COVER: 1, SNOW_DIP: 1 }), snow: groundWith({ COVER: 2, SNOW_DIP: 1 }), volcano: groundWith({ COVER: 4, SNOW_DIP: 1 }), exotic: groundWith({ COVER: 5, SNOW_DIP: 1 }), pink: groundWith({ COVER: 6, SNOW_DIP: 1 }), beach: groundWith({ COVER: 7, SNOW_DIP: 1 }), mesa: groundWith({ COVER: 1, STONY: 1, SNOW_DIP: 1 }), frost: groundWith({ COVER: 2, STONY: 1, ABYSS: 1, RIM: 1, SNOW_DIP: 1 }) }
 const cutReady = new Set() // the maps whose trench shader has compiled

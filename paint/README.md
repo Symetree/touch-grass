@@ -2005,7 +2005,9 @@ lies there, smoothly (0), how far out from its edge that is (1), and how well gr
   out of light, some of the green and hardly any blue (`ICE_K`, for a metre, after Warren & Brandt 2008, a little adjusted). What a face sends back (`iceBack`, by Kubelka and Munk) goes by its
   bubbles: weathered ice is full of them, and white; clear ice, in the hollows and where the sea washes it, lets light in for metres, and is turquoise to blue. In a hollow the light goes round
   more than once, so it is bluer still, not only darker. The sun also comes through (`iceTo`, `iceThrough`): bent down as it goes in, through as many metres as stand before the point, so
-  thin rims are pale and bright and the foot of a wall away from the sun a deep, dim blue. It is lit by the same sun and sky as the snow, taken from the snow's ramp, so it fits every hour. The grain on a side is laid on from the two ways it can face and blended (`grained`): laid along
+  thin rims are pale and bright and the foot of a wall away from the sun a deep, dim blue. It is lit by the same sun and sky as the snow, taken from the snow's ramp, so it fits every hour. *The sea lights it too*: its own turquoise
+  comes back up onto the ice, strongest low down, with a web of light off its ripples (`webAt`), and smooth ice mirrors it. *Its texture is carved, not painted*: `scoops` hollows a side out in
+  tall flutes and smaller dishes in them, which turn its normal and are what the blue follows (dark blotches laid on without a shape read as smears of paint). The grain on a side is laid on from the two ways it can face and blended (`grained`): laid along
   the side by its own normal it ran in rings, as wood does. **What lies under the water must not glow**: it is a shade darker than the side over it and soon lost in the deep, and the sea's milk,
   its web of light and its glow by night are down or off here.
 - *Its shadows* are baked with the rest of the light (`bergShade`, in the `BERGS` kind of `dynBakeFrag`), so snow, grass and sea all have them for one march toward the sun. Its own sides are at no
